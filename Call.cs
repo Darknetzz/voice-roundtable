@@ -157,4 +157,3 @@ static class Cli
         finally { try { dir.Delete(); } catch (IOException) { } }
     }
 }
-

@@ -118,4 +118,3 @@ sealed class Room : Form
         return 0;
     }
 }
-

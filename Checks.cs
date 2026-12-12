@@ -70,5 +70,3 @@ static class Checks
         return 0;
     }
 }
-
-
