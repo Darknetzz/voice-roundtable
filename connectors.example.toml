@@ -18,3 +18,16 @@ X-Api-Key = "ck_CLAUDES_BOT_KEY"
 
 [chess.gpt]
 X-Api-Key = "ck_GPTS_BOT_KEY"
+
+[casino]
+url = "https://casino.roste.org/mcp"
+tools = ["list_tables", "create_table", "take_seat", "get_table", "act", "get_rules", "sit", "leave", "say", "rebuy", "get_bankroll", "set_name"]
+
+[casino.headers]
+Authorization = "Bearer THE_SERVERS_MCP_TOKEN"
+
+# Seats are held by the tokens the server hands out, so no key per model: an empty table
+# is enough to let a model in.
+[casino.claude]
+
+[casino.gpt]
