@@ -6,7 +6,7 @@ use crate::config::{Config, Stt};
 use anyhow::{Context, Result};
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
@@ -34,9 +34,11 @@ pub enum Heard {
 
 /// Runs the microphone on its own thread. Audio is thrown away while `open` is false, which is
 /// how the assistants are kept from hearing themselves. New settings arrive on `changes`.
+/// `level` is kept at the loudness of the latest audio (the bits of an `f32`), for a meter.
 pub fn listen(
     config: &Config,
     open: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
     changes: mpsc::Receiver<Stt>,
     report: impl Fn(Heard) + Send + 'static,
 ) {
@@ -55,9 +57,12 @@ pub fn listen(
                     detector = Detector::new(&stt);
                 }
                 if !open.load(Ordering::Relaxed) {
+                    level.store(0, Ordering::Relaxed);
                     detector.reset();
                     continue;
                 }
+                let loudness = (block.iter().map(|s| s * s).sum::<f32>() / block.len().max(1) as f32).sqrt();
+                level.store(loudness.to_bits(), Ordering::Relaxed);
                 for sample in block {
                     match detector.push(sample) {
                         Some(Edge::Started) => report(Heard::Speaking),

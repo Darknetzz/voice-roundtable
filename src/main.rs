@@ -17,7 +17,7 @@ use config::{Config, Seat};
 use eframe::egui;
 use lucide_icons::Icon;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 use stt::Heard;
@@ -107,6 +107,10 @@ struct App {
     voices_ready: bool,
     /// The room keeps ringing briefly after playback; the mic stays shut until then.
     quiet_until: Instant,
+    /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
+    mic_level: Arc<AtomicU32>,
+    /// `mic_level` eased for drawing: rises at once, falls slowly.
+    meter: f32,
     typed: String,
     /// The settings being edited while the settings window is open.
     draft: Option<Config>,
@@ -134,10 +138,11 @@ impl App {
         let (send, events) = mpsc::channel();
         let mic_open = Arc::new(AtomicBool::new(false));
         let sound_on = Arc::new(AtomicBool::new(true));
+        let mic_level = Arc::new(AtomicU32::new(0));
 
         let (listening, changes) = mpsc::channel();
         let (notify, wake) = (send.clone(), ctx.clone());
-        stt::listen(&config, mic_open.clone(), changes, move |heard| {
+        stt::listen(&config, mic_open.clone(), mic_level.clone(), changes, move |heard| {
             let _ = notify.send(Event::Mic(heard));
             wake.request_repaint();
         });
@@ -172,6 +177,8 @@ impl App {
             sound_on,
             voices_ready: false,
             quiet_until: Instant::now(),
+            mic_level,
+            meter: 0.0,
             typed: String::new(),
             draft: None,
             config,
@@ -295,6 +302,42 @@ impl App {
         }
     }
 
+    /// Five bars that move with whoever is talking: Kriss's voice at the microphone, or the
+    /// assistant that has the floor.
+    fn activity(&mut self, ui: &mut egui::Ui) {
+        const BARS: [f32; 5] = [0.55, 0.8, 1.0, 0.8, 0.55];
+        let time = ui.input(|i| i.time) as f32;
+        let open = self.mic_open.load(Ordering::Relaxed);
+        // Full height at eight times the level that counts as sound; the square root keeps
+        // quiet speech visible.
+        let loudness = f32::from_bits(self.mic_level.load(Ordering::Relaxed));
+        let level = (loudness / (self.config.stt.threshold * 8.0)).min(1.0).sqrt();
+        self.meter = if open { level.max(self.meter * 0.85) } else { 0.0 };
+
+        let idle = ui.visuals().weak_text_color();
+        let (colour, moving, height): (_, bool, f32) = match self.turns.phase() {
+            Phase::Speaking(who) if self.sound_on.load(Ordering::Relaxed) => (seat_colour(who), true, 0.75),
+            Phase::Speaking(who) | Phase::Thinking(who) => (seat_colour(who), true, 0.2),
+            Phase::Idle if !open => (if self.mic_on { idle } else { MUTED }, false, 0.0),
+            Phase::Idle => match self.mic {
+                Mic::Hearing => (egui::Color32::from_rgb(90, 170, 255), true, self.meter.max(0.35)),
+                Mic::Transcribing => (egui::Color32::from_rgb(90, 170, 255), true, 0.2),
+                _ => (idle, false, self.meter * 0.5),
+            },
+        };
+
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(42.0, 22.0), egui::Sense::hover());
+        for (i, weight) in BARS.iter().enumerate() {
+            let wobble = if moving { 0.65 + 0.35 * (time * 9.0 + i as f32 * 1.7).sin() } else { 1.0 };
+            let tall = 4.0 + (rect.height() - 4.0) * (height * weight * wobble).clamp(0.0, 1.0);
+            let centre = egui::pos2(rect.left() + 3.0 + i as f32 * 8.0, rect.center().y);
+            ui.painter().rect_filled(egui::Rect::from_center_size(centre, egui::vec2(4.0, tall)), 2.0, colour);
+        }
+        if open || moving {
+            ui.ctx().request_repaint_after(Duration::from_millis(33));
+        }
+    }
+
     fn bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let label = switch(self.mic_on, (Icon::Mic, "Mic"), (Icon::MicOff, "Mic muted"));
@@ -413,6 +456,13 @@ impl App {
     }
 }
 
+fn seat_colour(who: Who) -> egui::Color32 {
+    match who {
+        Who::Claude => egui::Color32::from_rgb(224, 138, 92),
+        Who::Gpt => egui::Color32::from_rgb(64, 176, 140),
+    }
+}
+
 /// The label of an on/off button: red while it is off.
 fn switch(on: bool, when_on: (Icon, &str), when_off: (Icon, &str)) -> egui::RichText {
     let (icon, text) = if on { when_on } else { when_off };
@@ -459,7 +509,10 @@ impl eframe::App for App {
             ui.add_space(6.0);
             self.bar(ui);
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(self.status()).strong());
+            ui.horizontal(|ui| {
+                self.activity(ui);
+                ui.label(egui::RichText::new(self.status()).strong());
+            });
             ui.add_space(6.0);
         });
 
@@ -488,8 +541,8 @@ impl eframe::App for App {
                 for line in &self.turns.lines {
                     let (name, colour) = match line.speaker {
                         Speaker::Kriss => ("Kriss", ui.visuals().strong_text_color()),
-                        Speaker::Model(Who::Claude) => ("Claude", egui::Color32::from_rgb(224, 138, 92)),
-                        Speaker::Model(Who::Gpt) => ("GPT", egui::Color32::from_rgb(64, 176, 140)),
+                        Speaker::Model(Who::Claude) => ("Claude", seat_colour(Who::Claude)),
+                        Speaker::Model(Who::Gpt) => ("GPT", seat_colour(Who::Gpt)),
                         Speaker::Note => ("", ui.visuals().warn_fg_color),
                     };
                     ui.horizontal_wrapped(|ui| {
