@@ -18,7 +18,8 @@ other. Windows, Rust, everything except the models runs locally.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
 - You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
 - **Mic** mutes your microphone (typing still works). **Sound** mutes the voices: replies
-  then appear as text only.
+  then appear as text only. Muting sound mutes the mic too; you can unmute the mic alone,
+  and sound coming back unmutes the mic only if muting sound is what muted it.
 - The app opens with no call running and the microphone closed. **Start call** opens it;
   **End call** lets go of it again. Typing works either way.
 - Conversations are kept in the `conversations` folder and listed down the left side. Click
@@ -56,6 +57,8 @@ covered by its unit tests.
 | `stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `tts.rs` | Kokoro voices, one per seat | `Voice` trait |
 | `audio.rs` | Speaker and microphone devices | |
+| `config.rs` | Settings (`roundtable.toml`) and connectors (`connectors.toml`) | |
+| `history.rs` | Saved conversations, one JSON file each | |
 | `main.rs` | Window and wiring | |
 | `check.rs` | Headless checks | |
 
@@ -71,6 +74,7 @@ Needs, besides Rust and the MSVC build tools:
 - CMake and Ninja on PATH
 - eSpeak NG on PATH (turns text into phonemes for Kokoro)
 - `claude`, Codex and `grok` signed in, for the models you enable. No API keys are used.
+  Codex is found on PATH or as the Microsoft Store app, also after the Store updates it.
 
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
 output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit
