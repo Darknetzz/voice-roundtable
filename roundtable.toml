@@ -7,7 +7,7 @@ request_timeout_secs = 60
 [claude]
 model = ""                   # passed to `claude --model`; empty = the CLI's default
 engine = "kokoro"
-voice = "bm_george"          # British male
+voice = "bf_emma"            # British female
 speed = 1.0
 
 [gpt]

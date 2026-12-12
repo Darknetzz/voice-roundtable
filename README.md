@@ -15,6 +15,10 @@ Windows, Rust, everything except the two models runs locally.
 - The mic is ignored while an assistant is speaking, so they never hear themselves.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
 - You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
+- **Mic** mutes your microphone (typing still works). **Sound** mutes the voices: replies
+  then appear as text only.
+- **Settings** edits the reply cap, voices, models and listening options. Save applies them
+  at once and rewrites `roundtable.toml` (comments in the file are lost).
 
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
@@ -55,7 +59,7 @@ $k = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main"
 mkdir models/voices -Force
 curl.exe -L -o models/kokoro.onnx "$k/onnx/model.onnx"
 curl.exe -L -o models/tokenizer.json "$k/tokenizer.json"
-"af_heart","bm_george" | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
+"af_heart","bf_emma" | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
 curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
 ```
 
@@ -71,6 +75,7 @@ cargo run --release
 cargo test                                   # turn rules, speech detector, text handling
 cargo run --release -- --selftest            # each voice -> WAV -> Whisper, plus Norwegian
 cargo run --release -- --say "Hello there"   # hear both voices
+cargo run --release -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
 cargo run --release -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only
 ```
 

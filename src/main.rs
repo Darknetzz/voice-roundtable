@@ -13,8 +13,9 @@ mod tts;
 mod turns;
 
 use backend::{Backend, Cli};
-use config::Config;
+use config::{Config, Seat};
 use eframe::egui;
+use lucide_icons::Icon;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -24,30 +25,55 @@ use turns::{Action, Phase, Speaker, Turns, Who};
 
 fn main() -> anyhow::Result<()> {
     let config = Config::load()?;
-    if let Some(mode) = std::env::args().nth(1) {
+    let mode = std::env::args().nth(1);
+    // `--settings` opens the window with the settings showing; any other argument is a check.
+    let settings = mode.as_deref() == Some("--settings");
+    if let Some(mode) = mode.filter(|_| !settings) {
         return check::run(&mode, &config, std::env::args().skip(2).collect());
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([820.0, 620.0]).with_min_inner_size([560.0, 380.0]),
         ..Default::default()
     };
-    eframe::run_native("Voice Roundtable", options, Box::new(|cc| Ok(Box::new(App::new(config, cc.egui_ctx.clone())))))
-        .map_err(|e| anyhow::anyhow!("{e}"))
+    eframe::run_native(
+        "Voice Roundtable",
+        options,
+        Box::new(move |cc| {
+            let mut app = App::new(config, cc.egui_ctx.clone());
+            app.draft = settings.then(|| app.config.clone());
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 enum Event {
     Mic(Heard),
-    Reply { id: u64, result: Result<String, String> },
-    Spoken { id: u64 },
-    VoiceFailed { id: u64, why: String },
-    VoicesReady,
+    Reply {
+        id: u64,
+        result: Result<String, String>,
+    },
+    Spoken {
+        id: u64,
+    },
+    VoiceFailed {
+        id: u64,
+        why: String,
+    },
+    /// The voices finished loading; `Some` carries why they could not.
+    Voices(Option<String>),
 }
 
-struct Speech {
-    id: u64,
-    who: Who,
-    text: String,
-    cancel: Arc<AtomicBool>,
+/// Work for the voice thread.
+enum Voicing {
+    Say {
+        id: u64,
+        who: Who,
+        text: String,
+        cancel: Arc<AtomicBool>,
+    },
+    /// Settings changed: load the voices again.
+    Reload(Box<Config>),
 }
 
 #[derive(PartialEq)]
@@ -65,46 +91,69 @@ struct App {
     events: Receiver<Event>,
     send: Sender<Event>,
     ctx: egui::Context,
-    claude: Result<Arc<dyn Backend>, String>,
-    gpt: Result<Arc<dyn Backend>, String>,
-    speech: Sender<Speech>,
+    /// The CLIs as found at startup; `backends` are these with the current model settings.
+    clis: [Result<Cli, String>; 2],
+    backends: [Result<Arc<dyn Backend>, String>; 2],
+    voicing: Sender<Voicing>,
+    listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
     cancel: Arc<AtomicBool>,
     /// The microphone thread only listens while this is true.
     mic_open: Arc<AtomicBool>,
     mic_on: bool,
     mic: Mic,
+    /// Off means replies appear as text only.
+    sound_on: Arc<AtomicBool>,
     voices_ready: bool,
     /// The room keeps ringing briefly after playback; the mic stays shut until then.
     quiet_until: Instant,
     typed: String,
+    /// The settings being edited while the settings window is open.
+    draft: Option<Config>,
+}
+
+fn backends(clis: &[Result<Cli, String>; 2], config: &Config) -> [Result<Arc<dyn Backend>, String>; 2] {
+    let tuned = |cli: &Result<Cli, String>, seat: &Seat| {
+        cli.clone().map(|c| Arc::new(c.tuned(&seat.model, config.request_timeout_secs)) as Arc<dyn Backend>)
+    };
+    [tuned(&clis[0], &config.claude), tuned(&clis[1], &config.gpt)]
 }
 
 impl App {
     fn new(config: Config, ctx: egui::Context) -> App {
+        // Lucide icons as a fallback font: its glyphs sit in a private range no text uses.
+        ctx.add_font(egui::FontInsert::new(
+            "lucide",
+            egui::FontData::from_static(lucide_icons::LUCIDE_FONT_BYTES),
+            vec![egui::InsertFontFamily {
+                family: egui::FontFamily::Proportional,
+                priority: egui::FontPriority::Lowest,
+            }],
+        ));
+
         let (send, events) = mpsc::channel();
         let mic_open = Arc::new(AtomicBool::new(false));
+        let sound_on = Arc::new(AtomicBool::new(true));
 
+        let (listening, changes) = mpsc::channel();
         let (notify, wake) = (send.clone(), ctx.clone());
-        stt::listen(&config, mic_open.clone(), move |heard| {
+        stt::listen(&config, mic_open.clone(), changes, move |heard| {
             let _ = notify.send(Event::Mic(heard));
             wake.request_repaint();
         });
 
-        let (speech, jobs) = mpsc::channel();
-        let (notify, wake, settings) = (send.clone(), ctx.clone(), config.clone());
+        let (voicing, jobs) = mpsc::channel();
+        let (notify, wake, settings, sound) = (send.clone(), ctx.clone(), config.clone(), sound_on.clone());
         std::thread::spawn(move || {
-            speak(&settings, jobs, |event| {
+            speak(settings, jobs, &sound, |event| {
                 let _ = notify.send(event);
                 wake.request_repaint();
             })
         });
 
-        let backend =
-            |cli: anyhow::Result<Cli>| cli.map(|c| Arc::new(c) as Arc<dyn Backend>).map_err(|e| format!("{e:#}"));
         let mut turns = Turns::new(config.reply_cap);
-        let (claude, gpt) = (backend(Cli::claude(&config)), backend(Cli::codex(&config)));
-        for problem in [&claude, &gpt].into_iter().filter_map(|b| b.as_ref().err()) {
+        let clis = [Cli::claude(&config), Cli::codex(&config)].map(|cli| cli.map_err(|e| format!("{e:#}")));
+        for problem in clis.iter().filter_map(|cli| cli.as_ref().err()) {
             turns.note(problem);
         }
         App {
@@ -112,16 +161,19 @@ impl App {
             events,
             send,
             ctx,
-            claude,
-            gpt,
-            speech,
+            backends: backends(&clis, &config),
+            clis,
+            voicing,
+            listening,
             cancel: Arc::new(AtomicBool::new(false)),
             mic_open,
             mic_on: true,
             mic: Mic::Loading,
+            sound_on,
             voices_ready: false,
             quiet_until: Instant::now(),
             typed: String::new(),
+            draft: None,
             config,
         }
     }
@@ -135,18 +187,14 @@ impl App {
                 }
                 Action::Ask { id, who, solo } => self.ask(id, who, solo),
                 Action::Speak { id, who, text } => {
-                    let _ = self.speech.send(Speech { id, who, text, cancel: self.cancel.clone() });
+                    let _ = self.voicing.send(Voicing::Say { id, who, text, cancel: self.cancel.clone() });
                 }
             }
         }
     }
 
     fn ask(&mut self, id: u64, who: Who, solo: bool) {
-        let backend = match who {
-            Who::Claude => &self.claude,
-            Who::Gpt => &self.gpt,
-        };
-        let backend = match backend {
+        let backend = match &self.backends[if who == Who::Claude { 0 } else { 1 }] {
             Ok(backend) => backend.clone(),
             Err(why) => {
                 let _ = self.send.send(Event::Reply { id, result: Err(why.clone()) });
@@ -180,7 +228,12 @@ impl App {
                 let actions = self.turns.spoken(id);
                 self.act(actions);
             }
-            Event::VoicesReady => self.voices_ready = true,
+            Event::Voices(problem) => {
+                self.voices_ready = true;
+                if let Some(why) = problem {
+                    self.turns.note(&format!("No voices, replies will be text only: {why}"));
+                }
+            }
             Event::Mic(heard) => match heard {
                 Heard::Ready | Heard::Nothing => self.mic = Mic::Waiting,
                 Heard::Speaking => self.mic = Mic::Hearing,
@@ -202,6 +255,26 @@ impl App {
         }
     }
 
+    /// Put edited settings into effect and write them to `roundtable.toml`.
+    fn apply(&mut self, mut new: Config) {
+        new.reply_cap = new.reply_cap.clamp(1, 12);
+        new.stt.languages.retain(|l| !l.is_empty());
+        let old = std::mem::replace(&mut self.config, new);
+        let new = &self.config;
+        self.turns.cap = new.reply_cap;
+        self.backends = backends(&self.clis, new);
+        if new.stt != old.stt {
+            let _ = self.listening.send(new.stt.clone());
+        }
+        if (&new.claude, &new.gpt, &new.kokoro) != (&old.claude, &old.gpt, &old.kokoro) {
+            self.voices_ready = false;
+            let _ = self.voicing.send(Voicing::Reload(Box::new(new.clone())));
+        }
+        if let Err(e) = new.save() {
+            self.turns.note(&format!("Settings are in effect but were not saved: {e:#}"));
+        }
+    }
+
     fn status(&self) -> String {
         match self.turns.phase() {
             Phase::Thinking(who) => format!("{} is thinking…", who.name()),
@@ -212,7 +285,7 @@ impl App {
                 let mic = match self.mic {
                     Mic::Loading => "loading speech recognition…",
                     Mic::Broken => "mic unavailable, type below",
-                    _ if !self.mic_on => "mic off, type below",
+                    _ if !self.mic_on => "mic muted, type below",
                     Mic::Hearing => "hearing you…",
                     Mic::Transcribing => "transcribing…",
                     Mic::Waiting => "listening",
@@ -221,6 +294,142 @@ impl App {
             }
         }
     }
+
+    fn bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let label = if self.mic_on { labelled(Icon::Mic, "Mic") } else { labelled(Icon::MicOff, "Mic muted") };
+            ui.add_enabled_ui(self.mic != Mic::Broken, |ui| {
+                ui.toggle_value(&mut self.mic_on, label).on_hover_text("Mute or unmute the microphone");
+            });
+
+            let mut sound = self.sound_on.load(Ordering::Relaxed);
+            let label = if sound { labelled(Icon::Volume2, "Sound") } else { labelled(Icon::VolumeX, "Sound muted") };
+            if ui.toggle_value(&mut sound, label).on_hover_text("Muted: replies appear as text only").changed() {
+                self.sound_on.store(sound, Ordering::Relaxed);
+            }
+
+            ui.separator();
+            let busy = self.turns.phase() != Phase::Idle;
+            if ui
+                .add_enabled(busy, egui::Button::new(labelled(Icon::OctagonX, "Cut off")))
+                .on_hover_text("Esc")
+                .clicked()
+            {
+                let actions = self.turns.cut();
+                self.act(actions);
+            }
+            if ui.button(labelled(Icon::Trash2, "Clear")).on_hover_text("Forget the conversation").clicked() {
+                let actions = self.turns.clear();
+                self.act(actions);
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(labelled(Icon::Settings, "Settings")).clicked() && self.draft.is_none() {
+                    self.draft = Some(self.config.clone());
+                }
+            });
+        });
+    }
+
+    fn settings(&mut self, ui: &egui::Ui) {
+        let Some(mut draft) = self.draft.take() else { return };
+        let voices = self.config.voices();
+        let (mut open, mut save, mut cancel) = (true, false, false);
+        egui::Window::new(labelled(Icon::Settings, "Settings"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ui.ctx(), |ui| {
+                ui.heading("Call");
+                egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                    ui.label("Reply cap").on_hover_text("Most model replies after one thing you say.");
+                    ui.add(egui::Slider::new(&mut draft.reply_cap, 1..=12));
+                    ui.end_row();
+                    ui.label("Reply language");
+                    ui.text_edit_singleline(&mut draft.reply_language)
+                        .on_hover_text("The Kokoro voices only speak English well.");
+                    ui.end_row();
+                    ui.label("Give up on a reply after");
+                    ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
+                    ui.end_row();
+                });
+
+                for (who, seat) in [(Who::Claude, &mut draft.claude), (Who::Gpt, &mut draft.gpt)] {
+                    ui.add_space(10.0);
+                    ui.heading(who.name());
+                    egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                        ui.label("Voice");
+                        egui::ComboBox::from_id_salt((who.name(), "voice"))
+                            .selected_text(voice_label(&seat.voice))
+                            .show_ui(ui, |ui| {
+                                for voice in &voices {
+                                    ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
+                                }
+                            });
+                        ui.end_row();
+                        ui.label("Speed");
+                        ui.add(
+                            egui::Slider::new(&mut seat.speed, 0.7..=1.5).step_by(0.05).fixed_decimals(2).suffix("×"),
+                        );
+                        ui.end_row();
+                        ui.label("Model");
+                        ui.add(egui::TextEdit::singleline(&mut seat.model).hint_text("the CLI's default"));
+                        ui.end_row();
+                    });
+                }
+
+                ui.add_space(10.0);
+                ui.heading("Listening");
+                egui::Grid::new("listening").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                    ui.label("Languages you speak");
+                    let mut languages = draft.stt.languages.join(", ");
+                    if ui.text_edit_singleline(&mut languages).on_hover_text("Codes such as en, no").changed() {
+                        draft.stt.languages = languages.split(',').map(|l| l.trim().to_lowercase()).collect();
+                    }
+                    ui.end_row();
+                    ui.label("Pause that ends your turn");
+                    ui.add(egui::Slider::new(&mut draft.stt.silence_ms, 400..=2500).step_by(50.0).suffix(" ms"));
+                    ui.end_row();
+                    ui.label("Mic threshold").on_hover_text("Raise if background noise keeps opening the mic.");
+                    ui.add(egui::Slider::new(&mut draft.stt.threshold, 0.003..=0.08).logarithmic(true));
+                    ui.end_row();
+                });
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    save = ui.button(labelled(Icon::Check, "Save")).clicked();
+                    cancel = ui.button("Cancel").clicked();
+                    if ui.button("Defaults").clicked() {
+                        draft = Config { base: draft.base.clone(), ..Config::default() };
+                    }
+                });
+            });
+        if save {
+            self.apply(draft);
+        } else if open && !cancel {
+            self.draft = Some(draft);
+        }
+    }
+}
+
+/// An icon followed by its label.
+fn labelled(icon: Icon, text: &str) -> String {
+    format!("{}  {text}", icon.unicode())
+}
+
+/// "bf_emma" as "Emma · British female".
+fn voice_label(voice: &str) -> String {
+    let Some((kind, name)) = voice.split_once('_') else { return voice.to_string() };
+    let accent = match kind.chars().next() {
+        Some('a') => "American",
+        Some('b') => "British",
+        _ => return voice.to_string(),
+    };
+    let gender = if kind.ends_with('f') { "female" } else { "male" };
+    let mut name = name.to_string();
+    name[..1].make_ascii_uppercase();
+    format!("{name} · {accent} {gender}")
 }
 
 impl eframe::App for App {
@@ -229,30 +438,17 @@ impl eframe::App for App {
             self.handle(event);
         }
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            let actions = self.turns.cut();
-            self.act(actions);
+            if self.draft.is_some() {
+                self.draft = None;
+            } else {
+                let actions = self.turns.cut();
+                self.act(actions);
+            }
         }
 
         egui::Panel::top("bar").show(ui, |ui| {
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(self.mic != Mic::Broken, |ui| {
-                    let label = if self.mic_on { "Mic on" } else { "Mic off" };
-                    ui.toggle_value(&mut self.mic_on, label);
-                });
-                if ui.add_enabled(self.turns.phase() != Phase::Idle, egui::Button::new("Cut off (Esc)")).clicked() {
-                    let actions = self.turns.cut();
-                    self.act(actions);
-                }
-                if ui.button("Clear").clicked() {
-                    let actions = self.turns.clear();
-                    self.act(actions);
-                }
-                ui.separator();
-                ui.label("Reply cap");
-                ui.add(egui::DragValue::new(&mut self.turns.cap).range(1..=12))
-                    .on_hover_text("Most model replies after one thing you say, before it is your turn again.");
-            });
+            self.bar(ui);
             ui.add_space(2.0);
             ui.label(egui::RichText::new(self.status()).strong());
             ui.add_space(6.0);
@@ -263,10 +459,10 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut self.typed)
-                        .desired_width(ui.available_width() - 64.0)
+                        .desired_width(ui.available_width() - 84.0)
                         .hint_text("Type instead of talking · Enter to send"),
                 );
-                let send = ui.button("Send");
+                let send = ui.button(labelled(Icon::SendHorizontal, "Send"));
                 let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if (entered || send.clicked()) && !self.typed.trim().is_empty() {
                     let text = std::mem::take(&mut self.typed);
@@ -298,6 +494,8 @@ impl eframe::App for App {
             });
         });
 
+        self.settings(ui);
+
         // The mic is shut while an assistant speaks and for a moment after, so they never
         // hear themselves. It stays open while one is thinking so Kriss can keep talking.
         let now = Instant::now();
@@ -310,47 +508,58 @@ impl eframe::App for App {
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
-/// the whole reply is ready and can be dropped between sentences.
-fn speak(config: &Config, jobs: Receiver<Speech>, report: impl Fn(Event)) {
-    let ready = tts::voices(config).and_then(|voices| Ok((voices, audio::Player::open()?)));
-    let ((mut claude, mut gpt), player) = match ready {
-        Ok(ready) => ready,
-        Err(e) => {
-            // Without voices the call still works as text: fail each job so turns move on.
-            report(Event::VoicesReady);
-            for job in jobs {
-                report(Event::VoiceFailed { id: job.id, why: format!("no voice ({e:#})") });
-            }
-            return;
-        }
+/// the whole reply is ready and can be dropped between sentences. With sound muted a reply
+/// counts as spoken at once.
+fn speak(config: Config, jobs: Receiver<Voicing>, sound_on: &AtomicBool, report: impl Fn(Event)) {
+    let load = |config: &Config| {
+        let voices = tts::voices(config);
+        report(Event::Voices(voices.as_ref().err().map(|e| format!("{e:#}"))));
+        voices
     };
-    report(Event::VoicesReady);
+    let mut voices = load(&config);
+    let player = audio::Player::open();
     for job in jobs {
-        let cancelled = || job.cancel.load(Ordering::Relaxed);
+        let (id, who, text, cancel) = match job {
+            Voicing::Reload(config) => {
+                voices = load(&config);
+                continue;
+            }
+            Voicing::Say { id, who, text, cancel } => (id, who, text, cancel),
+        };
+        let stop = || cancel.load(Ordering::Relaxed) || !sound_on.load(Ordering::Relaxed);
         let mut failure = None;
-        for sentence in tts::sentences(&job.text) {
-            if cancelled() {
-                break;
-            }
-            let voice = if job.who == Who::Claude { &mut claude } else { &mut gpt };
-            match voice.say(&sentence) {
-                Ok(audio) if !cancelled() => player.play(&audio),
-                Ok(_) => {}
-                Err(e) => {
-                    failure = Some(format!("voice: {e:#}"));
-                    break;
+        if !stop() {
+            match (&mut voices, &player) {
+                (Ok((claude, gpt)), Ok(player)) => {
+                    let voice = if who == Who::Claude { claude } else { gpt };
+                    for sentence in tts::sentences(&text) {
+                        if stop() {
+                            break;
+                        }
+                        match voice.say(&sentence) {
+                            Ok(audio) if !stop() => player.play(&audio),
+                            Ok(_) => {}
+                            Err(e) => {
+                                failure = Some(format!("voice: {e:#}"));
+                                break;
+                            }
+                        }
+                    }
+                    while !stop() && !player.idle() {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    player.stop();
                 }
+                (Err(e), _) => failure = Some(format!("no voice ({e:#})")),
+                (_, Err(e)) => failure = Some(format!("no speaker ({e:#})")),
             }
         }
-        while !cancelled() && !player.idle() {
-            std::thread::sleep(Duration::from_millis(20));
+        if cancel.load(Ordering::Relaxed) {
+            continue;
         }
-        if cancelled() {
-            player.stop();
-        } else if let Some(why) = failure {
-            report(Event::VoiceFailed { id: job.id, why });
-        } else {
-            report(Event::Spoken { id: job.id });
-        }
+        report(match failure {
+            Some(why) => Event::VoiceFailed { id, why },
+            None => Event::Spoken { id },
+        });
     }
 }

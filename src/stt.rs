@@ -11,8 +11,9 @@ use std::sync::mpsc;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 pub trait Transcriber {
-    /// Mono 16 kHz audio to text. Empty when nothing was said.
-    fn transcribe(&mut self, samples: &[f32]) -> Result<String>;
+    /// Mono 16 kHz audio to text. Empty when nothing was said. `languages` are the ones the
+    /// speaker uses: one entry forces it, several lets the engine pick among them.
+    fn transcribe(&mut self, samples: &[f32], languages: &[String]) -> Result<String>;
 }
 
 pub fn transcriber(config: &Config) -> Result<Box<dyn Transcriber>> {
@@ -32,18 +33,27 @@ pub enum Heard {
 }
 
 /// Runs the microphone on its own thread. Audio is thrown away while `open` is false, which is
-/// how the assistants are kept from hearing themselves.
-pub fn listen(config: &Config, open: Arc<AtomicBool>, report: impl Fn(Heard) + Send + 'static) {
+/// how the assistants are kept from hearing themselves. New settings arrive on `changes`.
+pub fn listen(
+    config: &Config,
+    open: Arc<AtomicBool>,
+    changes: mpsc::Receiver<Stt>,
+    report: impl Fn(Heard) + Send + 'static,
+) {
     let config = config.clone();
     std::thread::spawn(move || {
         let run = || -> Result<()> {
-            let stt = &config.stt;
+            let mut stt = config.stt.clone();
             let mut whisper = transcriber(&config)?;
             let (tx, rx) = mpsc::channel();
             let _stream = open_mic(tx)?;
             report(Heard::Ready);
-            let mut detector = Detector::new(stt);
+            let mut detector = Detector::new(&stt);
             for block in rx {
+                while let Ok(changed) = changes.try_recv() {
+                    stt = changed;
+                    detector = Detector::new(&stt);
+                }
                 if !open.load(Ordering::Relaxed) {
                     detector.reset();
                     continue;
@@ -54,7 +64,7 @@ pub fn listen(config: &Config, open: Arc<AtomicBool>, report: impl Fn(Heard) + S
                         Some(Edge::Dropped) => report(Heard::Nothing),
                         Some(Edge::Ended(utterance)) => {
                             report(Heard::Working);
-                            let text = whisper.transcribe(&utterance)?;
+                            let text = whisper.transcribe(&utterance, &stt.languages)?;
                             report(if text.is_empty() { Heard::Nothing } else { Heard::Text(text) });
                         }
                         None => {}
@@ -163,9 +173,11 @@ impl Detector {
     }
 }
 
+/// Mean word probability below which a segment is treated as a guess at noise.
+const MIN_CONFIDENCE: f32 = 0.5;
+
 struct Whisper {
     state: WhisperState,
-    languages: Vec<String>,
     threads: i32,
     _context: WhisperContext,
 }
@@ -176,7 +188,7 @@ impl Whisper {
         let context = WhisperContext::new_with_params(model, WhisperContextParameters::default())
             .with_context(|| format!("loading {}", model.display()))?;
         let state = context.create_state()?;
-        Ok(Whisper { state, languages: stt.languages.clone(), threads: stt.threads, _context: context })
+        Ok(Whisper { state, threads: stt.threads, _context: context })
     }
 
     fn run(&mut self, samples: &[f32], language: &str) -> Result<(String, String)> {
@@ -190,13 +202,22 @@ impl Whisper {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
-        // Names Whisper would otherwise spell by ear.
+        // Names Whisper would otherwise spell by ear ("Cloud"). On pure noise it sometimes
+        // repeats this back, which `clean` drops.
         params.set_initial_prompt("Kriss, Claude, GPT.");
         self.state.full(params, samples)?;
 
         let mut text = String::new();
         for segment in self.state.as_iter() {
-            if segment.no_speech_probability() < 0.6 {
+            // Noise makes Whisper guess: it says so itself through low word probabilities.
+            let words = (0..segment.n_tokens()).filter_map(|i| segment.get_token(i));
+            let (mut sum, mut count) = (0.0, 0);
+            for word in words.filter(|w| w.to_str_lossy().is_ok_and(|t| !t.starts_with("[_"))) {
+                sum += word.token_probability();
+                count += 1;
+            }
+            let confidence = if count == 0 { 0.0 } else { sum / count as f32 };
+            if segment.no_speech_probability() < 0.6 && confidence >= MIN_CONFIDENCE {
                 text.push_str(&segment.to_str_lossy()?);
             }
         }
@@ -206,13 +227,12 @@ impl Whisper {
 }
 
 impl Transcriber for Whisper {
-    fn transcribe(&mut self, samples: &[f32]) -> Result<String> {
+    fn transcribe(&mut self, samples: &[f32], allowed: &[String]) -> Result<String> {
         // Whisper rejects clips under a second; pad with silence.
         let mut padded = samples.to_vec();
         padded.resize(padded.len().max(MIC_RATE as usize * 11 / 10), 0.0);
 
-        let allowed = self.languages.clone();
-        let text = match allowed.as_slice() {
+        let text = match allowed {
             [] => self.run(&padded, "auto")?.0,
             [only] => self.run(&padded, only)?.0,
             _ => {
@@ -244,7 +264,12 @@ fn clean(text: &str) -> String {
     let bare: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect();
     // "[BLANK_AUDIO]", "(music)" and the like.
     let noise = text.starts_with(['[', '(']) && text.ends_with([']', ')']);
-    if noise || !bare.chars().any(char::is_alphanumeric) || INVENTED.contains(&bare.trim()) {
+    // "Meee! Meee! Meee!": the same word three times running is Whisper stuck on a noise.
+    let words: Vec<&str> = bare.split_whitespace().collect();
+    let stuck = words.windows(3).any(|w| w[0] == w[1] && w[1] == w[2]);
+    // The name hint given to Whisper, echoed back with nothing else.
+    let echo = words.len() <= 3 && words.contains(&"claude") && words.contains(&"gpt");
+    if noise || stuck || echo || words.is_empty() || INVENTED.contains(&bare.trim()) {
         return String::new();
     }
     text
@@ -308,7 +333,18 @@ mod tests {
 
     #[test]
     fn invented_lines_are_dropped() {
-        for text in ["", " Thank you. ", "[BLANK_AUDIO]", "(music)", "Teksting av Nicolai Winther", "...", "Takk."] {
+        let stuck = "Pffft! Meeeeee! Meeeeee! Meeeeee! Meeeeee!";
+        for text in [
+            "",
+            " Thank you. ",
+            "[BLANK_AUDIO]",
+            "(music)",
+            "Teksting av Nicolai Winther",
+            "...",
+            "Takk.",
+            stuck,
+            "Krizzz, Claude, GPT.",
+        ] {
             assert_eq!(clean(text), "", "{text:?}");
         }
         assert_eq!(clean("  Thank you,  Claude. "), "Thank you, Claude.");

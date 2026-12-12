@@ -2,6 +2,7 @@
 //!
 //! `--selftest` speaks a line with each voice and has Whisper transcribe it back.
 //! `--say "..."` plays the line in both voices and saves it as WAV files, for trying voices out.
+//! `--hear file.wav` transcribes recordings.
 //! `--live "..."` runs what Kriss says through the real turn rules and the real models, as text.
 
 use crate::audio::MIC_RATE;
@@ -23,7 +24,10 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--selftest" => selftest(config),
         "--live" if !args.is_empty() => live(config, &args),
         "--say" if !args.is_empty() => say(config, &args.join(" ")),
-        _ => bail!("usage: roundtable [--selftest | --say \"text\" | --live \"what Kriss says\" ...]"),
+        "--hear" if !args.is_empty() => hear(config, &args),
+        _ => bail!(
+            "usage: roundtable [--selftest | --say \"text\" | --hear file.wav ... | --live \"what Kriss says\" ...]"
+        ),
     }
 }
 
@@ -48,7 +52,7 @@ fn selftest(config: &Config) -> Result<()> {
         let file = folder.join(format!("{name}.wav"));
         std::fs::write(&file, wav(&audio))?;
         let started = Instant::now();
-        let heard = whisper.transcribe(&resample(&audio.samples, audio.rate, MIC_RATE))?;
+        let heard = whisper.transcribe(&resample(&audio.samples, audio.rate, MIC_RATE), &config.stt.languages)?;
         println!(
             "{name}: {:.1}s of audio in {spoke:.2}s, transcribed in {:.2}s -> {heard}\n  {}",
             audio.samples.len() as f32 / audio.rate as f32,
@@ -68,16 +72,36 @@ fn selftest(config: &Config) -> Result<()> {
         .context("starting espeak-ng")?;
     child.stdin.take().unwrap().write_all(format!("{line}\n").as_bytes())?;
     let bytes = child.wait_with_output()?.stdout;
-    ensure!(bytes.len() > 44, "espeak-ng produced no audio");
-    let rate = u32::from_le_bytes(bytes[24..28].try_into()?);
-    let samples: Vec<f32> =
-        bytes[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();
+    let (samples, rate) = read_wav(&bytes)?;
     let started = Instant::now();
-    let heard = whisper.transcribe(&resample(&samples, rate, MIC_RATE))?;
+    let heard = whisper.transcribe(&resample(&samples, rate, MIC_RATE), &config.stt.languages)?;
     println!("norwegian: transcribed in {:.2}s -> {heard}", started.elapsed().as_secs_f32());
     ensure!(overlap(line, &heard) >= 0.6, "Norwegian was not understood: {heard:?}");
     println!("PASS");
     Ok(())
+}
+
+/// Transcribes 16-bit WAV files, to see what Whisper makes of a recording.
+fn hear(config: &Config, files: &[String]) -> Result<()> {
+    let mut whisper = stt::transcriber(config)?;
+    for file in files {
+        let (samples, rate) = read_wav(&std::fs::read(file).with_context(|| format!("reading {file}"))?)?;
+        let heard = whisper.transcribe(&resample(&samples, rate, MIC_RATE), &config.stt.languages)?;
+        println!("{file}: {}", if heard.is_empty() { "(nothing)" } else { &heard });
+    }
+    Ok(())
+}
+
+/// Mono samples and sample rate of a 16-bit PCM WAV file. Extra channels are averaged.
+fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32)> {
+    ensure!(bytes.len() > 44 && &bytes[..4] == b"RIFF", "not a WAV file");
+    let channels = u16::from_le_bytes(bytes[22..24].try_into()?).max(1) as usize;
+    let rate = u32::from_le_bytes(bytes[24..28].try_into()?);
+    ensure!(u16::from_le_bytes(bytes[34..36].try_into()?) == 16, "only 16-bit WAV is supported");
+    let data = bytes.windows(4).position(|w| w == b"data").context("WAV has no data chunk")? + 8;
+    let samples: Vec<f32> =
+        bytes[data..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();
+    Ok((samples.chunks(channels).map(|f| f.iter().sum::<f32>() / channels as f32).collect(), rate))
 }
 
 fn say(config: &Config, line: &str) -> Result<()> {
@@ -90,7 +114,7 @@ fn say(config: &Config, line: &str) -> Result<()> {
         let audio = voice.say(line)?;
         let file = folder.join(format!("say-{name}.wav"));
         std::fs::write(&file, wav(&audio))?;
-        let heard = whisper.transcribe(&resample(&audio.samples, audio.rate, MIC_RATE))?;
+        let heard = whisper.transcribe(&resample(&audio.samples, audio.rate, MIC_RATE), &config.stt.languages)?;
         println!("{}\n  heard back as: {heard}", file.display());
         player.play(&audio);
         while !player.idle() {

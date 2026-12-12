@@ -38,9 +38,12 @@ pub fn system_prompt(who: Who, solo: bool, language: &str) -> String {
 }
 
 /// A model reached by starting its CLI once per reply.
+#[derive(Clone)]
 pub struct Cli {
     exe: PathBuf,
     args: Vec<String>,
+    /// Flag that selects the model, and the model. Empty leaves the CLI's default.
+    model: (&'static str, String),
     /// Claude takes the instructions as an argument; Codex only reads stdin.
     system_as_arg: bool,
     timeout: Duration,
@@ -49,7 +52,7 @@ pub struct Cli {
 impl Cli {
     pub fn claude(config: &Config) -> Result<Cli> {
         let exe = find("claude.exe").context("claude.exe not found on PATH or in ~/.local/bin")?;
-        let mut args: Vec<String> = [
+        let args = [
             "-p",
             "--tools",
             "",
@@ -60,21 +63,22 @@ impl Cli {
             "--settings",
             r#"{"disableAllHooks":true}"#,
             "--no-session-persistence",
-        ]
-        .map(String::from)
-        .to_vec();
-        if !config.claude.model.is_empty() {
-            args.extend(["--model".into(), config.claude.model.clone()]);
-        }
-        args.push("--system-prompt".into());
-        Ok(Cli { exe, args, system_as_arg: true, timeout: Duration::from_secs(config.request_timeout_secs) })
+        ];
+        let cli = Cli {
+            exe,
+            args: args.map(String::from).to_vec(),
+            model: ("--model", String::new()),
+            system_as_arg: true,
+            timeout: Duration::ZERO,
+        };
+        Ok(cli.tuned(&config.claude.model, config.request_timeout_secs))
     }
 
     pub fn codex(config: &Config) -> Result<Cli> {
         let exe = find("codex.exe")
             .or_else(codex_store_install)
             .context("codex.exe not found on PATH or as the Codex Store app")?;
-        let mut args: Vec<String> = [
+        let args = [
             "exec",
             "--ephemeral",
             "--skip-git-repo-check",
@@ -98,14 +102,24 @@ impl Cli {
             "web_search=\"disabled\"",
             "-c",
             "project_doc_max_bytes=0",
-        ]
-        .map(String::from)
-        .to_vec();
-        if !config.gpt.model.is_empty() {
-            args.extend(["-m".into(), config.gpt.model.clone()]);
+        ];
+        let cli = Cli {
+            exe,
+            args: args.map(String::from).to_vec(),
+            model: ("-m", String::new()),
+            system_as_arg: false,
+            timeout: Duration::ZERO,
+        };
+        Ok(cli.tuned(&config.gpt.model, config.request_timeout_secs))
+    }
+
+    /// The same CLI with another model and timeout.
+    pub fn tuned(&self, model: &str, timeout_secs: u64) -> Cli {
+        Cli {
+            model: (self.model.0, model.trim().to_string()),
+            timeout: Duration::from_secs(timeout_secs.max(5)),
+            ..self.clone()
         }
-        args.push("-".into());
-        Ok(Cli { exe, args, system_as_arg: false, timeout: Duration::from_secs(config.request_timeout_secs) })
     }
 }
 
@@ -129,9 +143,13 @@ impl Cli {
         let mut command = quiet(&self.exe);
         command.args(&self.args);
         let mut input = format!("Call transcript so far:\n{transcript}\n");
+        if !self.model.1.is_empty() {
+            command.args([self.model.0, &self.model.1]);
+        }
         if self.system_as_arg {
-            command.arg(system);
+            command.args(["--system-prompt", system]);
         } else {
+            command.arg("-");
             input = format!("{system}\n\n{input}");
         }
         // A Claude Code session's own variables break a nested `claude` login.

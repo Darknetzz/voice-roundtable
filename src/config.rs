@@ -1,10 +1,10 @@
 //! Settings, read from `roundtable.toml`. Every field is optional.
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Most model replies after one thing Kriss says, before control returns to Kriss.
@@ -22,7 +22,7 @@ pub struct Config {
     pub base: PathBuf,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Stt {
     pub model: PathBuf,
@@ -35,7 +35,7 @@ pub struct Stt {
     pub threads: i32,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Kokoro {
     pub model: PathBuf,
@@ -44,7 +44,7 @@ pub struct Kokoro {
     pub espeak: PathBuf,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Seat {
     /// Model passed to the CLI. Empty uses the CLI's own default.
@@ -63,7 +63,7 @@ impl Default for Config {
             request_timeout_secs: 60,
             stt: Stt::default(),
             kokoro: Kokoro::default(),
-            claude: Seat { voice: "bm_george".into(), ..Seat::default() },
+            claude: Seat { voice: "bf_emma".into(), ..Seat::default() },
             gpt: Seat { voice: "af_heart".into(), ..Seat::default() },
             base: PathBuf::new(),
         }
@@ -100,13 +100,15 @@ impl Default for Seat {
 }
 
 impl Config {
-    /// Looks for `roundtable.toml` or a `models` folder in the working directory, then
-    /// beside the executable and up to three folders above it (covers `target/release`).
+    /// Looks for `roundtable.toml` or a `models` folder in the working directory, then beside
+    /// the executable and up to three folders above it, then in the source folder.
     pub fn load() -> Result<Config> {
         let mut places = vec![std::env::current_dir()?];
         if let Ok(exe) = std::env::current_exe() {
             places.extend(exe.ancestors().skip(1).take(4).map(Path::to_path_buf));
         }
+        // Last resort: the folder this was built from, since build output lives elsewhere.
+        places.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
         let base = places
             .iter()
             .find(|p| p.join("roundtable.toml").is_file() || p.join("models").is_dir())
@@ -124,7 +126,47 @@ impl Config {
         Ok(config)
     }
 
+    /// Writes the settings back to `roundtable.toml`. Comments in the file are not kept.
+    pub fn save(&self) -> Result<()> {
+        let file = self.base.join("roundtable.toml");
+        std::fs::write(&file, toml::to_string(self)?).with_context(|| format!("writing {}", file.display()))
+    }
+
+    /// Names of the voice files in the voices folder.
+    pub fn voices(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(self.path(&self.kokoro.voices))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "bin"))
+            .filter_map(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
+            .collect();
+        names.sort();
+        names
+    }
+
     pub fn path(&self, relative: &Path) -> PathBuf {
         self.base.join(relative)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_settings_load_back_unchanged() {
+        let mut config = Config { reply_cap: 7, ..Config::default() };
+        config.gpt.voice = "af_bella".into();
+        config.stt.languages = vec!["no".into()];
+        let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert!(loaded == config);
+    }
+
+    #[test]
+    fn the_shipped_settings_file_is_the_defaults() {
+        let shipped: Config = toml::from_str(include_str!("../roundtable.toml")).unwrap();
+        assert!(shipped == Config::default());
     }
 }

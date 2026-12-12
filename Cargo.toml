@@ -8,6 +8,7 @@ description = "Spoken group chat between Kriss, Claude and GPT"
 anyhow = "1.0.105"
 cpal = "0.18.2"
 eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+lucide-icons = "1.91.0"
 ndarray = "0.17.2"
 ort = "2.0.0-rc.15"
 regex = "1.13.2"
