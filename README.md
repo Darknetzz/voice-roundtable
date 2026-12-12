@@ -23,8 +23,9 @@ other. Windows, Rust, everything except the models runs locally.
   **End call** lets go of it again. Typing works either way.
 - Conversations are kept in the `conversations` folder and listed down the left side. Click
   one to read it; Start call then picks it up where it left off.
-- **Settings** edits the reply cap, voices, models and listening options. Save applies them
-  at once and rewrites `roundtable.toml` (comments in the file are lost). The play button
+- **Settings** edits the reply cap, voices, models and listening options. Changes apply
+  and save by themselves half a second after the last edit, rewriting `roundtable.toml`
+  (comments in the file are lost); a green "Saved" confirms it. The play button
   beside a voice speaks a sample of it at the chosen speed.
 
 ## Connectors

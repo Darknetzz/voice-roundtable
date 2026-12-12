@@ -138,6 +138,10 @@ struct App {
     typed: String,
     /// The settings being edited while the settings window is open.
     draft: Option<Config>,
+    /// When the draft last changed, until that change has been applied.
+    edited: Option<Instant>,
+    /// When the settings were last written, for the confirmation in the settings window.
+    settings_saved: Option<Instant>,
     /// The voice preview that is playing; the mic stays shut until it ends.
     previewing: Option<u64>,
     previews: u64,
@@ -222,6 +226,8 @@ impl App {
             current: None,
             saved: written(&turns),
             deleting: None,
+            edited: None,
+            settings_saved: None,
             previewing: None,
             previews: 0,
             preview_cancel: Arc::new(AtomicBool::new(false)),
@@ -474,6 +480,7 @@ impl App {
 
     /// Put edited settings into effect and write them to `roundtable.toml`.
     fn apply(&mut self, mut new: Config) {
+        self.edited = None;
         new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
         new.stt.languages.retain(|l| !l.is_empty());
         let old = std::mem::replace(&mut self.config, new);
@@ -495,8 +502,12 @@ impl App {
             self.voices_ready = false;
             let _ = self.voicing.send(Voicing::Reload(Box::new(new.clone())));
         }
-        if let Err(e) = new.save() {
-            self.turns.note(&format!("Settings are in effect but were not saved: {e:#}"));
+        match new.save() {
+            Ok(()) => self.settings_saved = Some(Instant::now()),
+            Err(e) => {
+                self.settings_saved = None;
+                self.turns.note(&format!("Settings are in effect but were not saved: {e:#}"));
+            }
         }
     }
 
@@ -610,8 +621,11 @@ impl App {
 
     fn settings(&mut self, ui: &egui::Ui) {
         let Some(mut draft) = self.draft.take() else { return };
+        let before = draft.clone();
         let voices = self.config.voices();
-        let (mut open, mut save, mut cancel) = (true, false, false);
+        let (mut open, mut close) = (true, false);
+        // The confirmation stays for a moment after a save, then fades.
+        let saved = self.settings_saved.map(|at| at.elapsed()).filter(|age| *age < SAVED_SHOWN);
         let mut preview = None;
         // A preview waits its turn behind a reply being spoken, so it is only offered in between.
         let quiet = self.turns.phase() == Phase::Idle;
@@ -699,28 +713,47 @@ impl App {
                 ui.add_space(12.0);
                 let anyone = !draft.enabled().is_empty();
                 ui.horizontal(|ui| {
-                    save = ui
-                        .add_enabled(anyone, egui::Button::new(labelled(Icon::Check, "Save")))
-                        .on_disabled_hover_text("Enable at least one model")
-                        .clicked();
-                    cancel = ui.button("Cancel").clicked();
+                    close = ui.button("Close").clicked();
                     if ui.button("Defaults").clicked() {
                         draft = Config { base: draft.base.clone(), ..Config::default() };
+                    }
+                    if !anyone {
+                        ui.label(egui::RichText::new("Enable at least one model").color(MUTED));
+                    } else if let Some(age) = saved {
+                        let left = (SAVED_SHOWN - age).as_secs_f32();
+                        ui.label(
+                            egui::RichText::new(labelled(Icon::Check, "Saved"))
+                                .color(SAVED.gamma_multiply(left.min(1.0))),
+                        );
+                        ui.ctx().request_repaint_after(Duration::from_millis(33));
                     }
                 });
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new(BUILD).small().weak());
             });
-        if save {
+        if draft != before {
+            self.edited = Some(Instant::now());
+        }
+        // Changes are saved once they have settled, so a slider being dragged or a name being
+        // typed is not applied at every step. Settings with nobody enabled are never applied.
+        let anyone = !draft.enabled().is_empty();
+        let closing = !open || close;
+        if let Some(waited) = self.edited.map(|at| at.elapsed()).filter(|_| anyone) {
+            if closing || waited >= SETTLE {
+                self.apply(draft.clone());
+            } else {
+                ui.ctx().request_repaint_after(SETTLE - waited);
+            }
+        }
+        if closing {
             self.hush();
-            self.apply(draft);
-        } else if open && !cancel {
+            self.edited = None;
+            self.settings_saved = None;
+        } else {
             self.draft = Some(draft);
             if let Some((who, seat)) = preview {
                 self.preview(who, seat);
             }
-        } else {
-            self.hush();
         }
     }
 }
@@ -746,6 +779,11 @@ fn switch(on: bool, when_on: (Icon, &str), when_off: (Icon, &str)) -> egui::Rich
 }
 
 const MUTED: egui::Color32 = egui::Color32::from_rgb(240, 84, 84);
+const SAVED: egui::Color32 = egui::Color32::from_rgb(88, 196, 120);
+/// How long an edited setting is left alone before it is applied and saved.
+const SETTLE: Duration = Duration::from_millis(500);
+/// How long the settings window says "Saved".
+const SAVED_SHOWN: Duration = Duration::from_millis(2500);
 
 /// An icon followed by its label.
 fn labelled(icon: Icon, text: &str) -> String {
