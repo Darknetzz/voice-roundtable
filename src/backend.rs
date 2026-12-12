@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -222,8 +223,23 @@ impl Backend for Cli {
 }
 
 impl Cli {
+    /// Where the CLI is now. A Store update moves Codex to a new folder while the app runs,
+    /// so it is looked up again once the old one is gone.
+    fn exe(&self) -> PathBuf {
+        static MOVED: Mutex<Option<PathBuf>> = Mutex::new(None);
+        if self.kind != Kind::Codex || self.exe.is_file() {
+            return self.exe.clone();
+        }
+        let mut moved = MOVED.lock().unwrap_or_else(|e| e.into_inner());
+        if !moved.as_ref().is_some_and(|p| p.is_file()) {
+            *moved = codex_store_install();
+        }
+        moved.clone().unwrap_or_else(|| self.exe.clone())
+    }
+
     fn run(&self, dir: &Path, system: &str, transcript: &str, cancel: &AtomicBool) -> Result<String> {
-        let mut command = quiet(&self.exe);
+        let exe = self.exe();
+        let mut command = quiet(&exe);
         command.args(&self.args);
         let mut input = format!("Call transcript so far:\n{transcript}\n");
         if !self.model.1.is_empty() {
@@ -249,7 +265,7 @@ impl Cli {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .with_context(|| format!("starting {}", self.exe.display()))?;
+            .with_context(|| format!("starting {}", exe.display()))?;
 
         let mut stdin = child.stdin.take().unwrap();
         let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -363,7 +379,7 @@ fn in_home(file: &str) -> Option<PathBuf> {
     Some(Path::new(&std::env::var_os("USERPROFILE")?).join(file)).filter(|p| p.is_file())
 }
 
-/// Codex from the Microsoft Store is not on PATH. Asked once, at startup.
+/// Codex from the Microsoft Store is not on PATH. Asked at startup, and again if it moves.
 fn codex_store_install() -> Option<PathBuf> {
     let out = quiet(Path::new("powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage OpenAI.Codex).InstallLocation"])

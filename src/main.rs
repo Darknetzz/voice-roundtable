@@ -125,6 +125,8 @@ struct App {
     /// Within a call, the microphone thread only listens while this is true.
     mic_open: Arc<AtomicBool>,
     mic_on: bool,
+    /// The mic was muted by muting sound, not by hand.
+    mic_follows_sound: bool,
     mic: Mic,
     /// Off means replies appear as text only.
     sound_on: Arc<AtomicBool>,
@@ -244,6 +246,7 @@ impl App {
             cancel: Arc::new(AtomicBool::new(false)),
             mic_open,
             mic_on: true,
+            mic_follows_sound: false,
             mic: Mic::Loading,
             sound_on,
             voices_ready: false,
@@ -591,13 +594,25 @@ impl App {
 
             let label = switch(self.mic_on, (Icon::Mic, "Mic"), (Icon::MicOff, "Mic muted"));
             ui.add_enabled_ui(self.mic != Mic::Broken, |ui| {
-                ui.toggle_value(&mut self.mic_on, label).on_hover_text("Mute or unmute the microphone");
+                if ui.toggle_value(&mut self.mic_on, label).on_hover_text("Mute or unmute the microphone").changed() {
+                    self.mic_follows_sound = false;
+                }
             });
 
             let mut sound = self.sound_on.load(Ordering::Relaxed);
             let label = switch(sound, (Icon::Volume2, "Sound"), (Icon::VolumeX, "Sound muted"));
-            if ui.toggle_value(&mut sound, label).on_hover_text("Muted: replies appear as text only").changed() {
+            let hint = "Muted: replies appear as text only, and the microphone is muted too";
+            if ui.toggle_value(&mut sound, label).on_hover_text(hint).changed() {
                 self.sound_on.store(sound, Ordering::Relaxed);
+                // Muting sound mutes the mic with it; sound coming back unmutes the mic only
+                // if that is what muted it.
+                if !sound && self.mic_on {
+                    self.mic_on = false;
+                    self.mic_follows_sound = true;
+                } else if sound && self.mic_follows_sound {
+                    self.mic_on = self.mic != Mic::Broken;
+                    self.mic_follows_sound = false;
+                }
             }
 
             ui.separator();
