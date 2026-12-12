@@ -19,8 +19,13 @@ other. Windows, Rust, everything except the models runs locally.
 - You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
 - **Mic** mutes your microphone (typing still works). **Sound** mutes the voices: replies
   then appear as text only.
+- The app opens with no call running and the microphone closed. **Start call** opens it;
+  **End call** lets go of it again. Typing works either way.
+- Conversations are kept in the `conversations` folder and listed down the left side. Click
+  one to read it; Start call then picks it up where it left off.
 - **Settings** edits the reply cap, voices, models and listening options. Save applies them
-  at once and rewrites `roundtable.toml` (comments in the file are lost).
+  at once and rewrites `roundtable.toml` (comments in the file are lost). The play button
+  beside a voice speaks a sample of it at the chosen speed.
 
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.

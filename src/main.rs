@@ -8,6 +8,7 @@ mod audio;
 mod backend;
 mod check;
 mod config;
+mod history;
 mod stt;
 mod tts;
 mod turns;
@@ -15,7 +16,9 @@ mod turns;
 use backend::{Backend, Cli};
 use config::Config;
 use eframe::egui;
+use history::Summary;
 use lucide_icons::Icon;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -32,7 +35,7 @@ fn main() -> anyhow::Result<()> {
         return check::run(&mode, &config, std::env::args().skip(2).collect());
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 780.0]).with_min_inner_size([560.0, 380.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 780.0]).with_min_inner_size([560.0, 380.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -60,6 +63,11 @@ enum Event {
         id: u64,
         why: String,
     },
+    /// A voice preview ended; `problem` is why it could not be played.
+    Previewed {
+        id: u64,
+        problem: Option<String>,
+    },
     /// The voices finished loading; `Some` carries why they could not.
     Voices(Option<String>),
 }
@@ -70,6 +78,13 @@ enum Voicing {
         id: u64,
         who: Who,
         text: String,
+        cancel: Arc<AtomicBool>,
+    },
+    /// Play a sample of a voice being tried out in Settings, even with sound muted.
+    Preview {
+        id: u64,
+        who: Who,
+        seat: config::Seat,
         cancel: Arc<AtomicBool>,
     },
     /// Settings changed: load the voices again.
@@ -98,7 +113,9 @@ struct App {
     listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
     cancel: Arc<AtomicBool>,
-    /// The microphone thread only listens while this is true.
+    /// True during a call. The microphone is only opened while it is.
+    live: Arc<AtomicBool>,
+    /// Within a call, the microphone thread only listens while this is true.
     mic_open: Arc<AtomicBool>,
     mic_on: bool,
     mic: Mic,
@@ -114,6 +131,19 @@ struct App {
     typed: String,
     /// The settings being edited while the settings window is open.
     draft: Option<Config>,
+    /// The voice preview that is playing; the mic stays shut until it ends.
+    previewing: Option<u64>,
+    previews: u64,
+    /// Set to stop the preview; replaced for each one.
+    preview_cancel: Arc<AtomicBool>,
+    /// The saved conversations, newest first.
+    history: Vec<Summary>,
+    /// The conversation on screen, once it has been given a file.
+    current: Option<u64>,
+    /// Line count and last line's length when the conversation was last written.
+    saved: (usize, usize),
+    /// The conversation whose delete button is waiting for a second click.
+    deleting: Option<u64>,
 }
 
 /// Indexed like `Who::ALL`.
@@ -147,13 +177,14 @@ impl App {
         ));
 
         let (send, events) = mpsc::channel();
+        let live = Arc::new(AtomicBool::new(false));
         let mic_open = Arc::new(AtomicBool::new(false));
         let sound_on = Arc::new(AtomicBool::new(true));
         let mic_level = Arc::new(AtomicU32::new(0));
 
         let (listening, changes) = mpsc::channel();
         let (notify, wake) = (send.clone(), ctx.clone());
-        stt::listen(&config, mic_open.clone(), mic_level.clone(), changes, move |heard| {
+        stt::listen(&config, live.clone(), mic_open.clone(), mic_level.clone(), changes, move |heard| {
             let _ = notify.send(Event::Mic(heard));
             wake.request_repaint();
         });
@@ -175,6 +206,14 @@ impl App {
             }
         }
         App {
+            history: history::list(&config.path("conversations".as_ref())),
+            current: None,
+            saved: written(&turns),
+            deleting: None,
+            previewing: None,
+            previews: 0,
+            preview_cancel: Arc::new(AtomicBool::new(false)),
+            live,
             turns,
             events,
             send,
@@ -249,6 +288,14 @@ impl App {
                 let actions = self.turns.spoken(id);
                 self.act(actions);
             }
+            Event::Previewed { id, problem } => {
+                if self.previewing == Some(id) {
+                    self.hush();
+                }
+                if let Some(why) = problem {
+                    self.turns.note(&format!("Voice preview failed: {why}"));
+                }
+            }
             Event::Voices(problem) => {
                 self.voices_ready = true;
                 if let Some(why) = problem {
@@ -273,6 +320,141 @@ impl App {
                     self.turns.note(&format!("Microphone unavailable, typing still works: {why}"));
                 }
             },
+        }
+    }
+
+    /// Play a sample of a voice as set up in the settings window, in place of any other preview.
+    fn preview(&mut self, who: Who, seat: config::Seat) {
+        self.hush();
+        self.previews += 1;
+        self.previewing = Some(self.previews);
+        let job = Voicing::Preview { id: self.previews, who, seat, cancel: self.preview_cancel.clone() };
+        let _ = self.voicing.send(job);
+    }
+
+    /// Stop the voice preview, if one is playing.
+    fn hush(&mut self) {
+        self.preview_cancel.store(true, Ordering::Relaxed);
+        self.preview_cancel = Arc::new(AtomicBool::new(false));
+        if self.previewing.take().is_some() {
+            self.quiet_until = Instant::now() + Duration::from_millis(400);
+        }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.config.path("conversations".as_ref())
+    }
+
+    fn end_call(&mut self) {
+        self.live.store(false, Ordering::Relaxed);
+        let actions = self.turns.cut();
+        self.act(actions);
+    }
+
+    /// Write the conversation to its file if it changed since it was last written.
+    fn keep(&mut self) {
+        let now = written(&self.turns);
+        if now == self.saved {
+            return;
+        }
+        self.saved = now;
+        let id = self.current.unwrap_or_else(history::now);
+        match history::save(&self.folder(), id, &self.turns.lines) {
+            Ok(Some(summary)) => {
+                self.current = Some(id);
+                match self.history.iter_mut().find(|s| s.id == id) {
+                    Some(listed) => *listed = summary,
+                    None => self.history.insert(0, summary),
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                self.turns.note(&format!("This conversation was not saved: {e:#}"));
+                self.saved = written(&self.turns);
+            }
+        }
+    }
+
+    /// Start afresh. A call that is running carries on in the new conversation.
+    fn new_conversation(&mut self) {
+        let actions = self.turns.clear();
+        self.act(actions);
+        self.current = None;
+        self.saved = written(&self.turns);
+    }
+
+    /// Show a saved conversation. Any call ends: resuming it takes Start call.
+    fn open(&mut self, id: u64) {
+        self.end_call();
+        match history::load(&self.folder(), id) {
+            Ok(lines) => {
+                let actions = self.turns.load(lines);
+                self.act(actions);
+                self.current = Some(id);
+            }
+            Err(e) => self.turns.note(&format!("{e:#}")),
+        }
+        self.saved = written(&self.turns);
+    }
+
+    fn delete(&mut self, id: u64) {
+        if let Err(e) = history::delete(&self.folder(), id) {
+            self.turns.note(&format!("{e:#}"));
+            return;
+        }
+        self.history.retain(|s| s.id != id);
+        if self.current == Some(id) {
+            self.end_call();
+            self.new_conversation();
+        }
+    }
+
+    /// The list of saved conversations down the left side.
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        ui.vertical_centered_justified(|ui| {
+            if ui.button(labelled(Icon::Plus, "New conversation")).clicked() {
+                self.new_conversation();
+            }
+        });
+        ui.add_space(6.0);
+        let now = history::now();
+        let (mut open, mut delete, mut asked) = (None, None, self.deleting);
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            for listed in &self.history {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.deleting == Some(listed.id) {
+                            let sure = egui::RichText::new(labelled(Icon::Trash2, "Delete?")).color(MUTED);
+                            let button = ui.button(sure);
+                            if button.clicked() {
+                                delete = Some(listed.id);
+                            } else if button.clicked_elsewhere() {
+                                asked = None;
+                            }
+                        } else if ui.button(Icon::Trash2.unicode().to_string()).on_hover_text("Delete").clicked() {
+                            asked = Some(listed.id);
+                        }
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            let selected = self.current == Some(listed.id);
+                            let row = egui::Button::selectable(selected, listed.title.as_str()).truncate();
+                            if ui.add(row).on_hover_text(history::age(listed.id, now)).clicked() && !selected {
+                                open = Some(listed.id);
+                            }
+                        });
+                    });
+                });
+            }
+            if self.history.is_empty() {
+                ui.weak("Conversations are kept here.");
+            }
+        });
+        self.deleting = asked;
+        if let Some(id) = delete {
+            self.deleting = None;
+            self.delete(id);
+        } else if let Some(id) = open {
+            self.open(id);
         }
     }
 
@@ -310,6 +492,11 @@ impl App {
             Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
             Phase::Idle if self.turns.seats().is_empty() => "No models enabled · see Settings".into(),
             Phase::Idle if !self.voices_ready => "Loading voices…".into(),
+            Phase::Idle if !self.live.load(Ordering::Relaxed) => match self.mic {
+                Mic::Loading => "Not in a call · loading speech recognition…".into(),
+                Mic::Broken => "Not in a call · mic unavailable, type below".into(),
+                _ => "Not in a call · Start call to talk, or type below".into(),
+            },
             Phase::Idle => {
                 let turn = if self.turns.capped() { "Reply cap reached · your turn" } else { "Your turn" };
                 let mic = match self.mic {
@@ -363,6 +550,20 @@ impl App {
 
     fn bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            if self.live.load(Ordering::Relaxed) {
+                let end = egui::RichText::new(labelled(Icon::PhoneOff, "End call")).color(MUTED);
+                if ui.button(end).on_hover_text("Stop listening").clicked() {
+                    self.end_call();
+                }
+            } else if ui
+                .add_enabled(self.mic != Mic::Broken, egui::Button::new(labelled(Icon::Phone, "Start call")))
+                .on_hover_text("Open the microphone")
+                .clicked()
+            {
+                self.live.store(true, Ordering::Relaxed);
+            }
+            ui.separator();
+
             let label = switch(self.mic_on, (Icon::Mic, "Mic"), (Icon::MicOff, "Mic muted"));
             ui.add_enabled_ui(self.mic != Mic::Broken, |ui| {
                 ui.toggle_value(&mut self.mic_on, label).on_hover_text("Mute or unmute the microphone");
@@ -384,10 +585,6 @@ impl App {
                 let actions = self.turns.cut();
                 self.act(actions);
             }
-            if ui.button(labelled(Icon::Trash2, "Clear")).on_hover_text("Forget the conversation").clicked() {
-                let actions = self.turns.clear();
-                self.act(actions);
-            }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button(labelled(Icon::Settings, "Settings")).clicked() && self.draft.is_none() {
@@ -401,6 +598,9 @@ impl App {
         let Some(mut draft) = self.draft.take() else { return };
         let voices = self.config.voices();
         let (mut open, mut save, mut cancel) = (true, false, false);
+        let mut preview = None;
+        // A preview waits its turn behind a reply being spoken, so it is only offered in between.
+        let quiet = self.turns.phase() == Phase::Idle;
         egui::Window::new(labelled(Icon::Settings, "Settings"))
             .open(&mut open)
             .collapsible(false)
@@ -432,13 +632,22 @@ impl App {
                         ui.add_enabled_ui(seat.enabled, |ui| {
                             egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                                 ui.label("Voice");
-                                egui::ComboBox::from_id_salt((who.name(), "voice"))
-                                    .selected_text(voice_label(&seat.voice))
-                                    .show_ui(ui, |ui| {
-                                        for voice in &voices {
-                                            ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
-                                        }
-                                    });
+                                ui.horizontal(|ui| {
+                                    egui::ComboBox::from_id_salt((who.name(), "voice"))
+                                        .selected_text(voice_label(&seat.voice))
+                                        .show_ui(ui, |ui| {
+                                            for voice in &voices {
+                                                ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
+                                            }
+                                        });
+                                    if ui
+                                        .add_enabled(quiet, egui::Button::new(Icon::Play.unicode().to_string()))
+                                        .on_hover_text("Hear this voice at this speed")
+                                        .clicked()
+                                    {
+                                        preview = Some((who, seat.clone()));
+                                    }
+                                });
                                 ui.end_row();
                                 ui.label("Speed");
                                 ui.add(
@@ -489,11 +698,22 @@ impl App {
                 ui.label(egui::RichText::new(BUILD).small().weak());
             });
         if save {
+            self.hush();
             self.apply(draft);
         } else if open && !cancel {
             self.draft = Some(draft);
+            if let Some((who, seat)) = preview {
+                self.preview(who, seat);
+            }
+        } else {
+            self.hush();
         }
     }
+}
+
+/// What `App::saved` compares: changes whenever a line is added or cut off.
+fn written(turns: &Turns) -> (usize, usize) {
+    (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()))
 }
 
 fn seat_colour(who: Who) -> egui::Color32 {
@@ -545,11 +765,14 @@ impl eframe::App for App {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if self.draft.is_some() {
                 self.draft = None;
+                self.hush();
             } else {
                 let actions = self.turns.cut();
                 self.act(actions);
             }
         }
+
+        self.keep();
 
         egui::Panel::top("bar").show(ui, |ui| {
             ui.add_space(6.0);
@@ -582,7 +805,19 @@ impl eframe::App for App {
             ui.add_space(6.0);
         });
 
+        egui::Panel::left("history").default_size(230.0).size_range(150.0..=420.0).show(ui, |ui| self.sidebar(ui));
+
         egui::CentralPanel::default().show(ui, |ui| {
+            if self.turns.lines.is_empty() && !self.live.load(Ordering::Relaxed) && self.mic != Mic::Broken {
+                ui.add_space(ui.available_height() * 0.4);
+                ui.vertical_centered(|ui| {
+                    let start = egui::RichText::new(labelled(Icon::Phone, "Start call")).size(22.0);
+                    if ui.add_enabled(self.mic != Mic::Loading, egui::Button::new(start)).clicked() {
+                        self.live.store(true, Ordering::Relaxed);
+                    }
+                });
+                return;
+            }
             egui::ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
                 for line in &self.turns.lines {
                     let (name, colour) = match line.speaker {
@@ -607,7 +842,9 @@ impl eframe::App for App {
         // hear themselves. It stays open while one is thinking so Kriss can keep talking.
         let now = Instant::now();
         let speaking = matches!(self.turns.phase(), Phase::Speaking(_));
-        self.mic_open.store(self.mic_on && !speaking && now >= self.quiet_until, Ordering::Relaxed);
+        let live = self.live.load(Ordering::Relaxed);
+        let clear = !speaking && self.previewing.is_none() && now >= self.quiet_until;
+        self.mic_open.store(live && self.mic_on && clear, Ordering::Relaxed);
         if now < self.quiet_until {
             ui.ctx().request_repaint_after(self.quiet_until - now);
         }
@@ -617,57 +854,79 @@ impl eframe::App for App {
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
 /// the whole reply is ready and can be dropped between sentences. With sound muted a reply
 /// counts as spoken at once.
-fn speak(config: Config, jobs: Receiver<Voicing>, sound_on: &AtomicBool, report: impl Fn(Event)) {
-    let load = |config: &Config| {
-        let voices = tts::voices(config);
+fn speak(mut config: Config, jobs: Receiver<Voicing>, sound_on: &AtomicBool, report: impl Fn(Event)) {
+    let mut engines = tts::Engines::default();
+    let load = |engines: &mut tts::Engines, config: &Config| {
+        let voices = engines.voices(config);
         report(Event::Voices(voices.as_ref().err().map(|e| format!("{e:#}"))));
         voices
     };
-    let mut voices = load(&config);
+    let mut voices = load(&mut engines, &config);
     let player = audio::Player::open();
     for job in jobs {
-        let (id, who, text, cancel) = match job {
-            Voicing::Reload(config) => {
-                voices = load(&config);
-                continue;
-            }
-            Voicing::Say { id, who, text, cancel } => (id, who, text, cancel),
-        };
-        let stop = || cancel.load(Ordering::Relaxed) || !sound_on.load(Ordering::Relaxed);
-        let mut failure = None;
-        if !stop() {
-            let voice = voices.as_mut().map(|all| all.iter_mut().find(|(seat, _)| *seat == who).map(|(_, v)| v));
-            match (voice, &player) {
-                (Ok(None), _) => failure = Some("it has no voice loaded".to_string()),
-                (Ok(Some(voice)), Ok(player)) => {
-                    for sentence in tts::sentences(&text) {
-                        if stop() {
-                            break;
-                        }
-                        match voice.say(&sentence) {
-                            Ok(audio) if !stop() => player.play(&audio),
-                            Ok(_) => {}
-                            Err(e) => {
-                                failure = Some(format!("voice: {e:#}"));
-                                break;
-                            }
-                        }
-                    }
-                    while !stop() && !player.idle() {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
-                    player.stop();
+        match job {
+            Voicing::Reload(new) => {
+                if new.kokoro != config.kokoro {
+                    engines = tts::Engines::default();
                 }
-                (Err(e), _) => failure = Some(format!("no voice ({e:#})")),
-                (_, Err(e)) => failure = Some(format!("no speaker ({e:#})")),
+                config = *new;
+                voices = load(&mut engines, &config);
+            }
+            Voicing::Preview { id, who, seat, cancel } => {
+                let text = format!("Hello Kriss, this is {}. This is how I sound.", who.name());
+                let stop = || cancel.load(Ordering::Relaxed);
+                let problem = match (engines.voice(&config, &seat), &player) {
+                    _ if stop() => None,
+                    (Ok(mut voice), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
+                    (Err(e), _) => Some(format!("{e:#}")),
+                    (_, Err(e)) => Some(format!("no speaker ({e:#})")),
+                };
+                report(Event::Previewed { id, problem });
+            }
+            Voicing::Say { id, who, text, cancel } => {
+                let stop = || cancel.load(Ordering::Relaxed) || !sound_on.load(Ordering::Relaxed);
+                let mut failure = None;
+                if !stop() {
+                    let voice =
+                        voices.as_mut().map(|all| all.iter_mut().find(|(seat, _)| *seat == who).map(|(_, v)| v));
+                    failure = match (voice, &player) {
+                        (Ok(None), _) => Some("it has no voice loaded".to_string()),
+                        (Ok(Some(voice)), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
+                        (Err(e), _) => Some(format!("no voice ({e:#})")),
+                        (_, Err(e)) => Some(format!("no speaker ({e:#})")),
+                    };
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    continue;
+                }
+                report(match failure {
+                    Some(why) => Event::VoiceFailed { id, why },
+                    None => Event::Spoken { id },
+                });
             }
         }
-        if cancel.load(Ordering::Relaxed) {
-            continue;
-        }
-        report(match failure {
-            Some(why) => Event::VoiceFailed { id, why },
-            None => Event::Spoken { id },
-        });
     }
+}
+
+/// Speaks `text` and waits for it to finish playing, or for `stop`. Returns why it could not.
+fn play(voice: &mut dyn tts::Voice, player: &audio::Player, text: &str, stop: &dyn Fn() -> bool) -> Option<String> {
+    let mut failure = None;
+    for sentence in tts::sentences(text) {
+        if stop() {
+            break;
+        }
+        match voice.say(&sentence) {
+            Ok(audio) if !stop() => player.play(&audio),
+            Ok(_) => {}
+            Err(e) => {
+                failure = Some(format!("voice: {e:#}"));
+                break;
+            }
+        }
+    }
+    while !stop() && !player.idle() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    player.stop();
+    failure
 }

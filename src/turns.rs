@@ -5,10 +5,11 @@
 //! who answers, in what order, and when control goes back to Kriss.
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Who {
     Claude,
     Gpt,
@@ -46,7 +47,7 @@ impl Who {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Speaker {
     Kriss,
     Model(Who),
@@ -54,7 +55,7 @@ pub enum Speaker {
     Note,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Line {
     pub speaker: Speaker,
     pub text: String,
@@ -253,6 +254,13 @@ impl Turns {
         let out = self.cut();
         self.lines.clear();
         self.capped = false;
+        out
+    }
+
+    /// Put an earlier conversation on the table. Whatever is in flight is dropped.
+    pub fn load(&mut self, lines: Vec<Line>) -> Vec<Action> {
+        let out = self.clear();
+        self.lines = lines;
         out
     }
 
@@ -598,6 +606,17 @@ mod tests {
         t.set_seats(vec![]);
         assert_eq!(t.heard("anyone?"), vec![]);
         assert_eq!(t.phase(), Phase::Idle);
+    }
+
+    #[test]
+    fn an_earlier_conversation_can_be_resumed() {
+        let mut t = two(4);
+        t.heard("hello");
+        let earlier = vec![Line { speaker: Speaker::Kriss, text: "my cat is called Ada".into() }];
+        assert_eq!(t.load(earlier), vec![Action::Silence]);
+        assert_eq!(t.phase(), Phase::Idle);
+        t.heard("Claude, what is my cat called?");
+        assert_eq!(t.transcript(), "Kriss: my cat is called Ada\nKriss: Claude, what is my cat called?");
     }
 
     #[test]

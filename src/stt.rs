@@ -3,11 +3,12 @@
 
 use crate::audio::{MIC_RATE, open_mic};
 use crate::config::{Config, Stt};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
+use std::time::Duration;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 pub trait Transcriber {
@@ -32,11 +33,14 @@ pub enum Heard {
     Failed(String),
 }
 
-/// Runs the microphone on its own thread. Audio is thrown away while `open` is false, which is
-/// how the assistants are kept from hearing themselves. New settings arrive on `changes`.
+/// Runs the microphone on its own thread. The microphone itself is only opened while `live`
+/// is true, so nothing is captured outside a call. Within a call, audio is thrown away while
+/// `open` is false, which is how the assistants are kept from hearing themselves. New settings
+/// arrive on `changes`.
 /// `level` is kept at the loudness of the latest audio (the bits of an `f32`), for a meter.
 pub fn listen(
     config: &Config,
+    live: Arc<AtomicBool>,
     open: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
     changes: mpsc::Receiver<Stt>,
@@ -47,36 +51,48 @@ pub fn listen(
         let run = || -> Result<()> {
             let mut stt = config.stt.clone();
             let mut whisper = transcriber(&config)?;
-            let (tx, rx) = mpsc::channel();
-            let _stream = open_mic(tx)?;
             report(Heard::Ready);
-            let mut detector = Detector::new(&stt);
-            for block in rx {
-                while let Ok(changed) = changes.try_recv() {
-                    stt = changed;
-                    detector = Detector::new(&stt);
+            loop {
+                while !live.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(50));
                 }
-                if !open.load(Ordering::Relaxed) {
-                    level.store(0, Ordering::Relaxed);
-                    detector.reset();
-                    continue;
-                }
-                let loudness = (block.iter().map(|s| s * s).sum::<f32>() / block.len().max(1) as f32).sqrt();
-                level.store(loudness.to_bits(), Ordering::Relaxed);
-                for sample in block {
-                    match detector.push(sample) {
-                        Some(Edge::Started) => report(Heard::Speaking),
-                        Some(Edge::Dropped) => report(Heard::Nothing),
-                        Some(Edge::Ended(utterance)) => {
-                            report(Heard::Working);
-                            let text = whisper.transcribe(&utterance, &stt.languages)?;
-                            report(if text.is_empty() { Heard::Nothing } else { Heard::Text(text) });
+                let (tx, rx) = mpsc::channel();
+                let _stream = open_mic(tx)?;
+                let mut detector = Detector::new(&stt);
+                while live.load(Ordering::Relaxed) {
+                    while let Ok(changed) = changes.try_recv() {
+                        stt = changed;
+                        detector = Detector::new(&stt);
+                    }
+                    let block = match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(block) => block,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the microphone stopped"),
+                    };
+                    if !open.load(Ordering::Relaxed) {
+                        level.store(0, Ordering::Relaxed);
+                        detector.reset();
+                        continue;
+                    }
+                    let loudness = (block.iter().map(|s| s * s).sum::<f32>() / block.len().max(1) as f32).sqrt();
+                    level.store(loudness.to_bits(), Ordering::Relaxed);
+                    for sample in block {
+                        match detector.push(sample) {
+                            Some(Edge::Started) => report(Heard::Speaking),
+                            Some(Edge::Dropped) => report(Heard::Nothing),
+                            Some(Edge::Ended(utterance)) => {
+                                report(Heard::Working);
+                                let text = whisper.transcribe(&utterance, &stt.languages)?;
+                                report(if text.is_empty() { Heard::Nothing } else { Heard::Text(text) });
+                            }
+                            None => {}
                         }
-                        None => {}
                     }
                 }
+                // The call ended: dropping the stream here lets go of the microphone.
+                level.store(0, Ordering::Relaxed);
+                report(Heard::Nothing);
             }
-            Ok(())
         };
         if let Err(e) = run() {
             report(Heard::Failed(format!("{e:#}")));

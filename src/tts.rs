@@ -23,21 +23,36 @@ pub trait Voice: Send {
     fn say(&mut self, sentence: &str) -> Result<Audio>;
 }
 
-/// Builds the voice of each model taking part.
-pub fn voices(config: &Config) -> Result<Vec<(Who, Box<dyn Voice>)>> {
-    let mut kokoro: Option<Arc<Kokoro>> = None;
-    let mut build = |seat: &Seat| -> Result<Box<dyn Voice>> {
+/// The loaded voice models. Voices built from the same `Engines` share them.
+#[derive(Default)]
+pub struct Engines {
+    kokoro: Option<Arc<Kokoro>>,
+}
+
+impl Engines {
+    /// Builds one voice, loading its model if this is the first to need it.
+    pub fn voice(&mut self, config: &Config, seat: &Seat) -> Result<Box<dyn Voice>> {
         match seat.engine.as_str() {
             "kokoro" => {
-                if kokoro.is_none() {
-                    kokoro = Some(Arc::new(Kokoro::load(config)?));
-                }
-                Ok(Box::new(KokoroVoice::new(kokoro.clone().unwrap(), config, seat)?))
+                let model = match &self.kokoro {
+                    Some(model) => model.clone(),
+                    None => self.kokoro.insert(Arc::new(Kokoro::load(config)?)).clone(),
+                };
+                Ok(Box::new(KokoroVoice::new(model, config, seat)?))
             }
             other => bail!("unknown voice engine \"{other}\" (available: kokoro)"),
         }
-    };
-    config.enabled().into_iter().map(|who| Ok((who, build(config.seat(who))?))).collect()
+    }
+
+    /// Builds the voice of each model taking part.
+    pub fn voices(&mut self, config: &Config) -> Result<Vec<(Who, Box<dyn Voice>)>> {
+        config.enabled().into_iter().map(|who| Ok((who, self.voice(config, config.seat(who))?))).collect()
+    }
+}
+
+/// Builds the voice of each model taking part.
+pub fn voices(config: &Config) -> Result<Vec<(Who, Box<dyn Voice>)>> {
+    Engines::default().voices(config)
 }
 
 /// Split a reply into sentences so speech can start before the whole reply is synthesised.
