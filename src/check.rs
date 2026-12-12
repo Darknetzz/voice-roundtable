@@ -1,7 +1,7 @@
 //! Checks that run without a window, microphone or speakers.
 //!
 //! `--selftest` speaks a line with each voice and has Whisper transcribe it back.
-//! `--say "..."` plays the line in both voices and saves it as WAV files, for trying voices out.
+//! `--say "..."` plays the line in every voice and saves it as WAV files, for trying voices out.
 //! `--hear file.wav` transcribes recordings.
 //! `--live "..."` runs what Kriss says through the real turn rules and the real models, as text.
 
@@ -12,7 +12,7 @@ use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{Action, Speaker, Turns, Who};
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
@@ -33,7 +33,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
 
 fn selftest(config: &Config) -> Result<()> {
     let started = Instant::now();
-    let (mut claude, mut gpt) = tts::voices(config)?;
+    let voices = tts::voices(&everyone(config))?;
     println!("voices loaded in {:.1}s", started.elapsed().as_secs_f32());
     let started = Instant::now();
     let mut whisper = stt::transcriber(config)?;
@@ -41,11 +41,13 @@ fn selftest(config: &Config) -> Result<()> {
 
     let folder = std::env::temp_dir().join("roundtable-selftest");
     std::fs::create_dir_all(&folder)?;
-    let lines = [
-        ("claude", &mut claude, "Hello Kriss, this is Claude. Can you hear the difference between our two voices?"),
-        ("gpt", &mut gpt, "And this is GPT speaking. The quick brown fox jumps over the lazy dog."),
-    ];
-    for (name, voice, line) in lines {
+    for (who, mut voice) in voices {
+        let name = who.tag();
+        let line = match who {
+            Who::Claude => "Hello Kriss, this is Claude. Can you hear the difference between our voices?",
+            Who::Gpt => "And this is GPT speaking. The quick brown fox jumps over the lazy dog.",
+            Who::Grok => "Grok here as well. Every good conversation needs a third opinion.",
+        };
         let started = Instant::now();
         let audio = voice.say(line)?;
         let spoke = started.elapsed().as_secs_f32();
@@ -105,12 +107,13 @@ fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32)> {
 }
 
 fn say(config: &Config, line: &str) -> Result<()> {
-    let (mut claude, mut gpt) = tts::voices(config)?;
+    let voices = tts::voices(&everyone(config))?;
     let mut whisper = stt::transcriber(config)?;
     let player = crate::audio::Player::open()?;
     let folder = std::env::temp_dir().join("roundtable-selftest");
     std::fs::create_dir_all(&folder)?;
-    for (name, voice) in [("claude", &mut claude), ("gpt", &mut gpt)] {
+    for (who, mut voice) in voices {
+        let name = who.tag();
         let audio = voice.say(line)?;
         let file = folder.join(format!("say-{name}.wav"));
         std::fs::write(&file, wav(&audio))?;
@@ -124,10 +127,21 @@ fn say(config: &Config, line: &str) -> Result<()> {
     Ok(())
 }
 
+/// The settings with every model taking part, so each voice gets checked.
+fn everyone(config: &Config) -> Config {
+    let mut all = config.clone();
+    for who in Who::ALL {
+        all.seat_mut(who).enabled = true;
+    }
+    all
+}
+
 fn live(config: &Config, said: &[String]) -> Result<()> {
-    let claude: Box<dyn Backend> = Box::new(Cli::claude(config)?);
-    let gpt: Box<dyn Backend> = Box::new(Cli::codex(config)?);
-    let mut turns = Turns::new(config.reply_cap);
+    let mut backends: HashMap<Who, Cli> = HashMap::new();
+    for who in config.enabled() {
+        backends.insert(who, Cli::for_seat(who, config)?);
+    }
+    let mut turns = Turns::new(config.reply_cap, config.enabled());
     let never = AtomicBool::new(false);
     for line in said {
         println!("Kriss: {line}");
@@ -136,8 +150,9 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
             match action {
                 Action::Silence => {}
                 Action::Ask { id, who, solo } => {
-                    let backend = if who == Who::Claude { &claude } else { &gpt };
-                    let system = backend::system_prompt(who, solo, &config.reply_language);
+                    let backend = &backends[&who];
+                    let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
+                    let system = backend::system_prompt(who, &others, solo, &config.reply_language);
                     let started = Instant::now();
                     let next = match backend.reply(&system, &turns.transcript(), &never) {
                         Ok(text) => turns.replied(id, &text),

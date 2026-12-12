@@ -8,25 +8,41 @@ use regex::Regex;
 use std::collections::VecDeque;
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Who {
     Claude,
     Gpt,
+    Grok,
 }
 
 impl Who {
+    /// Every model the app knows, in seating order. Which of them take part is a setting.
+    pub const ALL: [Who; 3] = [Who::Claude, Who::Gpt, Who::Grok];
+
     pub fn name(self) -> &'static str {
         match self {
             Who::Claude => "Claude",
             Who::Gpt => "GPT",
+            Who::Grok => "Grok",
         }
     }
 
-    pub fn other(self) -> Who {
+    /// The name as written in a hand-off tag: `@claude`.
+    pub fn tag(self) -> &'static str {
         match self {
-            Who::Claude => Who::Gpt,
-            Who::Gpt => Who::Claude,
+            Who::Claude => "claude",
+            Who::Gpt => "gpt",
+            Who::Grok => "grok",
         }
+    }
+
+    /// Ways Kriss, or Whisper on his behalf, spells the name.
+    fn spoken(self) -> &'static Regex {
+        static NAMES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+            [r"claude|claud|clawed", r"chat ?gpt|gpt|g\.p\.t\.?|g p t|codex", r"grok|grock|groc|grokk"]
+                .map(|names| Regex::new(&format!(r"(?i)\b({names})\b")).unwrap())
+        });
+        &NAMES[self as usize]
     }
 }
 
@@ -80,11 +96,14 @@ pub struct Turns {
     /// Most model replies allowed after one thing Kriss says.
     pub cap: u32,
     left: u32,
+    /// The models taking part, in seating order.
+    seats: Vec<Who>,
     queue: VecDeque<Who>,
     solo: bool,
     current: Option<Current>,
     next_id: u64,
-    opener: Who,
+    /// Counts unaddressed remarks, so a different model answers first each time.
+    opener: usize,
     capped: bool,
 }
 
@@ -94,18 +113,32 @@ const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 
 impl Turns {
-    pub fn new(cap: u32) -> Self {
+    pub fn new(cap: u32, seats: Vec<Who>) -> Self {
         Turns {
             lines: Vec::new(),
             cap: cap.max(1),
             left: 0,
+            seats,
             queue: VecDeque::new(),
             solo: false,
             current: None,
             next_id: 1,
-            opener: Who::Claude,
+            opener: 0,
             capped: false,
         }
+    }
+
+    pub fn seats(&self) -> &[Who] {
+        &self.seats
+    }
+
+    /// Change who takes part. Whatever is in flight is dropped.
+    pub fn set_seats(&mut self, seats: Vec<Who>) -> Vec<Action> {
+        if seats == self.seats {
+            return Vec::new();
+        }
+        self.seats = seats;
+        self.cut()
     }
 
     pub fn phase(&self) -> Phase {
@@ -132,10 +165,10 @@ impl Turns {
         let continues = matches!(self.phase(), Phase::Thinking(_))
             && self.lines.last().is_some_and(|l| l.speaker == Speaker::Kriss);
         let mut out = self.cut();
-        let mut to = addressed(&text);
+        let mut to = addressed(&text, &self.seats);
         if to == Addressed::Nobody && continues {
             let earlier = &self.lines.last().unwrap().text;
-            to = addressed(&format!("{earlier} {text}"));
+            to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
         self.lines.push(Line { speaker: Speaker::Kriss, text });
 
@@ -144,14 +177,15 @@ impl Turns {
                 self.queue = VecDeque::from([who]);
                 self.solo = true;
             }
-            Addressed::Both(first) => {
-                self.queue = VecDeque::from([first, first.other()]);
+            Addressed::Several(them) => {
+                self.queue = them.into();
                 self.solo = false;
             }
             Addressed::Nobody => {
-                self.queue = VecDeque::from([self.opener, self.opener.other()]);
-                self.opener = self.opener.other();
-                self.solo = false;
+                self.queue = self.seats.iter().copied().collect();
+                self.queue.rotate_left(self.opener % self.seats.len().max(1));
+                self.opener += 1;
+                self.solo = self.seats.len() == 1;
             }
         }
         self.left = self.cap;
@@ -165,7 +199,7 @@ impl Turns {
         let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) else {
             return Vec::new();
         };
-        let (text, hands_to) = parse_reply(raw, cur.who);
+        let (text, hands_to) = parse_reply(raw, cur.who, &self.seats);
         if text.is_empty() {
             return self.failed(id, "empty reply");
         }
@@ -185,14 +219,15 @@ impl Turns {
         if !self.solo
             && let Some(to) = cur.hands_to
             && to != cur.who
-            && self.queue.front() != Some(&to)
         {
+            // The model asked goes next, in place of any turn it already had coming.
+            self.queue.retain(|who| *who != to);
             self.queue.push_front(to);
         }
         self.next()
     }
 
-    /// The request or the voice failed. The other model, if queued, still gets its turn.
+    /// The request or the voice failed. The models still queued get their turn.
     pub fn failed(&mut self, id: u64, why: &str) -> Vec<Action> {
         let Some(cur) = self.current.take_if(|c| c.id == id) else {
             return Vec::new();
@@ -269,77 +304,86 @@ fn squash(text: &str) -> String {
 #[derive(Debug, PartialEq)]
 enum Addressed {
     One(Who),
-    Both(Who),
+    /// More than one model, in the order they answer.
+    Several(Vec<Who>),
     Nobody,
 }
 
-static CLAUDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(claude|claud|clawed)\b").unwrap());
-static GPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(chat ?gpt|gpt|g\.p\.t\.?|g p t|codex)\b").unwrap());
 static EVERYONE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(both of you|you both|you two|each of you|dere begge|begge to|alle sammen)\b").unwrap()
+    Regex::new(
+        r"(?i)\b(both of you|you both|you two|all of you|you three|all three|each of you|dere begge|begge to|alle tre|dere tre|alle sammen)\b",
+    )
+    .unwrap()
 });
-/// The two names side by side: "Claude and GPT", "GPT, Claude".
-static PAIRED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(claude|gpt)[\s,]*(and|og|&)?[\s,]*(claude|gpt)\b").unwrap());
+/// Names side by side: "Claude and GPT", "GPT, Claude", "Claude, GPT and Grok".
+static TOGETHER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(claude|gpt|grok)([\s,]*(and|og|&)?[\s,]*\b(claude|gpt|grok))+\b").unwrap());
 /// Words that may come before a name that opens a sentence: "Hey Claude", "Ok, GPT".
 static LEAD_IN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(^|[.!?])\s*((hey|hei|hi|ok|okay|so|and|but|well|yes|no|og|så|men|ja|nei)[\s,]+)*$").unwrap()
 });
 
-/// Who Kriss is talking to. One name means only that model. With both names, a name used
-/// to address someone ("Claude, ...", "..., GPT?") wins over a name that is only mentioned.
-fn addressed(text: &str) -> Addressed {
-    let find = |re: &Regex| -> Option<(usize, bool, bool)> {
-        let mut first = None;
-        let (mut opens, mut closes) = (false, false);
-        for m in re.find_iter(text) {
-            first.get_or_insert(m.start());
-            opens |= LEAD_IN.is_match(&text[..m.start()]);
-            closes |= text[m.end()..].chars().all(|c| !c.is_alphanumeric());
-        }
-        first.map(|at| (at, opens, closes))
-    };
-    let (claude, gpt) = (find(&CLAUDE), find(&GPT));
-    if EVERYONE.is_match(text) {
-        let first = match (claude, gpt) {
-            (Some(c), Some(g)) if g.0 < c.0 => Who::Gpt,
-            (None, Some(_)) => Who::Gpt,
-            (Some(_), _) => Who::Claude,
-            (None, None) => return Addressed::Nobody,
-        };
-        return Addressed::Both(first);
+/// Who Kriss is talking to, among the models taking part. One name means only that model.
+/// With several names, a name used to address someone ("Claude, ...", "..., GPT?") wins over
+/// names that are only mentioned.
+fn addressed(text: &str, seats: &[Who]) -> Addressed {
+    struct Named {
+        who: Who,
+        at: usize,
+        opens: bool,
+        closes: bool,
     }
-    match (claude, gpt) {
-        (None, None) => Addressed::Nobody,
-        (Some(_), None) => Addressed::One(Who::Claude),
-        (None, Some(_)) => Addressed::One(Who::Gpt),
-        (Some(c), Some(g)) => {
-            let first = if c.0 < g.0 { Who::Claude } else { Who::Gpt };
-            if PAIRED.is_match(text) {
-                return Addressed::Both(first);
-            }
-            match (c.1, g.1, c.2, g.2) {
-                (true, false, _, _) => Addressed::One(Who::Claude),
-                (false, true, _, _) => Addressed::One(Who::Gpt),
-                (false, false, true, false) => Addressed::One(Who::Claude),
-                (false, false, false, true) => Addressed::One(Who::Gpt),
-                _ => Addressed::Both(first),
-            }
+    let mut named: Vec<Named> = Vec::new();
+    for &who in seats {
+        let mut found: Option<Named> = None;
+        for m in who.spoken().find_iter(text) {
+            let n = found.get_or_insert(Named { who, at: m.start(), opens: false, closes: false });
+            n.opens |= LEAD_IN.is_match(&text[..m.start()]);
+            n.closes |= text[m.end()..].chars().all(|c| !c.is_alphanumeric());
         }
+        named.extend(found);
+    }
+    named.sort_by_key(|n| n.at);
+    let in_order = |these: &[&Named]| Addressed::Several(these.iter().map(|n| n.who).collect());
+
+    if named.is_empty() {
+        return Addressed::Nobody;
+    }
+    // Names side by side are exactly who is meant, even with "you two" after them.
+    let together: Vec<&Named> =
+        named.iter().filter(|n| TOGETHER.find_iter(text).any(|m| m.range().contains(&n.at))).collect();
+    if together.len() > 1 {
+        return in_order(&together);
+    }
+    if EVERYONE.is_match(text) && seats.len() > 1 {
+        // Everyone answers, starting with whoever was named first.
+        let first = seats.iter().position(|w| *w == named[0].who).unwrap_or(0);
+        let mut all = seats.to_vec();
+        all.rotate_left(first);
+        return Addressed::Several(all);
+    }
+    if let [only] = &named[..] {
+        return Addressed::One(only.who);
+    }
+    let opening: Vec<&Named> = named.iter().filter(|n| n.opens).collect();
+    let closing: Vec<&Named> = named.iter().filter(|n| n.closes).collect();
+    match (&opening[..], &closing[..]) {
+        ([one], _) => Addressed::One(one.who),
+        ([], [one]) => Addressed::One(one.who),
+        _ => in_order(&named.iter().collect::<Vec<_>>()),
     }
 }
 
-static HANDOFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@\s*(claude|gpt|kriss)\b").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(claude|gpt)\s*:\s*").unwrap());
+static HANDOFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@\s*(claude|gpt|grok|kriss)\b").unwrap());
+static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(claude|gpt|grok)\s*:\s*").unwrap());
 
 /// Split a raw model reply into the words to speak and who it hands the floor to.
-/// The last `@name` tag decides; no tag, or `@kriss`, hands back to Kriss.
-fn parse_reply(raw: &str, from: Who) -> (String, Option<Who>) {
-    let hands_to = HANDOFF.captures_iter(raw).last().and_then(|c| match c[1].to_lowercase().as_str() {
-        "claude" => Some(Who::Claude),
-        "gpt" => Some(Who::Gpt),
-        _ => None,
-    });
+/// The last `@name` tag decides; no tag, `@kriss`, or a model not taking part hands back to Kriss.
+fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
+    let hands_to = HANDOFF
+        .captures_iter(raw)
+        .last()
+        .and_then(|c| seats.iter().copied().find(|who| who.tag().eq_ignore_ascii_case(&c[1])));
     let text = HANDOFF.replace_all(raw, "");
     let text = LABEL.replace(&text, "");
     let text: String = text.chars().filter(|c| !matches!(c, '*' | '_' | '#' | '`')).collect();
@@ -355,7 +399,16 @@ fn parse_reply(raw: &str, from: Who) -> (String, Option<Who>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Who::{Claude, Gpt};
+    use Who::{Claude, Gpt, Grok};
+
+    /// The original call: Claude and GPT.
+    fn two(cap: u32) -> Turns {
+        Turns::new(cap, vec![Claude, Gpt])
+    }
+
+    fn three(cap: u32) -> Turns {
+        Turns::new(cap, Who::ALL.to_vec())
+    }
 
     fn ask(id: u64, who: Who, solo: bool) -> Vec<Action> {
         vec![Action::Ask { id, who, solo }]
@@ -370,7 +423,7 @@ mod tests {
 
     #[test]
     fn naming_one_model_silences_the_other() {
-        let mut t = Turns::new(4);
+        let mut t = two(4);
         assert_eq!(t.heard("Claude, what do you think?"), ask(1, Claude, true));
         // Even if Claude tries to pull GPT in, a solo question gets one answer.
         assert_eq!(say(&mut t, 1, "I think it's fine. @gpt"), vec![]);
@@ -383,7 +436,7 @@ mod tests {
 
     #[test]
     fn no_name_gets_one_reply_each_and_the_opener_alternates() {
-        let mut t = Turns::new(4);
+        let mut t = two(4);
         assert_eq!(t.heard("hello"), ask(1, Claude, false));
         assert_eq!(say(&mut t, 1, "Hi Kriss."), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Hello!"), vec![]);
@@ -392,7 +445,7 @@ mod tests {
 
     #[test]
     fn models_can_hand_to_each_other_until_the_cap() {
-        let mut t = Turns::new(3);
+        let mut t = two(3);
         assert_eq!(t.heard("discuss tabs versus spaces"), ask(1, Claude, false));
         assert_eq!(say(&mut t, 1, "Tabs. Do you agree? @gpt"), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "No, spaces. Why tabs? @claude"), ask(3, Claude, false));
@@ -404,7 +457,7 @@ mod tests {
 
     #[test]
     fn only_kriss_refills_the_cap() {
-        let mut t = Turns::new(2);
+        let mut t = two(2);
         t.heard("go");
         say(&mut t, 1, "one @gpt");
         assert_eq!(say(&mut t, 2, "two @claude"), vec![]);
@@ -421,7 +474,7 @@ mod tests {
 
     #[test]
     fn stale_replies_are_ignored() {
-        let mut t = Turns::new(4);
+        let mut t = two(4);
         t.heard("Claude, first");
         assert_eq!(t.heard("actually GPT, second"), vec![Action::Silence, Action::Ask { id: 2, who: Gpt, solo: true }]);
         assert_eq!(t.replied(1, "late"), vec![]);
@@ -433,7 +486,7 @@ mod tests {
 
     #[test]
     fn a_pause_mid_sentence_is_still_one_utterance() {
-        let mut t = Turns::new(4);
+        let mut t = two(4);
         assert_eq!(t.heard("Claude"), ask(1, Claude, true));
         // The rest arrives while Claude is thinking: Claude is still the only one addressed.
         assert_eq!(t.heard("what is a monad"), vec![Action::Silence, Action::Ask { id: 2, who: Claude, solo: true }]);
@@ -441,7 +494,7 @@ mod tests {
 
     #[test]
     fn an_error_lets_the_other_model_continue() {
-        let mut t = Turns::new(4);
+        let mut t = two(4);
         t.heard("hello");
         assert_eq!(t.failed(1, "timed out"), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Hi."), vec![]);
@@ -455,7 +508,7 @@ mod tests {
 
     #[test]
     fn cutting_off_marks_the_line_and_returns_control() {
-        let mut t = Turns::new(4);
+        let mut t = two(4);
         t.heard("hello");
         t.replied(1, "A long answer.");
         assert_eq!(t.phase(), Phase::Speaking(Claude));
@@ -483,30 +536,85 @@ mod tests {
             ("That's wrong. Claude, tell GPT why.", One(Claude)),
             ("Do you agree with GPT on this, Claude?", One(Claude)),
             // Both addressed.
-            ("Claude and GPT, introduce yourselves", Both(Claude)),
-            ("GPT, Claude, go", Both(Gpt)),
-            ("I want Claude to argue with GPT about it now", Both(Claude)),
-            ("Claude, both of you answer this", Both(Claude)),
+            ("Claude and GPT, introduce yourselves", Several(vec![Claude, Gpt])),
+            ("GPT, Claude, go", Several(vec![Gpt, Claude])),
+            ("I want Claude to argue with GPT about it now", Several(vec![Claude, Gpt])),
+            ("Claude, both of you answer this", Several(vec![Claude, Gpt])),
             ("both of you, say hi", Nobody),
             ("the cloud is down", Nobody),
         ] {
-            assert_eq!(addressed(text), want, "{text}");
+            assert_eq!(addressed(text, &[Claude, Gpt]), want, "{text}");
         }
     }
 
     #[test]
+    fn addressing_with_three() {
+        use Addressed::*;
+        for (text, want) in [
+            ("Grok, what do you think?", One(Grok)),
+            ("what does grock say", One(Grok)),
+            ("Claude and Grok, do you agree?", Several(vec![Claude, Grok])),
+            ("Claude and Grok, do you two agree?", Several(vec![Claude, Grok])),
+            ("Grok and Claude, do you agree with GPT?", Several(vec![Grok, Claude])),
+            ("Claude, GPT and Grok, introduce yourselves", Several(vec![Claude, Gpt, Grok])),
+            ("Grok, all of you answer this", Several(vec![Grok, Claude, Gpt])),
+            ("GPT, is Grok right about Claude?", One(Gpt)),
+            ("all three of you, say hi", Nobody),
+        ] {
+            assert_eq!(addressed(text, &Who::ALL), want, "{text}");
+        }
+        // A model that is not taking part cannot be addressed.
+        assert_eq!(addressed("Grok, hello", &[Claude, Gpt]), Nobody);
+        assert_eq!(addressed("Claude, ask Grok", &[Claude, Gpt]), One(Claude));
+    }
+
+    #[test]
+    fn three_models_answer_in_turn_and_the_opener_rotates() {
+        let mut t = three(6);
+        assert_eq!(t.heard("hello"), ask(1, Claude, false));
+        assert_eq!(say(&mut t, 1, "Hi."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Hello."), ask(3, Grok, false));
+        assert_eq!(say(&mut t, 3, "Hey."), vec![]);
+        assert_eq!(t.heard("and again"), ask(4, Gpt, false));
+        // A hand-off jumps the queue; the model skipped over still gets its turn after.
+        // Claude answers once, not again when its own place in the queue comes up.
+        assert_eq!(say(&mut t, 4, "Claude, thoughts? @claude"), ask(5, Claude, false));
+        assert_eq!(say(&mut t, 5, "None. @kriss"), ask(6, Grok, false));
+        assert_eq!(say(&mut t, 6, "Same."), vec![]);
+        assert_eq!(t.heard("Grok, only you"), ask(7, Grok, true));
+        assert_eq!(say(&mut t, 7, "Me. @gpt"), vec![]);
+    }
+
+    #[test]
+    fn the_roster_can_change() {
+        let mut t = three(4);
+        t.heard("hello");
+        assert_eq!(t.set_seats(vec![Grok]), vec![Action::Silence]);
+        assert_eq!(t.set_seats(vec![Grok]), vec![]);
+        // Alone at the table: every remark is for Grok, and it has nobody to hand to.
+        assert_eq!(t.heard("Claude, are you there?"), ask(2, Grok, true));
+        assert_eq!(say(&mut t, 2, "Just me. @claude"), vec![]);
+        // Nobody at the table: remarks are kept but nothing is asked.
+        t.set_seats(vec![]);
+        assert_eq!(t.heard("anyone?"), vec![]);
+        assert_eq!(t.phase(), Phase::Idle);
+    }
+
+    #[test]
     fn reply_parsing() {
-        assert_eq!(parse_reply("Sure thing. @kriss", Claude), ("Sure thing.".into(), None));
-        assert_eq!(parse_reply("Claude: **Sure**.\n@GPT", Claude), ("Sure.".into(), Some(Gpt)));
-        assert_eq!(parse_reply("Over to me? @claude", Claude), ("Over to me?".into(), None));
-        assert_eq!(parse_reply("No tag here", Gpt), ("No tag here".into(), None));
+        assert_eq!(parse_reply("Sure thing. @kriss", Claude, &[Claude, Gpt]), ("Sure thing.".into(), None));
+        assert_eq!(parse_reply("Claude: **Sure**.\n@GPT", Claude, &[Claude, Gpt]), ("Sure.".into(), Some(Gpt)));
+        assert_eq!(parse_reply("Over to me? @claude", Claude, &[Claude, Gpt]), ("Over to me?".into(), None));
+        assert_eq!(parse_reply("No tag here", Gpt, &[Claude, Gpt]), ("No tag here".into(), None));
+        assert_eq!(parse_reply("Grok: yes. @grok", Claude, &[Claude, Gpt]), ("yes.".into(), None));
+        assert_eq!(parse_reply("You? @grok", Claude, &Who::ALL), ("You?".into(), Some(Grok)));
         let long = "word ".repeat(400) + ". tail";
-        assert!(parse_reply(&long, Gpt).0.chars().count() <= MAX_REPLY_CHARS);
+        assert!(parse_reply(&long, Gpt, &[Claude, Gpt]).0.chars().count() <= MAX_REPLY_CHARS);
     }
 
     #[test]
     fn transcript_is_bounded() {
-        let mut t = Turns::new(1);
+        let mut t = two(1);
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
         }

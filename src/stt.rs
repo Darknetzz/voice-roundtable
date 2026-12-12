@@ -209,7 +209,7 @@ impl Whisper {
         params.set_print_timestamps(false);
         // Names Whisper would otherwise spell by ear ("Cloud"). On pure noise it sometimes
         // repeats this back, which `clean` drops.
-        params.set_initial_prompt("Kriss, Claude, GPT.");
+        params.set_initial_prompt("Kriss, Claude, GPT, Grok.");
         self.state.full(params, samples)?;
 
         let mut text = String::new();
@@ -273,7 +273,7 @@ fn clean(text: &str) -> String {
     let words: Vec<&str> = bare.split_whitespace().collect();
     let stuck = words.windows(3).any(|w| w[0] == w[1] && w[1] == w[2]);
     // The name hint given to Whisper, echoed back with nothing else.
-    let echo = words.len() <= 3 && words.contains(&"claude") && words.contains(&"gpt");
+    let echo = words.len() <= 4 && words.contains(&"claude") && words.contains(&"gpt");
     if noise || stuck || echo || words.is_empty() || INVENTED.contains(&bare.trim()) {
         return String::new();
     }
@@ -349,6 +349,7 @@ mod tests {
             "Takk.",
             stuck,
             "Krizzz, Claude, GPT.",
+            "Kriss, Claude, GPT, Grok.",
         ] {
             assert_eq!(clean(text), "", "{text:?}");
         }

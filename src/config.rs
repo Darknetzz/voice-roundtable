@@ -1,5 +1,6 @@
 //! Settings, read from `roundtable.toml`. Every field is optional.
 
+use crate::turns::Who;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub struct Config {
     pub kokoro: Kokoro,
     pub claude: Seat,
     pub gpt: Seat,
+    pub grok: Seat,
     /// Folder that relative paths are resolved against. Not read from the file.
     #[serde(skip)]
     pub base: PathBuf,
@@ -47,6 +49,8 @@ pub struct Kokoro {
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Seat {
+    /// Whether this model takes part in the call.
+    pub enabled: bool,
     /// Model passed to the CLI. Empty uses the CLI's own default.
     pub model: String,
     /// Voice engine. Only "kokoro" exists so far.
@@ -65,6 +69,7 @@ impl Default for Config {
             kokoro: Kokoro::default(),
             claude: Seat { voice: "bf_emma".into(), ..Seat::default() },
             gpt: Seat { voice: "af_heart".into(), ..Seat::default() },
+            grok: Seat { voice: "af_bella".into(), ..Seat::default() },
             base: PathBuf::new(),
         }
     }
@@ -95,7 +100,7 @@ impl Default for Kokoro {
 
 impl Default for Seat {
     fn default() -> Self {
-        Seat { model: String::new(), engine: "kokoro".into(), voice: String::new(), speed: 1.0 }
+        Seat { enabled: true, model: String::new(), engine: "kokoro".into(), voice: String::new(), speed: 1.0 }
     }
 }
 
@@ -146,6 +151,27 @@ impl Config {
         names
     }
 
+    pub fn seat(&self, who: Who) -> &Seat {
+        match who {
+            Who::Claude => &self.claude,
+            Who::Gpt => &self.gpt,
+            Who::Grok => &self.grok,
+        }
+    }
+
+    pub fn seat_mut(&mut self, who: Who) -> &mut Seat {
+        match who {
+            Who::Claude => &mut self.claude,
+            Who::Gpt => &mut self.gpt,
+            Who::Grok => &mut self.grok,
+        }
+    }
+
+    /// The models taking part, in seating order.
+    pub fn enabled(&self) -> Vec<Who> {
+        Who::ALL.into_iter().filter(|who| self.seat(*who).enabled).collect()
+    }
+
     pub fn path(&self, relative: &Path) -> PathBuf {
         self.base.join(relative)
     }
@@ -159,9 +185,11 @@ mod tests {
     fn saved_settings_load_back_unchanged() {
         let mut config = Config { reply_cap: 7, ..Config::default() };
         config.gpt.voice = "af_bella".into();
+        config.grok.enabled = false;
         config.stt.languages = vec!["no".into()];
         let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
+        assert_eq!(loaded.enabled(), [Who::Claude, Who::Gpt]);
     }
 
     #[test]

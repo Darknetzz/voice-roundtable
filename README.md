@@ -2,14 +2,16 @@
 
 # Voice Roundtable
 
-A spoken group chat: Kriss talks, Claude and GPT answer out loud and can talk to each other.
-Windows, Rust, everything except the two models runs locally.
+A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
+other. Windows, Rust, everything except the models runs locally.
 
 ## The rules of the call
 
+- Settings chooses which of Claude, GPT and Grok take part: any one, two or all three.
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once.
-- Name nobody, or both, and each answers once. Who goes first alternates.
-- A model can hand the floor to the other with a direct question. That continues until
+- Name several ("Claude and Grok, …") and those answer once each, in that order.
+- Name nobody, or say "all of you", and everyone answers once. Who goes first rotates.
+- A model can hand the floor to another with a direct question. That continues until
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
 - Only your speech or typed text refills the cap.
 - The mic is ignored while an assistant is speaking, so they never hear themselves.
@@ -28,7 +30,7 @@ covered by its unit tests.
 | File | Job | Swap point |
 |---|---|---|
 | `turns.rs` | Who answers, in what order, the cap | |
-| `backend.rs` | Gets replies by running `claude` / `codex` | `Backend` trait |
+| `backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
 | `stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `tts.rs` | Kokoro voices, one per seat | `Voice` trait |
 | `audio.rs` | Speaker and microphone devices | |
@@ -46,7 +48,7 @@ Needs, besides Rust and the MSVC build tools:
 - LLVM (bindgen for whisper.cpp): `winget install LLVM.LLVM`
 - CMake and Ninja on PATH
 - eSpeak NG on PATH (turns text into phonemes for Kokoro)
-- `claude` and Codex signed in. No API keys are used.
+- `claude`, Codex and `grok` signed in, for the models you enable. No API keys are used.
 
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
 output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit
@@ -59,7 +61,7 @@ $k = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main"
 mkdir models/voices -Force
 curl.exe -L -o models/kokoro.onnx "$k/onnx/model.onnx"
 curl.exe -L -o models/tokenizer.json "$k/tokenizer.json"
-"af_heart","bf_emma" | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
+"af_heart","af_bella","bf_emma" | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
 curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
 ```
 
@@ -81,7 +83,7 @@ cargo run --release -- --live "Claude, hi" "GPT, do you agree?"   # real models,
 
 ## Limits
 
-- Each reply starts a CLI process: about 4-5 s before speech begins.
+- Each reply starts a CLI process: about 4-5 s before speech begins, 15-25 s for Grok.
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
 - The default microphone and speakers are picked at start; replugging needs a restart.

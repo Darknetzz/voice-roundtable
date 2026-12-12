@@ -1,5 +1,5 @@
-//! Where replies come from. `Backend` is the seam: today both models are reached through
-//! their command-line tools; a direct API client only has to implement the same trait.
+//! Where replies come from. `Backend` is the seam: today every model is reached through
+//! its command-line tool; a direct API client only has to implement the same trait.
 
 use crate::config::Config;
 use crate::turns::Who;
@@ -15,25 +15,45 @@ pub trait Backend: Send + Sync {
     fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool) -> Result<String>;
 }
 
-/// The instructions each model gets. `solo` means Kriss addressed only this model.
-pub fn system_prompt(who: Who, solo: bool, language: &str) -> String {
-    let (me, other) = (who.name(), who.other().name());
-    let handoff = if solo {
+/// The instructions each model gets. `others` are the other models in the call; `solo`
+/// means Kriss addressed only this model.
+pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str) -> String {
+    let me = who.name();
+    let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
+    let (call, manners) = if names.is_empty() {
+        (
+            format!("You are {me}, an AI assistant in a live spoken call with Kriss, a human."),
+            "Speak only as yourself and never write lines for Kriss.".to_string(),
+        )
+    } else {
+        let them = names.join(" and ");
+        (
+            format!(
+                "You are {me}, one of {} AI assistants in a live spoken group call with Kriss, the human \
+                 moderator, and {them}.",
+                names.len() + 1
+            ),
+            format!(
+                "Speak only as yourself and never write lines for Kriss or {them}. You may agree with, \
+                 disagree with or build on what the others said."
+            ),
+        )
+    };
+    let handoff = if solo || others.is_empty() {
         "Kriss addressed only you, so end your reply with the tag @kriss.".to_string()
     } else {
+        let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
-            "End your reply with exactly one tag: @{} if you are asking {other} a direct question \
-             that {other} should answer now, otherwise @kriss.",
-            other.to_lowercase()
+            "End your reply with exactly one tag: {} if you are asking that assistant a direct question \
+             it should answer now, otherwise @kriss.",
+            tags.join(" or ")
         )
     };
     format!(
-        "You are {me}, one of two AI assistants in a live spoken group call with Kriss, the human \
-         moderator, and {other}, the other assistant. Your reply is read aloud by a text-to-speech \
-         voice. Kriss may speak English or Norwegian; always reply in {language}. Use one to three \
-         short spoken sentences: no markdown, lists, emojis or stage directions. Speak only as \
-         yourself and never write lines for Kriss or {other}. You may agree with, disagree with or \
-         build on what {other} said. {handoff} Conversation only: never use tools or take actions."
+        "{call} Your reply is read aloud by a text-to-speech voice. Kriss may speak English or \
+         Norwegian; always reply in {language}. Use one to three short spoken sentences: no markdown, \
+         lists, emojis or stage directions. {manners} {handoff} Conversation only: never use tools or \
+         take actions."
     )
 }
 
@@ -44,13 +64,23 @@ pub struct Cli {
     args: Vec<String>,
     /// Flag that selects the model, and the model. Empty leaves the CLI's default.
     model: (&'static str, String),
-    /// Claude takes the instructions as an argument; Codex only reads stdin.
+    /// Claude and Grok take the instructions as an argument; Codex only reads stdin.
     system_as_arg: bool,
     timeout: Duration,
 }
 
 impl Cli {
-    pub fn claude(config: &Config) -> Result<Cli> {
+    /// The CLI for a model, set up for plain conversation: no tools, no project files.
+    pub fn for_seat(who: Who, config: &Config) -> Result<Cli> {
+        let cli = match who {
+            Who::Claude => Cli::claude()?,
+            Who::Gpt => Cli::codex()?,
+            Who::Grok => Cli::grok()?,
+        };
+        Ok(cli.tuned(&config.seat(who).model, config.request_timeout_secs))
+    }
+
+    fn claude() -> Result<Cli> {
         let exe = find("claude.exe").context("claude.exe not found on PATH or in ~/.local/bin")?;
         let args = [
             "-p",
@@ -64,17 +94,16 @@ impl Cli {
             r#"{"disableAllHooks":true}"#,
             "--no-session-persistence",
         ];
-        let cli = Cli {
+        Ok(Cli {
             exe,
             args: args.map(String::from).to_vec(),
             model: ("--model", String::new()),
             system_as_arg: true,
             timeout: Duration::ZERO,
-        };
-        Ok(cli.tuned(&config.claude.model, config.request_timeout_secs))
+        })
     }
 
-    pub fn codex(config: &Config) -> Result<Cli> {
+    fn codex() -> Result<Cli> {
         let exe = find("codex.exe")
             .or_else(codex_store_install)
             .context("codex.exe not found on PATH or as the Codex Store app")?;
@@ -103,14 +132,25 @@ impl Cli {
             "-c",
             "project_doc_max_bytes=0",
         ];
-        let cli = Cli {
+        Ok(Cli {
             exe,
             args: args.map(String::from).to_vec(),
             model: ("-m", String::new()),
             system_as_arg: false,
             timeout: Duration::ZERO,
-        };
-        Ok(cli.tuned(&config.gpt.model, config.request_timeout_secs))
+        })
+    }
+
+    fn grok() -> Result<Cli> {
+        let exe = find("grok.exe").or_else(|| in_home(".grok/bin/grok.exe")).context("grok.exe not found")?;
+        let args = ["-p", "--tools", "", "--disable-web-search", "--no-memory", "--no-subagents", "--no-plan"];
+        Ok(Cli {
+            exe,
+            args: args.map(String::from).to_vec(),
+            model: ("-m", String::new()),
+            system_as_arg: true,
+            timeout: Duration::ZERO,
+        })
     }
 
     /// The same CLI with another model and timeout.
@@ -220,10 +260,11 @@ fn find(exe: &str) -> Option<PathBuf> {
         .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
         .map(|dir| dir.join(exe))
         .find(|p| p.is_file());
-    on_path.or_else(|| {
-        let home = std::env::var_os("USERPROFILE")?;
-        Some(Path::new(&home).join(".local").join("bin").join(exe)).filter(|p| p.is_file())
-    })
+    on_path.or_else(|| in_home(&format!(".local/bin/{exe}")))
+}
+
+fn in_home(file: &str) -> Option<PathBuf> {
+    Some(Path::new(&std::env::var_os("USERPROFILE")?).join(file)).filter(|p| p.is_file())
 }
 
 /// Codex from the Microsoft Store is not on PATH. Asked once, at startup.

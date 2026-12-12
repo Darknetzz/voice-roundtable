@@ -13,7 +13,7 @@ mod tts;
 mod turns;
 
 use backend::{Backend, Cli};
-use config::{Config, Seat};
+use config::Config;
 use eframe::egui;
 use lucide_icons::Icon;
 use std::sync::Arc;
@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
         return check::run(&mode, &config, std::env::args().skip(2).collect());
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([820.0, 620.0]).with_min_inner_size([560.0, 380.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 780.0]).with_min_inner_size([560.0, 380.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -92,8 +92,8 @@ struct App {
     send: Sender<Event>,
     ctx: egui::Context,
     /// The CLIs as found at startup; `backends` are these with the current model settings.
-    clis: [Result<Cli, String>; 2],
-    backends: [Result<Arc<dyn Backend>, String>; 2],
+    clis: [Result<Cli, String>; 3],
+    backends: [Result<Arc<dyn Backend>, String>; 3],
     voicing: Sender<Voicing>,
     listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -116,12 +116,23 @@ struct App {
     draft: Option<Config>,
 }
 
-fn backends(clis: &[Result<Cli, String>; 2], config: &Config) -> [Result<Arc<dyn Backend>, String>; 2] {
-    let tuned = |cli: &Result<Cli, String>, seat: &Seat| {
-        cli.clone().map(|c| Arc::new(c.tuned(&seat.model, config.request_timeout_secs)) as Arc<dyn Backend>)
-    };
-    [tuned(&clis[0], &config.claude), tuned(&clis[1], &config.gpt)]
+/// Indexed like `Who::ALL`.
+fn backends(clis: &[Result<Cli, String>; 3], config: &Config) -> [Result<Arc<dyn Backend>, String>; 3] {
+    Who::ALL.map(|who| {
+        let cli = clis[who as usize].clone()?;
+        Ok(Arc::new(cli.tuned(&config.seat(who).model, config.request_timeout_secs)) as Arc<dyn Backend>)
+    })
 }
+
+/// Shown in Settings: version, the commit it was built from, and that commit's date.
+const BUILD: &str = concat!(
+    "Voice Roundtable ",
+    env!("CARGO_PKG_VERSION"),
+    " · build ",
+    env!("BUILD_COMMIT"),
+    " · ",
+    env!("BUILD_DATE")
+);
 
 impl App {
     fn new(config: Config, ctx: egui::Context) -> App {
@@ -156,10 +167,12 @@ impl App {
             })
         });
 
-        let mut turns = Turns::new(config.reply_cap);
-        let clis = [Cli::claude(&config), Cli::codex(&config)].map(|cli| cli.map_err(|e| format!("{e:#}")));
-        for problem in clis.iter().filter_map(|cli| cli.as_ref().err()) {
-            turns.note(problem);
+        let mut turns = Turns::new(config.reply_cap, config.enabled());
+        let clis = Who::ALL.map(|who| Cli::for_seat(who, &config).map_err(|e| format!("{e:#}")));
+        for who in config.enabled() {
+            if let Err(problem) = &clis[who as usize] {
+                turns.note(&format!("{} cannot join: {problem}", who.name()));
+            }
         }
         App {
             turns,
@@ -201,14 +214,15 @@ impl App {
     }
 
     fn ask(&mut self, id: u64, who: Who, solo: bool) {
-        let backend = match &self.backends[if who == Who::Claude { 0 } else { 1 }] {
+        let backend = match &self.backends[who as usize] {
             Ok(backend) => backend.clone(),
             Err(why) => {
                 let _ = self.send.send(Event::Reply { id, result: Err(why.clone()) });
                 return;
             }
         };
-        let system = backend::system_prompt(who, solo, &self.config.reply_language);
+        let others: Vec<Who> = self.turns.seats().iter().copied().filter(|w| *w != who).collect();
+        let system = backend::system_prompt(who, &others, solo, &self.config.reply_language);
         let transcript = self.turns.transcript();
         let (send, ctx, cancel) = (self.send.clone(), self.ctx.clone(), self.cancel.clone());
         std::thread::spawn(move || {
@@ -267,13 +281,21 @@ impl App {
         new.reply_cap = new.reply_cap.clamp(1, 12);
         new.stt.languages.retain(|l| !l.is_empty());
         let old = std::mem::replace(&mut self.config, new);
+        let seats = self.config.enabled();
+        for who in seats.iter().filter(|who| !old.seat(**who).enabled) {
+            if let Err(problem) = &self.clis[*who as usize] {
+                self.turns.note(&format!("{} cannot join: {problem}", who.name()));
+            }
+        }
+        let actions = self.turns.set_seats(seats);
+        self.act(actions);
         let new = &self.config;
         self.turns.cap = new.reply_cap;
         self.backends = backends(&self.clis, new);
         if new.stt != old.stt {
             let _ = self.listening.send(new.stt.clone());
         }
-        if (&new.claude, &new.gpt, &new.kokoro) != (&old.claude, &old.gpt, &old.kokoro) {
+        if (&new.claude, &new.gpt, &new.grok, &new.kokoro) != (&old.claude, &old.gpt, &old.grok, &old.kokoro) {
             self.voices_ready = false;
             let _ = self.voicing.send(Voicing::Reload(Box::new(new.clone())));
         }
@@ -286,6 +308,7 @@ impl App {
         match self.turns.phase() {
             Phase::Thinking(who) => format!("{} is thinking…", who.name()),
             Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
+            Phase::Idle if self.turns.seats().is_empty() => "No models enabled · see Settings".into(),
             Phase::Idle if !self.voices_ready => "Loading voices…".into(),
             Phase::Idle => {
                 let turn = if self.turns.capped() { "Reply cap reached · your turn" } else { "Your turn" };
@@ -384,69 +407,86 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ui.ctx(), |ui| {
-                ui.heading("Call");
-                egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                    ui.label("Reply cap").on_hover_text("Most model replies after one thing you say.");
-                    ui.add(egui::Slider::new(&mut draft.reply_cap, 1..=12));
-                    ui.end_row();
-                    ui.label("Reply language");
-                    ui.text_edit_singleline(&mut draft.reply_language)
-                        .on_hover_text("The Kokoro voices only speak English well.");
-                    ui.end_row();
-                    ui.label("Give up on a reply after");
-                    ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
-                    ui.end_row();
-                });
-
-                for (who, seat) in [(Who::Claude, &mut draft.claude), (Who::Gpt, &mut draft.gpt)] {
-                    ui.add_space(10.0);
-                    ui.heading(who.name());
-                    egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                        ui.label("Voice");
-                        egui::ComboBox::from_id_salt((who.name(), "voice"))
-                            .selected_text(voice_label(&seat.voice))
-                            .show_ui(ui, |ui| {
-                                for voice in &voices {
-                                    ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
-                                }
-                            });
+                let room = ui.ctx().content_rect().height() - 150.0;
+                egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+                    ui.heading("Call");
+                    egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                        ui.label("Reply cap").on_hover_text("Most model replies after one thing you say.");
+                        ui.add(egui::Slider::new(&mut draft.reply_cap, 1..=12));
                         ui.end_row();
-                        ui.label("Speed");
-                        ui.add(
-                            egui::Slider::new(&mut seat.speed, 0.7..=1.5).step_by(0.05).fixed_decimals(2).suffix("×"),
-                        );
+                        ui.label("Reply language");
+                        ui.text_edit_singleline(&mut draft.reply_language)
+                            .on_hover_text("The Kokoro voices only speak English well.");
                         ui.end_row();
-                        ui.label("Model");
-                        ui.add(egui::TextEdit::singleline(&mut seat.model).hint_text("the CLI's default"));
+                        ui.label("Give up on a reply after");
+                        ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
                         ui.end_row();
                     });
-                }
 
-                ui.add_space(10.0);
-                ui.heading("Listening");
-                egui::Grid::new("listening").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                    ui.label("Languages you speak");
-                    let mut languages = draft.stt.languages.join(", ");
-                    if ui.text_edit_singleline(&mut languages).on_hover_text("Codes such as en, no").changed() {
-                        draft.stt.languages = languages.split(',').map(|l| l.trim().to_lowercase()).collect();
+                    for who in Who::ALL {
+                        let seat = draft.seat_mut(who);
+                        ui.add_space(10.0);
+                        let name = egui::RichText::new(who.name()).heading();
+                        let name = if seat.enabled { name.color(seat_colour(who)) } else { name };
+                        ui.checkbox(&mut seat.enabled, name).on_hover_text("Whether this model takes part in the call");
+                        ui.add_enabled_ui(seat.enabled, |ui| {
+                            egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                                ui.label("Voice");
+                                egui::ComboBox::from_id_salt((who.name(), "voice"))
+                                    .selected_text(voice_label(&seat.voice))
+                                    .show_ui(ui, |ui| {
+                                        for voice in &voices {
+                                            ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
+                                        }
+                                    });
+                                ui.end_row();
+                                ui.label("Speed");
+                                ui.add(
+                                    egui::Slider::new(&mut seat.speed, 0.7..=1.5)
+                                        .step_by(0.05)
+                                        .fixed_decimals(2)
+                                        .suffix("×"),
+                                );
+                                ui.end_row();
+                                ui.label("Model");
+                                ui.add(egui::TextEdit::singleline(&mut seat.model).hint_text("the CLI's default"));
+                                ui.end_row();
+                            });
+                        });
                     }
-                    ui.end_row();
-                    ui.label("Pause that ends your turn");
-                    ui.add(egui::Slider::new(&mut draft.stt.silence_ms, 400..=2500).step_by(50.0).suffix(" ms"));
-                    ui.end_row();
-                    ui.label("Mic threshold").on_hover_text("Raise if background noise keeps opening the mic.");
-                    ui.add(egui::Slider::new(&mut draft.stt.threshold, 0.003..=0.08).logarithmic(true));
-                    ui.end_row();
+
+                    ui.add_space(10.0);
+                    ui.heading("Listening");
+                    egui::Grid::new("listening").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                        ui.label("Languages you speak");
+                        let mut languages = draft.stt.languages.join(", ");
+                        if ui.text_edit_singleline(&mut languages).on_hover_text("Codes such as en, no").changed() {
+                            draft.stt.languages = languages.split(',').map(|l| l.trim().to_lowercase()).collect();
+                        }
+                        ui.end_row();
+                        ui.label("Pause that ends your turn");
+                        ui.add(egui::Slider::new(&mut draft.stt.silence_ms, 400..=2500).step_by(50.0).suffix(" ms"));
+                        ui.end_row();
+                        ui.label("Mic threshold").on_hover_text("Raise if background noise keeps opening the mic.");
+                        ui.add(egui::Slider::new(&mut draft.stt.threshold, 0.003..=0.08).logarithmic(true));
+                        ui.end_row();
+                    });
                 });
 
                 ui.add_space(12.0);
+                let anyone = !draft.enabled().is_empty();
                 ui.horizontal(|ui| {
-                    save = ui.button(labelled(Icon::Check, "Save")).clicked();
+                    save = ui
+                        .add_enabled(anyone, egui::Button::new(labelled(Icon::Check, "Save")))
+                        .on_disabled_hover_text("Enable at least one model")
+                        .clicked();
                     cancel = ui.button("Cancel").clicked();
                     if ui.button("Defaults").clicked() {
                         draft = Config { base: draft.base.clone(), ..Config::default() };
                     }
                 });
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(BUILD).small().weak());
             });
         if save {
             self.apply(draft);
@@ -460,6 +500,7 @@ fn seat_colour(who: Who) -> egui::Color32 {
     match who {
         Who::Claude => egui::Color32::from_rgb(224, 138, 92),
         Who::Gpt => egui::Color32::from_rgb(64, 176, 140),
+        Who::Grok => egui::Color32::from_rgb(155, 135, 245),
     }
 }
 
@@ -477,18 +518,23 @@ fn labelled(icon: Icon, text: &str) -> String {
     format!("{}  {text}", icon.unicode())
 }
 
-/// "bf_emma" as "Emma · British female".
-fn voice_label(voice: &str) -> String {
-    let Some((kind, name)) = voice.split_once('_') else { return voice.to_string() };
+/// "bf_emma" as "Emma · British female", pink for a female voice and blue for a male one.
+fn voice_label(voice: &str) -> egui::RichText {
+    let plain = || egui::RichText::new(voice);
+    let Some((kind, name)) = voice.split_once('_') else { return plain() };
     let accent = match kind.chars().next() {
         Some('a') => "American",
         Some('b') => "British",
-        _ => return voice.to_string(),
+        _ => return plain(),
     };
-    let gender = if kind.ends_with('f') { "female" } else { "male" };
+    let (gender, colour) = match kind.chars().nth(1) {
+        Some('f') => ("female", egui::Color32::from_rgb(244, 143, 177)),
+        Some('m') => ("male", egui::Color32::from_rgb(100, 170, 255)),
+        _ => return plain(),
+    };
     let mut name = name.to_string();
     name[..1].make_ascii_uppercase();
-    format!("{name} · {accent} {gender}")
+    egui::RichText::new(format!("{name} · {accent} {gender}")).color(colour)
 }
 
 impl eframe::App for App {
@@ -541,8 +587,7 @@ impl eframe::App for App {
                 for line in &self.turns.lines {
                     let (name, colour) = match line.speaker {
                         Speaker::Kriss => ("Kriss", ui.visuals().strong_text_color()),
-                        Speaker::Model(Who::Claude) => ("Claude", seat_colour(Who::Claude)),
-                        Speaker::Model(Who::Gpt) => ("GPT", seat_colour(Who::Gpt)),
+                        Speaker::Model(who) => (who.name(), seat_colour(who)),
                         Speaker::Note => ("", ui.visuals().warn_fg_color),
                     };
                     ui.horizontal_wrapped(|ui| {
@@ -591,9 +636,10 @@ fn speak(config: Config, jobs: Receiver<Voicing>, sound_on: &AtomicBool, report:
         let stop = || cancel.load(Ordering::Relaxed) || !sound_on.load(Ordering::Relaxed);
         let mut failure = None;
         if !stop() {
-            match (&mut voices, &player) {
-                (Ok((claude, gpt)), Ok(player)) => {
-                    let voice = if who == Who::Claude { claude } else { gpt };
+            let voice = voices.as_mut().map(|all| all.iter_mut().find(|(seat, _)| *seat == who).map(|(_, v)| v));
+            match (voice, &player) {
+                (Ok(None), _) => failure = Some("it has no voice loaded".to_string()),
+                (Ok(Some(voice)), Ok(player)) => {
                     for sentence in tts::sentences(&text) {
                         if stop() {
                             break;

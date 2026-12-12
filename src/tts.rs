@@ -3,6 +3,7 @@
 
 use crate::backend::quiet;
 use crate::config::{Config, Seat};
+use crate::turns::Who;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use ort::session::Session;
 use ort::value::Tensor;
@@ -22,8 +23,8 @@ pub trait Voice: Send {
     fn say(&mut self, sentence: &str) -> Result<Audio>;
 }
 
-/// Builds the voice for each seat: (Claude, GPT).
-pub fn voices(config: &Config) -> Result<(Box<dyn Voice>, Box<dyn Voice>)> {
+/// Builds the voice of each model taking part.
+pub fn voices(config: &Config) -> Result<Vec<(Who, Box<dyn Voice>)>> {
     let mut kokoro: Option<Arc<Kokoro>> = None;
     let mut build = |seat: &Seat| -> Result<Box<dyn Voice>> {
         match seat.engine.as_str() {
@@ -36,7 +37,7 @@ pub fn voices(config: &Config) -> Result<(Box<dyn Voice>, Box<dyn Voice>)> {
             other => bail!("unknown voice engine \"{other}\" (available: kokoro)"),
         }
     };
-    Ok((build(&config.claude)?, build(&config.gpt)?))
+    config.enabled().into_iter().map(|who| Ok((who, build(config.seat(who))?))).collect()
 }
 
 /// Split a reply into sentences so speech can start before the whole reply is synthesised.

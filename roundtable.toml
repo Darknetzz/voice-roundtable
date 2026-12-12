@@ -5,15 +5,24 @@ reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay En
 request_timeout_secs = 60
 
 [claude]
+enabled = true               # false keeps this model out of the call
 model = ""                   # passed to `claude --model`; empty = the CLI's default
 engine = "kokoro"
 voice = "bf_emma"            # British female
 speed = 1.0
 
 [gpt]
+enabled = true
 model = ""                   # passed to `codex -m`; empty = the CLI's default
 engine = "kokoro"
 voice = "af_heart"           # American female
+speed = 1.0
+
+[grok]
+enabled = true
+model = ""                   # passed to `grok -m`; empty = the CLI's default
+engine = "kokoro"
+voice = "af_bella"           # American female
 speed = 1.0
 
 [stt]
