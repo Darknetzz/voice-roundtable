@@ -1,15 +1,80 @@
 # Voice Roundtable
 
-Run `bin\Release\net11.0-windows\Roundtable.exe` after building with `dotnet build -c Release`. Requires Windows, .NET 11 Desktop Runtime (SDK to build), Windows en-US desktop speech recognition, two enabled desktop voices and signed-in Codex and Claude Code executables. Put both on PATH. The app also checks the Codex Store installation and ~/.local/bin.
+A spoken group chat: Kriss talks, Claude and GPT answer out loud and can talk to each other.
+Windows, Rust, everything except the two models runs locally.
 
-Use headphones. Click **Start mic** and say “Claude, suggest a weekend project.” The first assistant name selects the opening speaker. Codex starts by default. They alternate for 1–30 replies (default 6) per user utterance. Set 1 for a single answer. Type and press Enter to correct recognition or talk without the mic.
+## The rules of the call
 
-Speech detection immediately cuts off playback or cancels the pending CLI. Background noise can also interrupt. **Stop** or saying “stop” ends the exchange and closes the microphone. The limit leaves the mic on. **Clear** stops and forgets the conversation in the window.
+- Name one model ("Claude, …" or "…, GPT?") and only that one answers, once.
+- Name nobody, or both, and each answers once. Who goes first alternates.
+- A model can hand the floor to the other with a direct question. That continues until
+  `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
+- Only your speech or typed text refills the cap.
+- The mic is ignored while an assistant is speaking, so they never hear themselves.
+  **Esc** (or the Cut off button) stops the speaker and hands control back to you.
+- You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
 
-One local recognizer uses the default recording device. Allow desktop microphone access in Windows privacy settings. Dictation may mishear names. No echo cancellation. Speech progress estimates the completed prefix at word boundaries and may omit the last word. Responses are limited to 800 characters and take a full CLI request before playback. Requests time out after two minutes.
+The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
+covered by its unit tests.
 
-Each CLI receives the last 40 labeled entries including your text and completed speech. Audio stays local. Existing provider usage limits, billing and data policies apply. No additional API key required. The app uses fresh temporary working directories and conversation-only prompts. Claude runs with an empty tool list and strict MCP settings. Codex runs ephemeral and read-only with user config, shell, search, hooks, plugins and apps disabled. CLI flags are not an OS isolation boundary. Tested with Codex 0.177.1 and Claude Code 2.1.337.
+## Parts
 
-## Verification
+| File | Job | Swap point |
+|---|---|---|
+| `turns.rs` | Who answers, in what order, the cap | |
+| `backend.rs` | Gets replies by running `claude` / `codex` | `Backend` trait |
+| `stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
+| `tts.rs` | Kokoro voices, one per seat | `Voice` trait |
+| `audio.rs` | Speaker and microphone devices | |
+| `main.rs` | Window and wiring | |
+| `check.rs` | Headless checks | |
 
-Run `dotnet bin\Release\net11.0-windows\Roundtable.dll --test` for local speech synthesis, recognition from WAV, interruption, late response cancellation, routing and limit checks. Use `--live` to also send a three-turn island naming exercise to both providers. Check that the final answer includes the name and Claude's color. Test speech is rendered silently. For a hardware check, interrupt a spoken reply with “Claude, change the subject” and check that only the spoken prefix appears before your new turn.
+Each seat has its own `Voice`, chosen by `engine` in `roundtable.toml`. Adding ElevenLabs or
+OpenAI TTS means one new `Voice` implementation and one new arm in `tts::voices`.
+
+## Build
+
+Needs, besides Rust and the MSVC build tools:
+
+- Vulkan SDK (GPU transcription): `winget install KhronosGroup.VulkanSDK`
+- LLVM (bindgen for whisper.cpp): `winget install LLVM.LLVM`
+- CMake and Ninja on PATH
+- eSpeak NG on PATH (turns text into phonemes for Kokoro)
+- `claude` and Codex signed in. No API keys are used.
+
+`.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
+output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit
+from inside this folder. Change those three paths if yours differ.
+
+Models go in `models/` (git-ignored), about 2 GB:
+
+```powershell
+$k = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main"
+mkdir models/voices -Force
+curl.exe -L -o models/kokoro.onnx "$k/onnx/model.onnx"
+curl.exe -L -o models/tokenizer.json "$k/tokenizer.json"
+"af_heart","bm_george" | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
+curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+```
+
+Then, from this folder:
+
+```powershell
+cargo run --release
+```
+
+## Checks
+
+```powershell
+cargo test                                   # turn rules, speech detector, text handling
+cargo run --release -- --selftest            # each voice -> WAV -> Whisper, plus Norwegian
+cargo run --release -- --say "Hello there"   # hear both voices
+cargo run --release -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only
+```
+
+## Limits
+
+- Each reply starts a CLI process: about 4-5 s before speech begins.
+- No echo cancellation, hence no talking over an assistant. Use Esc.
+- Esc only works while the window has focus.
+- The default microphone and speakers are picked at start; replugging needs a restart.

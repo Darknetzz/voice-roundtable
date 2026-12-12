@@ -1,0 +1,316 @@
+//! Listening: microphone, end-of-speech detection, and transcription. `Transcriber` is the
+//! seam for swapping Whisper out; the detector around it does not care what does the typing.
+
+use crate::audio::{MIC_RATE, open_mic};
+use crate::config::{Config, Stt};
+use anyhow::{Context, Result};
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
+
+pub trait Transcriber {
+    /// Mono 16 kHz audio to text. Empty when nothing was said.
+    fn transcribe(&mut self, samples: &[f32]) -> Result<String>;
+}
+
+pub fn transcriber(config: &Config) -> Result<Box<dyn Transcriber>> {
+    Ok(Box::new(Whisper::load(&config.path(&config.stt.model), &config.stt)?))
+}
+
+pub enum Heard {
+    Ready,
+    /// Speech has started.
+    Speaking,
+    /// Speech ended and is being transcribed.
+    Working,
+    Text(String),
+    /// A sound that turned out not to be speech.
+    Nothing,
+    Failed(String),
+}
+
+/// Runs the microphone on its own thread. Audio is thrown away while `open` is false, which is
+/// how the assistants are kept from hearing themselves.
+pub fn listen(config: &Config, open: Arc<AtomicBool>, report: impl Fn(Heard) + Send + 'static) {
+    let config = config.clone();
+    std::thread::spawn(move || {
+        let run = || -> Result<()> {
+            let stt = &config.stt;
+            let mut whisper = transcriber(&config)?;
+            let (tx, rx) = mpsc::channel();
+            let _stream = open_mic(tx)?;
+            report(Heard::Ready);
+            let mut detector = Detector::new(stt);
+            for block in rx {
+                if !open.load(Ordering::Relaxed) {
+                    detector.reset();
+                    continue;
+                }
+                for sample in block {
+                    match detector.push(sample) {
+                        Some(Edge::Started) => report(Heard::Speaking),
+                        Some(Edge::Dropped) => report(Heard::Nothing),
+                        Some(Edge::Ended(utterance)) => {
+                            report(Heard::Working);
+                            let text = whisper.transcribe(&utterance)?;
+                            report(if text.is_empty() { Heard::Nothing } else { Heard::Text(text) });
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Ok(())
+        };
+        if let Err(e) = run() {
+            report(Heard::Failed(format!("{e:#}")));
+        }
+    });
+}
+
+const FRAME: usize = MIC_RATE as usize * 30 / 1000;
+const START_FRAMES: usize = 3; // 90 ms of sound starts an utterance
+const PREROLL_FRAMES: usize = 10; // keep 300 ms from before it started
+const MIN_VOICED_FRAMES: usize = 8; // under 240 ms of sound is a click, not speech
+const MAX_FRAMES: usize = 30_000 / 30; // Whisper's window is 30 s
+
+enum Edge {
+    Started,
+    Ended(Vec<f32>),
+    Dropped,
+}
+
+/// Finds where an utterance starts and ends by loudness, adapting to the room's noise floor.
+struct Detector {
+    threshold: f32,
+    silence_frames: usize,
+    frame: Vec<f32>,
+    preroll: VecDeque<Vec<f32>>,
+    floor: f32,
+    run: usize,
+    utterance: Option<Vec<f32>>,
+    voiced: usize,
+    quiet: usize,
+}
+
+impl Detector {
+    fn new(stt: &Stt) -> Self {
+        Detector {
+            threshold: stt.threshold,
+            silence_frames: (stt.silence_ms as usize / 30).max(1),
+            frame: Vec::with_capacity(FRAME),
+            preroll: VecDeque::new(),
+            floor: 0.0,
+            run: 0,
+            utterance: None,
+            voiced: 0,
+            quiet: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.frame.clear();
+        self.preroll.clear();
+        self.utterance = None;
+        (self.run, self.voiced, self.quiet) = (0, 0, 0);
+    }
+
+    fn push(&mut self, sample: f32) -> Option<Edge> {
+        self.frame.push(sample);
+        if self.frame.len() < FRAME {
+            return None;
+        }
+        let frame = std::mem::replace(&mut self.frame, Vec::with_capacity(FRAME));
+        let loudness = (frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt();
+        // The floor drops to any quieter frame at once and creeps up slowly, so a steady hum
+        // stops counting as sound after a few seconds while speech never gets the chance to.
+        self.floor = if loudness < self.floor { loudness } else { self.floor + (loudness - self.floor) * 0.002 };
+        let loud = loudness > self.threshold.max(self.floor * 3.0);
+
+        let Some(utterance) = self.utterance.as_mut() else {
+            if loud {
+                self.run += 1;
+            } else {
+                self.run = 0;
+            }
+            self.preroll.push_back(frame);
+            if self.preroll.len() > PREROLL_FRAMES {
+                self.preroll.pop_front();
+            }
+            if self.run < START_FRAMES {
+                return None;
+            }
+            self.utterance = Some(self.preroll.drain(..).flatten().collect());
+            (self.voiced, self.quiet, self.run) = (START_FRAMES, 0, 0);
+            return Some(Edge::Started);
+        };
+
+        utterance.extend_from_slice(&frame);
+        if loud {
+            self.voiced += 1;
+            self.quiet = 0;
+        } else {
+            self.quiet += 1;
+        }
+        if self.quiet < self.silence_frames && utterance.len() < MAX_FRAMES * FRAME {
+            return None;
+        }
+        let utterance = self.utterance.take().unwrap();
+        let voiced = self.voiced;
+        (self.voiced, self.quiet) = (0, 0);
+        Some(if voiced >= MIN_VOICED_FRAMES { Edge::Ended(utterance) } else { Edge::Dropped })
+    }
+}
+
+struct Whisper {
+    state: WhisperState,
+    languages: Vec<String>,
+    threads: i32,
+    _context: WhisperContext,
+}
+
+impl Whisper {
+    fn load(model: &std::path::Path, stt: &Stt) -> Result<Whisper> {
+        whisper_rs::install_logging_hooks();
+        let context = WhisperContext::new_with_params(model, WhisperContextParameters::default())
+            .with_context(|| format!("loading {}", model.display()))?;
+        let state = context.create_state()?;
+        Ok(Whisper { state, languages: stt.languages.clone(), threads: stt.threads, _context: context })
+    }
+
+    fn run(&mut self, samples: &[f32], language: &str) -> Result<(String, String)> {
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_n_threads(self.threads);
+        params.set_language(Some(language));
+        params.set_no_context(true);
+        params.set_suppress_blank(true);
+        params.set_suppress_nst(true);
+        params.set_print_special(false);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_timestamps(false);
+        // Names Whisper would otherwise spell by ear.
+        params.set_initial_prompt("Kriss, Claude, GPT.");
+        self.state.full(params, samples)?;
+
+        let mut text = String::new();
+        for segment in self.state.as_iter() {
+            if segment.no_speech_probability() < 0.6 {
+                text.push_str(&segment.to_str_lossy()?);
+            }
+        }
+        let spoken = whisper_rs::get_lang_str(self.state.full_lang_id_from_state()).unwrap_or("").to_string();
+        Ok((text, spoken))
+    }
+}
+
+impl Transcriber for Whisper {
+    fn transcribe(&mut self, samples: &[f32]) -> Result<String> {
+        // Whisper rejects clips under a second; pad with silence.
+        let mut padded = samples.to_vec();
+        padded.resize(padded.len().max(MIC_RATE as usize * 11 / 10), 0.0);
+
+        let allowed = self.languages.clone();
+        let text = match allowed.as_slice() {
+            [] => self.run(&padded, "auto")?.0,
+            [only] => self.run(&padded, only)?.0,
+            _ => {
+                let (text, spoken) = self.run(&padded, "auto")?;
+                // Short clips are sometimes detected as a language Kriss does not speak.
+                if allowed.contains(&spoken) { text } else { self.run(&padded, &allowed[0])?.0 }
+            }
+        };
+        Ok(clean(&text))
+    }
+}
+
+/// Lines Whisper is known to invent from silence or noise, in English and Norwegian.
+const INVENTED: [&str; 10] = [
+    "thank you",
+    "thanks for watching",
+    "thank you for watching",
+    "you",
+    "bye",
+    "takk for at du så på",
+    "takk for at dere så på",
+    "teksting av nicolai winther",
+    "undertekster av ai-media",
+    "takk",
+];
+
+fn clean(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let bare: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect();
+    // "[BLANK_AUDIO]", "(music)" and the like.
+    let noise = text.starts_with(['[', '(']) && text.ends_with([']', ')']);
+    if noise || !bare.chars().any(char::is_alphanumeric) || INVENTED.contains(&bare.trim()) {
+        return String::new();
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(ms: usize, level: f32) -> Vec<f32> {
+        (0..MIC_RATE as usize * ms / 1000).map(|i| if i % 2 == 0 { level } else { -level }).collect()
+    }
+
+    fn edges(detector: &mut Detector, samples: &[f32]) -> Vec<String> {
+        samples
+            .iter()
+            .filter_map(|s| detector.push(*s))
+            .map(|e| match e {
+                Edge::Started => "started".to_string(),
+                Edge::Dropped => "dropped".to_string(),
+                Edge::Ended(u) => format!("ended {}ms", u.len() * 1000 / MIC_RATE as usize),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn speech_ends_after_the_configured_silence() {
+        let mut d = Detector::new(&Stt::default());
+        let mut audio = tone(600, 0.001);
+        audio.extend(tone(1500, 0.2));
+        audio.extend(tone(600, 0.001));
+        assert_eq!(edges(&mut d, &audio), ["started"]);
+        // 900 ms of silence closes it; the clip includes the pre-roll and the trailing silence.
+        let out = edges(&mut d, &tone(400, 0.001));
+        assert_eq!(out.len(), 1);
+        assert!(out[0].starts_with("ended 2"), "{out:?}");
+    }
+
+    #[test]
+    fn a_short_pause_does_not_split_the_utterance() {
+        let mut d = Detector::new(&Stt::default());
+        let mut audio = tone(800, 0.2);
+        audio.extend(tone(600, 0.001));
+        audio.extend(tone(800, 0.2));
+        assert_eq!(edges(&mut d, &audio), ["started"]);
+    }
+
+    #[test]
+    fn clicks_and_steady_noise_are_not_speech() {
+        let mut d = Detector::new(&Stt::default());
+        let mut audio = tone(300, 0.001);
+        audio.extend(tone(120, 0.3));
+        audio.extend(tone(1200, 0.001));
+        assert_eq!(edges(&mut d, &audio), ["started", "dropped"]);
+        // A constant hum raises the floor instead of holding the mic open forever.
+        let mut d = Detector::new(&Stt::default());
+        let out = edges(&mut d, &tone(60_000, 0.02));
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(out[1].starts_with("ended") && out[1].len() <= "ended 9999ms".len(), "{out:?}");
+    }
+
+    #[test]
+    fn invented_lines_are_dropped() {
+        for text in ["", " Thank you. ", "[BLANK_AUDIO]", "(music)", "Teksting av Nicolai Winther", "...", "Takk."] {
+            assert_eq!(clean(text), "", "{text:?}");
+        }
+        assert_eq!(clean("  Thank you,  Claude. "), "Thank you, Claude.");
+    }
+}

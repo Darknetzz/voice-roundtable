@@ -1,0 +1,170 @@
+//! Sound device plumbing: speaker playback and microphone capture, both through cpal.
+
+use crate::tts::Audio;
+use anyhow::{Context, Result, bail};
+use cpal::SampleFormat;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::collections::VecDeque;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+/// Plays queued audio on the default output device.
+pub struct Player {
+    queue: Arc<Mutex<VecDeque<f32>>>,
+    rate: u32,
+    _stream: cpal::Stream,
+}
+
+impl Player {
+    pub fn open() -> Result<Player> {
+        let device = cpal::default_host().default_output_device().context("no speaker or headphones found")?;
+        let supported = device.default_output_config()?;
+        let format = supported.sample_format();
+        let config: cpal::StreamConfig = supported.into();
+        let channels = config.channels as usize;
+        let rate = config.sample_rate;
+        let queue = Arc::new(Mutex::new(VecDeque::<f32>::new()));
+        let source = queue.clone();
+        let failed = |e: cpal::Error| eprintln!("speaker: {e}");
+        let stream = match format {
+            SampleFormat::F32 => device.build_output_stream(
+                config,
+                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                    let mut queue = source.lock().unwrap();
+                    for frame in out.chunks_mut(channels) {
+                        frame.fill(queue.pop_front().unwrap_or(0.0));
+                    }
+                },
+                failed,
+                None,
+            )?,
+            SampleFormat::I16 => device.build_output_stream(
+                config,
+                move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
+                    let mut queue = source.lock().unwrap();
+                    for frame in out.chunks_mut(channels) {
+                        let sample = queue.pop_front().unwrap_or(0.0).clamp(-1.0, 1.0);
+                        frame.fill((sample * i16::MAX as f32) as i16);
+                    }
+                },
+                failed,
+                None,
+            )?,
+            other => bail!("unsupported speaker sample format {other}"),
+        };
+        stream.play()?;
+        Ok(Player { queue, rate, _stream: stream })
+    }
+
+    /// Queue audio after whatever is already playing.
+    pub fn play(&self, audio: &Audio) {
+        if audio.samples.is_empty() {
+            return;
+        }
+        // Linear interpolation to the device rate; plenty for upsampling speech.
+        let step = audio.rate as f64 / self.rate as f64;
+        let wanted = (audio.samples.len() as f64 / step) as usize;
+        let mut queue = self.queue.lock().unwrap();
+        queue.reserve(wanted);
+        for i in 0..wanted {
+            let at = i as f64 * step;
+            let (left, mix) = (at as usize, (at.fract()) as f32);
+            let a = audio.samples[left];
+            let b = audio.samples.get(left + 1).copied().unwrap_or(a);
+            queue.push_back(a + (b - a) * mix);
+        }
+    }
+
+    pub fn stop(&self) {
+        self.queue.lock().unwrap().clear();
+    }
+
+    pub fn idle(&self) -> bool {
+        self.queue.lock().unwrap().is_empty()
+    }
+}
+
+pub const MIC_RATE: u32 = 16_000;
+
+/// Opens the default microphone and sends mono 16 kHz samples until the stream is dropped.
+pub fn open_mic(samples: Sender<Vec<f32>>) -> Result<cpal::Stream> {
+    let device = cpal::default_host().default_input_device().context("no microphone found")?;
+    let supported = device.default_input_config()?;
+    let format = supported.sample_format();
+    let config: cpal::StreamConfig = supported.into();
+    let channels = config.channels as usize;
+    let mut down = Downsampler::new(config.sample_rate);
+    let failed = |e: cpal::Error| eprintln!("microphone: {e}");
+    let mut deliver = move |frames: &mut dyn Iterator<Item = f32>| {
+        let block: Vec<f32> = frames.filter_map(|s| down.push(s)).collect();
+        if !block.is_empty() {
+            let _ = samples.send(block);
+        }
+    };
+    let stream = match format {
+        SampleFormat::F32 => device.build_input_stream(
+            config,
+            move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                deliver(&mut data.chunks(channels).map(|f| f.iter().sum::<f32>() / channels as f32));
+            },
+            failed,
+            None,
+        )?,
+        SampleFormat::I16 => device.build_input_stream(
+            config,
+            move |data: &[i16], _: &cpal::InputCallbackInfo| {
+                deliver(
+                    &mut data
+                        .chunks(channels)
+                        .map(|f| f.iter().map(|s| *s as f32 / i16::MAX as f32).sum::<f32>() / channels as f32),
+                );
+            },
+            failed,
+            None,
+        )?,
+        other => bail!("unsupported microphone sample format {other}"),
+    };
+    stream.play()?;
+    Ok(stream)
+}
+
+/// Averages input samples down to 16 kHz. The averaging doubles as a crude low-pass filter.
+struct Downsampler {
+    step: f64,
+    position: f64,
+    sum: f32,
+    count: u32,
+}
+
+impl Downsampler {
+    fn new(from_rate: u32) -> Self {
+        Downsampler { step: from_rate as f64 / MIC_RATE as f64, position: 0.0, sum: 0.0, count: 0 }
+    }
+
+    fn push(&mut self, sample: f32) -> Option<f32> {
+        self.sum += sample;
+        self.count += 1;
+        self.position += 1.0;
+        if self.position < self.step {
+            return None;
+        }
+        self.position -= self.step;
+        let out = self.sum / self.count as f32;
+        (self.sum, self.count) = (0.0, 0);
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downsampler_keeps_the_rate_ratio() {
+        for rate in [16_000, 44_100, 48_000] {
+            let mut down = Downsampler::new(rate);
+            let out = (0..rate).filter_map(|_| down.push(0.5)).count() as i64;
+            assert!((out - MIC_RATE as i64).abs() <= 1, "{rate} -> {out}");
+        }
+    }
+}

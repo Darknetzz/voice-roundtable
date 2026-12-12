@@ -1,0 +1,10 @@
+[build]
+# whisper.cpp's Vulkan shader build nests so deep that under this repo's own target/ folder it
+# passes Windows' 260-character path limit. A short target folder (plus Ninja, below) avoids it.
+target-dir = "D:/Temp/rt"
+
+[env]
+CMAKE_GENERATOR = "Ninja"
+# bindgen (whisper-rs-sys) needs libclang; glslc and the Vulkan headers come from the SDK.
+LIBCLANG_PATH = { value = "C:/Program Files/LLVM/bin", force = false }
+VULKAN_SDK = { value = "C:/VulkanSDK/1.4.363.0", force = false }

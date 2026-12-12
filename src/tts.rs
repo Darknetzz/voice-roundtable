@@ -1,0 +1,242 @@
+//! Voices. `Voice` is the seam: each seat at the table gets its own boxed voice, so one can
+//! move to ElevenLabs and the other to OpenAI by adding an engine here and naming it in the config.
+
+use crate::backend::quiet;
+use crate::config::{Config, Seat};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use ort::session::Session;
+use ort::value::Tensor;
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+
+pub struct Audio {
+    pub samples: Vec<f32>,
+    pub rate: u32,
+}
+
+pub trait Voice: Send {
+    /// Turn one sentence into mono audio.
+    fn say(&mut self, sentence: &str) -> Result<Audio>;
+}
+
+/// Builds the voice for each seat: (Claude, GPT).
+pub fn voices(config: &Config) -> Result<(Box<dyn Voice>, Box<dyn Voice>)> {
+    let mut kokoro: Option<Arc<Kokoro>> = None;
+    let mut build = |seat: &Seat| -> Result<Box<dyn Voice>> {
+        match seat.engine.as_str() {
+            "kokoro" => {
+                if kokoro.is_none() {
+                    kokoro = Some(Arc::new(Kokoro::load(config)?));
+                }
+                Ok(Box::new(KokoroVoice::new(kokoro.clone().unwrap(), config, seat)?))
+            }
+            other => bail!("unknown voice engine \"{other}\" (available: kokoro)"),
+        }
+    };
+    Ok((build(&config.claude)?, build(&config.gpt)?))
+}
+
+/// Split a reply into sentences so speech can start before the whole reply is synthesised.
+pub fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        current.push(c);
+        let ends = matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|n| n.is_whitespace());
+        // Very short pieces ("Yes.") sound clipped on their own; let them join the next one.
+        if ends && current.trim().chars().count() >= 12 {
+            out.push(current.trim().to_string());
+            current.clear();
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
+}
+
+const KOKORO_RATE: u32 = 24_000;
+const STYLE_WIDTH: usize = 256;
+const MAX_TOKENS: usize = 510;
+
+/// The Kokoro model, shared by every Kokoro voice.
+struct Kokoro {
+    session: Mutex<Session>,
+    vocab: HashMap<char, i64>,
+    espeak: PathBuf,
+    _env: ort::environment::Environment,
+}
+
+impl Kokoro {
+    fn load(config: &Config) -> Result<Kokoro> {
+        let model = config.path(&config.kokoro.model);
+        let tokenizer = config.path(&config.kokoro.tokenizer);
+        let env = ort::init().with_name("roundtable").build()?;
+        let session =
+            Session::builder(&env)?.commit_from_file(&model).with_context(|| format!("loading {}", model.display()))?;
+        for needed in ["input_ids", "style", "speed"] {
+            ensure!(
+                session.inputs().iter().any(|i| i.name() == needed),
+                "{} is not a Kokoro v1.0 ONNX export (no \"{needed}\" input)",
+                model.display()
+            );
+        }
+        let json: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&tokenizer).with_context(|| format!("reading {}", tokenizer.display()))?,
+        )?;
+        let vocab = json["model"]["vocab"]
+            .as_object()
+            .context("tokenizer.json has no model.vocab")?
+            .iter()
+            .filter_map(|(k, v)| Some((k.chars().next()?, v.as_i64()?)))
+            .collect();
+        Ok(Kokoro { session: Mutex::new(session), vocab, espeak: config.kokoro.espeak.clone(), _env: env })
+    }
+
+    /// Text to Kokoro's phoneme alphabet, via espeak-ng. Punctuation is kept: it drives pauses.
+    fn phonemes(&self, text: &str, british: bool) -> Result<String> {
+        let mut out = String::new();
+        let mut clause = String::new();
+        let flush = |clause: &mut String, out: &mut String| -> Result<()> {
+            if clause.chars().any(char::is_alphanumeric) {
+                out.push_str(&from_espeak(&self.espeak(clause, british)?, british));
+            }
+            clause.clear();
+            Ok(())
+        };
+        for c in text.chars() {
+            if matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '—' | '…') {
+                flush(&mut clause, &mut out)?;
+                out.push(c);
+                out.push(' ');
+            } else {
+                clause.push(c);
+            }
+        }
+        flush(&mut clause, &mut out)?;
+        Ok(out.trim().chars().filter(|c| self.vocab.contains_key(c)).collect())
+    }
+
+    fn espeak(&self, text: &str, british: bool) -> Result<String> {
+        let mut child = quiet(&self.espeak)
+            .args(["-q", "--ipa", "-v", if british { "en-gb" } else { "en-us" }, "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| format!("starting {} (is eSpeak NG installed?)", self.espeak.display()))?;
+        // Without the trailing newline espeak-ng drops the last character.
+        child.stdin.take().unwrap().write_all(format!("{text}\n").as_bytes())?;
+        let output = child.wait_with_output()?;
+        ensure!(output.status.success(), "espeak-ng failed");
+        Ok(String::from_utf8_lossy(&output.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
+    fn synthesise(&self, phonemes: &str, styles: &[f32], speed: f32) -> Result<Audio> {
+        let mut ids: Vec<i64> = phonemes.chars().filter_map(|c| self.vocab.get(&c).copied()).collect();
+        ids.truncate(MAX_TOKENS);
+        ensure!(!ids.is_empty(), "nothing to say");
+        // The voice file holds one style vector per input length.
+        let row = ids.len().min(styles.len() / STYLE_WIDTH - 1);
+        let style = styles[row * STYLE_WIDTH..(row + 1) * STYLE_WIDTH].to_vec();
+        ids.insert(0, 0);
+        ids.push(0);
+        let count = ids.len();
+
+        let mut session = self.session.lock().map_err(|_| anyhow!("Kokoro session poisoned"))?;
+        let outputs = session.run(ort::inputs![
+            "input_ids" => Tensor::from_array(([1, count], ids))?,
+            "style" => Tensor::from_array(([1, STYLE_WIDTH], style))?,
+            "speed" => Tensor::from_array(([1], vec![speed]))?,
+        ])?;
+        let (_, samples) = outputs[0].try_extract_tensor::<f32>()?;
+        Ok(Audio { samples: samples.to_vec(), rate: KOKORO_RATE })
+    }
+}
+
+/// espeak-ng's IPA to the symbols Kokoro was trained on (the mapping its own G2P, misaki, uses).
+fn from_espeak(ipa: &str, british: bool) -> String {
+    let mut s = ipa.to_string();
+    for (from, to) in [
+        ("ʲ", ""),
+        ("r", "ɹ"),
+        ("x", "k"),
+        ("ç", "k"),
+        ("ɬ", "l"),
+        ("ɐ", "ə"),
+        ("ᵻ", "ɪ"),
+        ("ʔ", "t"),
+        ("aɪ", "I"),
+        ("aʊ", "W"),
+        ("eɪ", "A"),
+        ("ɔɪ", "Y"),
+        ("oʊ", "O"),
+        ("əʊ", "Q"),
+        ("dʒ", "ʤ"),
+        ("tʃ", "ʧ"),
+    ] {
+        s = s.replace(from, to);
+    }
+    if !british {
+        for (from, to) in [("ɜːɹ", "ɜɹ"), ("ɜː", "ɜɹ"), ("ɚ", "əɹ"), ("ɪə", "iə"), ("ɾ", "T"), ("ː", "")]
+        {
+            s = s.replace(from, to);
+        }
+    }
+    s
+}
+
+struct KokoroVoice {
+    model: Arc<Kokoro>,
+    styles: Vec<f32>,
+    british: bool,
+    speed: f32,
+}
+
+impl KokoroVoice {
+    fn new(model: Arc<Kokoro>, config: &Config, seat: &Seat) -> Result<KokoroVoice> {
+        let file = config.path(&config.kokoro.voices).join(format!("{}.bin", seat.voice));
+        let bytes = std::fs::read(&file).with_context(|| format!("reading voice {}", file.display()))?;
+        ensure!(
+            bytes.len() >= STYLE_WIDTH * 4 && bytes.len() % (STYLE_WIDTH * 4) == 0,
+            "{} is not a Kokoro voice file",
+            file.display()
+        );
+        let styles = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        // Kokoro voice names start with the accent: a = American, b = British.
+        Ok(KokoroVoice { model, styles, british: seat.voice.starts_with('b'), speed: seat.speed })
+    }
+}
+
+impl Voice for KokoroVoice {
+    fn say(&mut self, sentence: &str) -> Result<Audio> {
+        let phonemes = self.model.phonemes(sentence, self.british)?;
+        self.model.synthesise(&phonemes, &self.styles, self.speed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_sentences_but_keeps_short_ones_attached() {
+        assert_eq!(
+            sentences("Yes. I think that works well. Version 2.5 is out! What about you?"),
+            ["Yes. I think that works well.", "Version 2.5 is out!", "What about you?"]
+        );
+        assert_eq!(sentences("  no punctuation  "), ["no punctuation"]);
+        assert!(sentences("").is_empty());
+    }
+
+    #[test]
+    fn maps_espeak_ipa_to_kokoro_symbols() {
+        assert_eq!(from_espeak("həlˈoʊ ðˈɛɹ", false), "həlˈO ðˈɛɹ");
+        assert_eq!(from_espeak("dʒˈʌdʒ tʃˈɜːtʃ", false), "ʤˈʌʤ ʧˈɜɹʧ");
+        assert_eq!(from_espeak("ɡˈəʊ fˈɜːst", true), "ɡˈQ fˈɜːst");
+    }
+}

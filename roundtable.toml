@@ -1,0 +1,30 @@
+# Voice Roundtable settings. Every line is optional; these are the defaults.
+
+reply_cap = 4                # most model replies after one thing you say
+reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English
+request_timeout_secs = 60
+
+[claude]
+model = ""                   # passed to `claude --model`; empty = the CLI's default
+engine = "kokoro"
+voice = "bm_george"          # British male
+speed = 1.0
+
+[gpt]
+model = ""                   # passed to `codex -m`; empty = the CLI's default
+engine = "kokoro"
+voice = "af_heart"           # American female
+speed = 1.0
+
+[stt]
+model = "models/ggml-large-v3-turbo.bin"
+languages = ["en", "no"]     # one entry forces that language
+silence_ms = 900             # pause that ends what you are saying
+threshold = 0.012            # raise if background noise keeps opening the mic
+threads = 8
+
+[kokoro]
+model = "models/kokoro.onnx"
+tokenizer = "models/tokenizer.json"
+voices = "models/voices"
+espeak = "espeak-ng"

@@ -1,0 +1,195 @@
+//! Checks that run without a window, microphone or speakers.
+//!
+//! `--selftest` speaks a line with each voice and has Whisper transcribe it back.
+//! `--say "..."` plays the line in both voices and saves it as WAV files, for trying voices out.
+//! `--live "..."` runs what Kriss says through the real turn rules and the real models, as text.
+
+use crate::audio::MIC_RATE;
+use crate::backend::{self, Backend, Cli, quiet};
+use crate::config::Config;
+use crate::stt;
+use crate::tts::{self, Audio};
+use crate::turns::{Action, Speaker, Turns, Who};
+use anyhow::{Context, Result, bail, ensure};
+use std::collections::VecDeque;
+use std::io::Write;
+use std::process::Stdio;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
+    attach_console();
+    match mode {
+        "--selftest" => selftest(config),
+        "--live" if !args.is_empty() => live(config, &args),
+        "--say" if !args.is_empty() => say(config, &args.join(" ")),
+        _ => bail!("usage: roundtable [--selftest | --say \"text\" | --live \"what Kriss says\" ...]"),
+    }
+}
+
+fn selftest(config: &Config) -> Result<()> {
+    let started = Instant::now();
+    let (mut claude, mut gpt) = tts::voices(config)?;
+    println!("voices loaded in {:.1}s", started.elapsed().as_secs_f32());
+    let started = Instant::now();
+    let mut whisper = stt::transcriber(config)?;
+    println!("whisper loaded in {:.1}s", started.elapsed().as_secs_f32());
+
+    let folder = std::env::temp_dir().join("roundtable-selftest");
+    std::fs::create_dir_all(&folder)?;
+    let lines = [
+        ("claude", &mut claude, "Hello Kriss, this is Claude. Can you hear the difference between our two voices?"),
+        ("gpt", &mut gpt, "And this is GPT speaking. The quick brown fox jumps over the lazy dog."),
+    ];
+    for (name, voice, line) in lines {
+        let started = Instant::now();
+        let audio = voice.say(line)?;
+        let spoke = started.elapsed().as_secs_f32();
+        let file = folder.join(format!("{name}.wav"));
+        std::fs::write(&file, wav(&audio))?;
+        let started = Instant::now();
+        let heard = whisper.transcribe(&resample(&audio.samples, audio.rate, MIC_RATE))?;
+        println!(
+            "{name}: {:.1}s of audio in {spoke:.2}s, transcribed in {:.2}s -> {heard}\n  {}",
+            audio.samples.len() as f32 / audio.rate as f32,
+            started.elapsed().as_secs_f32(),
+            file.display()
+        );
+        ensure!(overlap(line, &heard) >= 0.8, "{name}'s voice was not understood: {heard:?}");
+    }
+
+    // Kokoro cannot speak Norwegian, so eSpeak stands in as the Norwegian speaker.
+    let line = "Hei Claude, kan du fortelle meg hvordan været blir i Oslo i morgen?";
+    let mut child = quiet(&config.kokoro.espeak)
+        .args(["-v", "nb", "-s", "140", "--stdout", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("starting espeak-ng")?;
+    child.stdin.take().unwrap().write_all(format!("{line}\n").as_bytes())?;
+    let bytes = child.wait_with_output()?.stdout;
+    ensure!(bytes.len() > 44, "espeak-ng produced no audio");
+    let rate = u32::from_le_bytes(bytes[24..28].try_into()?);
+    let samples: Vec<f32> =
+        bytes[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();
+    let started = Instant::now();
+    let heard = whisper.transcribe(&resample(&samples, rate, MIC_RATE))?;
+    println!("norwegian: transcribed in {:.2}s -> {heard}", started.elapsed().as_secs_f32());
+    ensure!(overlap(line, &heard) >= 0.6, "Norwegian was not understood: {heard:?}");
+    println!("PASS");
+    Ok(())
+}
+
+fn say(config: &Config, line: &str) -> Result<()> {
+    let (mut claude, mut gpt) = tts::voices(config)?;
+    let mut whisper = stt::transcriber(config)?;
+    let player = crate::audio::Player::open()?;
+    let folder = std::env::temp_dir().join("roundtable-selftest");
+    std::fs::create_dir_all(&folder)?;
+    for (name, voice) in [("claude", &mut claude), ("gpt", &mut gpt)] {
+        let audio = voice.say(line)?;
+        let file = folder.join(format!("say-{name}.wav"));
+        std::fs::write(&file, wav(&audio))?;
+        let heard = whisper.transcribe(&resample(&audio.samples, audio.rate, MIC_RATE))?;
+        println!("{}\n  heard back as: {heard}", file.display());
+        player.play(&audio);
+        while !player.idle() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    Ok(())
+}
+
+fn live(config: &Config, said: &[String]) -> Result<()> {
+    let claude: Box<dyn Backend> = Box::new(Cli::claude(config)?);
+    let gpt: Box<dyn Backend> = Box::new(Cli::codex(config)?);
+    let mut turns = Turns::new(config.reply_cap);
+    let never = AtomicBool::new(false);
+    for line in said {
+        println!("Kriss: {line}");
+        let mut actions = VecDeque::from(turns.heard(line));
+        while let Some(action) = actions.pop_front() {
+            match action {
+                Action::Silence => {}
+                Action::Ask { id, who, solo } => {
+                    let backend = if who == Who::Claude { &claude } else { &gpt };
+                    let system = backend::system_prompt(who, solo, &config.reply_language);
+                    let started = Instant::now();
+                    let next = match backend.reply(&system, &turns.transcript(), &never) {
+                        Ok(text) => turns.replied(id, &text),
+                        Err(e) => turns.failed(id, &format!("{e:#}")),
+                    };
+                    print!("[{:.1}s] ", started.elapsed().as_secs_f32());
+                    if next.is_empty() {
+                        let note = turns.lines.iter().rev().find(|l| l.speaker == Speaker::Note);
+                        println!("{}", note.map_or("", |l| l.text.as_str()));
+                    }
+                    actions.extend(next);
+                }
+                Action::Speak { id, who, text } => {
+                    println!("{}: {text}", who.name());
+                    actions.extend(turns.spoken(id));
+                }
+            }
+        }
+        if turns.capped() {
+            println!("(reply cap of {} reached)", turns.cap);
+        }
+    }
+    Ok(())
+}
+
+/// Share of the expected words that were heard, ignoring case and punctuation.
+fn overlap(expected: &str, heard: &str) -> f32 {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+    };
+    let (expected, heard) = (words(expected), words(heard));
+    expected.iter().filter(|w| heard.contains(w)).count() as f32 / expected.len() as f32
+}
+
+fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
+    let step = from as f64 / to as f64;
+    (0..(samples.len() as f64 / step) as usize)
+        .map(|i| {
+            let at = i as f64 * step;
+            let a = samples[at as usize];
+            let b = samples.get(at as usize + 1).copied().unwrap_or(a);
+            a + (b - a) * at.fract() as f32
+        })
+        .collect()
+}
+
+/// A 16-bit mono WAV file, for listening to what a voice produced.
+fn wav(audio: &Audio) -> Vec<u8> {
+    let data = audio.samples.len() as u32 * 2;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend(b"RIFF");
+    out.extend((36 + data).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(1u16.to_le_bytes()); // PCM
+    out.extend(1u16.to_le_bytes()); // mono
+    out.extend(audio.rate.to_le_bytes());
+    out.extend((audio.rate * 2).to_le_bytes());
+    out.extend(2u16.to_le_bytes());
+    out.extend(16u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend(data.to_le_bytes());
+    for sample in &audio.samples {
+        out.extend(((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    out
+}
+
+/// A release build has no console of its own; borrow the one it was started from.
+fn attach_console() {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn AttachConsole(process: u32) -> i32;
+        }
+        // SAFETY: plain Win32 call with no pointers; failing (no parent console) is harmless.
+        unsafe { AttachConsole(u32::MAX) };
+    }
+}
