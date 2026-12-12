@@ -1,3 +1,5 @@
+![Voice Roundtable](assets/banner.png)
+
 # Voice Roundtable
 
 A spoken group chat: Kriss talks, Claude and GPT answer out loud and can talk to each other.
