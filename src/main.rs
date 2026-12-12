@@ -297,13 +297,13 @@ impl App {
 
     fn bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let label = if self.mic_on { labelled(Icon::Mic, "Mic") } else { labelled(Icon::MicOff, "Mic muted") };
+            let label = switch(self.mic_on, (Icon::Mic, "Mic"), (Icon::MicOff, "Mic muted"));
             ui.add_enabled_ui(self.mic != Mic::Broken, |ui| {
                 ui.toggle_value(&mut self.mic_on, label).on_hover_text("Mute or unmute the microphone");
             });
 
             let mut sound = self.sound_on.load(Ordering::Relaxed);
-            let label = if sound { labelled(Icon::Volume2, "Sound") } else { labelled(Icon::VolumeX, "Sound muted") };
+            let label = switch(sound, (Icon::Volume2, "Sound"), (Icon::VolumeX, "Sound muted"));
             if ui.toggle_value(&mut sound, label).on_hover_text("Muted: replies appear as text only").changed() {
                 self.sound_on.store(sound, Ordering::Relaxed);
             }
@@ -412,6 +412,15 @@ impl App {
         }
     }
 }
+
+/// The label of an on/off button: red while it is off.
+fn switch(on: bool, when_on: (Icon, &str), when_off: (Icon, &str)) -> egui::RichText {
+    let (icon, text) = if on { when_on } else { when_off };
+    let label = egui::RichText::new(labelled(icon, text));
+    if on { label } else { label.color(MUTED) }
+}
+
+const MUTED: egui::Color32 = egui::Color32::from_rgb(240, 84, 84);
 
 /// An icon followed by its label.
 fn labelled(icon: Icon, text: &str) -> String {
