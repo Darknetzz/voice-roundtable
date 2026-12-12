@@ -1,4 +1,5 @@
-//! Records which commit the program was built from, for the version line in Settings.
+//! Records which commit the program was built from, for the version line in Settings, and
+//! gives the Windows executable its icon.
 
 use std::process::Command;
 
@@ -15,7 +16,9 @@ fn main() {
     let date = git(&["log", "-1", "--format=%cs"]).unwrap_or_default();
     println!("cargo:rustc-env=BUILD_COMMIT={commit}");
     println!("cargo:rustc-env=BUILD_DATE={date}");
-    for path in [".git/HEAD", ".git/index", ".git/refs/heads", "src", "Cargo.toml"] {
+    for path in [".git/HEAD", ".git/index", ".git/refs/heads", "src", "Cargo.toml", "assets/logo.ico"] {
         println!("cargo:rerun-if-changed={path}");
     }
+    #[cfg(windows)]
+    winresource::WindowsResource::new().set_icon("assets/logo.ico").compile().expect("embedding the icon");
 }

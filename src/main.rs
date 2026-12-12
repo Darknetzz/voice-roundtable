@@ -35,7 +35,12 @@ fn main() -> anyhow::Result<()> {
         return check::run(&mode, &config, std::env::args().skip(2).collect());
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 780.0]).with_min_inner_size([560.0, 380.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1040.0, 780.0])
+            .with_min_inner_size([560.0, 380.0])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png")).expect("the logo is a PNG"),
+            ),
         ..Default::default()
     };
     eframe::run_native(
