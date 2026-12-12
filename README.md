@@ -27,6 +27,22 @@ other. Windows, Rust, everything except the models runs locally.
   at once and rewrites `roundtable.toml` (comments in the file are lost). The play button
   beside a voice speaks a sample of it at the chosen speed.
 
+## Connectors
+
+By default the models only talk. `connectors.toml` (copy `connectors.example.toml`; git ignores
+the real one because it holds keys) lists the MCP servers they may use, the only tools of each
+they may call, and which models get it. Headers under `[name.claude]` or `[name.gpt]` are sent
+by that model alone, so each can have its own account. Claude and GPT can use connectors;
+Grok cannot yet. The file is read when the app starts.
+
+Every reply is a fresh process, so a model keeps what it must remember (a game id, a secret
+token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
+handed back to that model with each later turn; `<note to="gpt">` passes one to another model.
+
+Two models playing each other make one move per reply and hand the floor over, so a game
+lasts as long as the reply cap allows: raise it in Settings (up to 300) for a whole game.
+Try it without the window: `roundtable --live "Claude and GPT, play chess against each other"`.
+
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
 

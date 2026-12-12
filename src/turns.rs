@@ -53,6 +53,12 @@ pub enum Speaker {
     Model(Who),
     /// App messages such as errors. Shown in the window, never sent to the models.
     Note,
+    /// Something a model wrote down without saying it, for `to` alone to read later (itself,
+    /// or another model). Never spoken and not part of the transcript.
+    Aside {
+        from: Who,
+        to: Who,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,6 +118,8 @@ const MAX_PROMPT_LINES: usize = 40;
 const MAX_PROMPT_CHARS: usize = 12_000;
 const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
+const MAX_ASIDE_CHARS: usize = 600;
+const MAX_ASIDES: usize = 12;
 
 impl Turns {
     pub fn new(cap: u32, seats: Vec<Who>) -> Self {
@@ -200,13 +208,18 @@ impl Turns {
         let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) else {
             return Vec::new();
         };
-        let (text, hands_to) = parse_reply(raw, cur.who, &self.seats);
+        let who = cur.who;
+        let (raw, asides) = take_asides(raw, who, &self.seats);
+        let (text, hands_to) = parse_reply(&raw, who, &self.seats);
+        // What it wrote down is kept even if it then said nothing.
+        self.lines
+            .extend(asides.into_iter().map(|(to, text)| Line { speaker: Speaker::Aside { from: who, to }, text }));
         if text.is_empty() {
             return self.failed(id, "empty reply");
         }
+        let cur = self.current.as_mut().unwrap();
         cur.speaking = true;
         cur.hands_to = hands_to;
-        let who = cur.who;
         self.left = self.left.saturating_sub(1);
         self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone() });
         vec![Action::Speak { id, who, text }]
@@ -277,7 +290,7 @@ impl Turns {
             let name = match line.speaker {
                 Speaker::Kriss => "Kriss",
                 Speaker::Model(who) => who.name(),
-                Speaker::Note => continue,
+                Speaker::Note | Speaker::Aside { .. } => continue,
             };
             let entry = format!("{name}: {}", line.text);
             chars += entry.len();
@@ -288,6 +301,33 @@ impl Turns {
         }
         kept.reverse();
         kept.join("\n")
+    }
+
+    /// What one model is shown: the transcript, then its own notes.
+    pub fn prompt(&self, who: Who) -> String {
+        let mut prompt = self.transcript();
+        let asides = self.asides(who);
+        if !asides.is_empty() {
+            prompt.push_str(&format!("\n\nYour notes, which nobody hears:\n{}", asides.join("\n")));
+        }
+        prompt
+    }
+
+    /// The latest things written down for this model, by itself or by another model.
+    pub fn asides(&self, who: Who) -> Vec<String> {
+        let mut kept: Vec<String> = self
+            .lines
+            .iter()
+            .rev()
+            .filter_map(|line| match line.speaker {
+                Speaker::Aside { from, to } if to == who && from == who => Some(line.text.clone()),
+                Speaker::Aside { from, to } if to == who => Some(format!("(from {}) {}", from.name(), line.text)),
+                _ => None,
+            })
+            .take(MAX_ASIDES)
+            .collect();
+        kept.reverse();
+        kept
     }
 
     fn next(&mut self) -> Vec<Action> {
@@ -380,6 +420,25 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
         ([], [one]) => Addressed::One(one.who),
         _ => in_order(&named.iter().collect::<Vec<_>>()),
     }
+}
+
+static ASIDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</note>|$)"#).unwrap());
+
+/// Take the `<note>` blocks out of a raw reply. Returns the rest, and each note with who it is
+/// for: the model named in `to="..."`, otherwise the writer. A note left open runs to the end,
+/// so a forgotten closing tag cannot get a secret read aloud.
+fn take_asides(raw: &str, from: Who, seats: &[Who]) -> (String, Vec<(Who, String)>) {
+    let asides = ASIDE
+        .captures_iter(raw)
+        .map(|c| {
+            let named =
+                c.get(1).and_then(|to| seats.iter().copied().find(|w| w.tag().eq_ignore_ascii_case(to.as_str())));
+            (named.unwrap_or(from), squash(&c[2]).chars().take(MAX_ASIDE_CHARS).collect::<String>())
+        })
+        .filter(|(_, text)| !text.is_empty())
+        .collect();
+    (ASIDE.replace_all(raw, " ").into_owned(), asides)
 }
 
 static HANDOFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@\s*(claude|gpt|grok|kriss)\b").unwrap());
@@ -617,6 +676,23 @@ mod tests {
         assert_eq!(t.phase(), Phase::Idle);
         t.heard("Claude, what is my cat called?");
         assert_eq!(t.transcript(), "Kriss: my cat is called Ada\nKriss: Claude, what is my cat called?");
+    }
+
+    #[test]
+    fn notes_are_kept_but_never_spoken() {
+        let mut t = two(4);
+        t.heard("play chess, you two");
+        let spoke =
+            t.replied(1, "Game on. <note>game abc, my token W1</note><note to=\"gpt\">your token B2</note> @gpt");
+        assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Game on.".into() }]);
+        assert_eq!(t.spoken(1), ask(2, Gpt, false));
+        assert_eq!(t.asides(Claude), ["game abc, my token W1"]);
+        assert_eq!(t.asides(Gpt), ["(from Claude) your token B2"]);
+        assert_eq!(t.transcript(), "Kriss: play chess, you two\nClaude: Game on.");
+        // An unclosed note runs to the end instead of being read aloud.
+        assert_eq!(say(&mut t, 2, "e5. <note>token B2 is mine @claude"), vec![]);
+        assert_eq!(t.asides(Gpt).len(), 2);
+        assert!(t.transcript().ends_with("GPT: e5."));
     }
 
     #[test]

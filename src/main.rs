@@ -14,7 +14,7 @@ mod tts;
 mod turns;
 
 use backend::{Backend, Cli};
-use config::Config;
+use config::{Config, Connectors};
 use eframe::egui;
 use history::Summary;
 use lucide_icons::Icon;
@@ -109,6 +109,8 @@ struct App {
     /// The CLIs as found at startup; `backends` are these with the current model settings.
     clis: [Result<Cli, String>; 3],
     backends: [Result<Arc<dyn Backend>, String>; 3],
+    /// Names of the MCP servers each model may use, indexed like `Who::ALL`.
+    connectors: [Vec<String>; 3],
     voicing: Sender<Voicing>,
     listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -199,7 +201,12 @@ impl App {
         });
 
         let mut turns = Turns::new(config.reply_cap, config.enabled());
-        let clis = Who::ALL.map(|who| Cli::for_seat(who, &config).map_err(|e| format!("{e:#}")));
+        let connectors = Connectors::load(&config.base).unwrap_or_else(|e| {
+            turns.note(&format!("Connectors are off: {e:#}"));
+            Connectors::default()
+        });
+        let clis =
+            Who::ALL.map(|who| Cli::for_seat(who, &config, connectors.for_seat(who)).map_err(|e| format!("{e:#}")));
         for who in config.enabled() {
             if let Err(problem) = &clis[who as usize] {
                 turns.note(&format!("{} cannot join: {problem}", who.name()));
@@ -219,6 +226,7 @@ impl App {
             send,
             ctx,
             backends: backends(&clis, &config),
+            connectors: Who::ALL.map(|who| clis[who as usize].as_ref().map(Cli::connectors).unwrap_or_default()),
             clis,
             voicing,
             listening,
@@ -261,8 +269,9 @@ impl App {
             }
         };
         let others: Vec<Who> = self.turns.seats().iter().copied().filter(|w| *w != who).collect();
-        let system = backend::system_prompt(who, &others, solo, &self.config.reply_language);
-        let transcript = self.turns.transcript();
+        let system =
+            backend::system_prompt(who, &others, solo, &self.config.reply_language, &self.connectors[who as usize]);
+        let transcript = self.turns.prompt(who);
         let (send, ctx, cancel) = (self.send.clone(), self.ctx.clone(), self.cancel.clone());
         std::thread::spawn(move || {
             let result = backend.reply(&system, &transcript, &cancel).map_err(|e| format!("{e:#}"));
@@ -460,7 +469,7 @@ impl App {
 
     /// Put edited settings into effect and write them to `roundtable.toml`.
     fn apply(&mut self, mut new: Config) {
-        new.reply_cap = new.reply_cap.clamp(1, 12);
+        new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
         new.stt.languages.retain(|l| !l.is_empty());
         let old = std::mem::replace(&mut self.config, new);
         let seats = self.config.enabled();
@@ -612,7 +621,7 @@ impl App {
                     ui.heading("Call");
                     egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                         ui.label("Reply cap").on_hover_text("Most model replies after one thing you say.");
-                        ui.add(egui::Slider::new(&mut draft.reply_cap, 1..=12));
+                        ui.add(egui::Slider::new(&mut draft.reply_cap, 1..=config::MAX_REPLY_CAP).logarithmic(true));
                         ui.end_row();
                         ui.label("Reply language");
                         ui.text_edit_singleline(&mut draft.reply_language)
@@ -821,9 +830,15 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
                 for line in &self.turns.lines {
                     let (name, colour) = match line.speaker {
-                        Speaker::Kriss => ("Kriss", ui.visuals().strong_text_color()),
-                        Speaker::Model(who) => (who.name(), seat_colour(who)),
-                        Speaker::Note => ("", ui.visuals().warn_fg_color),
+                        Speaker::Kriss => ("Kriss".to_string(), ui.visuals().strong_text_color()),
+                        Speaker::Model(who) => (who.name().to_string(), seat_colour(who)),
+                        Speaker::Note => (String::new(), ui.visuals().warn_fg_color),
+                        Speaker::Aside { from, to } if from == to => {
+                            (format!("{} notes", from.name()), ui.visuals().weak_text_color())
+                        }
+                        Speaker::Aside { from, to } => {
+                            (format!("{} notes for {}", from.name(), to.name()), ui.visuals().weak_text_color())
+                        }
                     };
                     ui.horizontal_wrapped(|ui| {
                         if !name.is_empty() {

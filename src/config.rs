@@ -3,6 +3,7 @@
 use crate::turns::Who;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
@@ -57,6 +58,86 @@ pub struct Seat {
     pub engine: String,
     pub voice: String,
     pub speed: f32,
+}
+
+/// High enough for two models to play a whole board game, a move per reply.
+pub const MAX_REPLY_CAP: u32 = 300;
+
+/// The MCP servers models may use, from `connectors.toml`. That file holds keys, so it is not
+/// in git and the settings window never writes it. `connectors.example.toml` shows the format.
+#[derive(Deserialize, Default)]
+#[serde(transparent)]
+pub struct Connectors(BTreeMap<String, Connector>);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Connector {
+    url: String,
+    /// The only tools of this server a model may call.
+    tools: Vec<String>,
+    /// Headers every model sends.
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+    /// A model takes part only if it has a table here; its headers (its own key) go on top.
+    claude: Option<BTreeMap<String, String>>,
+    gpt: Option<BTreeMap<String, String>>,
+    grok: Option<BTreeMap<String, String>>,
+}
+
+/// One connector as one model uses it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Mcp {
+    pub name: String,
+    pub url: String,
+    pub tools: Vec<String>,
+    pub headers: BTreeMap<String, String>,
+}
+
+impl Connectors {
+    /// Reads `connectors.toml` from the settings folder. No file means no connectors.
+    pub fn load(base: &Path) -> Result<Connectors> {
+        let file = base.join("connectors.toml");
+        if !file.is_file() {
+            return Ok(Connectors::default());
+        }
+        Connectors::parse(&std::fs::read_to_string(&file)?).with_context(|| format!("in {}", file.display()))
+    }
+
+    fn parse(text: &str) -> Result<Connectors> {
+        let connectors: Connectors = toml::from_str(text)?;
+        // Names end up in command lines and config keys, so they stay plain.
+        let plain = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        for (name, connector) in &connectors.0 {
+            anyhow::ensure!(plain(name), "connector name \"{name}\" may only have letters, digits and _");
+            for tool in &connector.tools {
+                anyhow::ensure!(plain(tool), "tool name \"{tool}\" of {name} may only have letters, digits and _");
+            }
+        }
+        Ok(connectors)
+    }
+
+    /// The connectors this model may use, with its own headers.
+    pub fn for_seat(&self, who: Who) -> Vec<Mcp> {
+        let mut out = Vec::new();
+        for (name, connector) in &self.0 {
+            let own = match who {
+                Who::Claude => &connector.claude,
+                Who::Gpt => &connector.gpt,
+                Who::Grok => &connector.grok,
+            };
+            if let Some(own) = own {
+                let mut headers = connector.headers.clone();
+                headers.extend(own.clone());
+                out.push(Mcp {
+                    name: name.clone(),
+                    url: connector.url.clone(),
+                    tools: connector.tools.clone(),
+                    headers,
+                });
+            }
+        }
+        out
+    }
 }
 
 impl Default for Config {
@@ -126,7 +207,7 @@ impl Config {
         } else {
             Config::default()
         };
-        config.reply_cap = config.reply_cap.clamp(1, 12);
+        config.reply_cap = config.reply_cap.clamp(1, MAX_REPLY_CAP);
         config.base = base;
         Ok(config)
     }
@@ -190,6 +271,21 @@ mod tests {
         let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
         assert_eq!(loaded.enabled(), [Who::Claude, Who::Gpt]);
+    }
+
+    #[test]
+    fn each_model_gets_its_own_connector_headers() {
+        let connectors = Connectors::parse(include_str!("../connectors.example.toml")).unwrap();
+        let claude = connectors.for_seat(Who::Claude);
+        assert_eq!(claude.len(), 1);
+        assert_eq!((claude[0].name.as_str(), claude[0].url.as_str()), ("chess", "https://chess.roste.org/mcp"));
+        assert!(claude[0].tools.contains(&"make_move".to_string()));
+        assert_eq!(claude[0].headers["X-Api-Key"], "ck_CLAUDES_BOT_KEY");
+        assert_eq!(connectors.for_seat(Who::Gpt)[0].headers["X-Api-Key"], "ck_GPTS_BOT_KEY");
+        assert_eq!(connectors.for_seat(Who::Gpt)[0].headers["Authorization"], claude[0].headers["Authorization"]);
+        // No table for a model means it does not get the connector.
+        assert!(connectors.for_seat(Who::Grok).is_empty());
+        assert!(Connectors::parse("[\"bad name\"]\nurl = \"x\"\ntools = []").is_err());
     }
 
     #[test]

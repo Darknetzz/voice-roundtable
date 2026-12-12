@@ -7,7 +7,7 @@
 
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Backend, Cli, quiet};
-use crate::config::Config;
+use crate::config::{Config, Connectors};
 use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{Action, Speaker, Turns, Who};
@@ -137,9 +137,10 @@ fn everyone(config: &Config) -> Config {
 }
 
 fn live(config: &Config, said: &[String]) -> Result<()> {
+    let connectors = Connectors::load(&config.base)?;
     let mut backends: HashMap<Who, Cli> = HashMap::new();
     for who in config.enabled() {
-        backends.insert(who, Cli::for_seat(who, config)?);
+        backends.insert(who, Cli::for_seat(who, config, connectors.for_seat(who))?);
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
     let never = AtomicBool::new(false);
@@ -152,9 +153,10 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                 Action::Ask { id, who, solo } => {
                     let backend = &backends[&who];
                     let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
-                    let system = backend::system_prompt(who, &others, solo, &config.reply_language);
+                    let system =
+                        backend::system_prompt(who, &others, solo, &config.reply_language, &backend.connectors());
                     let started = Instant::now();
-                    let next = match backend.reply(&system, &turns.transcript(), &never) {
+                    let next = match backend.reply(&system, &turns.prompt(who), &never) {
                         Ok(text) => turns.replied(id, &text),
                         Err(e) => turns.failed(id, &format!("{e:#}")),
                     };
@@ -166,6 +168,11 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     actions.extend(next);
                 }
                 Action::Speak { id, who, text } => {
+                    for line in
+                        turns.lines.iter().rev().skip(1).take_while(|l| matches!(l.speaker, Speaker::Aside { .. }))
+                    {
+                        println!("  (note) {}", line.text);
+                    }
                     println!("{}: {text}", who.name());
                     actions.extend(turns.spoken(id));
                 }

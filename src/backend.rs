@@ -1,7 +1,7 @@
 //! Where replies come from. `Backend` is the seam: today every model is reached through
 //! its command-line tool; a direct API client only has to implement the same trait.
 
-use crate::config::Config;
+use crate::config::{Config, Mcp};
 use crate::turns::Who;
 use anyhow::{Context, Result, bail};
 use std::io::{Read, Write};
@@ -16,8 +16,8 @@ pub trait Backend: Send + Sync {
 }
 
 /// The instructions each model gets. `others` are the other models in the call; `solo`
-/// means Kriss addressed only this model.
-pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str) -> String {
+/// means Kriss addressed only this model; `connectors` names the MCP servers it may use.
+pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str, connectors: &[String]) -> String {
     let me = who.name();
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
     let (call, manners) = if names.is_empty() {
@@ -49,11 +49,29 @@ pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str) -> St
             tags.join(" or ")
         )
     };
+    let tools = if connectors.is_empty() {
+        "Conversation only: never use tools or take actions.".to_string()
+    } else {
+        let pass = match others.first() {
+            Some(other) => format!(
+                " Write <note to=\"{}\">...</note> to pass something privately to that assistant instead.",
+                other.tag()
+            ),
+            None => String::new(),
+        };
+        format!(
+            "You may use the {} tools when the conversation calls for it, and no others. Every reply is a \
+             fresh start: you remember only this transcript and your notes. Put what you must remember \
+             but must not say aloud, such as ids and secret tokens, inside <note>...</note>: notes are \
+             never read aloud and only you see them.{pass} In a turn-based game against another \
+             assistant, make one move per reply, say it in a few words and tag that assistant.",
+            connectors.join(" and ")
+        )
+    };
     format!(
         "{call} Your reply is read aloud by a text-to-speech voice. Kriss may speak English or \
          Norwegian; always reply in {language}. Use one to three short spoken sentences: no markdown, \
-         lists, emojis or stage directions. {manners} {handoff} Conversation only: never use tools or \
-         take actions."
+         lists, emojis or stage directions. {manners} {handoff} {tools}"
     )
 }
 
@@ -64,20 +82,42 @@ pub struct Cli {
     args: Vec<String>,
     /// Flag that selects the model, and the model. Empty leaves the CLI's default.
     model: (&'static str, String),
-    /// Claude and Grok take the instructions as an argument; Codex only reads stdin.
-    system_as_arg: bool,
+    kind: Kind,
     timeout: Duration,
+    /// The MCP servers this model may use. Empty means plain conversation.
+    connectors: Vec<Mcp>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Claude,
+    Codex,
+    Grok,
+}
+
+/// Using tools takes longer than talking.
+const TOOL_TIMEOUT: Duration = Duration::from_secs(150);
+
 impl Cli {
-    /// The CLI for a model, set up for plain conversation: no tools, no project files.
-    pub fn for_seat(who: Who, config: &Config) -> Result<Cli> {
-        let cli = match who {
+    /// The CLI for a model, set up for conversation: no project files, and no tools but those
+    /// of its connectors.
+    pub fn for_seat(who: Who, config: &Config, connectors: Vec<Mcp>) -> Result<Cli> {
+        let mut cli = match who {
             Who::Claude => Cli::claude()?,
             Who::Gpt => Cli::codex()?,
             Who::Grok => Cli::grok()?,
         };
+        // Grok only reads MCP servers from a folder it trusts, and a headless run cannot trust one.
+        if cli.kind == Kind::Grok && !connectors.is_empty() {
+            bail!("Grok cannot use connectors yet: remove its tables from connectors.toml");
+        }
+        cli.connectors = connectors;
         Ok(cli.tuned(&config.seat(who).model, config.request_timeout_secs))
+    }
+
+    /// Names of the MCP servers this model may use.
+    pub fn connectors(&self) -> Vec<String> {
+        self.connectors.iter().map(|c| c.name.clone()).collect()
     }
 
     fn claude() -> Result<Cli> {
@@ -98,8 +138,9 @@ impl Cli {
             exe,
             args: args.map(String::from).to_vec(),
             model: ("--model", String::new()),
-            system_as_arg: true,
+            kind: Kind::Claude,
             timeout: Duration::ZERO,
+            connectors: Vec::new(),
         })
     }
 
@@ -136,8 +177,9 @@ impl Cli {
             exe,
             args: args.map(String::from).to_vec(),
             model: ("-m", String::new()),
-            system_as_arg: false,
+            kind: Kind::Codex,
             timeout: Duration::ZERO,
+            connectors: Vec::new(),
         })
     }
 
@@ -148,8 +190,9 @@ impl Cli {
             exe,
             args: args.map(String::from).to_vec(),
             model: ("-m", String::new()),
-            system_as_arg: true,
+            kind: Kind::Grok,
             timeout: Duration::ZERO,
+            connectors: Vec::new(),
         })
     }
 
@@ -186,11 +229,13 @@ impl Cli {
         if !self.model.1.is_empty() {
             command.args([self.model.0, &self.model.1]);
         }
-        if self.system_as_arg {
-            command.args(["--system-prompt", system]);
-        } else {
+        self.connect(&mut command, dir)?;
+        // Claude and Grok take the instructions as an argument; Codex only reads stdin.
+        if self.kind == Kind::Codex {
             command.arg("-");
             input = format!("{system}\n\n{input}");
+        } else {
+            command.args(["--system-prompt", system]);
         }
         // A Claude Code session's own variables break a nested `claude` login.
         for (key, _) in std::env::vars_os() {
@@ -223,7 +268,8 @@ impl Cli {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
-            let timed_out = started.elapsed() > self.timeout;
+            let limit = if self.connectors.is_empty() { self.timeout } else { self.timeout.max(TOOL_TIMEOUT) };
+            let timed_out = started.elapsed() > limit;
             if timed_out || cancel.load(Ordering::Relaxed) {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -240,6 +286,56 @@ impl Cli {
             bail!("{tail}");
         }
         Ok(out)
+    }
+}
+
+impl Cli {
+    /// Give the command this model's MCP servers, with only the listed tools allowed. Keys
+    /// travel in a file in the reply's own folder or in the environment, never on the
+    /// command line.
+    fn connect(&self, command: &mut Command, dir: &Path) -> Result<()> {
+        if self.connectors.is_empty() {
+            return Ok(());
+        }
+        match self.kind {
+            Kind::Claude => {
+                let servers: serde_json::Map<String, serde_json::Value> = self
+                    .connectors
+                    .iter()
+                    .map(|c| {
+                        (c.name.clone(), serde_json::json!({ "type": "http", "url": c.url, "headers": c.headers }))
+                    })
+                    .collect();
+                let file = dir.join("mcp.json");
+                std::fs::write(&file, serde_json::json!({ "mcpServers": servers }).to_string())?;
+                command.arg("--mcp-config").arg(&file).arg("--allowedTools");
+                for c in &self.connectors {
+                    command.args(c.tools.iter().map(|tool| format!("mcp__{}__{tool}", c.name)));
+                }
+            }
+            Kind::Codex => {
+                let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
+                for (i, c) in self.connectors.iter().enumerate() {
+                    let key = format!("mcp_servers.{}", c.name);
+                    // Codex reads each header's value from the environment variable named here.
+                    let mut headers = Vec::new();
+                    for (j, (name, value)) in c.headers.iter().enumerate() {
+                        let variable = format!("ROUNDTABLE_MCP_{i}_{j}");
+                        headers.push(format!("{} = {}", quoted(name), quoted(&variable)));
+                        command.env(variable, value);
+                    }
+                    let tools: Vec<String> = c.tools.iter().map(|tool| quoted(tool)).collect();
+                    command.args(["-c", &format!("{key}.url={}", quoted(&c.url))]);
+                    command.args(["-c", &format!("{key}.env_http_headers={{ {} }}", headers.join(", "))]);
+                    command.args(["-c", &format!("{key}.enabled_tools=[{}]", tools.join(", "))]);
+                    for tool in &c.tools {
+                        command.args(["-c", &format!("{key}.tools.{tool}.approval_mode=\"approve\"")]);
+                    }
+                }
+            }
+            Kind::Grok => {}
+        }
+        Ok(())
     }
 }
 
