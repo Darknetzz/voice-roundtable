@@ -578,8 +578,9 @@ impl Turns {
             .collect()
     }
 
-    /// The latest things written down for this model, by itself or by another model, bounded
-    /// in characters. What Kriss wrote to it is not among them: see `private`.
+    /// The latest things written down for this model, by itself or by another model, and what
+    /// it wrote down for another, so it knows what it passed on. Bounded in characters. What
+    /// it and Kriss wrote to each other is not among them: see `private`.
     pub fn asides(&self, who: Who) -> Vec<String> {
         let mut chars = 0;
         let mut kept: Vec<String> = self
@@ -590,6 +591,9 @@ impl Turns {
                 Speaker::Aside { from, .. } if from == KRISS => None,
                 Speaker::Aside { from, to } if to == who && from == who => Some(line.text.clone()),
                 Speaker::Aside { from, to } if to == who => Some(format!("(from {}) {}", from.name(), line.text)),
+                Speaker::Aside { from, to } if from == who && to != KRISS => {
+                    Some(format!("(to {}) {}", to.name(), line.text))
+                }
                 _ => None,
             })
             .take_while(|note| {
@@ -1120,7 +1124,8 @@ mod tests {
         assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Game on.".into() }]);
         assert_eq!(t.spoken(1), ask(2, Gpt, false));
         assert_eq!(t.lines.last().unwrap().to, Some(Gpt));
-        assert_eq!(t.asides(Claude), ["game abc, my token W1"]);
+        // The one who passed a note on keeps a copy of it.
+        assert_eq!(t.asides(Claude), ["game abc, my token W1", "(to GPT) your token B2"]);
         assert_eq!(t.asides(Gpt), ["(from Claude) your token B2"]);
         assert_eq!(t.transcript(), "Kriss: play chess, you two\nClaude: Game on.");
         // An unclosed note runs to the end instead of being read aloud.
@@ -1331,6 +1336,9 @@ mod tests {
         assert_eq!(t.transcript(), "Kriss: Haiku, what do you think?\nHaiku: Ask the big one.");
         assert_eq!(say(&mut t, 2, "Fine. <note to=\"haiku\">be nice</note> Your move, Haiku."), ask(3, haiku, false));
         assert_eq!(t.asides(haiku), ["(from Opus) be nice"]);
+        // Between those two alone: the third seat is shown neither end of it.
+        assert_eq!(t.asides(opus), ["(to Haiku) be nice"]);
+        assert!(t.asides(Gpt).is_empty() && !t.prompt(Gpt).contains("be nice"));
         assert_eq!(say(&mut t, 3, "Done. @kriss"), vec![]);
         assert_eq!(t.heard("Opus and Haiku, go"), ask(4, opus, false));
         // Nobody is called Claude here, so the name addresses nobody and its tag hands back.

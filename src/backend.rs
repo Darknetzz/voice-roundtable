@@ -69,23 +69,30 @@ pub fn system_prompt(
     let tools = if connectors.is_empty() {
         "Conversation only: never use tools or take actions.".to_string()
     } else {
-        let pass = match others.first() {
-            Some(other) => format!(
-                " Write <note to=\"{}\">...</note> to pass something privately to that assistant instead.",
-                other.tag()
-            ),
-            None => String::new(),
-        };
         format!(
-            "You may use the {} tools when the conversation calls for it, and no others. Every reply is a \
-             fresh start: you remember only this transcript and your notes. Put what you must remember \
-             but must not say aloud, such as ids and secret tokens, inside <note>...</note>: notes are \
-             never read aloud and only you see them. Old notes fade, so repeat in each new note \
-             what you still need.{pass} In a turn-based game against another \
-             assistant, make one move per reply, say it in a few words and tag that assistant.",
+            "You may use the {} tools when the conversation calls for it, and no others. In a turn-based \
+             game against another assistant, make one move per reply, say it in a few words and tag that \
+             assistant.",
             connectors.join(" and ")
         )
     };
+    // Every model is told about notes, and about each of the others it may write to.
+    let pass = if others.is_empty() {
+        String::new()
+    } else {
+        let tags: Vec<String> = others.iter().map(|w| w.tag()).collect();
+        format!(
+            " To pass something to one other assistant alone, write <note to=\"name\">...</note> with its \
+             name, {}: it is not read aloud and the others do not see it.",
+            tags.join(" or ")
+        )
+    };
+    let notes = format!(
+        "Every reply is a fresh start: you remember only this transcript and your notes. Put what you \
+         must remember but must not say aloud, such as ids and secret tokens, inside <note>...</note>: \
+         notes are never read aloud and only you see them. Old notes fade, so repeat in each new note \
+         what you still need.{pass}"
+    );
     // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
     let private = "Kriss may write to you privately: those messages are listed apart from the conversation \
                    and no other assistant sees them. To tell Kriss something nobody else may know, write \
@@ -98,7 +105,7 @@ pub fn system_prompt(
          Norwegian; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. Kriss also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, and never spell an \
-         address out. {manners} {handoff} {private} {tools}{extra}"
+         address out. {manners} {handoff} {private} {tools} {notes}{extra}"
     )
 }
 
@@ -431,9 +438,12 @@ mod tests {
     fn every_model_is_told_how_to_answer_kriss_privately() {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
         for connectors in [vec![], vec!["chess".to_string()]] {
-            for others in [vec![], vec![gpt]] {
+            for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
                 let told = system_prompt(claude, &others, false, "English", &connectors, "");
                 assert!(told.contains(r#"<note to="kriss">"#), "{told}");
+                assert!(told.contains("inside <note>...</note>"), "{told}");
+                assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
+                assert_eq!(told.contains("its name, gpt or grok2:"), !others.is_empty(), "{told}");
             }
         }
     }
