@@ -73,7 +73,11 @@ function line(shown, tags, whole) {
   const name = document.createElement("div");
   name.className = "name";
   name.textContent = shown.name;
-  if (shown.colour) name.style.color = rgb(shown.colour);
+  if (shown.colour) {
+    name.style.color = rgb(shown.colour);
+    // The bubble is tinted with the speaker's colour.
+    el.style.setProperty("--tint", rgb(shown.colour));
+  }
 
   const text = document.createElement("div");
   text.className = "text";

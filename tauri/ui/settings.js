@@ -50,6 +50,11 @@ function voiceLabel(voice) {
   return `${name[0].toUpperCase()}${name.slice(1)} · ${accent} ${gender}`;
 }
 
+/// Pink for a female voice and blue for a male one; nothing for a name that says neither.
+function voiceColour(voice) {
+  return { f: "#f48fb1", m: "#64aaff" }[voice.split("_")[0]?.[1]] ?? "";
+}
+
 function edited() {
   nav();
   footer();
@@ -285,10 +290,13 @@ const pages = {
       else label.classList.add("weak");
       const more = el("button", { title: `Voice, speed and model for ${name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = key), show());
+const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in the call");
+      if (seat.enabled) voice.style.color = voiceColour(seat.voice);
+      else voice.classList.add("weak");
       rows.append(
         check(() => seat.enabled, (v) => (seat.enabled = v), label),
         state(seat.enabled),
-        el("span", { className: seat.enabled ? "" : "weak" }, seat.enabled ? voiceLabel(seat.voice) : "Not in the call"),
+        voice,
         more,
       );
     }
@@ -308,9 +316,12 @@ function seatPage(key, name) {
 
   const voices = el("select");
   for (const voice of new Set([...meta.voices, seat.voice])) {
-    voices.append(el("option", { value: voice, selected: voice === seat.voice }, voiceLabel(voice)));
+    const option = el("option", { value: voice, selected: voice === seat.voice }, voiceLabel(voice));
+    option.style.color = voiceColour(voice);
+    voices.append(option);
   }
-  voices.onchange = () => ((seat.voice = voices.value), edited());
+  voices.style.color = voiceColour(seat.voice);
+  voices.onchange = () => ((seat.voice = voices.value), (voices.style.color = voiceColour(seat.voice)), edited());
   const play = el("button", { id: "preview" }, symbol("play"));
   play.onclick = () =>
     view.previewing === key ? invoke("hush") : invoke("preview", { who: key, voice: seat });

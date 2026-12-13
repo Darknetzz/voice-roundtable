@@ -95,13 +95,58 @@ button.off {
   max-width: 860px;
   margin: 0 auto;
   padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   user-select: text;
   cursor: auto;
 }
 
+/* A message is a bubble tinted with its speaker's colour; Kriss's sit on the right. */
 .line {
-  margin-bottom: 14px;
+  --tint: var(--weak);
+  min-width: 0;
+  max-width: 85%;
+  padding: 7px 13px 9px;
+  border: 1px solid color-mix(in srgb, var(--tint) 30%, transparent);
+  border-radius: 14px;
+  border-top-left-radius: 4px;
+  background: color-mix(in srgb, var(--tint) 13%, var(--back));
+  overflow-wrap: anywhere;
   animation: arrive 0.18s ease-out;
+}
+
+.line.kriss {
+  align-self: flex-end;
+  border-radius: 14px;
+  border-top-right-radius: 4px;
+}
+
+.line.aside {
+  border-style: dashed;
+  background: none;
+}
+
+.line.note {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.text {
+  min-width: 0;
+}
+
+.text pre,
+.text table {
+  max-width: 100%;
+}
+
+.text table {
+  display: block;
+  overflow-x: auto;
 }
 
 @keyframes arrive {
