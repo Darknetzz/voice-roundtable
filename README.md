@@ -32,8 +32,9 @@ same engine: see [Two windows](#two-windows).
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.
 - **Settings** edits the reply cap, voices, models, colours and listening options. Changes
-  apply and save by themselves half a second after the last edit, rewriting
-  `roundtable.toml` (comments in the file are lost); a green "Saved" confirms it. The play
+  apply and save by themselves half a second after the last edit, to `roundtable.toml`
+  (git-ignored; `roundtable.example.toml` lists every setting with its default); a green
+  "Saved" confirms it. The play
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
 

@@ -1,4 +1,5 @@
-# Voice Roundtable settings. Every line is optional; these are the defaults.
+# Voice Roundtable settings. Copy to roundtable.toml, or let the app write it from Settings.
+# Every line is optional; these are the defaults.
 
 reply_cap = 4                # most model replies after one thing you say
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English

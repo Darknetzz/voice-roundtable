@@ -79,10 +79,10 @@ in the egui binary only.
 
 ## Traps
 
-- `roundtable.toml` is tracked as the commented example, and the test
-  `the_shipped_settings_file_is_the_defaults` checks it against the defaults. The app's
-  Settings auto-save rewrites that same file without comments. If it shows as modified and
-  that test fails, it is local settings, not your change: do not commit it.
+- `roundtable.toml` is local settings, git-ignored; the Settings auto-save rewrites it
+  without comments. `roundtable.example.toml` is the commented example, and the test
+  `the_shipped_settings_file_is_the_defaults` checks it against the defaults: a new setting
+  goes in both `Config::default()` and the example.
 - Codex from the Microsoft Store lives in a versioned folder that moves on update;
   `Cli::exe` looks it up again when the old path is gone. Do not cache CLI paths elsewhere.
 - Variables starting with `CLAUDE` are removed from child processes: a Claude Code session's

@@ -387,7 +387,7 @@ mod tests {
 
     #[test]
     fn the_shipped_settings_file_is_the_defaults() {
-        let shipped = Config::parse(include_str!("../roundtable.toml")).unwrap();
+        let shipped = Config::parse(include_str!("../roundtable.example.toml")).unwrap();
         assert!(shipped == Config::default());
     }
 }
