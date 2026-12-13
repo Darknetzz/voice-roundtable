@@ -1,0 +1,682 @@
+//! The call without a window: the turn rules wired to the microphone, the models and the
+//! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
+
+use crate::backend::{self, Backend, Cli};
+use crate::config::{self, Config, Connectors};
+use crate::history::{self, Summary};
+use crate::stt::{self, Heard};
+use crate::turns::{Action, Phase, Turns, Who};
+use crate::{audio, tts};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+enum Event {
+    Mic(Heard),
+    Reply {
+        id: u64,
+        result: Result<String, String>,
+    },
+    Spoken {
+        id: u64,
+    },
+    VoiceFailed {
+        id: u64,
+        why: String,
+    },
+    /// A voice preview ended; `problem` is why it could not be played.
+    Previewed {
+        id: u64,
+        problem: Option<String>,
+    },
+    /// The voices finished loading; `Some` carries why they could not.
+    Voices(Option<String>),
+}
+
+/// Work for the voice thread.
+enum Voicing {
+    Say {
+        id: u64,
+        who: Who,
+        text: String,
+        cancel: Arc<AtomicBool>,
+    },
+    /// Play a sample of a voice being tried out in Settings, even with sound muted.
+    Preview {
+        id: u64,
+        who: Who,
+        seat: config::Seat,
+        cancel: Arc<AtomicBool>,
+    },
+    /// Settings changed: load the voices again.
+    Reload(Box<Config>),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mic {
+    Loading,
+    Waiting,
+    Hearing,
+    Transcribing,
+    Broken,
+}
+
+/// What colours the activity bars.
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    /// The assistant that has the floor, in its colour.
+    Seat([u8; 3]),
+    /// Kriss, heard at the microphone.
+    Voice,
+    Idle,
+    Muted,
+}
+
+/// The activity bars: their colour, whether they move, and how tall they stand (0 to 1).
+#[derive(Clone, Copy, PartialEq, Serialize)]
+pub struct Activity {
+    pub tone: Tone,
+    pub moving: bool,
+    pub height: f32,
+}
+
+/// Wakes the window when something happened that it should show.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+pub struct Engine {
+    pub config: Config,
+    pub turns: Turns,
+    events: Receiver<Event>,
+    send: Sender<Event>,
+    wake: Wake,
+    /// The CLIs as found at startup; `backends` are these with the current model settings.
+    clis: [Result<Cli, String>; 3],
+    backends: [Result<Arc<dyn Backend>, String>; 3],
+    /// Names of the MCP servers each model may use, indexed like `Who::ALL`.
+    pub connectors: [Vec<String>; 3],
+    voicing: Sender<Voicing>,
+    listening: Sender<config::Stt>,
+    /// Set to abandon the request or speech in flight; replaced after every use.
+    cancel: Arc<AtomicBool>,
+    /// True during a call. The microphone is only opened while it is.
+    live: Arc<AtomicBool>,
+    /// Within a call, the microphone thread only listens while this is true.
+    mic_open: Arc<AtomicBool>,
+    pub mic_on: bool,
+    /// The mic was muted by muting sound, not by hand.
+    mic_follows_sound: bool,
+    pub mic: Mic,
+    /// Off means replies appear as text only.
+    sound_on: Arc<AtomicBool>,
+    /// Speaker volume in percent, read by the player as it plays.
+    volume: Arc<AtomicU32>,
+    voices_ready: bool,
+    /// The room keeps ringing briefly after playback; the mic stays shut until then.
+    quiet_until: Instant,
+    /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
+    mic_level: Arc<AtomicU32>,
+    /// The voice preview that is playing, and whose seat it is; the mic stays shut until it ends.
+    pub previewing: Option<(u64, Who)>,
+    previews: u64,
+    /// Set to stop the preview; replaced for each one.
+    preview_cancel: Arc<AtomicBool>,
+    /// The saved conversations, newest first.
+    pub history: Vec<Summary>,
+    /// The conversation on screen, once it has been given a file.
+    pub current: Option<u64>,
+    /// Line count and last line's length when the conversation was last written.
+    saved: (usize, usize),
+}
+
+/// Indexed like `Who::ALL`.
+fn backends(clis: &[Result<Cli, String>; 3], config: &Config) -> [Result<Arc<dyn Backend>, String>; 3] {
+    Who::ALL.map(|who| {
+        let cli = clis[who as usize].clone()?;
+        Ok(Arc::new(cli.tuned(&config.seat(who).model, config.request_timeout_secs)) as Arc<dyn Backend>)
+    })
+}
+
+impl Engine {
+    pub fn new(config: Config, wake: Wake) -> Engine {
+        let (send, events) = mpsc::channel();
+        let live = Arc::new(AtomicBool::new(false));
+        let mic_open = Arc::new(AtomicBool::new(false));
+        let sound_on = Arc::new(AtomicBool::new(config.sound));
+        let volume = Arc::new(AtomicU32::new(config.volume));
+        let mic_level = Arc::new(AtomicU32::new(0));
+
+        let (listening, changes) = mpsc::channel();
+        let (notify, woken) = (send.clone(), wake.clone());
+        stt::listen(&config, live.clone(), mic_open.clone(), mic_level.clone(), changes, move |heard| {
+            let _ = notify.send(Event::Mic(heard));
+            woken();
+        });
+
+        let (voicing, jobs) = mpsc::channel();
+        let (notify, woken, settings, sound, loudness) =
+            (send.clone(), wake.clone(), config.clone(), sound_on.clone(), volume.clone());
+        std::thread::spawn(move || {
+            speak(settings, jobs, &sound, loudness, |event| {
+                let _ = notify.send(event);
+                woken();
+            })
+        });
+
+        let mut turns = Turns::new(config.reply_cap, config.enabled());
+        let connectors = Connectors::load(&config.base).unwrap_or_else(|e| {
+            turns.note(&format!("Connectors are off: {e:#}"));
+            Connectors::default()
+        });
+        let clis =
+            Who::ALL.map(|who| Cli::for_seat(who, &config, connectors.for_seat(who)).map_err(|e| format!("{e:#}")));
+        for who in config.enabled() {
+            if let Err(problem) = &clis[who as usize] {
+                turns.note(&format!("{} cannot join: {problem}", who.name()));
+            }
+        }
+        Engine {
+            history: history::list(&config.path("conversations".as_ref())),
+            current: None,
+            saved: written(&turns),
+            previewing: None,
+            previews: 0,
+            preview_cancel: Arc::new(AtomicBool::new(false)),
+            live,
+            turns,
+            events,
+            send,
+            wake,
+            backends: backends(&clis, &config),
+            connectors: Who::ALL.map(|who| clis[who as usize].as_ref().map(Cli::connectors).unwrap_or_default()),
+            clis,
+            voicing,
+            listening,
+            cancel: Arc::new(AtomicBool::new(false)),
+            mic_open,
+            mic_on: config.mic,
+            // Both off at start: take it that muting sound muted the mic.
+            mic_follows_sound: !config.mic && !config.sound,
+            mic: Mic::Loading,
+            sound_on,
+            volume,
+            voices_ready: false,
+            quiet_until: Instant::now(),
+            mic_level,
+            config,
+        }
+    }
+
+    fn act(&mut self, actions: Vec<Action>) {
+        for action in actions {
+            match action {
+                Action::Silence => {
+                    self.cancel.store(true, Ordering::Relaxed);
+                    self.cancel = Arc::new(AtomicBool::new(false));
+                }
+                Action::Ask { id, who, solo } => self.ask(id, who, solo),
+                Action::Speak { id, who, text } => {
+                    let _ = self.voicing.send(Voicing::Say { id, who, text, cancel: self.cancel.clone() });
+                }
+            }
+        }
+    }
+
+    fn ask(&mut self, id: u64, who: Who, solo: bool) {
+        let backend = match &self.backends[who as usize] {
+            Ok(backend) => backend.clone(),
+            Err(why) => {
+                let _ = self.send.send(Event::Reply { id, result: Err(why.clone()) });
+                return;
+            }
+        };
+        let others: Vec<Who> = self.turns.seats().iter().copied().filter(|w| *w != who).collect();
+        let system = backend::system_prompt(
+            who,
+            &others,
+            solo,
+            &self.config.reply_language,
+            &self.connectors[who as usize],
+            &self.config.instructions_for(who),
+        );
+        let transcript = self.turns.prompt(who);
+        let (send, wake, cancel) = (self.send.clone(), self.wake.clone(), self.cancel.clone());
+        std::thread::spawn(move || {
+            let result = backend.reply(&system, &transcript, &cancel).map_err(|e| format!("{e:#}"));
+            if !cancel.load(Ordering::Relaxed) {
+                let _ = send.send(Event::Reply { id, result });
+                wake();
+            }
+        });
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Reply { id, result: Ok(text) } => {
+                let actions = self.turns.replied(id, &text);
+                self.act(actions);
+            }
+            Event::Reply { id, result: Err(why) } | Event::VoiceFailed { id, why } => {
+                let actions = self.turns.failed(id, &why);
+                self.act(actions);
+            }
+            Event::Spoken { id } => {
+                self.quiet_until = Instant::now() + Duration::from_millis(400);
+                let actions = self.turns.spoken(id);
+                self.act(actions);
+            }
+            Event::Previewed { id, problem } => {
+                if self.previewing.is_some_and(|(playing, _)| playing == id) {
+                    self.hush();
+                }
+                if let Some(why) = problem {
+                    self.turns.note(&format!("Voice preview failed: {why}"));
+                }
+            }
+            Event::Voices(problem) => {
+                self.voices_ready = true;
+                if let Some(why) = problem {
+                    self.turns.note(&format!("No voices, replies will be text only: {why}"));
+                }
+            }
+            Event::Mic(heard) => match heard {
+                Heard::Ready | Heard::Nothing => self.mic = Mic::Waiting,
+                Heard::Speaking => self.mic = Mic::Hearing,
+                Heard::Working => self.mic = Mic::Transcribing,
+                Heard::Text(text) => {
+                    self.mic = Mic::Waiting;
+                    // Checked again here: the mic may have been shut while this was transcribing.
+                    if self.mic_open.load(Ordering::Relaxed) {
+                        let actions = self.turns.heard(&text);
+                        self.act(actions);
+                    }
+                }
+                Heard::Failed(why) => {
+                    self.mic = Mic::Broken;
+                    self.mic_on = false;
+                    self.turns.note(&format!("Microphone unavailable, typing still works: {why}"));
+                }
+            },
+        }
+    }
+
+    /// Take in what the microphone, the models and the voices reported since last time.
+    pub fn drain(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            self.handle(event);
+        }
+    }
+
+    /// Open or shut the microphone, and say how long until it may open again after speech.
+    ///
+    /// The mic is shut while an assistant speaks and for a moment after, so they never hear
+    /// themselves. It stays open while one is thinking so Kriss can keep talking.
+    pub fn gate(&mut self) -> Option<Duration> {
+        let now = Instant::now();
+        let speaking = matches!(self.turns.phase(), Phase::Speaking(_));
+        let live = self.live.load(Ordering::Relaxed);
+        let clear = !speaking && self.previewing.is_none() && now >= self.quiet_until;
+        self.mic_open.store(live && self.mic_on && clear, Ordering::Relaxed);
+        (now < self.quiet_until).then(|| self.quiet_until - now)
+    }
+
+    /// One round for a window that has nothing to do in between: `drain`, `keep`, `gate`.
+    pub fn tick(&mut self) -> Option<Duration> {
+        self.drain();
+        self.keep();
+        self.gate()
+    }
+
+    /// Kriss said or typed something.
+    pub fn say(&mut self, text: &str) {
+        let actions = self.turns.heard(text);
+        self.act(actions);
+    }
+
+    /// Stop whoever is thinking or speaking.
+    pub fn cut(&mut self) {
+        let actions = self.turns.cut();
+        self.act(actions);
+    }
+
+    pub fn live(&self) -> bool {
+        self.live.load(Ordering::Relaxed)
+    }
+
+    pub fn start_call(&mut self) {
+        self.live.store(true, Ordering::Relaxed);
+    }
+
+    pub fn end_call(&mut self) {
+        self.live.store(false, Ordering::Relaxed);
+        self.cut();
+    }
+
+    pub fn sound(&self) -> bool {
+        self.sound_on.load(Ordering::Relaxed)
+    }
+
+    /// Mute or unmute the microphone by hand.
+    pub fn set_mic(&mut self, on: bool) {
+        self.mic_on = on;
+        self.mic_follows_sound = false;
+        self.remember_switches();
+    }
+
+    /// Muting sound mutes the mic with it; sound coming back unmutes the mic only if that is
+    /// what muted it.
+    pub fn set_sound(&mut self, on: bool) {
+        self.sound_on.store(on, Ordering::Relaxed);
+        if !on && self.mic_on {
+            self.mic_on = false;
+            self.mic_follows_sound = true;
+        } else if on && self.mic_follows_sound {
+            self.mic_on = self.mic != Mic::Broken;
+            self.mic_follows_sound = false;
+        }
+        self.remember_switches();
+    }
+
+    /// Speaker volume in percent, heard at once and not saved.
+    pub fn set_volume(&self, percent: u32) {
+        self.volume.store(percent, Ordering::Relaxed);
+    }
+
+    /// Play a sample of a voice as set up in the settings window, in place of any other preview.
+    pub fn preview(&mut self, who: Who, seat: config::Seat) {
+        self.hush();
+        self.previews += 1;
+        self.previewing = Some((self.previews, who));
+        let job = Voicing::Preview { id: self.previews, who, seat, cancel: self.preview_cancel.clone() };
+        let _ = self.voicing.send(job);
+    }
+
+    /// Stop the voice preview, if one is playing.
+    pub fn hush(&mut self) {
+        self.preview_cancel.store(true, Ordering::Relaxed);
+        self.preview_cancel = Arc::new(AtomicBool::new(false));
+        if self.previewing.take().is_some() {
+            self.quiet_until = Instant::now() + Duration::from_millis(400);
+        }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.config.path("conversations".as_ref())
+    }
+
+    /// Write the conversation to its file if it changed since it was last written.
+    pub fn keep(&mut self) {
+        let now = written(&self.turns);
+        if now == self.saved {
+            return;
+        }
+        self.saved = now;
+        let id = self.current.unwrap_or_else(history::now);
+        match history::save(&self.folder(), id, &self.turns.lines) {
+            Ok(Some(summary)) => {
+                self.current = Some(id);
+                match self.history.iter_mut().find(|s| s.id == id) {
+                    Some(listed) => *listed = summary,
+                    None => self.history.insert(0, summary),
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                self.turns.note(&format!("This conversation was not saved: {e:#}"));
+                self.saved = written(&self.turns);
+            }
+        }
+    }
+
+    /// Start afresh. A call that is running carries on in the new conversation.
+    pub fn new_conversation(&mut self) {
+        let actions = self.turns.clear();
+        self.act(actions);
+        self.current = None;
+        self.saved = written(&self.turns);
+    }
+
+    /// Show a saved conversation. Any call ends: resuming it takes Start call.
+    pub fn open(&mut self, id: u64) {
+        self.end_call();
+        match history::load(&self.folder(), id) {
+            Ok(lines) => {
+                let actions = self.turns.load(lines);
+                self.act(actions);
+                self.current = Some(id);
+            }
+            Err(e) => self.turns.note(&format!("{e:#}")),
+        }
+        self.saved = written(&self.turns);
+    }
+
+    pub fn delete(&mut self, id: u64) {
+        if let Err(e) = history::delete(&self.folder(), id) {
+            self.turns.note(&format!("{e:#}"));
+            return;
+        }
+        self.history.retain(|s| s.id != id);
+        if self.current == Some(id) {
+            self.end_call();
+            self.new_conversation();
+        }
+    }
+
+    /// Put edited settings into effect and write them to `roundtable.toml`. False if they
+    /// could not be written.
+    pub fn apply(&mut self, mut new: Config) -> bool {
+        new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
+        new.stt.languages.retain(|l| !l.is_empty());
+        // The switches may have moved while the settings were open.
+        (new.mic, new.sound) = (self.config.mic, self.config.sound);
+        let old = std::mem::replace(&mut self.config, new);
+        let seats = self.config.enabled();
+        for who in seats.iter().filter(|who| !old.seat(**who).enabled) {
+            if let Err(problem) = &self.clis[*who as usize] {
+                self.turns.note(&format!("{} cannot join: {problem}", who.name()));
+            }
+        }
+        let actions = self.turns.set_seats(seats);
+        self.act(actions);
+        let new = &self.config;
+        self.turns.cap = new.reply_cap;
+        self.backends = backends(&self.clis, new);
+        if new.stt != old.stt {
+            let _ = self.listening.send(new.stt.clone());
+        }
+        // Only what the voices are made from: new instructions do not load them again.
+        let voiced = |c: &Config| {
+            (
+                Who::ALL.map(|who| c.seat(who)).map(|s| (s.enabled, s.engine.clone(), s.voice.clone(), s.speed)),
+                c.kokoro.clone(),
+            )
+        };
+        if voiced(new) != voiced(&old) {
+            self.voices_ready = false;
+            let _ = self.voicing.send(Voicing::Reload(Box::new(new.clone())));
+        }
+        match new.save() {
+            Ok(()) => true,
+            Err(e) => {
+                self.turns.note(&format!("Settings are in effect but were not saved: {e:#}"));
+                false
+            }
+        }
+    }
+
+    /// Keep the mic and sound switches in `roundtable.toml` for next time.
+    fn remember_switches(&mut self) {
+        self.config.mic = self.mic_on;
+        self.config.sound = self.sound_on.load(Ordering::Relaxed);
+        if let Err(e) = self.config.save() {
+            self.turns.note(&format!("Mute switches were not saved: {e:#}"));
+        }
+    }
+
+    /// Why the models stopped talking, if they did since Kriss last spoke.
+    fn ended(&self) -> Option<String> {
+        if self.turns.capped() {
+            Some("Reply cap reached · your turn".into())
+        } else {
+            self.turns.handed_back().map(|who| format!("{} handed back to you", who.name()))
+        }
+    }
+
+    pub fn status(&self) -> String {
+        match self.turns.phase() {
+            Phase::Thinking(who) => format!("{} is thinking…", who.name()),
+            Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
+            Phase::Idle if self.turns.seats().is_empty() => "No models enabled · see Settings".into(),
+            Phase::Idle if !self.voices_ready => "Loading voices…".into(),
+            Phase::Idle if !self.live() && self.ended().is_some() => {
+                format!("{} · not in a call, type below", self.ended().unwrap_or_default())
+            }
+            Phase::Idle if !self.live() => match self.mic {
+                Mic::Loading => "Not in a call · loading speech recognition…".into(),
+                Mic::Broken => "Not in a call · mic unavailable, type below".into(),
+                _ => "Not in a call · Start call to talk, or type below".into(),
+            },
+            Phase::Idle => {
+                let turn = self.ended().unwrap_or_else(|| "Your turn".into());
+                let mic = match self.mic {
+                    Mic::Loading => "loading speech recognition…",
+                    Mic::Broken => "mic unavailable, type below",
+                    _ if !self.mic_on => "mic muted, type below",
+                    Mic::Hearing => "hearing you…",
+                    Mic::Transcribing => "transcribing…",
+                    Mic::Waiting => "listening",
+                };
+                format!("{turn} · {mic}")
+            }
+        }
+    }
+
+    /// Whether the microphone is listening right now.
+    pub fn mic_open(&self) -> bool {
+        self.mic_open.load(Ordering::Relaxed)
+    }
+
+    /// The loudness at the microphone eased for drawing: rises at once, falls slowly. `last`
+    /// is what this returned a frame ago.
+    pub fn meter(&self, last: f32) -> f32 {
+        if !self.mic_open() {
+            return 0.0;
+        }
+        // Full height at eight times the level that counts as sound; the square root keeps
+        // quiet speech visible.
+        let loudness = f32::from_bits(self.mic_level.load(Ordering::Relaxed));
+        let level = (loudness / (self.config.stt.threshold * 8.0)).min(1.0).sqrt();
+        level.max(last * 0.85)
+    }
+
+    /// The bars that move with whoever is talking: Kriss's voice at the microphone, or the
+    /// assistant that has the floor. `meter` is the eased loudness from `meter`.
+    pub fn activity(&self, meter: f32) -> Activity {
+        let seat = |who| Tone::Seat(self.config.seat(who).colour);
+        let (tone, moving, height) = match self.turns.phase() {
+            Phase::Speaking(who) if self.sound() => (seat(who), true, 0.75),
+            Phase::Speaking(who) | Phase::Thinking(who) => (seat(who), true, 0.2),
+            Phase::Idle if !self.mic_open() => (if self.mic_on { Tone::Idle } else { Tone::Muted }, false, 0.0),
+            Phase::Idle => match self.mic {
+                Mic::Hearing => (Tone::Voice, true, meter.max(0.35)),
+                Mic::Transcribing => (Tone::Voice, true, 0.2),
+                _ => (Tone::Idle, false, meter * 0.5),
+            },
+        };
+        Activity { tone, moving, height }
+    }
+}
+
+/// What `Engine::saved` compares: changes whenever a line is added or cut off.
+fn written(turns: &Turns) -> (usize, usize) {
+    (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()))
+}
+
+/// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
+/// the whole reply is ready and can be dropped between sentences. With sound muted a reply
+/// counts as spoken at once.
+fn speak(
+    mut config: Config,
+    jobs: Receiver<Voicing>,
+    sound_on: &AtomicBool,
+    volume: Arc<AtomicU32>,
+    report: impl Fn(Event),
+) {
+    let mut engines = tts::Engines::default();
+    let load = |engines: &mut tts::Engines, config: &Config| {
+        let voices = engines.voices(config);
+        report(Event::Voices(voices.as_ref().err().map(|e| format!("{e:#}"))));
+        voices
+    };
+    let mut voices = load(&mut engines, &config);
+    let player = audio::Player::open(volume);
+    for job in jobs {
+        match job {
+            Voicing::Reload(new) => {
+                if new.kokoro != config.kokoro {
+                    engines = tts::Engines::default();
+                }
+                config = *new;
+                voices = load(&mut engines, &config);
+            }
+            Voicing::Preview { id, who, seat, cancel } => {
+                let text = format!("Hello Kriss, this is {}. This is how I sound.", who.name());
+                let stop = || cancel.load(Ordering::Relaxed);
+                let problem = match (engines.voice(&config, &seat), &player) {
+                    _ if stop() => None,
+                    (Ok(mut voice), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
+                    (Err(e), _) => Some(format!("{e:#}")),
+                    (_, Err(e)) => Some(format!("no speaker ({e:#})")),
+                };
+                report(Event::Previewed { id, problem });
+            }
+            Voicing::Say { id, who, text, cancel } => {
+                let stop = || cancel.load(Ordering::Relaxed) || !sound_on.load(Ordering::Relaxed);
+                let mut failure = None;
+                if !stop() {
+                    let voice =
+                        voices.as_mut().map(|all| all.iter_mut().find(|(seat, _)| *seat == who).map(|(_, v)| v));
+                    failure = match (voice, &player) {
+                        (Ok(None), _) => Some("it has no voice loaded".to_string()),
+                        (Ok(Some(voice)), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
+                        (Err(e), _) => Some(format!("no voice ({e:#})")),
+                        (_, Err(e)) => Some(format!("no speaker ({e:#})")),
+                    };
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    continue;
+                }
+                report(match failure {
+                    Some(why) => Event::VoiceFailed { id, why },
+                    None => Event::Spoken { id },
+                });
+            }
+        }
+    }
+}
+
+/// Speaks `text` and waits for it to finish playing, or for `stop`. Returns why it could not.
+fn play(voice: &mut dyn tts::Voice, player: &audio::Player, text: &str, stop: &dyn Fn() -> bool) -> Option<String> {
+    let mut failure = None;
+    for sentence in tts::sentences(text) {
+        if stop() {
+            break;
+        }
+        match voice.say(&sentence) {
+            Ok(audio) if !stop() => player.play(&audio),
+            Ok(_) => {}
+            Err(e) => {
+                failure = Some(format!("voice: {e:#}"));
+                break;
+            }
+        }
+    }
+    while !stop() && !player.idle() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    player.stop();
+    failure
+}

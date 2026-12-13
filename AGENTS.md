@@ -34,7 +34,9 @@ whisper.cpp and takes several minutes.
 | `src/config.rs` | `roundtable.toml` and `connectors.toml` |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/` |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
-| `src/main.rs` | Window and wiring |
+| `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
+| `src/lib.rs` | The modules above as a library, for the windows to use |
+| `src/main.rs` | The egui window |
 
 ## Rules
 
@@ -65,7 +67,7 @@ whisper.cpp and takes several minutes.
 - Variables starting with `CLAUDE` are removed from child processes: a Claude Code session's
   own variables break a nested `claude` login.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
-  the mic goes through the one place that sets `mic_open` in `main.rs`.
+  the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
 
 ## Git
 
