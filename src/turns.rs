@@ -109,8 +109,6 @@ pub struct Turns {
     solo: bool,
     current: Option<Current>,
     next_id: u64,
-    /// Counts unaddressed remarks, so a different model answers first each time.
-    opener: usize,
     capped: bool,
     /// The model that last gave the floor back to Kriss, until Kriss speaks again.
     handed_back: Option<Who>,
@@ -134,7 +132,6 @@ impl Turns {
             solo: false,
             current: None,
             next_id: 1,
-            opener: 0,
             capped: false,
             handed_back: None,
         }
@@ -199,9 +196,14 @@ impl Turns {
                 self.solo = false;
             }
             Addressed::Nobody => {
+                // Whoever spoke last answers first: it is usually the one who asked Kriss something.
+                let last = self.lines.iter().rev().find_map(|line| match line.speaker {
+                    Speaker::Model(who) => Some(who),
+                    _ => None,
+                });
+                let first = last.and_then(|who| self.seats.iter().position(|seat| *seat == who)).unwrap_or(0);
                 self.queue = self.seats.iter().copied().collect();
-                self.queue.rotate_left(self.opener % self.seats.len().max(1));
-                self.opener += 1;
+                self.queue.rotate_left(first);
                 self.solo = self.seats.len() == 1;
             }
         }
@@ -558,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn no_name_gets_one_reply_each_and_the_opener_alternates() {
+    fn no_name_gets_one_reply_each_and_the_last_speaker_opens() {
         let mut t = two(4);
         assert_eq!(t.heard("hello"), ask(1, Claude, false));
         assert_eq!(say(&mut t, 1, "Hi Kriss."), ask(2, Gpt, false));
@@ -710,20 +712,40 @@ mod tests {
     }
 
     #[test]
-    fn three_models_answer_in_turn_and_the_opener_rotates() {
+    fn three_models_answer_in_turn() {
         let mut t = three(6);
         assert_eq!(t.heard("hello"), ask(1, Claude, false));
         assert_eq!(say(&mut t, 1, "Hi."), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Hello."), ask(3, Grok, false));
         assert_eq!(say(&mut t, 3, "Hey."), vec![]);
-        assert_eq!(t.heard("and again"), ask(4, Gpt, false));
+        // Grok spoke last, so it opens; the others follow in seating order.
+        assert_eq!(t.heard("and again"), ask(4, Grok, false));
         // A hand-off jumps the queue; the model skipped over still gets its turn after.
-        // Claude answers once, not again when its own place in the queue comes up.
-        assert_eq!(say(&mut t, 4, "Claude, thoughts? @claude"), ask(5, Claude, false));
-        assert_eq!(say(&mut t, 5, "None. @kriss"), ask(6, Grok, false));
+        // GPT answers once, not again when its own place in the queue comes up.
+        assert_eq!(say(&mut t, 4, "GPT, thoughts? @gpt"), ask(5, Gpt, false));
+        assert_eq!(say(&mut t, 5, "None. @kriss"), ask(6, Claude, false));
         assert_eq!(say(&mut t, 6, "Same."), vec![]);
         assert_eq!(t.heard("Grok, only you"), ask(7, Grok, true));
         assert_eq!(say(&mut t, 7, "Me. @kriss"), vec![]);
+    }
+
+    #[test]
+    fn the_last_speaker_answers_first() {
+        let mut t = three(6);
+        t.heard("Claude and GPT, chat");
+        assert_eq!(say(&mut t, 1, "Hi."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Kriss, what would you pick?"), vec![]);
+        assert_eq!(t.heard("what do you mean"), ask(3, Gpt, false));
+        assert_eq!(say(&mut t, 3, "Which of us. @kriss"), ask(4, Grok, false));
+        // A name still wins over who spoke last.
+        assert_eq!(
+            t.heard("Claude, you answer"),
+            vec![Action::Silence, Action::Ask { id: 5, who: Claude, solo: true }]
+        );
+        // A last speaker who has left the table opens nothing: seating order it is.
+        say(&mut t, 5, "Sure. @kriss");
+        t.set_seats(vec![Gpt, Grok]);
+        assert_eq!(t.heard("go on"), ask(6, Gpt, false));
     }
 
     #[test]

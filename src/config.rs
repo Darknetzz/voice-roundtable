@@ -20,6 +20,10 @@ pub struct Config {
     /// Microphone and sound switches, kept as they were left.
     pub mic: bool,
     pub sound: bool,
+    /// Size of text and controls, in percent.
+    pub zoom: u32,
+    /// Whether a message is drawn in its speaker's colour, or only the name.
+    pub colour_messages: bool,
     /// Kriss's own words, added to what every model is told.
     pub instructions: String,
     pub stt: Stt,
@@ -69,6 +73,8 @@ pub struct Seat {
 
 /// High enough for two models to play a whole board game, a move per reply.
 pub const MAX_REPLY_CAP: u32 = 300;
+/// The sizes the window can be drawn at, in percent.
+pub const ZOOM: std::ops::RangeInclusive<u32> = 75..=200;
 
 /// The MCP servers models may use, from `connectors.toml`. That file holds keys, so it is not
 /// in git and the settings window never writes it. `connectors.example.toml` shows the format.
@@ -156,6 +162,8 @@ impl Default for Config {
             volume: 100,
             mic: true,
             sound: true,
+            zoom: 100,
+            colour_messages: false,
             instructions: String::new(),
             stt: Stt::default(),
             kokoro: Kokoro::default(),
@@ -220,6 +228,7 @@ impl Config {
         };
         config.reply_cap = config.reply_cap.clamp(1, MAX_REPLY_CAP);
         config.volume = config.volume.min(100);
+        config.zoom = config.zoom.clamp(*ZOOM.start(), *ZOOM.end());
         config.base = base;
         Ok(config)
     }
@@ -280,6 +289,8 @@ mod tests {
         config.gpt.voice = "af_bella".into();
         config.grok.enabled = false;
         config.sound = false;
+        config.zoom = 125;
+        config.colour_messages = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();

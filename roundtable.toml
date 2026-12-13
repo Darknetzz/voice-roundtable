@@ -6,6 +6,8 @@ request_timeout_secs = 60
 volume = 100                 # percent
 mic = true                   # false starts with the microphone muted
 sound = true                 # false starts with replies as text only
+zoom = 100                   # size of text and controls, percent (75-200)
+colour_messages = false      # true colours a whole message, not only the name
 instructions = ""            # your own words, added to what every model is told
 
 [claude]

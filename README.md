@@ -11,7 +11,7 @@ other. Windows, Rust, everything except the models runs locally.
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the
   turn to another model, as in a game under way, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
-- Name nobody, or say "all of you", and everyone answers once. Who goes first rotates.
+- Name nobody, or say "all of you", and everyone answers once. Whoever spoke last goes first.
 - A model can hand the floor to another with a direct question. That continues until
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
 - Only your speech or typed text refills the cap.

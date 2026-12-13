@@ -102,6 +102,7 @@ enum Voicing {
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     General,
+    Appearance,
     Call,
     Listening,
     /// Every model in one list.
@@ -214,6 +215,7 @@ impl App {
         let mic_level = Arc::new(AtomicU32::new(0));
 
         let (listening, changes) = mpsc::channel();
+        ctx.set_zoom_factor(config.zoom as f32 / 100.0);
         let (notify, wake) = (send.clone(), ctx.clone());
         stt::listen(&config, live.clone(), mic_open.clone(), mic_level.clone(), changes, move |heard| {
             let _ = notify.send(Event::Mic(heard));
@@ -513,6 +515,7 @@ impl App {
     fn apply(&mut self, mut new: Config) {
         self.edited = None;
         new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
+        self.ctx.set_zoom_factor(new.zoom as f32 / 100.0);
         new.stt.languages.retain(|l| !l.is_empty());
         // The switches may have moved while the settings were open.
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
@@ -721,6 +724,7 @@ impl App {
                             let page = &mut self.settings_page;
                             ui.label(egui::RichText::new("App").small().weak());
                             ui.selectable_value(page, Page::General, labelled(Icon::SlidersHorizontal, "General"));
+                            ui.selectable_value(page, Page::Appearance, labelled(Icon::Palette, "Appearance"));
                             ui.selectable_value(page, Page::Call, labelled(Icon::Phone, "Call"));
                             ui.selectable_value(page, Page::Listening, labelled(Icon::Mic, "Listening"));
                             ui.add_space(10.0);
@@ -751,6 +755,18 @@ impl App {
                                     ui.end_row();
                                     ui.label("Give up on a reply after");
                                     ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
+                                    ui.end_row();
+                                });
+                            }
+                            Page::Appearance => {
+                                ui.heading("Appearance");
+                                egui::Grid::new("appearance").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                                    ui.label("Size").on_hover_text("Text and controls. Changes when you let go.");
+                                    ui.add(egui::Slider::new(&mut draft.zoom, config::ZOOM).step_by(5.0).suffix("%"));
+                                    ui.end_row();
+                                    ui.label("Messages");
+                                    ui.checkbox(&mut draft.colour_messages, "Colour the whole message")
+                                        .on_hover_text("Off colours only the name.");
                                     ui.end_row();
                                 });
                             }
@@ -934,10 +950,12 @@ impl App {
         let anyone = !draft.enabled().is_empty();
         let closing = !open || close;
         if let Some(waited) = self.edited.map(|at| at.elapsed()).filter(|_| anyone) {
-            if closing || waited >= SETTLE {
+            // Not while a slider is held: a new size would move it under the pointer.
+            let held = ui.input(|i| i.pointer.any_down());
+            if closing || (waited >= SETTLE && !held) {
                 self.apply(draft.clone());
             } else {
-                ui.ctx().request_repaint_after(SETTLE - waited);
+                ui.ctx().request_repaint_after(SETTLE.saturating_sub(waited));
             }
         }
         if closing {
@@ -1040,14 +1058,19 @@ impl eframe::App for App {
                 ui.label(egui::RichText::new(self.status()).strong());
             });
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
+                // Enter sends; with Shift it reaches the field and makes a new line.
+                let id = ui.make_persistent_id("typed");
+                let entered = ui.memory(|m| m.has_focus(id))
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.typed)
+                    egui::TextEdit::multiline(&mut self.typed)
+                        .id(id)
+                        .desired_rows(2)
                         .desired_width(ui.available_width() - 84.0)
-                        .hint_text("Type instead of talking · Enter to send"),
+                        .hint_text("Type instead of talking · Enter to send, Shift+Enter for a new line"),
                 );
                 let send = ui.button(labelled(Icon::SendHorizontal, "Send"));
-                let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if (entered || send.clicked()) && !self.typed.trim().is_empty() {
                     let text = std::mem::take(&mut self.typed);
                     let actions = self.turns.heard(&text);
@@ -1072,6 +1095,7 @@ impl eframe::App for App {
                 return;
             }
             egui::ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
+                let whole = self.config.colour_messages;
                 for line in &self.turns.lines {
                     let (name, colour) = match line.speaker {
                         Speaker::Kriss => ("Kriss".to_string(), ui.visuals().strong_text_color()),
@@ -1090,6 +1114,11 @@ impl eframe::App for App {
                         if !name.is_empty() {
                             ui.label(egui::RichText::new(format!("{name}:  ")).color(colour).strong());
                         }
+                        // A model's colour is for its name alone, unless the setting says otherwise.
+                        let colour = match line.speaker {
+                            Speaker::Model(_) if !whole => ui.visuals().strong_text_color(),
+                            _ => colour,
+                        };
                         // The app's own messages carry error text and paths: shown as they are.
                         if line.speaker == Speaker::Note {
                             ui.label(egui::RichText::new(&line.text).color(colour));
