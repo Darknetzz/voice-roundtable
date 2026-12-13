@@ -4,6 +4,7 @@
 use crate::config::{Agent, Mcp, Seat};
 use crate::turns::Who;
 use anyhow::{Context, Result, bail};
+use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -72,7 +73,8 @@ pub fn system_prompt(
         "Conversation only: never use tools or take actions.".to_string()
     } else {
         format!(
-            "You may use the {} tools when the conversation calls for it, and no others. In a turn-based \
+            "You may use the {} tools when the conversation calls for it, and no others: use them \
+             without announcing it, and write only what is to be said once they have answered. In a turn-based \
              game against another assistant, make one move per reply, say it in a few words and tag that \
              assistant.",
             connectors.join(" and ")
@@ -155,12 +157,8 @@ impl Cli {
     }
 
     /// The same CLI for one seat: its model, and no tools but those of its connectors.
-    pub fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>) -> Result<Cli> {
-        // Grok only reads MCP servers from a folder it trusts, and a headless run cannot trust one.
-        if self.kind == Kind::Grok && !connectors.is_empty() {
-            bail!("Grok cannot use connectors yet: remove its tables from connectors.toml");
-        }
-        Ok(Cli { connectors, ..self.tuned(&seat.model, timeout_secs) })
+    pub fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>) -> Cli {
+        Cli { connectors, ..self.tuned(&seat.model, timeout_secs) }
     }
 
     /// Names of the MCP servers this model may use.
@@ -233,7 +231,8 @@ impl Cli {
 
     fn grok() -> Result<Cli> {
         let exe = find("grok.exe").or_else(|| in_home(".grok/bin/grok.exe")).context("grok.exe not found")?;
-        let args = ["-p", "--tools", "", "--disable-web-search", "--no-memory", "--no-subagents", "--no-plan"];
+        // Which tools it gets is said for each reply, in `connect`.
+        let args = ["-p", "--disable-web-search", "--no-memory", "--no-subagents", "--no-plan"];
         Ok(Cli {
             exe,
             args: args.map(String::from).to_vec(),
@@ -292,7 +291,7 @@ impl Cli {
         if !self.model.1.is_empty() {
             command.args([self.model.0, &self.model.1]);
         }
-        self.connect(&mut command, dir)?;
+        let folder = self.connect(&mut command, dir)?;
         // Claude and Grok take the instructions as an argument; Codex only reads stdin.
         if self.kind == Kind::Codex {
             command.arg("-");
@@ -307,7 +306,7 @@ impl Cli {
             }
         }
         let mut child = command
-            .current_dir(dir)
+            .current_dir(&folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -348,17 +347,22 @@ impl Cli {
             let tail: String = detail.chars().skip(detail.chars().count().saturating_sub(300)).collect();
             bail!("{tail}");
         }
-        Ok(out)
+        if self.kind == Kind::Grok && !self.connectors.is_empty() { grok_reply(&out) } else { Ok(out) }
     }
 }
 
 impl Cli {
     /// Give the command this model's MCP servers, with only the listed tools allowed. Keys
     /// travel in a file in the reply's own folder or in the environment, never on the
-    /// command line.
-    fn connect(&self, command: &mut Command, dir: &Path) -> Result<()> {
+    /// command line. Returns the folder to run in: the reply's own, but for Grok with tools.
+    fn connect(&self, command: &mut Command, dir: &Path) -> Result<PathBuf> {
+        if self.kind == Kind::Grok {
+            // Kriss's Claude and Cursor servers are none of a seat's business.
+            command.env("GROK_CLAUDE_MCPS_ENABLED", "false").env("GROK_CURSOR_MCPS_ENABLED", "false");
+            command.args(["--tools", if self.connectors.is_empty() { "" } else { "search_tool,use_tool" }]);
+        }
         if self.connectors.is_empty() {
-            return Ok(());
+            return Ok(dir.to_path_buf());
         }
         match self.kind {
             Kind::Claude => {
@@ -396,10 +400,56 @@ impl Cli {
                     }
                 }
             }
-            Kind::Grok => {}
+            Kind::Grok => {
+                let (config, keys) = grok_config(&self.connectors);
+                command.envs(keys);
+                for c in &self.connectors {
+                    for tool in &c.tools {
+                        command.args(["--allow", &format!("MCPTool({}__{tool})", c.name)]);
+                    }
+                }
+                // A tool that is not allowed stops the run; as JSON it says so instead of
+                // passing for a reply.
+                command.args(["--trust", "--output-format", "json"]);
+                // Grok reads servers only from the config of a folder it trusts, and keeps a
+                // list of those: one folder for the same servers, not one for each reply.
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                config.hash(&mut hasher);
+                let folder = std::env::temp_dir().join(format!("roundtable-grok-{:016x}", hasher.finish()));
+                std::fs::create_dir_all(folder.join(".grok"))?;
+                std::fs::write(folder.join(".grok").join("config.toml"), config)?;
+                return Ok(folder);
+            }
         }
-        Ok(())
+        Ok(dir.to_path_buf())
     }
+}
+
+/// Grok's config for these servers, and the environment variables its header values are read
+/// from: the file itself holds no keys.
+fn grok_config(connectors: &[Mcp]) -> (String, Vec<(String, String)>) {
+    let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
+    let (mut config, mut keys) = (String::new(), Vec::new());
+    for (i, c) in connectors.iter().enumerate() {
+        let mut headers = Vec::new();
+        for (j, (name, value)) in c.headers.iter().enumerate() {
+            let variable = format!("ROUNDTABLE_MCP_{i}_{j}");
+            headers.push(format!("{} = {}", quoted(name), quoted(&format!("${{{variable}}}"))));
+            keys.push((variable, value.clone()));
+        }
+        config += &format!("[mcp_servers.{}]\nurl = {}\n", c.name, quoted(&c.url));
+        config += &format!("headers = {{ {} }}\n", headers.join(", "));
+    }
+    (config, keys)
+}
+
+/// The reply in what Grok prints as JSON, or why there is none.
+fn grok_reply(out: &str) -> Result<String> {
+    let said: serde_json::Value = serde_json::from_str(out.trim()).context("Grok's answer was not JSON")?;
+    if said["is_error"].as_bool().unwrap_or(false) {
+        bail!("stopped before answering: it may have tried a tool it is not allowed");
+    }
+    said["result"].as_str().map(String::from).context("Grok's answer had no reply in it")
 }
 
 /// A command that does not flash a console window.
@@ -455,5 +505,29 @@ mod tests {
                 assert_eq!(told.contains("its name, gpt or grok2:"), !others.is_empty(), "{told}");
             }
         }
+    }
+
+    #[test]
+    fn groks_config_holds_no_keys() {
+        let chess = Mcp {
+            name: "chess".into(),
+            url: "https://chess.example/mcp".into(),
+            tools: vec!["make_move".into()],
+            headers: [("X-Api-Key".to_string(), "secret".to_string())].into(),
+        };
+        let (config, keys) = grok_config(&[chess]);
+        assert!(!config.contains("secret"), "{config}");
+        assert_eq!(keys, [("ROUNDTABLE_MCP_0_0".to_string(), "secret".to_string())]);
+        let read: toml::Table = config.parse().unwrap();
+        let server = &read["mcp_servers"]["chess"];
+        assert_eq!(server["url"].as_str(), Some("https://chess.example/mcp"));
+        assert_eq!(server["headers"]["X-Api-Key"].as_str(), Some("${ROUNDTABLE_MCP_0_0}"));
+    }
+
+    #[test]
+    fn a_grok_run_that_was_stopped_is_no_reply() {
+        assert_eq!(grok_reply(r#"{"result":"Hello.","is_error":false}"#).unwrap(), "Hello.");
+        assert!(grok_reply(r#"{"result":"I'll look it up.","is_error":true}"#).is_err());
+        assert!(grok_reply("permission required").is_err());
     }
 }

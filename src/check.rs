@@ -140,7 +140,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     let connectors = Connectors::load(&config.base)?;
     let mut backends: HashMap<Who, Cli> = HashMap::new();
     for seat in config.seats.iter().filter(|seat| seat.enabled) {
-        let cli = Cli::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat))?;
+        let cli = Cli::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat));
         backends.insert(seat.who(), cli);
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());

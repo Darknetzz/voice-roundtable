@@ -171,9 +171,9 @@ struct Seated {
 
 fn seated(clis: &[Result<Cli, String>; 3], connectors: &Connectors, config: &Config, roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
-        let cli = clis[seat.agent as usize].clone().and_then(|cli| {
-            cli.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat)).map_err(|e| format!("{e:#}"))
-        });
+        let cli = clis[seat.agent as usize]
+            .clone()
+            .map(|cli| cli.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat)));
         Seated {
             who: seat.who(),
             connectors: cli.as_ref().map(Cli::connectors).unwrap_or_default(),
@@ -680,7 +680,7 @@ impl Engine {
     /// Names of the MCP servers a seat would be allowed, for showing what it is told.
     pub fn connectors_for(&self, seat: &Seat) -> Vec<String> {
         let cli = self.clis[seat.agent as usize].as_ref().ok();
-        let cli = cli.and_then(|cli| cli.for_seat(seat, 0, self.connectors.for_seat(seat)).ok());
+        let cli = cli.map(|cli| cli.for_seat(seat, 0, self.connectors.for_seat(seat)));
         cli.map(|cli| cli.connectors()).unwrap_or_default()
     }
 

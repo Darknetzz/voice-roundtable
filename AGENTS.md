@@ -91,6 +91,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Cli::exe` looks it up again when the old path is gone. Do not cache CLI paths elsewhere.
 - Variables starting with `CLAUDE` are removed from child processes: a Claude Code session's
   own variables break a nested `claude` login.
+- Grok reads MCP servers only from the `.grok/config.toml` of a folder it trusts, and `--agent`
+  files do not work headless. A Grok seat with connectors therefore runs with `--trust` in a temp
+  folder named after its servers, kept from reply to reply (`Cli::connect`); the file holds
+  `${VARIABLE}` names, the keys are in the environment. Grok also lists the MCP servers of the
+  account it is signed in with: only the `--allow` rules keep a seat from calling those.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.

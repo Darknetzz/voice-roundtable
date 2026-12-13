@@ -3,7 +3,6 @@
 # in that table are sent by that seat alone: that is where its own key goes. The table is
 # [name.<seat>], the seat's name in lower case without spaces ("Claude 2" is claude2), or
 # without one, [name.<agent>] (claude, gpt, grok), which every seat of that agent shares.
-# Claude and GPT can use connectors; Grok cannot yet.
 
 [chess]
 url = "https://chess.roste.org/mcp"

@@ -55,8 +55,7 @@ the real one because it holds keys) lists the MCP servers they may use, the only
 they may call, and which seats get it. Headers under `[name.claude]` or `[name.gpt]` are sent
 by the seats of that agent alone, and a table named after one seat (`[name.haiku]`, or
 `[name.claude2]` for "Claude 2") by that seat alone in place of its agent's, so each can have
-its own account. Claude and GPT can use connectors;
-Grok cannot yet. The file is read when the app starts.
+its own account. The file is read when the app starts.
 
 Every reply is a fresh process, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
