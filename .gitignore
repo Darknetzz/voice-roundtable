@@ -6,3 +6,4 @@ conversations/
 connectors.toml
 tauri/gen/
 roundtable.toml
+saved-conversations/*
