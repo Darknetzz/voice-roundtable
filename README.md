@@ -48,6 +48,17 @@ The window is a webview (Tauri).
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
 
+## Providers
+
+Gemini and DeepSeek have no CLI here: a seat of theirs (add one in Settings) sends each reply's
+request to a server that speaks OpenAI's chat completions. `providers.toml` (copy
+`providers.example.toml`; git ignores the real one because it holds keys) says where: a `url`,
+a `key`, the `model` for a seat that names none, and any extra `headers`. The url can be the
+provider's own or a gateway in front of it, such as APISIX. A table named after one seat
+(`[local]` for a seat "Local") points that seat at another server altogether, an Ollama on
+this machine for one. These seats only talk; they cannot use connectors yet. The file is read
+when the app starts.
+
 ## Connectors
 
 By default the models only talk. `connectors.toml` (copy `connectors.example.toml`; git ignores
@@ -87,11 +98,12 @@ covered by its unit tests.
 |---|---|---|
 | `src/turns.rs` | Who answers, in what order, the cap | |
 | `src/backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
+| `src/api.rs` | Gets replies from Gemini, DeepSeek or another OpenAI-style server | `Backend` trait |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `src/tts.rs` | Kokoro voices, one per seat | `Voice` trait |
 | `src/markdown.rs` | Inline markdown: what the voice says of a message | |
 | `src/audio.rs` | Speaker and microphone devices | |
-| `src/config.rs` | Settings (`roundtable.toml`) and connectors (`connectors.toml`) | |
+| `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
 | `src/check.rs` | Headless checks | |
@@ -110,7 +122,8 @@ Needs, besides Rust and the MSVC build tools:
 - LLVM (bindgen for whisper.cpp): `winget install LLVM.LLVM`
 - CMake and Ninja on PATH
 - eSpeak NG on PATH (turns text into phonemes for Kokoro)
-- `claude`, Codex and `grok` signed in, for the models you enable. No API keys are used.
+- `claude`, Codex and `grok` signed in, for the models you enable: those use no API keys.
+- For a Gemini or DeepSeek seat, an API key in `providers.toml` (see Providers).
   Codex is found on PATH or as the Microsoft Store app, also after the Store updates it.
 - WebView2 for the Tauri window. Windows 11 has it.
 

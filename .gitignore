@@ -4,6 +4,7 @@ bin/
 obj/
 conversations/
 connectors.toml
+providers.toml
 tauri/gen/
 roundtable.toml
 saved-conversations/*

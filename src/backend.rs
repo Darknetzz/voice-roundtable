@@ -1,15 +1,16 @@
 //! Where replies come from. `Backend` is the seam: today every model is reached through
 //! its command-line tool; a direct API client only has to implement the same trait.
 
-use crate::config::{Agent, Mcp, Seat};
+use crate::api::Api;
+use crate::config::{Agent, Mcp, Providers, Seat};
 use crate::turns::Who;
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub trait Backend: Send + Sync {
@@ -144,26 +145,50 @@ enum Kind {
 }
 
 /// Using tools takes longer than talking.
-const TOOL_TIMEOUT: Duration = Duration::from_secs(150);
+pub(crate) const TOOL_TIMEOUT: Duration = Duration::from_secs(150);
+
+/// Where an agent's replies come from: its CLI, found once, or a server in `providers.toml`.
+#[derive(Clone)]
+pub enum Source {
+    Cli(Cli),
+    Api,
+}
+
+impl Source {
+    /// The agent's CLI set up for conversation, with no project files and no tools. An agent
+    /// without one is reached at the server its seat names.
+    pub fn of(agent: Agent) -> Result<Source> {
+        Ok(match agent {
+            Agent::Claude => Source::Cli(Cli::claude()?),
+            Agent::Gpt => Source::Cli(Cli::codex()?),
+            Agent::Grok => Source::Cli(Cli::grok()?),
+            Agent::Gemini | Agent::Deepseek => Source::Api,
+        })
+    }
+
+    /// The backend of one seat: its model, and no tools but those of its connectors.
+    pub fn for_seat(
+        &self,
+        seat: &Seat,
+        timeout_secs: u64,
+        connectors: Vec<Mcp>,
+        providers: &Providers,
+    ) -> Result<Arc<dyn Backend>> {
+        Ok(match self {
+            Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors)),
+            Source::Api => {
+                let key = seat.agent.key();
+                let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
+                Arc::new(Api::new(provider, &seat.model, timeout_secs, connectors)?)
+            }
+        })
+    }
+}
 
 impl Cli {
-    /// The CLI of an agent, set up for conversation: no project files and no tools.
-    pub fn of(agent: Agent) -> Result<Cli> {
-        match agent {
-            Agent::Claude => Cli::claude(),
-            Agent::Gpt => Cli::codex(),
-            Agent::Grok => Cli::grok(),
-        }
-    }
-
     /// The same CLI for one seat: its model, and no tools but those of its connectors.
-    pub fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>) -> Cli {
+    fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>) -> Cli {
         Cli { connectors, ..self.tuned(&seat.model, timeout_secs) }
-    }
-
-    /// Names of the MCP servers this model may use.
-    pub fn connectors(&self) -> Vec<String> {
-        self.connectors.iter().map(|c| c.name.clone()).collect()
     }
 
     fn claude() -> Result<Cli> {

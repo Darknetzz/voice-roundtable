@@ -1,8 +1,8 @@
 //! The call without a window: the turn rules wired to the microphone, the models and the
 //! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
 
-use crate::backend::{self, Backend, Cli};
-use crate::config::{self, Agent, Config, Connectors, Seat};
+use crate::backend::{self, Backend, Source};
+use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::history::{self, Summary};
 use crate::stt::{self, Heard};
 use crate::turns::{Action, Phase, Turns, Who};
@@ -93,8 +93,9 @@ pub struct Engine {
     events: Receiver<Event>,
     send: Sender<Event>,
     wake: Wake,
-    /// Each agent's CLI as found at startup, indexed like `Agent::ALL`.
-    clis: [Result<Cli, String>; 3],
+    /// Where each agent's replies come from, as found at startup, indexed like `Agent::ALL`.
+    sources: [Result<Source, String>; 5],
+    providers: Providers,
     /// The seats taking part, each with its agent's CLI set up for it.
     seated: Vec<Seated>,
     connectors: Connectors,
@@ -169,16 +170,22 @@ struct Seated {
     connectors: Vec<String>,
 }
 
-fn seated(clis: &[Result<Cli, String>; 3], connectors: &Connectors, config: &Config, roster: &[Who]) -> Vec<Seated> {
+/// What the seats' backends are made from.
+struct Tables<'a> {
+    sources: &'a [Result<Source, String>; 5],
+    connectors: &'a Connectors,
+    providers: &'a Providers,
+}
+
+fn seated(tables: Tables, config: &Config, roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
-        let cli = clis[seat.agent as usize]
-            .clone()
-            .map(|cli| cli.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat)));
-        Seated {
-            who: seat.who(),
-            connectors: cli.as_ref().map(Cli::connectors).unwrap_or_default(),
-            backend: cli.map(|cli| Arc::new(cli) as Arc<dyn Backend>),
-        }
+        let mcp = tables.connectors.for_seat(seat);
+        let connectors = mcp.iter().map(|c| c.name.clone()).collect();
+        let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
+            let backend = source.for_seat(seat, config.request_timeout_secs, mcp, tables.providers);
+            backend.map_err(|e| format!("{e:#}"))
+        });
+        Seated { who: seat.who(), connectors, backend }
     };
     roster.iter().filter_map(|who| config.seat(*who)).map(seat).collect()
 }
@@ -215,8 +222,13 @@ impl Engine {
             turns.note(&format!("Connectors are off: {e:#}"));
             Connectors::default()
         });
-        let clis = Agent::ALL.map(|agent| Cli::of(agent).map_err(|e| format!("{e:#}")));
-        let seated = seated(&clis, &connectors, &config, turns.seats());
+        let providers = Providers::load(&config.base).unwrap_or_else(|e| {
+            turns.note(&format!("Providers are off: {e:#}"));
+            Providers::default()
+        });
+        let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
+        let tables = Tables { sources: &sources, connectors: &connectors, providers: &providers };
+        let seated = seated(tables, &config, turns.seats());
         for seat in &seated {
             if let Err(problem) = &seat.backend {
                 turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
@@ -236,7 +248,8 @@ impl Engine {
             wake,
             seated,
             connectors,
-            clis,
+            sources,
+            providers,
             voicing,
             listening,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -503,7 +516,8 @@ impl Engine {
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
     /// before: only a newcomer that cannot join is worth a note.
     fn reseat(&mut self, was: &[Who]) {
-        self.seated = seated(&self.clis, &self.connectors, &self.config, self.turns.seats());
+        let tables = Tables { sources: &self.sources, connectors: &self.connectors, providers: &self.providers };
+        self.seated = seated(tables, &self.config, self.turns.seats());
         for seat in self.seated.iter().filter(|seat| !was.contains(&seat.who)) {
             if let Err(problem) = &seat.backend {
                 self.turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
@@ -679,9 +693,7 @@ impl Engine {
 
     /// Names of the MCP servers a seat would be allowed, for showing what it is told.
     pub fn connectors_for(&self, seat: &Seat) -> Vec<String> {
-        let cli = self.clis[seat.agent as usize].as_ref().ok();
-        let cli = cli.map(|cli| cli.for_seat(seat, 0, self.connectors.for_seat(seat)));
-        cli.map(|cli| cli.connectors()).unwrap_or_default()
+        self.connectors.for_seat(seat).into_iter().map(|c| c.name).collect()
     }
 
     /// Keep the mic and sound switches in `roundtable.toml` for next time.

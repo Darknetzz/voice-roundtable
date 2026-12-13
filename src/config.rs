@@ -62,17 +62,23 @@ pub struct Kokoro {
     pub espeak: PathBuf,
 }
 
-/// The CLI a seat's replies come from.
+/// Where a seat's replies come from: a CLI, or for Gemini and DeepSeek a server in
+/// `providers.toml`.
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
     Claude,
     Gpt,
     Grok,
+    Gemini,
+    Deepseek,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Gpt, Agent::Grok];
+    /// Every agent, in the order of the enum.
+    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Gpt, Agent::Grok, Agent::Gemini, Agent::Deepseek];
+    /// The agents at the table as it comes: those that need no key.
+    pub const SEATED: [Agent; 3] = [Agent::Claude, Agent::Gpt, Agent::Grok];
 
     /// The name a seat of this agent has until it is given another.
     pub fn name(self) -> &'static str {
@@ -80,15 +86,19 @@ impl Agent {
             Agent::Claude => "Claude",
             Agent::Gpt => "GPT",
             Agent::Grok => "Grok",
+            Agent::Gemini => "Gemini",
+            Agent::Deepseek => "DeepSeek",
         }
     }
 
-    /// The agent as written in `roundtable.toml` and `connectors.toml`.
+    /// The agent as written in `roundtable.toml`, `connectors.toml` and `providers.toml`.
     pub fn key(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Gpt => "gpt",
             Agent::Grok => "grok",
+            Agent::Gemini => "gemini",
+            Agent::Deepseek => "deepseek",
         }
     }
 }
@@ -197,6 +207,49 @@ impl Connectors {
     }
 }
 
+/// The servers that agents without a CLI are reached at, from `providers.toml`. That file holds
+/// keys, so it is not in git and the settings window never writes it. `providers.example.toml`
+/// shows the format.
+#[derive(Deserialize, Default)]
+#[serde(transparent)]
+pub struct Providers(BTreeMap<String, Provider>);
+
+/// One server that speaks OpenAI's chat completions, and the key for it.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Provider {
+    /// Up to but not including `/chat/completions`.
+    pub url: String,
+    #[serde(default)]
+    pub key: String,
+    /// The model of a seat that names none.
+    #[serde(default)]
+    pub model: String,
+    /// Sent with every request, such as a gateway's own key.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+}
+
+impl Providers {
+    /// Reads `providers.toml` from the settings folder. No file means no providers.
+    pub fn load(base: &Path) -> Result<Providers> {
+        let file = base.join("providers.toml");
+        if !file.is_file() {
+            return Ok(Providers::default());
+        }
+        let read = toml::from_str(&std::fs::read_to_string(&file)?);
+        // The parser's message would quote the line at fault, which may hold a key.
+        read.map_err(|e| anyhow::anyhow!("{}", e.message())).with_context(|| format!("in {}", file.display()))
+    }
+
+    /// The server for this seat: the table named after the seat ("Gemini 2" is `gemini2`), or
+    /// without one, the table named after its agent.
+    pub fn for_seat(&self, seat: &Seat) -> Option<Provider> {
+        let table = |named: &str| self.0.iter().find(|(key, _)| turns::tag(key) == named);
+        table(&seat.who().tag()).or_else(|| table(seat.agent.key())).map(|(_, provider)| provider.clone())
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -213,7 +266,7 @@ impl Default for Config {
             instructions: String::new(),
             stt: Stt::default(),
             kokoro: Kokoro::default(),
-            seats: Agent::ALL.map(Seat::of).to_vec(),
+            seats: Agent::SEATED.map(Seat::of).to_vec(),
             base: PathBuf::new(),
         }
     }
@@ -255,6 +308,8 @@ impl Seat {
             Agent::Claude => ("bf_emma", [224, 138, 92]),
             Agent::Gpt => ("af_heart", [64, 176, 140]),
             Agent::Grok => ("af_bella", [155, 135, 245]),
+            Agent::Gemini => ("am_michael", [92, 150, 245]),
+            Agent::Deepseek => ("bm_george", [110, 125, 250]),
         };
         Seat {
             name: agent.name().into(),
@@ -309,8 +364,8 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config> {
         let mut file: toml::Table = text.parse()?;
         // As written before seats were a list: one table for each agent.
-        if !file.contains_key("seat") && Agent::ALL.iter().any(|agent| file.contains_key(agent.key())) {
-            let seats = Agent::ALL.map(|agent| match file.remove(agent.key()) {
+        if !file.contains_key("seat") && Agent::SEATED.iter().any(|agent| file.contains_key(agent.key())) {
+            let seats = Agent::SEATED.map(|agent| match file.remove(agent.key()) {
                 Some(toml::Value::Table(mut seat)) => {
                     seat.insert("agent".into(), agent.key().into());
                     Ok(toml::Value::Table(seat))
@@ -466,7 +521,7 @@ mod tests {
         // A setting that does not exist is still refused, and so is a seat without an agent.
         assert!(Config::parse("[[seat]]\nagent = \"claude\"\ncolor = [1, 2, 3]").is_err());
         assert!(Config::parse("[[seat]]\nname = \"Opus\"").is_err());
-        assert!(Config::parse("[[seat]]\nagent = \"gemini\"").is_err());
+        assert!(Config::parse("[[seat]]\nagent = \"mistral\"").is_err());
     }
 
     #[test]
@@ -498,6 +553,18 @@ mod tests {
         config.seats.extend(vec![Seat::of(Agent::Gpt); 5]);
         config.tidy();
         assert_eq!(config.seats.len(), MAX_SEATS);
+    }
+
+    #[test]
+    fn a_seat_finds_its_own_provider_or_its_agents() {
+        let providers: Providers = toml::from_str(include_str!("../providers.example.toml")).unwrap();
+        let seat = |name: &str, agent| Seat { name: name.into(), ..Seat::of(agent) };
+        let url = |seat: &Seat| providers.for_seat(seat).map(|provider| provider.url);
+        assert_eq!(url(&Seat::of(Agent::Deepseek)).as_deref(), Some("https://api.deepseek.com"));
+        assert_eq!(url(&seat("Flash", Agent::Gemini)), url(&Seat::of(Agent::Gemini)));
+        assert_eq!(url(&seat("Local", Agent::Deepseek)).as_deref(), Some("http://localhost:11434/v1"));
+        assert_eq!(url(&Seat::of(Agent::Claude)), None);
+        assert!(toml::from_str::<Providers>("[gemini]\nkey = \"k\"").is_err());
     }
 
     #[test]

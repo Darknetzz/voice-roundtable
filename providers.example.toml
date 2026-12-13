@@ -1,0 +1,25 @@
+# Where the agents without a CLI are reached: Gemini and DeepSeek. Copy to providers.toml (which
+# git ignores) and fill in. Each server speaks OpenAI's chat completions; `url` is the address up
+# to, but not including, /chat/completions, so a gateway such as APISIX in front works as well.
+# A seat uses the table named after it, the seat's name in lower case without spaces, or without
+# one, the table of its agent (gemini, deepseek). The file is read when the app starts.
+
+[gemini]
+url = "https://generativelanguage.googleapis.com/v1beta/openai"
+key = "YOUR_GEMINI_API_KEY"   # sent as Authorization: Bearer; leave out if the server needs none
+model = "gemini-4-hydrogen"   # for a seat whose own model is empty
+
+[deepseek]
+url = "https://api.deepseek.com"
+key = "YOUR_DEEPSEEK_API_KEY"
+model = "deepseek-flash"
+
+# Sent with every request to this server, such as a gateway's own key.
+# [deepseek.headers]
+# apikey = "YOUR_GATEWAY_KEY"
+
+# One seat of its own: a seat named "Local" (agent = "deepseek" or "gemini") talks to this
+# server instead, whatever it is.
+[local]
+url = "http://localhost:11434/v1"
+model = "llama3"

@@ -22,7 +22,8 @@ shader build passes Windows' 260-character path limit otherwise. The first build
 whisper.cpp and takes several minutes.
 
 `--selftest`, `--say` and `--hear` need the files in `models/` (git-ignored, about 2 GB).
-`--live` and the app need the `claude`, `codex` and `grok` CLIs signed in. The checks are
+`--live` and the app need the `claude`, `codex` and `grok` CLIs signed in, and for Gemini or
+DeepSeek seats a `providers.toml`. The checks are
 a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 
 ## Layout
@@ -30,12 +31,13 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | File | Job |
 |---|---|
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
-| `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait) |
+| `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
+| `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers, one request per reply |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
-| `src/config.rs` | `roundtable.toml` and `connectors.toml` |
+| `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/` |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
@@ -70,12 +72,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   permissions or loosen the content security policy to make something work.
 - Page libraries and icons are vendored files. Check the npm registry for the current
   version before adding or bumping one, and keep the versions in the table above right.
-- The models run as CLI processes with no tools, no project files and no user config. Keep
-  it that way: a new flag must not open file, shell or web access. Tools come only from
+- The models run as CLI processes with no tools, no project files and no user config, or
+  (`api.rs`) as plain chat requests. Keep it that way: a new flag must not open file, shell or web access. Tools come only from
   `connectors.toml`, restricted to the listed tool names.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
-  variables, never on a command line. `connectors.toml` is git-ignored; never commit it and
-  never print its values.
+  variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
+  are git-ignored; never commit them and never print their values, in an error message either.
 - Child processes are started with `backend::quiet` so no console window flashes.
 - Text shown in the window is plain and short. Doc comments say what and why in one or two
   lines; match the existing tone.

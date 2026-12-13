@@ -13,6 +13,7 @@ pub const BUILD: &str = concat!(
     env!("BUILD_DATE")
 );
 
+pub mod api;
 pub mod audio;
 pub mod backend;
 pub mod check;

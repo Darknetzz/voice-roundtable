@@ -415,13 +415,13 @@ function seatPage(i) {
 
   const rows = grid(
     ["Name", name, "What you and the other models call it. Letters, digits and spaces; no two seats share one."],
-    ["Agent", agents, "The CLI its replies come from."],
+    ["Agent", agents, "Where its replies come from."],
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
       "Speed",
       slider(() => seat.speed, (v) => (seat.speed = v), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
-    ["Model", text(() => seat.model, (v) => (seat.model = v), "the CLI's default")],
+    ["Model", text(() => seat.model, (v) => (seat.model = v), "the default")],
     ["Colour", picked, "Its name, and its tag in a message."],
     [
       "Instructions",

@@ -6,8 +6,8 @@
 //! `--live "..."` runs what Kriss says through the real turn rules and the real models, as text.
 
 use crate::audio::MIC_RATE;
-use crate::backend::{self, Backend, Cli, quiet};
-use crate::config::{Agent, Config, Connectors};
+use crate::backend::{self, Source, quiet};
+use crate::config::{Agent, Config, Connectors, Providers};
 use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{Action, Speaker, Turns, Who};
@@ -138,10 +138,13 @@ fn everyone(config: &Config) -> Config {
 
 fn live(config: &Config, said: &[String]) -> Result<()> {
     let connectors = Connectors::load(&config.base)?;
-    let mut backends: HashMap<Who, Cli> = HashMap::new();
+    let providers = Providers::load(&config.base)?;
+    let mut backends = HashMap::new();
     for seat in config.seats.iter().filter(|seat| seat.enabled) {
-        let cli = Cli::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat));
-        backends.insert(seat.who(), cli);
+        let mcp = connectors.for_seat(seat);
+        let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
+        let backend = Source::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, mcp, &providers)?;
+        backends.insert(seat.who(), (backend, names));
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
     let never = AtomicBool::new(false);
@@ -152,14 +155,14 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
             match action {
                 Action::Silence => {}
                 Action::Ask { id, who, solo } => {
-                    let backend = &backends[&who];
+                    let (backend, names) = &backends[&who];
                     let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
                     let system = backend::system_prompt(
                         who,
                         &others,
                         solo,
                         &config.reply_language,
-                        &backend.connectors(),
+                        names,
                         turns.brief(),
                         &config.instructions_for(who),
                     );
