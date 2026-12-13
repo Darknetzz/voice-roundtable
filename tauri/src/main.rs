@@ -1,11 +1,13 @@
 //! Voice Roundtable in a webview: a prototype beside the egui window, on the same engine.
 //!
 //! The page in `ui/` draws; this file owns the `Engine`, ticks it and tells the page what
-//! changed. No settings window or history list yet: `roundtable.toml` is read as it is.
+//! changed. The page edits a copy of the settings and sends it back to be applied. No
+//! history list yet.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use roundtable::config::Config;
+use roundtable::backend;
+use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::turns::{Phase, Speaker, Who};
 use serde::Serialize;
@@ -13,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 /// How often the activity bars are told the level, at most.
@@ -53,6 +55,8 @@ struct View {
     busy: bool,
     /// Colour the whole message, not only the name.
     whole: bool,
+    /// The seat whose voice preview is playing.
+    previewing: Option<&'static str>,
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
     lines: Vec<Shown>,
@@ -93,8 +97,42 @@ fn view(engine: &Engine) -> View {
         mic_loading: engine.mic == Mic::Loading,
         busy: engine.turns.phase() != Phase::Idle,
         whole: config.colour_messages,
+        previewing: engine.previewing.map(|(_, who)| key(who)),
         tags,
         lines: lines.collect(),
+    }
+}
+
+/// A seat's name in `roundtable.toml`, which is what the page calls it.
+fn key(who: Who) -> &'static str {
+    match who {
+        Who::Claude => "claude",
+        Who::Gpt => "gpt",
+        Who::Grok => "grok",
+    }
+}
+
+fn seat(named: &str) -> Result<Who, String> {
+    Who::ALL.into_iter().find(|who| key(*who) == named).ok_or_else(|| format!("no seat called {named}"))
+}
+
+/// What the settings window needs besides the settings themselves.
+#[derive(Serialize)]
+struct Settings {
+    config: Config,
+    /// The voice files there are to choose from.
+    voices: Vec<String>,
+    /// Each seat's key and name, in seating order.
+    seats: Vec<(&'static str, &'static str)>,
+    build: &'static str,
+    max_reply_cap: u32,
+    zoom: (u32, u32),
+}
+
+/// Text and controls at the size in the settings.
+fn zoom(app: &AppHandle, percent: u32) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_zoom(percent as f64 / 100.0);
     }
 }
 
@@ -173,6 +211,77 @@ fn say(call: State<Call>, text: String) {
     }
 }
 
+#[tauri::command]
+fn settings(call: State<Call>) -> Settings {
+    let config = locked(&call.engine).config.clone();
+    Settings {
+        voices: config.voices(),
+        seats: Who::ALL.map(|who| (key(who), who.name())).to_vec(),
+        build: roundtable::BUILD,
+        max_reply_cap: config::MAX_REPLY_CAP,
+        zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
+        config,
+    }
+}
+
+/// The settings as shipped, for the Defaults button. Nothing is applied.
+#[tauri::command]
+fn default_settings() -> Config {
+    Config::default()
+}
+
+/// Put edited settings into effect and write them to `roundtable.toml`. False if they could
+/// not be written. Settings with nobody enabled are never applied.
+#[tauri::command]
+fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Result<bool, String> {
+    if config.enabled().is_empty() {
+        return Err("enable at least one model".into());
+    }
+    config.zoom = config.zoom.clamp(*config::ZOOM.start(), *config::ZOOM.end());
+    config.volume = config.volume.min(100);
+    zoom(&app, config.zoom);
+    Ok(call.with(|engine| {
+        // The page never sees the folder the settings live in.
+        config.base = engine.config.base.clone();
+        engine.apply(config)
+    }))
+}
+
+/// Volume is heard while the slider moves, before the change is saved.
+#[tauri::command]
+fn set_volume(call: State<Call>, percent: u32) {
+    locked(&call.engine).set_volume(percent.min(100))
+}
+
+/// Play a sample of a voice as set up in the settings window.
+#[tauri::command]
+fn preview(call: State<Call>, who: String, voice: Seat) -> Result<(), String> {
+    let who = seat(&who)?;
+    call.with(|engine| engine.preview(who, voice));
+    Ok(())
+}
+
+#[tauri::command]
+fn hush(call: State<Call>) {
+    call.with(Engine::hush)
+}
+
+/// What a model would be told with these settings, as asked when Kriss names nobody.
+#[tauri::command]
+fn told(call: State<Call>, who: String, config: Config) -> Result<String, String> {
+    let who = seat(&who)?;
+    let others: Vec<Who> = config.enabled().into_iter().filter(|w| *w != who).collect();
+    let engine = locked(&call.engine);
+    Ok(backend::system_prompt(
+        who,
+        &others,
+        false,
+        &config.reply_language,
+        &engine.connectors[who as usize],
+        &config.instructions_for(who),
+    ))
+}
+
 /// Open a link from a message in the browser. Web addresses only: the text is a model's.
 #[tauri::command]
 fn open_link(app: AppHandle, url: String) -> Result<(), String> {
@@ -184,6 +293,7 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
 
 fn main() -> anyhow::Result<()> {
     let config = Config::load()?;
+    let size = config.zoom;
     let (wake, woken) = mpsc::channel();
     let notify = wake.clone();
     let engine = Arc::new(Mutex::new(Engine::new(
@@ -199,10 +309,27 @@ fn main() -> anyhow::Result<()> {
         .manage(Call { engine, wake, fresh })
         .setup(move |app| {
             let app = app.handle().clone();
+            zoom(&app, size);
             std::thread::spawn(move || pump(app, pumped, woken, again));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![state, start_call, end_call, set_mic, set_sound, cut, say, open_link])
+        .invoke_handler(tauri::generate_handler![
+            state,
+            start_call,
+            end_call,
+            set_mic,
+            set_sound,
+            cut,
+            say,
+            open_link,
+            settings,
+            default_settings,
+            apply_settings,
+            set_volume,
+            preview,
+            hush,
+            told
+        ])
         .run(tauri::generate_context!())?;
     Ok(())
 }

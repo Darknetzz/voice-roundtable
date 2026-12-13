@@ -73,16 +73,6 @@ struct App {
     deleting: Option<u64>,
 }
 
-/// Shown in Settings: version, the commit it was built from, and that commit's date.
-const BUILD: &str = concat!(
-    "Voice Roundtable ",
-    env!("CARGO_PKG_VERSION"),
-    " · build ",
-    env!("BUILD_COMMIT"),
-    " · ",
-    env!("BUILD_DATE")
-);
-
 impl App {
     fn new(config: Config, ctx: egui::Context) -> App {
         // Lucide icons as a fallback font: its glyphs sit in a private range no text uses.
@@ -531,7 +521,7 @@ impl App {
                     }
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(BUILD).small().weak());
+                ui.label(egui::RichText::new(roundtable::BUILD).small().weak());
             });
         if draft != before {
             self.edited = Some(Instant::now());

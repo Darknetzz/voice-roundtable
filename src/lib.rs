@@ -3,6 +3,16 @@
 //! Everything but the window. The rules of the call are in `turns`; `engine` wires them to
 //! the microphone, the models and the voices.
 
+/// Shown in Settings: version, the commit it was built from, and that commit's date.
+pub const BUILD: &str = concat!(
+    "Voice Roundtable ",
+    env!("CARGO_PKG_VERSION"),
+    " · build ",
+    env!("BUILD_COMMIT"),
+    " · ",
+    env!("BUILD_DATE")
+);
+
 pub mod audio;
 pub mod backend;
 pub mod check;

@@ -107,6 +107,7 @@ function draw(next) {
 
   $("empty").hidden = view.lines.length > 0 || view.live || view.mic_broken;
   $("start").disabled = view.mic_loading;
+  window.settingsSeen?.(view);
 
   const transcript = $("transcript");
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
@@ -171,7 +172,9 @@ $("typed").addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") invoke("cut");
+  if (e.key !== "Escape") return;
+  // Esc closes the settings if they are open, and cuts a model off otherwise.
+  if (!window.settingsClose?.()) invoke("cut");
 });
 
 // Links open in the browser; the window itself never goes anywhere.
@@ -182,7 +185,7 @@ document.addEventListener("click", (e) => {
   invoke("open_link", { url: link.href }).catch(() => {});
 });
 document.addEventListener("contextmenu", (e) => {
-  if (!e.target.closest("#lines, #typed")) e.preventDefault();
+  if (!e.target.closest("#lines, textarea, input")) e.preventDefault();
 });
 
 (async () => {
