@@ -114,6 +114,8 @@ pub struct Engine {
     /// Speaker volume in percent, read by the player as it plays.
     volume: Arc<AtomicU32>,
     voices_ready: bool,
+    /// What the loaded voices were made from.
+    voiced: Voiced,
     /// The room keeps ringing briefly after playback; the mic stays shut until then.
     quiet_until: Instant,
     /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
@@ -129,7 +131,28 @@ pub struct Engine {
     /// The conversation on screen, once it has been given a file.
     pub current: Option<u64>,
     /// Line count and last line's length when the conversation was last written.
-    saved: (usize, usize),
+    saved: Written,
+}
+
+/// What the voices are made from: each seat in the conversation with its engine, voice and
+/// speed, and where Kokoro's files are.
+type Voiced = (Vec<(String, String, String, f32)>, config::Kokoro);
+
+/// Lines, the last line's length and who is in the conversation, as last written to its file.
+type Written = (usize, usize, Vec<Who>);
+
+/// The settings as the voice thread reads them: the seats in the conversation are the ones on.
+fn voicing(config: &Config, roster: &[Who]) -> Config {
+    let mut config = config.clone();
+    for seat in &mut config.seats {
+        seat.enabled = roster.contains(&seat.who());
+    }
+    config
+}
+
+fn voiced(voicing: &Config) -> Voiced {
+    let seat = |s: &Seat| (s.name.clone(), s.engine.clone(), s.voice.clone(), s.speed);
+    (voicing.seats.iter().filter(|s| s.enabled).map(seat).collect(), voicing.kokoro.clone())
 }
 
 /// A seat taking part: where its replies come from, or why they cannot, and the names of the
@@ -140,7 +163,7 @@ struct Seated {
     connectors: Vec<String>,
 }
 
-fn seated(clis: &[Result<Cli, String>; 3], connectors: &Connectors, config: &Config) -> Vec<Seated> {
+fn seated(clis: &[Result<Cli, String>; 3], connectors: &Connectors, config: &Config, roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
         let cli = clis[seat.agent as usize].clone().and_then(|cli| {
             cli.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat)).map_err(|e| format!("{e:#}"))
@@ -151,7 +174,7 @@ fn seated(clis: &[Result<Cli, String>; 3], connectors: &Connectors, config: &Con
             backend: cli.map(|cli| Arc::new(cli) as Arc<dyn Backend>),
         }
     };
-    config.seats.iter().filter(|seat| seat.enabled).map(seat).collect()
+    roster.iter().filter_map(|who| config.seat(*who)).map(seat).collect()
 }
 
 impl Engine {
@@ -186,7 +209,7 @@ impl Engine {
             Connectors::default()
         });
         let clis = Agent::ALL.map(|agent| Cli::of(agent).map_err(|e| format!("{e:#}")));
-        let seated = seated(&clis, &connectors, &config);
+        let seated = seated(&clis, &connectors, &config, turns.seats());
         for seat in &seated {
             if let Err(problem) = &seat.backend {
                 turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
@@ -218,6 +241,7 @@ impl Engine {
             sound_on,
             volume,
             voices_ready: false,
+            voiced: voiced(&config),
             quiet_until: Instant::now(),
             mic_level,
             config,
@@ -438,7 +462,7 @@ impl Engine {
         let listed = self.history.iter().find(|s| s.id == id);
         let archived = listed.is_some_and(|s| s.archived);
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
-        match history::save(&self.folder(), id, &self.turns.lines, archived, name.as_deref()) {
+        match history::save(&self.folder(), id, &self.turns.lines, self.turns.seats(), archived, name.as_deref()) {
             Ok(Some(summary)) => {
                 self.current = Some(id);
                 match self.history.iter_mut().find(|s| s.id == id) {
@@ -454,10 +478,71 @@ impl Engine {
         }
     }
 
-    /// Start afresh. A call that is running carries on in the new conversation.
+    /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
+    /// before: only a newcomer that cannot join is worth a note.
+    fn reseat(&mut self, was: &[Who]) {
+        self.seated = seated(&self.clis, &self.connectors, &self.config, self.turns.seats());
+        for seat in self.seated.iter().filter(|seat| !was.contains(&seat.who)) {
+            if let Err(problem) = &seat.backend {
+                self.turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
+            }
+        }
+        // Only what the voices are made from: new instructions do not load them again.
+        let voicing = voicing(&self.config, self.turns.seats());
+        let now = voiced(&voicing);
+        if now != self.voiced {
+            self.voiced = now;
+            self.voices_ready = false;
+            let _ = self.voicing.send(Voicing::Reload(Box::new(voicing)));
+        }
+    }
+
+    /// Put these seats at the table, with no word of it in the conversation.
+    fn seat(&mut self, roster: Vec<Who>) {
+        let was = self.turns.seats().to_vec();
+        let actions = self.turns.set_seats(roster);
+        self.act(actions);
+        self.reseat(&was);
+    }
+
+    /// Add one of the seats in the settings to the conversation on screen. Once somebody has
+    /// spoken, the conversation says so.
+    pub fn join(&mut self, name: &str) {
+        let who = Who::new(name);
+        let was = self.turns.seats().to_vec();
+        if self.config.seat(who).is_none() || was.contains(&who) {
+            return;
+        }
+        if self.turns.said() {
+            self.turns.join(who);
+            self.reseat(&was);
+        } else {
+            self.seat(was.into_iter().chain([who]).collect());
+        }
+    }
+
+    /// Take a seat out of the conversation on screen.
+    pub fn leave(&mut self, name: &str) {
+        let who = Who::new(name);
+        let was = self.turns.seats().to_vec();
+        if !was.contains(&who) {
+            return;
+        }
+        if self.turns.said() {
+            let actions = self.turns.leave(who);
+            self.act(actions);
+            self.reseat(&was);
+        } else {
+            self.seat(was.into_iter().filter(|seat| *seat != who).collect());
+        }
+    }
+
+    /// Start afresh, with the seats that are on in the settings. A call that is running
+    /// carries on in the new conversation.
     pub fn new_conversation(&mut self) {
         let actions = self.turns.clear();
         self.act(actions);
+        self.seat(self.config.enabled());
         self.current = None;
         self.saved = written(&self.turns);
     }
@@ -466,9 +551,13 @@ impl Engine {
     pub fn open(&mut self, id: u64) {
         self.end_call();
         match history::load(&self.folder(), id) {
-            Ok(lines) => {
+            Ok((lines, seats)) => {
                 let actions = self.turns.load(lines);
                 self.act(actions);
+                // Its own seats, but for any that have since left the settings. A conversation
+                // from before it had its own gets the ones that are on.
+                let seats = seats.unwrap_or_else(|| self.config.enabled());
+                self.seat(seats.into_iter().filter(|who| self.config.seat(*who).is_some()).collect());
                 self.current = Some(id);
             }
             Err(e) => self.turns.note(&format!("{e:#}")),
@@ -520,28 +609,34 @@ impl Engine {
         // The switches may have moved while the settings were open.
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
-        self.seated = seated(&self.clis, &self.connectors, &self.config);
-        let was = old.enabled();
-        for seat in self.seated.iter().filter(|seat| !was.contains(&seat.who)) {
-            if let Err(problem) = &seat.backend {
-                self.turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
+        let was = self.turns.seats().to_vec();
+        if self.turns.said() {
+            // The conversation keeps its own seats. One renamed in the settings (the same
+            // place at the table, another name) keeps its place; one deleted there leaves.
+            let mut roster = was.clone();
+            if old.seats.len() == self.config.seats.len() {
+                for (before, after) in old.seats.iter().zip(&self.config.seats) {
+                    roster.iter_mut().filter(|who| **who == before.who()).for_each(|who| *who = after.who());
+                }
             }
+            let actions = self.turns.set_seats(roster.clone());
+            self.act(actions);
+            let gone: Vec<Who> = roster.into_iter().filter(|who| self.config.seat(*who).is_none()).collect();
+            for who in gone {
+                let actions = self.turns.leave(who);
+                self.act(actions);
+            }
+        } else {
+            // Nothing said yet: the table is the seats that are on.
+            let actions = self.turns.set_seats(self.config.enabled());
+            self.act(actions);
         }
-        let actions = self.turns.set_seats(self.config.enabled());
-        self.act(actions);
+        // Also when nobody came or went: a model or a timeout may have changed.
+        self.reseat(&was);
         let new = &self.config;
         self.turns.cap = new.reply_cap;
         if new.stt != old.stt {
             let _ = self.listening.send(new.stt.clone());
-        }
-        // Only what the voices are made from: new instructions do not load them again.
-        let voiced = |c: &Config| {
-            let seat = |s: &Seat| (s.name.clone(), s.enabled, s.engine.clone(), s.voice.clone(), s.speed);
-            (c.seats.iter().map(seat).collect::<Vec<_>>(), c.kokoro.clone())
-        };
-        if voiced(new) != voiced(&old) {
-            self.voices_ready = false;
-            let _ = self.voicing.send(Voicing::Reload(Box::new(new.clone())));
         }
         match new.save() {
             Ok(()) => true,
@@ -581,7 +676,7 @@ impl Engine {
         match self.turns.phase() {
             Phase::Thinking(who) => format!("{} is thinking…", who.name()),
             Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
-            Phase::Idle if self.turns.seats().is_empty() => "No models enabled · see Settings".into(),
+            Phase::Idle if self.turns.seats().is_empty() => "Nobody at the table · add someone above".into(),
             Phase::Idle if !self.voices_ready => "Loading voices…".into(),
             Phase::Idle if !self.live() && self.ended().is_some() => {
                 format!("{} · not in a call, type below", self.ended().unwrap_or_default())
@@ -642,9 +737,10 @@ impl Engine {
     }
 }
 
-/// What `Engine::saved` compares: changes whenever a line is added or cut off.
-fn written(turns: &Turns) -> (usize, usize) {
-    (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()))
+/// What `Engine::saved` compares: changes whenever a line is added or cut off, or somebody
+/// comes or goes.
+fn written(turns: &Turns) -> Written {
+    (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()), turns.seats().to_vec())
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before

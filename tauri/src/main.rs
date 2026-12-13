@@ -61,11 +61,10 @@ struct View {
     lines: Vec<Shown>,
     /// The saved conversations, newest first.
     history: Vec<Listed>,
-    /// The models that have spoken in the conversation on screen, or while nobody has, those
-    /// at the table.
+    /// The models in the conversation on screen, in seating order.
     cast: Vec<Cast>,
-    /// Somebody has spoken in the conversation on screen.
-    spoken: bool,
+    /// The seats in the settings that are not in it, and so can be added.
+    absent: Vec<Cast>,
     /// Dots in the conversation list for who took part.
     dots: bool,
     /// The conversation on screen, once it has been given a file.
@@ -88,7 +87,7 @@ type Cast = (&'static str, [u8; 3], Option<&'static str>);
 
 #[derive(Serialize, Clone, PartialEq)]
 struct Shown {
-    /// `kriss`, `model`, `aside` or `note`.
+    /// `kriss`, `model`, `aside`, `note`, or `joined` or `left` for somebody coming or going.
     kind: &'static str,
     name: String,
     /// The agent whose icon goes before the name.
@@ -107,13 +106,15 @@ fn view(engine: &Engine) -> View {
             Speaker::Kriss => ("kriss", "Kriss".to_string(), Some(config.colour)),
             Speaker::Model(who) => ("model", who.name().to_string(), Some(config.colour_of(who))),
             Speaker::Note => ("note", String::new(), None),
+            Speaker::Joined(who) => ("joined", who.name().to_string(), Some(config.colour_of(who))),
+            Speaker::Left(who) => ("left", who.name().to_string(), Some(config.colour_of(who))),
             Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
             Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
         };
         let to = line.to.map(|to| (to.tag(), config.colour_of(to)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } => agent(who),
-            Speaker::Kriss | Speaker::Note => None,
+            Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) => None,
         };
         Shown { kind, name, icon, colour, text: line.text.clone(), to }
     });
@@ -126,7 +127,8 @@ fn view(engine: &Engine) -> View {
         archived: s.archived,
         cast: cast(&s.who),
     };
-    let spoken = history::participants(&engine.turns.lines);
+    let seated = engine.turns.seats();
+    let absent: Vec<Who> = config.seats.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
     let mut tags: Vec<_> = config.seats.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
     tags.push(("kriss".into(), config.colour));
     View {
@@ -142,8 +144,8 @@ fn view(engine: &Engine) -> View {
         tags,
         lines: lines.collect(),
         history: engine.history.iter().map(listed).collect(),
-        cast: if spoken.is_empty() { cast(&config.enabled()) } else { cast(&spoken) },
-        spoken: !spoken.is_empty(),
+        cast: cast(seated),
+        absent: cast(&absent),
         dots: config.list_dots,
         current: engine.current,
     }
@@ -273,6 +275,18 @@ fn archive_conversation(call: State<Call>, id: u64, archived: bool) {
 #[tauri::command]
 fn rename_conversation(call: State<Call>, id: u64, title: String) {
     call.with(|engine| engine.rename(id, &title))
+}
+
+/// Add one of the seats in the settings to the conversation on screen.
+#[tauri::command]
+fn join_conversation(call: State<Call>, name: String) {
+    call.with(|engine| engine.join(&name))
+}
+
+/// Take a seat out of the conversation on screen.
+#[tauri::command]
+fn leave_conversation(call: State<Call>, name: String) {
+    call.with(|engine| engine.leave(&name))
 }
 
 #[tauri::command]
@@ -410,7 +424,9 @@ fn main() -> anyhow::Result<()> {
             open_conversation,
             delete_conversation,
             archive_conversation,
-            rename_conversation
+            rename_conversation,
+            join_conversation,
+            leave_conversation
         ])
         .run(tauri::generate_context!())?;
     Ok(())

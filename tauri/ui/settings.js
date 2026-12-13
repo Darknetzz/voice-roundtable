@@ -305,7 +305,7 @@ const pages = {
       else label.classList.add("weak");
       const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = seatKey(i)), show());
-      const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in the call");
+      const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in new conversations");
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
       else voice.classList.add("weak");
       rows.append(
@@ -330,7 +330,11 @@ const pages = {
     });
     return [
       el("h2", {}, "Agents"),
-      el("p", { className: "weak" }, `${on} of ${draft.seat.length} take part in the call`),
+      el(
+        "p",
+        { className: "weak" },
+        `${on} of ${draft.seat.length} join new conversations. Who is in the one on screen is set in the bar above it.`,
+      ),
       rows,
       el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add a seat"), ...add),
     ];
@@ -412,7 +416,6 @@ function seatPage(i) {
       "For this seat alone, after the ones under General.",
     ],
   );
-  rows.classList.toggle("disabled", !seat.enabled);
 
   // What the model is told is asked for when the box is opened: it follows the draft.
   const told = el("pre");
@@ -432,7 +435,7 @@ function seatPage(i) {
       "h2",
       {},
       check(() => seat.enabled, (v) => (seat.enabled = v), heading),
-      state(seat.enabled, "Off · not in the call"),
+      state(seat.enabled, "Off · not in new conversations"),
     ),
     rows,
     box,

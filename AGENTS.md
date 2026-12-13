@@ -56,6 +56,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   and saved conversations know names only; `config::Agent` says which CLI a seat runs.
   `Config::tidy` keeps names plain and apart, so look a seat up with `Config::seat`, which
   finds none for somebody who has left the table.
+- Who is in a conversation is the conversation's own (`Turns::seats`, saved in its file). A
+  seat's `enabled` only says whether it joins new ones. Coming and going mid-conversation goes
+  through `Engine::join` / `Engine::leave`, which leave a `Joined` / `Left` line.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
   `Transcriber`, `Voice`), not into either `main.rs`.
 - What the call does goes in `engine.rs`. The window only draws the engine's state and

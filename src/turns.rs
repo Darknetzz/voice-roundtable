@@ -91,6 +91,10 @@ pub enum Speaker {
         from: Who,
         to: Who,
     },
+    /// A model was added to the conversation, or taken out of it. Shown in the window and to
+    /// the models, never spoken.
+    Joined(Who),
+    Left(Who),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -183,6 +187,51 @@ impl Turns {
         }
         self.seats = seats;
         self.cut()
+    }
+
+    /// Whether anybody has said anything yet.
+    pub fn said(&self) -> bool {
+        self.lines.iter().any(|line| matches!(line.speaker, Speaker::Kriss | Speaker::Model(_)))
+    }
+
+    /// Add a model to the conversation. Nobody is interrupted.
+    pub fn join(&mut self, who: Who) {
+        if !self.seats.contains(&who) {
+            self.seats.push(who);
+            self.lines.push(Line { speaker: Speaker::Joined(who), text: String::new(), to: None });
+        }
+    }
+
+    /// Take a model out of the conversation. If it had the floor it is dropped, and the models
+    /// still queued get their turn.
+    pub fn leave(&mut self, who: Who) -> Vec<Action> {
+        if !self.seats.contains(&who) {
+            return Vec::new();
+        }
+        self.seats.retain(|seat| *seat != who);
+        self.queue.retain(|seat| *seat != who);
+        let mut out = Vec::new();
+        let gone = Line { speaker: Speaker::Left(who), text: String::new(), to: None };
+        match self.current.take_if(|c| c.who == who) {
+            Some(cur) => {
+                if cur.speaking
+                    && let Some(line) = self.lines.last_mut()
+                {
+                    line.text.push_str(" [cut off by Kriss]");
+                }
+                self.lines.push(gone);
+                out.push(Action::Silence);
+                out.extend(self.next());
+            }
+            None => {
+                // Whoever is speaking can no longer hand the floor to it.
+                if let Some(cur) = self.current.as_mut().filter(|c| c.hands_to == Some(who)) {
+                    cur.hands_to = None;
+                }
+                self.lines.push(gone);
+            }
+        }
+        out
     }
 
     pub fn phase(&self) -> Phase {
@@ -348,12 +397,13 @@ impl Turns {
         let mut kept: Vec<String> = Vec::new();
         let mut chars = 0;
         for line in self.lines.iter().rev() {
-            let name = match line.speaker {
-                Speaker::Kriss => "Kriss",
-                Speaker::Model(who) => who.name(),
+            let entry = match line.speaker {
+                Speaker::Kriss => format!("Kriss: {}", line.text),
+                Speaker::Model(who) => format!("{}: {}", who.name(), line.text),
+                Speaker::Joined(who) => format!("({} joined the call)", who.name()),
+                Speaker::Left(who) => format!("({} left the call)", who.name()),
                 Speaker::Note | Speaker::Aside { .. } => continue,
             };
-            let entry = format!("{name}: {}", line.text);
             chars += entry.len();
             if kept.len() == MAX_PROMPT_LINES || (chars > MAX_PROMPT_CHARS && !kept.is_empty()) {
                 break;
@@ -958,7 +1008,43 @@ mod tests {
     }
 
     #[test]
+    fn a_model_can_join_and_leave_mid_conversation() {
+        let mut t = two(6);
+        assert!(!t.said());
+        assert_eq!(t.heard("hello"), ask(1, Claude, false));
+        // Joining interrupts nobody; the newcomer is at the table from the next remark on.
+        t.join(Grok);
+        t.join(Grok);
+        assert_eq!(t.phase(), Phase::Thinking(Claude));
+        assert_eq!(say(&mut t, 1, "Hi. A newcomer, I see."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Hello. @grok"), ask(3, Grok, false));
+        assert_eq!(say(&mut t, 3, "Glad to be here. @kriss"), vec![]);
+        assert_eq!(t.seats(), [Claude, Gpt, Grok]);
+        assert!(t.said() && t.transcript().contains("Kriss: hello\n(Grok joined the call)\nClaude: Hi."));
+
+        // The one with the floor leaves: it is dropped and the queue goes on without it.
+        assert_eq!(t.heard("go round again"), ask(4, Grok, false));
+        t.replied(4, "A long answer.");
+        assert_eq!(t.leave(Grok), vec![Action::Silence, Action::Ask { id: 5, who: Claude, solo: false }]);
+        assert_eq!(t.spoken(4), vec![]);
+        assert!(t.transcript().ends_with("Grok: A long answer. [cut off by Kriss]\n(Grok left the call)"));
+        // One still queued leaves: it is skipped, and the speaker cannot hand to it.
+        t.replied(5, "Over to you. @gpt");
+        assert_eq!(t.leave(Gpt), vec![]);
+        assert_eq!(t.leave(Gpt), vec![]);
+        assert_eq!(t.spoken(5), vec![]);
+        assert_eq!(t.seats(), [Claude]);
+        assert_eq!(t.heard("GPT, still there?"), ask(6, Claude, true));
+        let left = t.lines.iter().filter(|l| matches!(l.speaker, Speaker::Left(_))).count();
+        assert_eq!(left, 2);
+    }
+
+    #[test]
     fn a_seat_is_saved_by_its_name() {
+        let joined = Line { speaker: Speaker::Joined(Grok), text: String::new(), to: None };
+        let saved = serde_json::to_string(&joined).unwrap();
+        assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
+        assert_eq!(serde_json::from_str::<Line>(&saved).unwrap().speaker, joined.speaker);
         let line = Line { speaker: Speaker::Model(Who::new("Opus")), text: "Hi.".into(), to: Some(Gpt) };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

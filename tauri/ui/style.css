@@ -135,6 +135,16 @@ button.off {
   background: none;
 }
 
+.line.joined,
+.line.left {
+  align-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--weak);
+  font-size: 12px;
+}
+
 .text {
   min-width: 0;
 }
@@ -803,7 +813,7 @@ details pre {
   z-index: 1;
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 12px;
   padding: 8px 16px;
   background: var(--back);
   border-bottom: 1px solid var(--edge);
@@ -814,6 +824,29 @@ details pre {
 
 #cast .named {
   align-self: center;
+  gap: 5px;
+}
+
+/* The button that takes a seat out shows when its name is pointed at. */
+#cast .bin {
+  align-self: center;
+  padding: 2px 4px;
+  background: none;
+  color: var(--weak);
+}
+
+#cast .named .bin {
+  margin-left: -3px;
+  opacity: 0;
+}
+
+#cast .named:hover .bin,
+#cast .bin:focus-visible {
+  opacity: 1;
+}
+
+#cast .bin:hover {
+  color: var(--text);
 }
 
 #cast small {

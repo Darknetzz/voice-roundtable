@@ -70,6 +70,14 @@ function line(shown, tags, whole) {
     el.textContent = shown.text;
     return el;
   }
+  // Somebody was added to the conversation or taken out of it.
+  if (shown.kind === "joined" || shown.kind === "left") {
+    const who = document.createElement("span");
+    who.textContent = shown.name;
+    if (shown.colour) who.style.color = rgb(shown.colour);
+    el.append(who, shown.kind === "joined" ? " joined" : " left");
+    return el;
+  }
   const name = document.createElement("div");
   name.className = "name";
   // Before the name: a model's own icon, or Kriss's initials.
@@ -315,30 +323,65 @@ function conversations() {
   } else renaming = null;
 }
 
-/// Who is in the conversation on screen, across its top: those who have spoken, or while
-/// nobody has, those at the table.
+/// A seat by name, with its agent's icon in front, in its colour.
+function seatName([name, colour, agent]) {
+  const span = document.createElement("span");
+  span.className = "named";
+  // Somebody who has left the settings has no agent to draw the icon of.
+  if (agent) {
+    const symbol = document.createElement("i");
+    symbol.className = "icon";
+    icon(symbol, agent);
+    span.append(symbol);
+  }
+  span.append(name);
+  span.style.color = rgb(colour);
+  return span;
+}
+
+/// The menu of seats that can be added to the conversation.
+function seatMenu(under) {
+  unmenu();
+  const box = document.createElement("div");
+  box.id = "menu";
+  for (const seat of view.absent) {
+    const button = document.createElement("button");
+    button.append(seatName(seat));
+    button.onclick = (e) => {
+      e.stopPropagation();
+      unmenu();
+      invoke("join_conversation", { name: seat[0] });
+    };
+    box.append(button);
+  }
+  document.body.append(box);
+  const at = under.getBoundingClientRect();
+  box.style.left = `${Math.min(at.left, innerWidth - box.offsetWidth - 4)}px`;
+  box.style.top = `${at.bottom + 4}px`;
+}
+
+/// Who is in the conversation on screen, across its top. Each can be taken out of it, and the
+/// seats from the settings that are not in it can be added.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.spoken]);
+  const key = JSON.stringify([view.cast, view.absent]);
   if (key === casted) return;
   casted = key;
-  const names = view.cast.map(([name, colour, key], i) => {
-    const span = document.createElement("span");
-    span.className = "named";
-    // Somebody who has left the table has no agent to draw the icon of.
-    if (key) {
-      const symbol = document.createElement("i");
-      symbol.className = "icon";
-      icon(symbol, key);
-      span.append(symbol);
-    }
-    span.append(name);
-    span.style.color = rgb(colour);
-    return i ? [" · ", span] : [span];
+  unmenu();
+  const names = view.cast.map((seat) => {
+    const span = seatName(seat);
+    span.append(rowButton("x", `Take ${seat[0]} out of this conversation`, () => invoke("leave_conversation", { name: seat[0] })));
+    return span;
   });
   const label = document.createElement("small");
-  label.textContent = view.spoken ? "In this conversation" : "At the table";
-  $("cast").replaceChildren(label, ...names.flat());
+  label.textContent = view.cast.length ? "At the table" : "Nobody at the table";
+  const parts = [label, ...names];
+  if (view.absent.length) {
+    const add = rowButton("plus", "Add someone to this conversation", () => seatMenu(add));
+    add.classList.add("add");
+    parts.push(add);
+  }
+  $("cast").replaceChildren(...parts);
 }
 
 document.addEventListener("click", () => {
