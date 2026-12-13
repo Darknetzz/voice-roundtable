@@ -1,7 +1,7 @@
 //! Where replies come from. `Backend` is the seam: today every model is reached through
 //! its command-line tool; a direct API client only has to implement the same trait.
 
-use crate::config::{Config, Mcp};
+use crate::config::{Agent, Mcp, Seat};
 use crate::turns::Who;
 use anyhow::{Context, Result, bail};
 use std::io::{Read, Write};
@@ -124,20 +124,22 @@ enum Kind {
 const TOOL_TIMEOUT: Duration = Duration::from_secs(150);
 
 impl Cli {
-    /// The CLI for a model, set up for conversation: no project files, and no tools but those
-    /// of its connectors.
-    pub fn for_seat(who: Who, config: &Config, connectors: Vec<Mcp>) -> Result<Cli> {
-        let mut cli = match who {
-            Who::Claude => Cli::claude()?,
-            Who::Gpt => Cli::codex()?,
-            Who::Grok => Cli::grok()?,
-        };
+    /// The CLI of an agent, set up for conversation: no project files and no tools.
+    pub fn of(agent: Agent) -> Result<Cli> {
+        match agent {
+            Agent::Claude => Cli::claude(),
+            Agent::Gpt => Cli::codex(),
+            Agent::Grok => Cli::grok(),
+        }
+    }
+
+    /// The same CLI for one seat: its model, and no tools but those of its connectors.
+    pub fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>) -> Result<Cli> {
         // Grok only reads MCP servers from a folder it trusts, and a headless run cannot trust one.
-        if cli.kind == Kind::Grok && !connectors.is_empty() {
+        if self.kind == Kind::Grok && !connectors.is_empty() {
             bail!("Grok cannot use connectors yet: remove its tables from connectors.toml");
         }
-        cli.connectors = connectors;
-        Ok(cli.tuned(&config.seat(who).model, config.request_timeout_secs))
+        Ok(Cli { connectors, ..self.tuned(&seat.model, timeout_secs) })
     }
 
     /// Names of the MCP servers this model may use.
@@ -222,7 +224,7 @@ impl Cli {
     }
 
     /// The same CLI with another model and timeout.
-    pub fn tuned(&self, model: &str, timeout_secs: u64) -> Cli {
+    fn tuned(&self, model: &str, timeout_secs: u64) -> Cli {
         Cli {
             model: (self.model.0, model.trim().to_string()),
             timeout: Duration::from_secs(timeout_secs.max(5)),

@@ -5,7 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use roundtable::config::{self, Config, Seat};
+use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::turns::{Phase, Speaker, Who};
 use roundtable::{backend, history};
@@ -54,8 +54,8 @@ struct View {
     busy: bool,
     /// Colour the whole message, not only the name.
     whole: bool,
-    /// The seat whose voice preview is playing.
-    previewing: Option<&'static str>,
+    /// What the page calls the seat whose voice preview is playing.
+    previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
     lines: Vec<Shown>,
@@ -63,7 +63,7 @@ struct View {
     history: Vec<Listed>,
     /// The models that have spoken in the conversation on screen, or while nobody has, those
     /// at the table.
-    cast: Vec<(&'static str, [u8; 3], &'static str)>,
+    cast: Vec<Cast>,
     /// Somebody has spoken in the conversation on screen.
     spoken: bool,
     /// Dots in the conversation list for who took part.
@@ -80,15 +80,18 @@ struct Listed {
     age: String,
     archived: bool,
     /// The models that spoke in it, and their colours.
-    cast: Vec<(&'static str, [u8; 3], &'static str)>,
+    cast: Vec<Cast>,
 }
+
+/// A model by name, its colour, and its agent for the icon: none once it has left the table.
+type Cast = (&'static str, [u8; 3], Option<&'static str>);
 
 #[derive(Serialize, Clone, PartialEq)]
 struct Shown {
     /// `kriss`, `model`, `aside` or `note`.
     kind: &'static str,
     name: String,
-    /// The seat whose icon goes before the name.
+    /// The agent whose icon goes before the name.
     icon: Option<&'static str>,
     colour: Option<[u8; 3]>,
     text: String,
@@ -98,23 +101,24 @@ struct Shown {
 
 fn view(engine: &Engine) -> View {
     let config = &engine.config;
+    let agent = |who| config.seat(who).map(|seat| seat.agent.key());
     let lines = engine.turns.lines.iter().map(|line| {
         let (kind, name, colour) = match line.speaker {
             Speaker::Kriss => ("kriss", "Kriss".to_string(), Some(config.colour)),
-            Speaker::Model(who) => ("model", who.name().to_string(), Some(config.seat(who).colour)),
+            Speaker::Model(who) => ("model", who.name().to_string(), Some(config.colour_of(who))),
             Speaker::Note => ("note", String::new(), None),
             Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
             Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
         };
-        let to = line.to.map(|to| (to.tag().to_string(), config.seat(to).colour));
+        let to = line.to.map(|to| (to.tag(), config.colour_of(to)));
         let icon = match line.speaker {
-            Speaker::Model(who) | Speaker::Aside { from: who, .. } => Some(key(who)),
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } => agent(who),
             Speaker::Kriss | Speaker::Note => None,
         };
         Shown { kind, name, icon, colour, text: line.text.clone(), to }
     });
     let now = history::now();
-    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.seat(*w).colour, key(*w))).collect::<Vec<_>>();
+    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.colour_of(*w), agent(*w))).collect::<Vec<_>>();
     let listed = |s: &history::Summary| Listed {
         id: s.id,
         title: s.title.clone(),
@@ -123,7 +127,7 @@ fn view(engine: &Engine) -> View {
         cast: cast(&s.who),
     };
     let spoken = history::participants(&engine.turns.lines);
-    let mut tags: Vec<_> = Who::ALL.iter().map(|who| (who.tag().to_lowercase(), config.seat(*who).colour)).collect();
+    let mut tags: Vec<_> = config.seats.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
     tags.push(("kriss".into(), config.colour));
     View {
         status: engine.status(),
@@ -134,7 +138,7 @@ fn view(engine: &Engine) -> View {
         mic_loading: engine.mic == Mic::Loading,
         busy: engine.turns.phase() != Phase::Idle,
         whole: config.colour_messages,
-        previewing: engine.previewing.map(|(_, who)| key(who)),
+        previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
         lines: lines.collect(),
         history: engine.history.iter().map(listed).collect(),
@@ -145,27 +149,16 @@ fn view(engine: &Engine) -> View {
     }
 }
 
-/// A seat's name in `roundtable.toml`, which is what the page calls it.
-fn key(who: Who) -> &'static str {
-    match who {
-        Who::Claude => "claude",
-        Who::Gpt => "gpt",
-        Who::Grok => "grok",
-    }
-}
-
-fn seat(named: &str) -> Result<Who, String> {
-    Who::ALL.into_iter().find(|who| key(*who) == named).ok_or_else(|| format!("no seat called {named}"))
-}
-
 /// What the settings window needs besides the settings themselves.
 #[derive(Serialize)]
 struct Settings {
     config: Config,
     /// The voice files there are to choose from.
     voices: Vec<String>,
-    /// Each seat's key and name, in seating order.
-    seats: Vec<(&'static str, &'static str)>,
+    /// A new seat of each agent, as it comes.
+    agents: Vec<Seat>,
+    max_seats: usize,
+    max_name: usize,
     build: &'static str,
     max_reply_cap: u32,
     zoom: (u32, u32),
@@ -287,7 +280,9 @@ fn settings(call: State<Call>) -> Settings {
     let config = locked(&call.engine).config.clone();
     Settings {
         voices: config.voices(),
-        seats: Who::ALL.map(|who| (key(who), who.name())).to_vec(),
+        agents: Agent::ALL.map(Seat::of).to_vec(),
+        max_seats: config::MAX_SEATS,
+        max_name: config::MAX_NAME_CHARS,
         build: roundtable::BUILD,
         max_reply_cap: config::MAX_REPLY_CAP,
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
@@ -301,10 +296,19 @@ fn default_settings() -> Config {
     Config::default()
 }
 
-/// Put edited settings into effect and write them to `roundtable.toml`. False if they could
-/// not be written. Settings with nobody enabled are never applied.
+/// What became of settings that were applied.
+#[derive(Serialize)]
+struct Applied {
+    /// False if they could not be written to `roundtable.toml`.
+    saved: bool,
+    /// Each seat's name as it is now: a name that was taken has been given a number.
+    names: Vec<String>,
+}
+
+/// Put edited settings into effect and write them to `roundtable.toml`. Settings with nobody
+/// enabled are never applied.
 #[tauri::command]
-fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Result<bool, String> {
+fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Result<Applied, String> {
     if config.enabled().is_empty() {
         return Err("enable at least one model".into());
     }
@@ -314,7 +318,8 @@ fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Resu
     Ok(call.with(|engine| {
         // The page never sees the folder the settings live in.
         config.base = engine.config.base.clone();
-        engine.apply(config)
+        let saved = engine.apply(config);
+        Applied { saved, names: engine.config.seats.iter().map(|seat| seat.name.clone()).collect() }
     }))
 }
 
@@ -326,10 +331,8 @@ fn set_volume(call: State<Call>, percent: u32) {
 
 /// Play a sample of a voice as set up in the settings window.
 #[tauri::command]
-fn preview(call: State<Call>, who: String, voice: Seat) -> Result<(), String> {
-    let who = seat(&who)?;
-    call.with(|engine| engine.preview(who, voice));
-    Ok(())
+fn preview(call: State<Call>, key: String, voice: Seat) {
+    call.with(|engine| engine.preview(key, voice))
 }
 
 #[tauri::command]
@@ -337,10 +340,13 @@ fn hush(call: State<Call>) {
     call.with(Engine::hush)
 }
 
-/// What a model would be told with these settings, as asked when Kriss names nobody.
+/// What the seat at this place would be told with these settings, as asked when Kriss names
+/// nobody.
 #[tauri::command]
-fn told(call: State<Call>, who: String, config: Config) -> Result<String, String> {
-    let who = seat(&who)?;
+fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, String> {
+    config.tidy();
+    let seat = config.seats.get(seat).ok_or("no such seat")?;
+    let who = seat.who();
     let others: Vec<Who> = config.enabled().into_iter().filter(|w| *w != who).collect();
     let engine = locked(&call.engine);
     Ok(backend::system_prompt(
@@ -348,7 +354,7 @@ fn told(call: State<Call>, who: String, config: Config) -> Result<String, String
         &others,
         false,
         &config.reply_language,
-        &engine.connectors[who as usize],
+        &engine.connectors_for(seat),
         &config.instructions_for(who),
     ))
 }

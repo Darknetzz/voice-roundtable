@@ -13,32 +13,42 @@ list_dots = true             # coloured dots in the conversation list for who to
 colour = [255, 255, 255]     # your own colour: red, green, blue
 instructions = ""            # your own words, added to what every model is told
 
-[claude]
-enabled = true               # false keeps this model out of the call
+# Who sits at the table, in seating order: one [[seat]] each. The same agent may sit more than
+# once, under different names: add a seat with agent = "claude", name = "Haiku", model = "haiku".
+# With no [[seat]] at all, the table is these three.
+
+[[seat]]
+name = "Claude"              # what you and the other models call it; no two seats share a name
+agent = "claude"             # the CLI it runs: "claude", "gpt" (codex) or "grok"
+enabled = true               # false keeps this seat out of the call
 model = ""                   # passed to `claude --model`; empty = the CLI's default
 engine = "kokoro"
 voice = "bf_emma"            # British female
 speed = 1.0
-instructions = ""            # your own words for this model alone
+instructions = ""            # your own words for this seat alone
 colour = [224, 138, 92]      # its name and tag in the window
 
-[gpt]
+[[seat]]
+name = "GPT"
+agent = "gpt"
 enabled = true
 model = ""                   # passed to `codex -m`; empty = the CLI's default
 engine = "kokoro"
 voice = "af_heart"           # American female
 speed = 1.0
-instructions = ""            # your own words for this model alone
-colour = [64, 176, 140]      # its name and tag in the window
+instructions = ""
+colour = [64, 176, 140]
 
-[grok]
+[[seat]]
+name = "Grok"
+agent = "grok"
 enabled = true
 model = ""                   # passed to `grok -m`; empty = the CLI's default
 engine = "kokoro"
 voice = "af_bella"           # American female
 speed = 1.0
-instructions = ""            # your own words for this model alone
-colour = [155, 135, 245]     # its name and tag in the window
+instructions = ""
+colour = [155, 135, 245]
 
 [stt]
 model = "models/ggml-large-v3-turbo.bin"

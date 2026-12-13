@@ -6,45 +6,77 @@
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
-use std::sync::LazyLock;
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::{LazyLock, Mutex};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Who {
-    Claude,
-    Gpt,
-    Grok,
-}
+/// A seat at the table, known by its name: two seats may run the same model under different
+/// names. Names are kept for as long as the program runs, so a `Who` is cheap to copy.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
+#[serde(transparent)]
+pub struct Who(&'static str);
+
+/// Names that are understood even when nobody at the table has them.
+const KNOWN: [Who; 3] = [Who("Claude"), Who("GPT"), Who("Grok")];
 
 impl Who {
-    /// Every model the app knows, in seating order. Which of them take part is a setting.
-    pub const ALL: [Who; 3] = [Who::Claude, Who::Gpt, Who::Grok];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Who::Claude => "Claude",
-            Who::Gpt => "GPT",
-            Who::Grok => "Grok",
+    pub fn new(name: &str) -> Who {
+        static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+        let name = squash(name);
+        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(kept) = names.get(name.as_str()) {
+            return Who(kept);
         }
+        let kept: &'static str = Box::leak(name.into_boxed_str());
+        names.insert(kept);
+        Who(kept)
     }
 
-    /// The name as written in a hand-off tag: `@claude`.
-    pub fn tag(self) -> &'static str {
-        match self {
-            Who::Claude => "claude",
-            Who::Gpt => "gpt",
-            Who::Grok => "grok",
-        }
+    pub fn name(self) -> &'static str {
+        self.0
+    }
+
+    /// The name as written in a hand-off tag: `@claude`. Lower case, letters and digits only.
+    pub fn tag(self) -> String {
+        tag(self.0)
+    }
+
+    /// The name as a pattern: any case, and the spaces in it may be left out.
+    fn pattern(self) -> String {
+        self.0.split(' ').map(regex::escape).collect::<Vec<_>>().join(r"\s*")
     }
 
     /// Ways Kriss, or Whisper on his behalf, spells the name.
-    fn spoken(self) -> &'static Regex {
-        static NAMES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
-            [r"claude|claud|clawed", r"chat ?gpt|gpt|g\.p\.t\.?|g p t|codex", r"grok|grock|groc|grokk"]
-                .map(|names| Regex::new(&format!(r"(?i)\b({names})\b")).unwrap())
-        });
-        &NAMES[self as usize]
+    fn spoken(self) -> Regex {
+        let names = match self.tag().as_str() {
+            "claude" => "claude|claud|clawed".to_string(),
+            "gpt" => r"chat ?gpt|gpt|g\.p\.t\.?|g p t|codex".to_string(),
+            "grok" => "grok|grock|groc|grokk".to_string(),
+            _ => self.pattern(),
+        };
+        Regex::new(&format!(r"(?i)\b({names})\b")).unwrap()
     }
+}
+
+/// A name as its tag: lower case, letters and digits only. "Claude 2" is `claude2`.
+pub fn tag(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+impl<'de> Deserialize<'de> for Who {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Who, D::Error> {
+        let name = String::deserialize(from)?;
+        // Conversations saved before seats had names of their own call GPT this.
+        Ok(Who::new(if name == "Gpt" { "GPT" } else { &name }))
+    }
+}
+
+/// The names of these seats and the known ones as one pattern, longest first so that
+/// "Claude 2" is not read as "Claude".
+fn any_of(seats: &[Who], part: impl Fn(Who) -> String) -> String {
+    let mut parts: Vec<String> = seats.iter().chain(&KNOWN).map(|who| part(*who)).collect();
+    parts.sort_by_key(|part| std::cmp::Reverse(part.len()));
+    parts.dedup();
+    parts.join("|")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -398,8 +430,10 @@ static EVERYONE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 /// Names side by side: "Claude and GPT", "GPT, Claude", "Claude, GPT and Grok".
-static TOGETHER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(claude|gpt|grok)([\s,]*(and|og|&)?[\s,]*\b(claude|gpt|grok))+\b").unwrap());
+fn together(seats: &[Who]) -> Regex {
+    let name = any_of(seats, Who::pattern);
+    Regex::new(&format!(r"(?i)\b({name})([\s,]*(and|og|&)?[\s,]*\b({name}))+\b")).unwrap()
+}
 /// Words that may come before a name that opens a sentence: "Hey Claude", "Ok, GPT".
 static LEAD_IN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(^|[.!?])\s*((hey|hei|hi|ok|okay|so|and|but|well|yes|no|og|så|men|ja|nei)[\s,]+)*$").unwrap()
@@ -415,13 +449,21 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
         opens: bool,
         closes: bool,
     }
+    let said: Vec<(Who, std::ops::Range<usize>)> = seats
+        .iter()
+        .flat_map(|who| who.spoken().find_iter(text).map(|m| (*who, m.range())).collect::<Vec<_>>())
+        .collect();
+    // "Claude" inside "Claude 2" names the longer one alone.
+    let inside = |who: Who, at: &std::ops::Range<usize>| {
+        said.iter().any(|(other, o)| *other != who && o.start <= at.start && at.end <= o.end && o.len() > at.len())
+    };
     let mut named: Vec<Named> = Vec::new();
     for &who in seats {
         let mut found: Option<Named> = None;
-        for m in who.spoken().find_iter(text) {
-            let n = found.get_or_insert(Named { who, at: m.start(), opens: false, closes: false });
-            n.opens |= LEAD_IN.is_match(&text[..m.start()]);
-            n.closes |= text[m.end()..].chars().all(|c| !c.is_alphanumeric());
+        for (_, m) in said.iter().filter(|(w, at)| *w == who && !inside(who, at)) {
+            let n = found.get_or_insert(Named { who, at: m.start, opens: false, closes: false });
+            n.opens |= LEAD_IN.is_match(&text[..m.start]);
+            n.closes |= text[m.end..].chars().all(|c| !c.is_alphanumeric());
         }
         named.extend(found);
     }
@@ -432,8 +474,8 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
         return Addressed::Nobody;
     }
     // Names side by side are exactly who is meant, even with "you two" after them.
-    let together: Vec<&Named> =
-        named.iter().filter(|n| TOGETHER.find_iter(text).any(|m| m.range().contains(&n.at))).collect();
+    let side_by_side: Vec<_> = together(seats).find_iter(text).map(|m| m.range()).collect();
+    let together: Vec<&Named> = named.iter().filter(|n| side_by_side.iter().any(|m| m.contains(&n.at))).collect();
     if together.len() > 1 {
         return in_order(&together);
     }
@@ -466,8 +508,7 @@ fn take_asides(raw: &str, from: Who, seats: &[Who]) -> (String, Vec<(Who, String
     let asides = ASIDE
         .captures_iter(raw)
         .map(|c| {
-            let named =
-                c.get(1).and_then(|to| seats.iter().copied().find(|w| w.tag().eq_ignore_ascii_case(to.as_str())));
+            let named = c.get(1).and_then(|to| seats.iter().copied().find(|w| w.tag() == tag(to.as_str())));
             (named.unwrap_or(from), squash(&c[2]).chars().take(MAX_ASIDE_CHARS).collect::<String>())
         })
         .filter(|(_, text)| !text.is_empty())
@@ -475,23 +516,21 @@ fn take_asides(raw: &str, from: Who, seats: &[Who]) -> (String, Vec<(Who, String
     (ASIDE.replace_all(raw, " ").into_owned(), asides)
 }
 
-static HANDOFF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\s*@\s*(claude|gpt|grok|kriss)\b([.!?]*)").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(claude|gpt|grok)\s*:\s*").unwrap());
-
 /// Split a raw model reply into the words to speak and who it hands the floor to.
 /// The last `@name` tag decides; `@kriss` or a model not taking part hands back to Kriss.
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
 fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
-    let tag = HANDOFF.captures_iter(raw).last();
+    let handoff = Regex::new(&format!(r"(?i)\s*@\s*({}|kriss)\b([.!?]*)", any_of(seats, Who::tag))).unwrap();
+    let label = Regex::new(&format!(r"(?i)^\s*({})\s*:\s*", any_of(seats, Who::pattern))).unwrap();
+    let named = |name: &str| seats.iter().chain(&KNOWN).copied().find(|who| who.tag() == tag(name));
+    let tag = handoff.captures_iter(raw).last();
     let tagged = tag.is_some();
-    let hands_to = tag.and_then(|c| seats.iter().copied().find(|who| who.tag().eq_ignore_ascii_case(&c[1])));
-    let text = HANDOFF.replace_all(raw, |tag: &regex::Captures| {
+    let hands_to = tag.and_then(|c| named(&c[1])).filter(|who| seats.contains(who));
+    let text = handoff.replace_all(raw, |tag: &regex::Captures| {
         let before = raw[..tag.get(0).unwrap().start()].trim_end();
         if before.ends_with(',') {
             // A tag inside the sentence stands for the name: "Your turn, @claude."
-            let name =
-                Who::ALL.iter().find(|who| who.tag().eq_ignore_ascii_case(&tag[1])).map_or("Kriss", |w| w.name());
+            let name = named(&tag[1]).map_or("Kriss", Who::name);
             format!(" {name}{}", &tag[2])
         } else if before.ends_with(['.', '!', '?']) {
             String::new()
@@ -499,7 +538,7 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
             tag[2].to_string()
         }
     });
-    let text = LABEL.replace(&text, "");
+    let text = label.replace(&text, "");
     let mut text = squash(&text);
     if text.chars().count() > MAX_REPLY_CHARS {
         let head: String = text.chars().take(MAX_REPLY_CHARS).collect();
@@ -534,7 +573,14 @@ fn addressed_last(text: &str, from: Who, seats: &[Who]) -> Option<Who> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Who::{Claude, Gpt, Grok};
+
+    #[allow(non_upper_case_globals)]
+    const Claude: Who = Who("Claude");
+    #[allow(non_upper_case_globals)]
+    const Gpt: Who = Who("GPT");
+    #[allow(non_upper_case_globals)]
+    const Grok: Who = Who("Grok");
+    const ALL: [Who; 3] = [Claude, Gpt, Grok];
 
     /// The original call: Claude and GPT.
     fn two(cap: u32) -> Turns {
@@ -542,7 +588,7 @@ mod tests {
     }
 
     fn three(cap: u32) -> Turns {
-        Turns::new(cap, Who::ALL.to_vec())
+        Turns::new(cap, ALL.to_vec())
     }
 
     fn ask(id: u64, who: Who, solo: bool) -> Vec<Action> {
@@ -714,7 +760,7 @@ mod tests {
             ("GPT, is Grok right about Claude?", One(Gpt)),
             ("all three of you, say hi", Nobody),
         ] {
-            assert_eq!(addressed(text, &Who::ALL), want, "{text}");
+            assert_eq!(addressed(text, &ALL), want, "{text}");
         }
         // A model that is not taking part cannot be addressed.
         assert_eq!(addressed("Grok, hello", &[Claude, Gpt]), Nobody);
@@ -858,7 +904,7 @@ mod tests {
         assert_eq!(parse_reply("Done @kriss.", Gpt, &[Claude, Gpt]), ("Done.".into(), None));
         assert_eq!(parse_reply("Done. @kriss.", Gpt, &[Claude, Gpt]), ("Done.".into(), None));
         assert_eq!(parse_reply("Grok: yes. @grok", Claude, &[Claude, Gpt]), ("yes.".into(), None));
-        assert_eq!(parse_reply("You? @grok", Claude, &Who::ALL), ("You?".into(), Some(Grok)));
+        assert_eq!(parse_reply("You? @grok", Claude, &ALL), ("You?".into(), Some(Grok)));
         let long = "word ".repeat(400) + ". tail";
         assert!(parse_reply(&long, Gpt, &[Claude, Gpt]).0.chars().count() <= MAX_REPLY_CHARS);
     }
@@ -872,5 +918,55 @@ mod tests {
         let shown = t.transcript();
         assert!(shown.len() <= MAX_PROMPT_CHARS + 600, "{}", shown.len());
         assert!(shown.contains("Claude 99 ") && !shown.contains("Claude 1 "));
+    }
+
+    #[test]
+    fn the_same_model_can_sit_twice_under_its_own_names() {
+        let (opus, haiku) = (Who::new("Opus"), Who::new("Haiku"));
+        let mut t = Turns::new(6, vec![opus, haiku, Gpt]);
+        assert_eq!(t.heard("Haiku, what do you think?"), ask(1, haiku, true));
+        assert_eq!(say(&mut t, 1, "Haiku: Ask the big one. @opus"), ask(2, opus, false));
+        assert_eq!(t.transcript(), "Kriss: Haiku, what do you think?\nHaiku: Ask the big one.");
+        assert_eq!(say(&mut t, 2, "Fine. <note to=\"haiku\">be nice</note> Your move, Haiku."), ask(3, haiku, false));
+        assert_eq!(t.asides(haiku), ["(from Opus) be nice"]);
+        assert_eq!(say(&mut t, 3, "Done. @kriss"), vec![]);
+        assert_eq!(t.heard("Opus and Haiku, go"), ask(4, opus, false));
+        // Nobody is called Claude here, so the name addresses nobody and its tag hands back.
+        assert_eq!(addressed("Claude, hello", &[opus, haiku]), Addressed::Nobody);
+        assert_eq!(parse_reply("Over to you, @claude.", opus, &[opus, haiku]), ("Over to you, Claude.".into(), None));
+    }
+
+    #[test]
+    fn a_name_inside_a_longer_name_is_the_longer_one() {
+        use Addressed::*;
+        let second = Who::new("Claude 2");
+        assert_eq!((second.name(), second.tag().as_str()), ("Claude 2", "claude2"));
+        let seats = [Claude, second];
+        for (text, want) in [
+            ("Claude 2, what do you think?", One(second)),
+            ("what do you think, claude2", One(second)),
+            ("Claude, what do you think?", One(Claude)),
+            ("Claude and Claude 2, introduce yourselves", Several(vec![Claude, second])),
+            ("Claude 2, is Claude right?", One(second)),
+        ] {
+            assert_eq!(addressed(text, &seats), want, "{text}");
+        }
+        assert_eq!(parse_reply("You? @claude2", Claude, &seats), ("You?".into(), Some(second)));
+        assert_eq!(parse_reply("Claude 2: You? @claude", second, &seats), ("You?".into(), Some(Claude)));
+        assert_eq!(parse_reply("Claude 2, your move.", Claude, &seats).1, Some(second));
+        assert_eq!(parse_reply("Your move, Claude.", second, &seats).1, Some(Claude));
+    }
+
+    #[test]
+    fn a_seat_is_saved_by_its_name() {
+        let line = Line { speaker: Speaker::Model(Who::new("Opus")), text: "Hi.".into(), to: Some(Gpt) };
+        let saved = serde_json::to_string(&line).unwrap();
+        assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);
+        let loaded: Line = serde_json::from_str(&saved).unwrap();
+        assert_eq!((loaded.speaker, loaded.to), (line.speaker, line.to));
+        // As written before seats had names of their own.
+        let old: Line =
+            serde_json::from_str(r#"{"speaker":{"Aside":{"from":"Gpt","to":"Claude"}},"text":"x"}"#).unwrap();
+        assert_eq!(old.speaker, Speaker::Aside { from: Gpt, to: Claude });
     }
 }

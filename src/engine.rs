@@ -2,7 +2,7 @@
 //! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
 
 use crate::backend::{self, Backend, Cli};
-use crate::config::{self, Config, Connectors};
+use crate::config::{self, Agent, Config, Connectors, Seat};
 use crate::history::{self, Summary};
 use crate::stt::{self, Heard};
 use crate::turns::{Action, Phase, Turns, Who};
@@ -47,8 +47,7 @@ enum Voicing {
     /// Play a sample of a voice being tried out in Settings, even with sound muted.
     Preview {
         id: u64,
-        who: Who,
-        seat: config::Seat,
+        seat: Seat,
         cancel: Arc<AtomicBool>,
     },
     /// Settings changed: load the voices again.
@@ -93,11 +92,11 @@ pub struct Engine {
     events: Receiver<Event>,
     send: Sender<Event>,
     wake: Wake,
-    /// The CLIs as found at startup; `backends` are these with the current model settings.
+    /// Each agent's CLI as found at startup, indexed like `Agent::ALL`.
     clis: [Result<Cli, String>; 3],
-    backends: [Result<Arc<dyn Backend>, String>; 3],
-    /// Names of the MCP servers each model may use, indexed like `Who::ALL`.
-    pub connectors: [Vec<String>; 3],
+    /// The seats taking part, each with its agent's CLI set up for it.
+    seated: Vec<Seated>,
+    connectors: Connectors,
     voicing: Sender<Voicing>,
     listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -119,8 +118,9 @@ pub struct Engine {
     quiet_until: Instant,
     /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
     mic_level: Arc<AtomicU32>,
-    /// The voice preview that is playing, and whose seat it is; the mic stays shut until it ends.
-    pub previewing: Option<(u64, Who)>,
+    /// The voice preview that is playing, and what the page calls the seat it is for; the mic
+    /// stays shut until it ends.
+    pub previewing: Option<(u64, String)>,
     previews: u64,
     /// Set to stop the preview; replaced for each one.
     preview_cancel: Arc<AtomicBool>,
@@ -132,12 +132,26 @@ pub struct Engine {
     saved: (usize, usize),
 }
 
-/// Indexed like `Who::ALL`.
-fn backends(clis: &[Result<Cli, String>; 3], config: &Config) -> [Result<Arc<dyn Backend>, String>; 3] {
-    Who::ALL.map(|who| {
-        let cli = clis[who as usize].clone()?;
-        Ok(Arc::new(cli.tuned(&config.seat(who).model, config.request_timeout_secs)) as Arc<dyn Backend>)
-    })
+/// A seat taking part: where its replies come from, or why they cannot, and the names of the
+/// MCP servers it may use.
+struct Seated {
+    who: Who,
+    backend: Result<Arc<dyn Backend>, String>,
+    connectors: Vec<String>,
+}
+
+fn seated(clis: &[Result<Cli, String>; 3], connectors: &Connectors, config: &Config) -> Vec<Seated> {
+    let seat = |seat: &Seat| {
+        let cli = clis[seat.agent as usize].clone().and_then(|cli| {
+            cli.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat)).map_err(|e| format!("{e:#}"))
+        });
+        Seated {
+            who: seat.who(),
+            connectors: cli.as_ref().map(Cli::connectors).unwrap_or_default(),
+            backend: cli.map(|cli| Arc::new(cli) as Arc<dyn Backend>),
+        }
+    };
+    config.seats.iter().filter(|seat| seat.enabled).map(seat).collect()
 }
 
 impl Engine {
@@ -171,11 +185,11 @@ impl Engine {
             turns.note(&format!("Connectors are off: {e:#}"));
             Connectors::default()
         });
-        let clis =
-            Who::ALL.map(|who| Cli::for_seat(who, &config, connectors.for_seat(who)).map_err(|e| format!("{e:#}")));
-        for who in config.enabled() {
-            if let Err(problem) = &clis[who as usize] {
-                turns.note(&format!("{} cannot join: {problem}", who.name()));
+        let clis = Agent::ALL.map(|agent| Cli::of(agent).map_err(|e| format!("{e:#}")));
+        let seated = seated(&clis, &connectors, &config);
+        for seat in &seated {
+            if let Err(problem) = &seat.backend {
+                turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
             }
         }
         Engine {
@@ -190,8 +204,8 @@ impl Engine {
             events,
             send,
             wake,
-            backends: backends(&clis, &config),
-            connectors: Who::ALL.map(|who| clis[who as usize].as_ref().map(Cli::connectors).unwrap_or_default()),
+            seated,
+            connectors,
             clis,
             voicing,
             listening,
@@ -226,10 +240,15 @@ impl Engine {
     }
 
     fn ask(&mut self, id: u64, who: Who, solo: bool) {
-        let backend = match &self.backends[who as usize] {
-            Ok(backend) => backend.clone(),
-            Err(why) => {
+        let seat = self.seated.iter().find(|seat| seat.who == who);
+        let (backend, connectors) = match seat.map(|seat| (&seat.backend, &seat.connectors)) {
+            Some((Ok(backend), connectors)) => (backend.clone(), connectors),
+            Some((Err(why), _)) => {
                 let _ = self.send.send(Event::Reply { id, result: Err(why.clone()) });
+                return;
+            }
+            None => {
+                let _ = self.send.send(Event::Reply { id, result: Err("not at the table".into()) });
                 return;
             }
         };
@@ -239,7 +258,7 @@ impl Engine {
             &others,
             solo,
             &self.config.reply_language,
-            &self.connectors[who as usize],
+            connectors,
             &self.config.instructions_for(who),
         );
         let transcript = self.turns.prompt(who);
@@ -269,7 +288,7 @@ impl Engine {
                 self.act(actions);
             }
             Event::Previewed { id, problem } => {
-                if self.previewing.is_some_and(|(playing, _)| playing == id) {
+                if self.previewing.as_ref().is_some_and(|(playing, _)| *playing == id) {
                     self.hush();
                 }
                 if let Some(why) = problem {
@@ -385,12 +404,13 @@ impl Engine {
         self.volume.store(percent, Ordering::Relaxed);
     }
 
-    /// Play a sample of a voice as set up in the settings window, in place of any other preview.
-    pub fn preview(&mut self, who: Who, seat: config::Seat) {
+    /// Play a sample of a voice as set up in the settings window, in place of any other
+    /// preview. `key` is what the page calls the seat.
+    pub fn preview(&mut self, key: String, seat: Seat) {
         self.hush();
         self.previews += 1;
-        self.previewing = Some((self.previews, who));
-        let job = Voicing::Preview { id: self.previews, who, seat, cancel: self.preview_cancel.clone() };
+        self.previewing = Some((self.previews, key));
+        let job = Voicing::Preview { id: self.previews, seat, cancel: self.preview_cancel.clone() };
         let _ = self.voicing.send(job);
     }
 
@@ -494,31 +514,30 @@ impl Engine {
     /// Put edited settings into effect and write them to `roundtable.toml`. False if they
     /// could not be written.
     pub fn apply(&mut self, mut new: Config) -> bool {
+        new.tidy();
         new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
         new.stt.languages.retain(|l| !l.is_empty());
         // The switches may have moved while the settings were open.
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
-        let seats = self.config.enabled();
-        for who in seats.iter().filter(|who| !old.seat(**who).enabled) {
-            if let Err(problem) = &self.clis[*who as usize] {
-                self.turns.note(&format!("{} cannot join: {problem}", who.name()));
+        self.seated = seated(&self.clis, &self.connectors, &self.config);
+        let was = old.enabled();
+        for seat in self.seated.iter().filter(|seat| !was.contains(&seat.who)) {
+            if let Err(problem) = &seat.backend {
+                self.turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
             }
         }
-        let actions = self.turns.set_seats(seats);
+        let actions = self.turns.set_seats(self.config.enabled());
         self.act(actions);
         let new = &self.config;
         self.turns.cap = new.reply_cap;
-        self.backends = backends(&self.clis, new);
         if new.stt != old.stt {
             let _ = self.listening.send(new.stt.clone());
         }
         // Only what the voices are made from: new instructions do not load them again.
         let voiced = |c: &Config| {
-            (
-                Who::ALL.map(|who| c.seat(who)).map(|s| (s.enabled, s.engine.clone(), s.voice.clone(), s.speed)),
-                c.kokoro.clone(),
-            )
+            let seat = |s: &Seat| (s.name.clone(), s.enabled, s.engine.clone(), s.voice.clone(), s.speed);
+            (c.seats.iter().map(seat).collect::<Vec<_>>(), c.kokoro.clone())
         };
         if voiced(new) != voiced(&old) {
             self.voices_ready = false;
@@ -531,6 +550,13 @@ impl Engine {
                 false
             }
         }
+    }
+
+    /// Names of the MCP servers a seat would be allowed, for showing what it is told.
+    pub fn connectors_for(&self, seat: &Seat) -> Vec<String> {
+        let cli = self.clis[seat.agent as usize].as_ref().ok();
+        let cli = cli.and_then(|cli| cli.for_seat(seat, 0, self.connectors.for_seat(seat)).ok());
+        cli.map(|cli| cli.connectors()).unwrap_or_default()
     }
 
     /// Keep the mic and sound switches in `roundtable.toml` for next time.
@@ -601,7 +627,7 @@ impl Engine {
     /// The bars that move with whoever is talking: Kriss's voice at the microphone, or the
     /// assistant that has the floor. `meter` is the eased loudness from `meter`.
     pub fn activity(&self, meter: f32) -> Activity {
-        let seat = |who| Tone::Seat(self.config.seat(who).colour);
+        let seat = |who| Tone::Seat(self.config.colour_of(who));
         let (tone, moving, height) = match self.turns.phase() {
             Phase::Speaking(who) if self.sound() => (seat(who), true, 0.75),
             Phase::Speaking(who) | Phase::Thinking(who) => (seat(who), true, 0.2),
@@ -648,8 +674,8 @@ fn speak(
                 config = *new;
                 voices = load(&mut engines, &config);
             }
-            Voicing::Preview { id, who, seat, cancel } => {
-                let text = format!("Hello Kriss, this is {}. This is how I sound.", who.name());
+            Voicing::Preview { id, seat, cancel } => {
+                let text = format!("Hello Kriss, this is {}. This is how I sound.", seat.name);
                 let stop = || cancel.load(Ordering::Relaxed);
                 let problem = match (engines.voice(&config, &seat), &player) {
                     _ if stop() => None,

@@ -42,13 +42,21 @@ pub struct Summary {
     pub archived: bool,
     /// The title was typed in, not taken from what was said.
     pub named: bool,
-    /// The models that said something, in seating order.
+    /// The models that said something, in the order they first did.
     pub who: Vec<Who>,
 }
 
-/// The models that said something in these lines, in seating order.
+/// The models that said something in these lines, in the order they first did.
 pub fn participants(lines: &[Line]) -> Vec<Who> {
-    Who::ALL.into_iter().filter(|who| lines.iter().any(|l| l.speaker == Speaker::Model(*who))).collect()
+    let mut spoke = Vec::new();
+    for line in lines {
+        if let Speaker::Model(who) = line.speaker
+            && !spoke.contains(&who)
+        {
+            spoke.push(who);
+        }
+    }
+    spoke
 }
 
 fn read(path: &Path) -> Result<Conversation> {
@@ -155,20 +163,18 @@ mod tests {
     #[test]
     fn conversations_are_saved_listed_loaded_and_deleted() {
         let dir = std::env::temp_dir().join(format!("roundtable-test-{}", now()));
+        let gpt = Who::new("GPT");
         let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
         let long = "word ".repeat(40);
-        let said = [
-            line(Speaker::Note, "Grok cannot join"),
-            line(Speaker::Kriss, &long),
-            line(Speaker::Model(Who::Gpt), "Hi."),
-        ];
+        let said =
+            [line(Speaker::Note, "Grok cannot join"), line(Speaker::Kriss, &long), line(Speaker::Model(gpt), "Hi.")];
 
         assert_eq!(save(&dir, 1, &said[..1], false, None).unwrap(), None);
         assert!(list(&dir).is_empty());
 
         let mut first = save(&dir, 1, &said, false, None).unwrap().unwrap();
         assert_eq!(first.title.chars().count(), TITLE_CHARS + 1);
-        assert_eq!(first.who, [Who::Gpt]);
+        assert_eq!(first.who, [gpt]);
         let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], false, None).unwrap().unwrap();
         assert_eq!(second.title, "hello");
         assert!(second.who.is_empty());
@@ -187,7 +193,7 @@ mod tests {
 
         let lines = load(&dir, 1).unwrap();
         assert_eq!(lines.len(), 2);
-        assert_eq!((lines[1].speaker, lines[1].text.as_str()), (Speaker::Model(Who::Gpt), "Hi."));
+        assert_eq!((lines[1].speaker, lines[1].text.as_str()), (Speaker::Model(gpt), "Hi."));
 
         delete(&dir, 1).unwrap();
         assert_eq!(list(&dir).len(), 1);

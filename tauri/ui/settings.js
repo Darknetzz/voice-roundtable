@@ -7,8 +7,8 @@ const SETTLE = 500;
 /// How long the window says "Saved".
 const SAVED_SHOWN = 2500;
 
-let meta = null; // voices, seats, limits and the build line
-let draft = null; // the settings being edited while the window is open
+let meta = null; // voices, a new seat of each agent, limits and the build line
+let draft = null; // the settings being edited while the window is open; `draft.seat` is the list of seats
 let page = "general";
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
@@ -21,7 +21,10 @@ const el = (tag, props = {}, ...children) => {
 };
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const anyone = () => meta.seats.some(([key]) => draft[key].enabled);
+const anyone = () => draft.seat.some((seat) => seat.enabled);
+/// A seat's page is called by its place at the table: "seat-0".
+const seatKey = (i) => `seat-${i}`;
+const seatAt = (key) => (key.startsWith("seat-") ? Number(key.slice(5)) : -1);
 const symbol = (name) => {
   const i = el("i", { className: "icon" });
   icon(i, name);
@@ -74,8 +77,21 @@ async function settle() {
 /// Put the draft into effect. Settings with nobody enabled are never applied.
 async function apply() {
   if (!anyone()) return;
-  const saved = await invoke("apply_settings", { config: draft }).catch(() => false);
-  if (saved) showSaved();
+  const sent = draft;
+  const applied = await invoke("apply_settings", { config: sent }).catch(() => null);
+  if (!applied) return;
+  // A name that was taken comes back with a number. A name being typed is left alone.
+  if (sent === draft && applied.names.length === draft.seat.length) {
+    applied.names.forEach((name, i) => (draft.seat[i].name = name));
+    nav();
+    const box = $("seat-name");
+    const at = seatAt(page);
+    if (box && at >= 0 && document.activeElement !== box) {
+      box.value = draft.seat[at].name;
+      box.oninput(false);
+    }
+  }
+  if (applied.saved) showSaved();
 }
 
 function showSaved() {
@@ -281,16 +297,15 @@ const pages = {
   ],
 
   agents: () => {
-    const on = meta.seats.filter(([key]) => draft[key].enabled).length;
+    const on = draft.seat.filter((seat) => seat.enabled).length;
     const rows = el("div", { className: "grid agents" });
-    for (const [key, name] of meta.seats) {
-      const seat = draft[key];
-      const label = el("span", { className: "named" }, symbol(key), name);
+    draft.seat.forEach((seat, i) => {
+      const label = el("span", { className: "named" }, symbol(seat.agent), seat.name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
-      const more = el("button", { title: `Voice, speed and model for ${name}` }, symbol("settings"), "Settings");
-      more.onclick = () => ((page = key), show());
-const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in the call");
+      const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
+      more.onclick = () => ((page = seatKey(i)), show());
+      const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in the call");
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
       else voice.classList.add("weak");
       rows.append(
@@ -299,20 +314,73 @@ const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in the
         voice,
         more,
       );
-    }
+    });
+    // The same agent can sit more than once: each seat has its own name, voice and model.
+    const full = draft.seat.length >= meta.max_seats;
+    const add = meta.agents.map((fresh) => {
+      const button = el("button", { disabled: full }, symbol("plus"), symbol(fresh.agent), fresh.name);
+      button.title = full ? `The table holds ${meta.max_seats}` : `Add another ${fresh.name} to the table`;
+      button.onclick = () => {
+        draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
+        page = seatKey(draft.seat.length - 1);
+        edited();
+        show();
+      };
+      return button;
+    });
     return [
       el("h2", {}, "Agents"),
-      el("p", { className: "weak" }, `${on} of ${meta.seats.length} take part in the call`),
+      el("p", { className: "weak" }, `${on} of ${draft.seat.length} take part in the call`),
       rows,
+      el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add a seat"), ...add),
     ];
   },
 };
 
-/// One model's page: whether it takes part, its voice, speed, model, colour and instructions.
-function seatPage(key, name) {
-  const seat = draft[key];
-  const heading = el("span", {}, name);
+/// The name itself, or with the first number that makes it one no seat has: "Claude 2".
+function freeName(name) {
+  const tag = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const taken = new Set(draft.seat.map((seat) => tag(seat.name)));
+  for (let n = 1; ; n++) {
+    const tried = n === 1 ? name : `${name} ${n}`;
+    if (!taken.has(tag(tried))) return tried;
+  }
+}
+
+/// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
+/// instructions.
+function seatPage(i) {
+  const key = seatKey(i);
+  const seat = draft.seat[i];
+  const heading = el("span", {}, seat.name);
   if (seat.enabled) heading.style.color = rgb(seat.colour);
+
+  const summary = el("summary", {}, `What ${seat.name} is told`);
+  const name = el("input", { id: "seat-name", type: "text", maxLength: meta.max_name, spellcheck: false });
+  name.value = seat.name;
+  // Also called with false, to show a name that was changed when it was applied.
+  name.oninput = (typed) => {
+    seat.name = name.value;
+    heading.textContent = seat.name;
+    summary.textContent = `What ${seat.name} is told`;
+    if (typed) edited();
+  };
+  name.onblur = () => (name.value = seat.name);
+
+  const agents = el("select");
+  for (const fresh of meta.agents) {
+    agents.append(el("option", { value: fresh.agent, selected: fresh.agent === seat.agent }, fresh.name));
+  }
+  agents.onchange = () => ((seat.agent = agents.value), edited(), show());
+
+  const remove = el("button", { className: "remove" }, symbol("trash-2"), "Remove from the table");
+  remove.onclick = () => {
+    invoke("hush");
+    draft.seat.splice(i, 1);
+    page = "agents";
+    edited();
+    show();
+  };
 
   const voices = el("select");
   for (const voice of new Set([...meta.voices, seat.voice])) {
@@ -324,11 +392,13 @@ function seatPage(key, name) {
   voices.onchange = () => ((seat.voice = voices.value), (voices.style.color = voiceColour(seat.voice)), edited());
   const play = el("button", { id: "preview" }, symbol("play"));
   play.onclick = () =>
-    view.previewing === key ? invoke("hush") : invoke("preview", { who: key, voice: seat });
+    view.previewing === key ? invoke("hush") : invoke("preview", { key, voice: seat });
 
   const picked = colourPick(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
 
   const rows = grid(
+    ["Name", name, "What you and the other models call it. Letters, digits and spaces; no two seats share one."],
+    ["Agent", agents, "The CLI its replies come from."],
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
       "Speed",
@@ -339,7 +409,7 @@ function seatPage(key, name) {
     [
       "Instructions",
       area(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
-      "For this model alone, after the ones under General.",
+      "For this seat alone, after the ones under General.",
     ],
   );
   rows.classList.toggle("disabled", !seat.enabled);
@@ -349,12 +419,12 @@ function seatPage(key, name) {
   const box = el(
     "details",
     {},
-    el("summary", {}, `What ${name} is told`),
+    summary,
     el("small", {}, "Built in, with your instructions at the end. Naming one model changes the sentence about tags."),
     told,
   );
   box.ontoggle = async () => {
-    if (box.open) told.textContent = await invoke("told", { who: key, config: draft }).catch(String);
+    if (box.open) told.textContent = await invoke("told", { seat: i, config: draft }).catch(String);
   };
 
   return [
@@ -366,6 +436,7 @@ function seatPage(key, name) {
     ),
     rows,
     box,
+    remove,
   ];
 }
 
@@ -386,17 +457,20 @@ function nav() {
     item("listening", "Listening", "mic"),
     el("small", {}, "Agents"),
     item("agents", "Overview", "users"),
-    ...meta.seats.map(([key, name]) =>
-      draft[key].enabled ? item(key, name, key, draft[key].colour) : item(key, `${name} · off`, key, null),
+    ...draft.seat.map((seat, i) =>
+      seat.enabled
+        ? item(seatKey(i), seat.name, seat.agent, seat.colour)
+        : item(seatKey(i), `${seat.name} · off`, seat.agent, null),
     ),
   );
 }
 
 /// Draw the page on show.
 function show() {
+  // A seat that has been removed leaves its page.
+  if (!pages[page] && !draft.seat[seatAt(page)]) page = "agents";
   nav();
-  const seat = meta.seats.find(([key]) => key === page);
-  $("page").replaceChildren(...(seat ? seatPage(...seat) : pages[page]()));
+  $("page").replaceChildren(...(pages[page] ? pages[page]() : seatPage(seatAt(page))));
   settingsSeen(view);
 }
 

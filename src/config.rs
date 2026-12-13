@@ -1,6 +1,6 @@
 //! Settings, read from `roundtable.toml`. Every field is optional.
 
-use crate::turns::Who;
+use crate::turns::{self, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -32,9 +32,9 @@ pub struct Config {
     pub instructions: String,
     pub stt: Stt,
     pub kokoro: Kokoro,
-    pub claude: Seat,
-    pub gpt: Seat,
-    pub grok: Seat,
+    /// Who sits at the table, in seating order. The same agent may sit more than once.
+    #[serde(rename = "seat")]
+    pub seats: Vec<Seat>,
     /// Folder that relative paths are resolved against. Not read from the file.
     #[serde(skip)]
     pub base: PathBuf,
@@ -62,10 +62,45 @@ pub struct Kokoro {
     pub espeak: PathBuf,
 }
 
+/// The CLI a seat's replies come from.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Agent {
+    Claude,
+    Gpt,
+    Grok,
+}
+
+impl Agent {
+    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Gpt, Agent::Grok];
+
+    /// The name a seat of this agent has until it is given another.
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude",
+            Agent::Gpt => "GPT",
+            Agent::Grok => "Grok",
+        }
+    }
+
+    /// The agent as written in `roundtable.toml` and `connectors.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Gpt => "gpt",
+            Agent::Grok => "grok",
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Seat {
-    /// Whether this model takes part in the call.
+    /// What it is called: by Kriss, by the other models and in the window. No two seats
+    /// share a name.
+    pub name: String,
+    pub agent: Agent,
+    /// Whether this seat takes part in the call.
     pub enabled: bool,
     /// Model passed to the CLI. Empty uses the CLI's own default.
     pub model: String,
@@ -79,6 +114,10 @@ pub struct Seat {
     pub colour: [u8; 3],
 }
 
+/// Longest name a seat may have, in characters.
+pub const MAX_NAME_CHARS: usize = 24;
+/// Most seats at the table.
+pub const MAX_SEATS: usize = 8;
 /// High enough for two models to play a whole board game, a move per reply.
 pub const MAX_REPLY_CAP: u32 = 300;
 /// The sizes the window can be drawn at, in percent.
@@ -91,7 +130,6 @@ pub const ZOOM: std::ops::RangeInclusive<u32> = 75..=200;
 pub struct Connectors(BTreeMap<String, Connector>);
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Connector {
     url: String,
     /// The only tools of this server a model may call.
@@ -99,10 +137,10 @@ struct Connector {
     /// Headers every model sends.
     #[serde(default)]
     headers: BTreeMap<String, String>,
-    /// A model takes part only if it has a table here; its headers (its own key) go on top.
-    claude: Option<BTreeMap<String, String>>,
-    gpt: Option<BTreeMap<String, String>>,
-    grok: Option<BTreeMap<String, String>>,
+    /// A seat takes part only if it has a table here, under its own name or else its agent's;
+    /// that table's headers (its own key) go on top.
+    #[serde(flatten)]
+    seats: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// One connector as one model uses it.
@@ -137,16 +175,14 @@ impl Connectors {
         Ok(connectors)
     }
 
-    /// The connectors this model may use, with its own headers.
-    pub fn for_seat(&self, who: Who) -> Vec<Mcp> {
+    /// The connectors this seat may use, with its own headers: those of the table named after
+    /// the seat ("Claude 2" is `claude2`), or without one, of the table named after its agent.
+    pub fn for_seat(&self, seat: &Seat) -> Vec<Mcp> {
         let mut out = Vec::new();
         for (name, connector) in &self.0 {
-            let own = match who {
-                Who::Claude => &connector.claude,
-                Who::Gpt => &connector.gpt,
-                Who::Grok => &connector.grok,
-            };
-            if let Some(own) = own {
+            let table = |named: &str| connector.seats.iter().find(|(key, _)| turns::tag(key) == named);
+            let own = table(&seat.who().tag()).or_else(|| table(seat.agent.key()));
+            if let Some((_, own)) = own {
                 let mut headers = connector.headers.clone();
                 headers.extend(own.clone());
                 out.push(Mcp {
@@ -177,9 +213,7 @@ impl Default for Config {
             instructions: String::new(),
             stt: Stt::default(),
             kokoro: Kokoro::default(),
-            claude: Seat { voice: "bf_emma".into(), colour: [224, 138, 92], ..Seat::default() },
-            gpt: Seat { voice: "af_heart".into(), colour: [64, 176, 140], ..Seat::default() },
-            grok: Seat { voice: "af_bella".into(), colour: [155, 135, 245], ..Seat::default() },
+            seats: Agent::ALL.map(Seat::of).to_vec(),
             base: PathBuf::new(),
         }
     }
@@ -210,15 +244,33 @@ impl Default for Kokoro {
 
 impl Default for Seat {
     fn default() -> Self {
+        Seat::of(Agent::Claude)
+    }
+}
+
+impl Seat {
+    /// A seat for this agent as it comes: the agent's name, voice and colour.
+    pub fn of(agent: Agent) -> Seat {
+        let (voice, colour) = match agent {
+            Agent::Claude => ("bf_emma", [224, 138, 92]),
+            Agent::Gpt => ("af_heart", [64, 176, 140]),
+            Agent::Grok => ("af_bella", [155, 135, 245]),
+        };
         Seat {
+            name: agent.name().into(),
+            agent,
             enabled: true,
             model: String::new(),
             engine: "kokoro".into(),
-            voice: String::new(),
+            voice: voice.into(),
             speed: 1.0,
             instructions: String::new(),
-            colour: [200, 200, 200],
+            colour,
         }
+    }
+
+    pub fn who(&self) -> Who {
+        Who::new(&self.name)
     }
 }
 
@@ -238,7 +290,7 @@ impl Config {
             .cloned()
             .unwrap_or_else(|| places[0].clone());
         let file = base.join("roundtable.toml");
-        let mut config: Config = if file.is_file() {
+        let mut config = if file.is_file() {
             let text = std::fs::read_to_string(&file)?;
             Config::parse(&text).with_context(|| format!("in {}", file.display()))?
         } else {
@@ -252,11 +304,57 @@ impl Config {
     }
 
     /// Reads settings. What the text leaves out is the default for its own place: a seat
-    /// with no colour keeps that seat's colour, not the grey every seat starts from.
+    /// with no colour has its agent's colour. With no seats in the text, the table is the
+    /// default one.
     pub fn parse(text: &str) -> Result<Config> {
+        let mut file: toml::Table = text.parse()?;
+        // As written before seats were a list: one table for each agent.
+        if !file.contains_key("seat") && Agent::ALL.iter().any(|agent| file.contains_key(agent.key())) {
+            let seats = Agent::ALL.map(|agent| match file.remove(agent.key()) {
+                Some(toml::Value::Table(mut seat)) => {
+                    seat.insert("agent".into(), agent.key().into());
+                    Ok(toml::Value::Table(seat))
+                }
+                Some(_) => anyhow::bail!("{} is not a table", agent.key()),
+                None => Ok(toml::Value::try_from(Seat::of(agent))?),
+            });
+            file.insert("seat".into(), toml::Value::Array(seats.into_iter().collect::<Result<_>>()?));
+        }
+        if let Some(toml::Value::Array(seats)) = file.get_mut("seat") {
+            for seat in seats {
+                let toml::Value::Table(given) = std::mem::replace(seat, toml::Value::Boolean(false)) else {
+                    anyhow::bail!("a seat is not a table");
+                };
+                let agent: Agent = given.get("agent").cloned().context("a seat has no agent")?.try_into()?;
+                let mut whole = toml::Table::try_from(Seat::of(agent))?;
+                overlay(&mut whole, given);
+                *seat = toml::Value::Table(whole);
+            }
+        }
         let mut whole = toml::Table::try_from(Config::default())?;
-        overlay(&mut whole, text.parse()?);
-        Ok(whole.try_into()?)
+        overlay(&mut whole, file);
+        let mut config: Config = whole.try_into()?;
+        config.tidy();
+        Ok(config)
+    }
+
+    /// Makes the seats fit to sit: names of letters, digits and spaces that no two share and
+    /// that are not Kriss's, and no more seats than the table holds.
+    pub fn tidy(&mut self) {
+        self.seats.truncate(MAX_SEATS);
+        let mut taken: Vec<String> = vec!["kriss".into()];
+        for seat in &mut self.seats {
+            let plain: String = seat.name.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+            let plain: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+            let plain: String = plain.chars().take(MAX_NAME_CHARS).collect();
+            let base = if plain.trim().is_empty() { seat.agent.name().to_string() } else { plain.trim().to_string() };
+            // A name that is taken gets the first free number: "Claude 2".
+            seat.name = (1..)
+                .map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") })
+                .find(|name| !taken.contains(&turns::tag(name)))
+                .unwrap_or(base);
+            taken.push(seat.who().tag());
+        }
     }
 
     /// Writes the settings back to `roundtable.toml`. Comments in the file are not kept.
@@ -279,25 +377,20 @@ impl Config {
         names
     }
 
-    pub fn seat(&self, who: Who) -> &Seat {
-        match who {
-            Who::Claude => &self.claude,
-            Who::Gpt => &self.gpt,
-            Who::Grok => &self.grok,
-        }
+    /// The seat with this name. None for somebody who spoke in an earlier conversation and
+    /// has since left the table or been renamed.
+    pub fn seat(&self, who: Who) -> Option<&Seat> {
+        self.seats.iter().find(|seat| seat.who() == who)
     }
 
-    pub fn seat_mut(&mut self, who: Who) -> &mut Seat {
-        match who {
-            Who::Claude => &mut self.claude,
-            Who::Gpt => &mut self.gpt,
-            Who::Grok => &mut self.grok,
-        }
+    /// A seat's colour in the window: grey for somebody who has left the table.
+    pub fn colour_of(&self, who: Who) -> [u8; 3] {
+        self.seat(who).map_or([200, 200, 200], |seat| seat.colour)
     }
 
     /// What Kriss wrote for every model, then what he wrote for this one.
     pub fn instructions_for(&self, who: Who) -> String {
-        [&self.instructions, &self.seat(who).instructions]
+        [self.instructions.as_str(), self.seat(who).map_or("", |seat| &seat.instructions)]
             .map(|text| text.trim())
             .into_iter()
             .filter(|text| !text.is_empty())
@@ -305,9 +398,9 @@ impl Config {
             .join("\n")
     }
 
-    /// The models taking part, in seating order.
+    /// The seats taking part, in seating order.
     pub fn enabled(&self) -> Vec<Who> {
-        Who::ALL.into_iter().filter(|who| self.seat(*who).enabled).collect()
+        self.seats.iter().filter(|seat| seat.enabled).map(Seat::who).collect()
     }
 
     pub fn path(&self, relative: &Path) -> PathBuf {
@@ -329,46 +422,86 @@ fn overlay(onto: &mut toml::Table, from: toml::Table) {
 mod tests {
     use super::*;
 
+    fn who(name: &str) -> Who {
+        Who::new(name)
+    }
+
     #[test]
     fn saved_settings_load_back_unchanged() {
         let mut config = Config { reply_cap: 7, ..Config::default() };
-        config.gpt.voice = "af_bella".into();
-        config.grok.enabled = false;
+        config.seats[1].voice = "af_bella".into();
+        config.seats[2].enabled = false;
+        config.seats.push(Seat { name: "Haiku".into(), model: "haiku".into(), ..Seat::of(Agent::Claude) });
         config.sound = false;
         config.zoom = 125;
         config.colour = [1, 2, 3];
-        config.gpt.colour = [4, 5, 6];
+        config.seats[1].colour = [4, 5, 6];
         config.colour_messages = true;
         config.list_dots = false;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
-        config.grok.instructions = "Be the sceptic.".into();
-        assert_eq!(config.instructions_for(Who::Grok), "Be blunt.\nKeep chess chat to the move.\nBe the sceptic.");
-        assert_eq!(config.instructions_for(Who::Gpt), config.instructions);
+        config.seats[2].instructions = "Be the sceptic.".into();
+        assert_eq!(config.instructions_for(who("Grok")), "Be blunt.\nKeep chess chat to the move.\nBe the sceptic.");
+        assert_eq!(config.instructions_for(who("GPT")), config.instructions);
         let loaded = Config::parse(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
-        assert_eq!(loaded.enabled(), [Who::Claude, Who::Gpt]);
+        assert_eq!(loaded.enabled(), [who("Claude"), who("GPT"), who("Haiku")]);
     }
 
     #[test]
     fn a_seat_keeps_its_own_defaults_for_what_the_file_leaves_out() {
-        let config =
-            Config::parse("[claude]\nspeed = 1.2\n\n[grok]\ncolour = [1, 2, 3]\n\n[stt]\nthreads = 2").unwrap();
+        let config = Config::parse(
+            "[[seat]]\nagent = \"grok\"\ncolour = [1, 2, 3]\n\n[[seat]]\nagent = \"claude\"\nname = \"Opus\"\nspeed = 1.2\n\n\
+             [[seat]]\nagent = \"claude\"\n\n[stt]\nthreads = 2",
+        )
+        .unwrap();
         let shipped = Config::default();
-        assert_eq!(config.claude.speed, 1.2);
-        assert_eq!((config.claude.colour, &config.claude.voice), (shipped.claude.colour, &shipped.claude.voice));
-        assert_eq!((config.grok.colour, &config.grok.voice), ([1, 2, 3], &shipped.grok.voice));
-        assert!(config.gpt == shipped.gpt);
+        let [grok, opus, claude] = &config.seats[..] else { panic!("three seats") };
+        assert_eq!((grok.name.as_str(), grok.colour, &grok.voice), ("Grok", [1, 2, 3], &shipped.seats[2].voice));
+        assert_eq!((opus.name.as_str(), opus.speed, opus.colour), ("Opus", 1.2, shipped.seats[0].colour));
+        assert!(*claude == shipped.seats[0]);
         assert_eq!((config.stt.threads, config.stt.silence_ms), (2, shipped.stt.silence_ms));
-        // A setting that does not exist is still refused.
-        assert!(Config::parse("[claude]\ncolor = [1, 2, 3]").is_err());
+        // No seats in the file is the table as shipped.
+        assert!(Config::parse("zoom = 110").unwrap().seats == shipped.seats);
+        // A setting that does not exist is still refused, and so is a seat without an agent.
+        assert!(Config::parse("[[seat]]\nagent = \"claude\"\ncolor = [1, 2, 3]").is_err());
+        assert!(Config::parse("[[seat]]\nname = \"Opus\"").is_err());
+        assert!(Config::parse("[[seat]]\nagent = \"gemini\"").is_err());
+    }
+
+    #[test]
+    fn settings_from_before_seats_were_a_list_are_still_read() {
+        let config = Config::parse("reply_cap = 9\n\n[grok]\nenabled = false\n\n[claude]\nspeed = 1.2").unwrap();
+        let shipped = Config::default();
+        assert_eq!(config.reply_cap, 9);
+        assert_eq!(config.enabled(), [who("Claude"), who("GPT")]);
+        assert_eq!((config.seats[0].speed, config.seats[0].colour), (1.2, shipped.seats[0].colour));
+        assert!(config.seats[1] == shipped.seats[1]);
+        assert_eq!((config.seats[2].agent, &config.seats[2].voice), (Agent::Grok, &shipped.seats[2].voice));
+    }
+
+    #[test]
+    fn no_two_seats_share_a_name() {
+        let mut config = Config::default();
+        config.seats.push(Seat::of(Agent::Claude));
+        config.seats.push(Seat { name: " claude  2 ".into(), ..Seat::of(Agent::Gpt) });
+        config.seats.push(Seat { name: "Kriss".into(), ..Seat::of(Agent::Grok) });
+        config.seats.push(Seat { name: "@!".into(), ..Seat::of(Agent::Grok) });
+        config.seats.push(Seat { name: "Dr. Opus-4".into(), ..Seat::of(Agent::Claude) });
+        config.tidy();
+        let names: Vec<&str> = config.seats.iter().map(|seat| seat.name.as_str()).collect();
+        assert_eq!(names, ["Claude", "GPT", "Grok", "Claude 2", "claude 2 2", "Kriss 2", "Grok 2", "Dr Opus4"]);
+        config.seats.extend(vec![Seat::of(Agent::Gpt); 5]);
+        config.tidy();
+        assert_eq!(config.seats.len(), MAX_SEATS);
     }
 
     #[test]
     fn each_model_gets_its_own_connector_headers() {
         let connectors = Connectors::parse(include_str!("../connectors.example.toml")).unwrap();
-        let claude = connectors.for_seat(Who::Claude);
-        let gpt = connectors.for_seat(Who::Gpt);
+        let seats = Config::default().seats;
+        let claude = connectors.for_seat(&seats[0]);
+        let gpt = connectors.for_seat(&seats[1]);
         // Sorted by name: casino, then chess.
         assert_eq!(claude.len(), 2);
         assert_eq!((claude[1].name.as_str(), claude[1].url.as_str()), ("chess", "https://chess.roste.org/mcp"));
@@ -381,8 +514,26 @@ mod tests {
         assert_eq!(claude[0].headers.keys().collect::<Vec<_>>(), ["Authorization"]);
         assert_eq!(gpt[0], claude[0]);
         // No table for a model means it does not get the connector.
-        assert!(connectors.for_seat(Who::Grok).is_empty());
+        assert!(connectors.for_seat(&seats[2]).is_empty());
         assert!(Connectors::parse("[\"bad name\"]\nurl = \"x\"\ntools = []").is_err());
+    }
+
+    #[test]
+    fn a_seat_with_a_table_of_its_own_uses_that_and_not_its_agents() {
+        let connectors = Connectors::parse(
+            "[chess]\nurl = \"x\"\ntools = []\n[chess.claude]\nKey = \"shared\"\n[chess.claude2]\nKey = \"second\"",
+        )
+        .unwrap();
+        let key = |name: &str, agent| {
+            let found = connectors.for_seat(&Seat { name: name.into(), ..Seat::of(agent) });
+            found.first().map(|mcp| mcp.headers["Key"].clone())
+        };
+        assert_eq!(key("Claude", Agent::Claude).as_deref(), Some("shared"));
+        assert_eq!(key("Opus", Agent::Claude).as_deref(), Some("shared"));
+        assert_eq!(key("Claude 2", Agent::Claude).as_deref(), Some("second"));
+        // The name counts before the agent.
+        assert_eq!(key("Claude 2", Agent::Gpt).as_deref(), Some("second"));
+        assert_eq!(key("Mini", Agent::Gpt), None);
     }
 
     #[test]

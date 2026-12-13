@@ -502,6 +502,16 @@ button.plain {
   grid-template-columns: max-content max-content 1fr max-content;
 }
 
+.pick.add {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+#page .remove {
+  margin-top: 14px;
+  color: var(--muted);
+}
+
 .grid > label.top {
   align-self: start;
   padding-top: 5px;

@@ -7,7 +7,7 @@
 
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Backend, Cli, quiet};
-use crate::config::{Config, Connectors};
+use crate::config::{Agent, Config, Connectors};
 use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{Action, Speaker, Turns, Who};
@@ -43,10 +43,10 @@ fn selftest(config: &Config) -> Result<()> {
     std::fs::create_dir_all(&folder)?;
     for (who, mut voice) in voices {
         let name = who.tag();
-        let line = match who {
-            Who::Claude => "Hello Kriss, this is Claude. Can you hear the difference between our voices?",
-            Who::Gpt => "And this is GPT speaking. The quick brown fox jumps over the lazy dog.",
-            Who::Grok => "Grok here as well. Every good conversation needs a third opinion.",
+        let line = match config.seat(who).map(|seat| seat.agent) {
+            Some(Agent::Gpt) => "And this is GPT speaking. The quick brown fox jumps over the lazy dog.",
+            Some(Agent::Grok) => "Grok here as well. Every good conversation needs a third opinion.",
+            _ => "Hello Kriss, this is Claude. Can you hear the difference between our voices?",
         };
         let started = Instant::now();
         let audio = voice.say(line)?;
@@ -127,11 +127,11 @@ fn say(config: &Config, line: &str) -> Result<()> {
     Ok(())
 }
 
-/// The settings with every model taking part, so each voice gets checked.
+/// The settings with every seat taking part, so each voice gets checked.
 fn everyone(config: &Config) -> Config {
     let mut all = config.clone();
-    for who in Who::ALL {
-        all.seat_mut(who).enabled = true;
+    for seat in &mut all.seats {
+        seat.enabled = true;
     }
     all
 }
@@ -139,8 +139,9 @@ fn everyone(config: &Config) -> Config {
 fn live(config: &Config, said: &[String]) -> Result<()> {
     let connectors = Connectors::load(&config.base)?;
     let mut backends: HashMap<Who, Cli> = HashMap::new();
-    for who in config.enabled() {
-        backends.insert(who, Cli::for_seat(who, config, connectors.for_seat(who))?);
+    for seat in config.seats.iter().filter(|seat| seat.enabled) {
+        let cli = Cli::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, connectors.for_seat(seat))?;
+        backends.insert(seat.who(), cli);
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
     let never = AtomicBool::new(false);

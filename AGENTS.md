@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
-and Grok answer out loud. The window is a Tauri 2 webview. `README.md` describes what the
+and Grok answer out loud, each of them in one seat or several. The window is a Tauri 2 webview. `README.md` describes what the
 app does and how to build it; this file is what to know before changing the code.
 
 ## Commands
@@ -52,6 +52,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Keep `turns.rs` pure: no audio, processes, clocks or I/O. It takes events (`heard`,
   `replied`, `spoken`, `failed`, `cut`) and returns actions. Every rule change gets a unit
   test there.
+- A seat is its name (`turns::Who`), not its agent: two seats may run the same CLI. Rules
+  and saved conversations know names only; `config::Agent` says which CLI a seat runs.
+  `Config::tidy` keeps names plain and apart, so look a seat up with `Config::seat`, which
+  finds none for somebody who has left the table.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
   `Transcriber`, `Voice`), not into either `main.rs`.
 - What the call does goes in `engine.rs`. The window only draws the engine's state and
@@ -93,7 +97,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   while one is open: both use the same WebView2 data folder.
 - A value `roundtable.toml` leaves out falls back to the default for its own place
   (`Config::parse` lays the file over `Config::default()`), so do not read settings with
-  `toml::from_str` directly: a seat would get the grey every seat starts from.
+  `toml::from_str` directly: a `[[seat]]` would lose its agent's voice and colour, and a
+  file from before seats were a list (`[claude]`, `[gpt]`, `[grok]`) would be refused.
 
 ## Git
 

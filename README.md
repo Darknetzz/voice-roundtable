@@ -9,7 +9,10 @@ The window is a webview (Tauri).
 
 ## The rules of the call
 
-- Settings chooses which of Claude, GPT and Grok take part: any one, two or all three.
+- Settings chooses who sits at the table: Claude, GPT and Grok to begin with, any of them on or
+  off. The same agent can sit more than once (up to eight seats), each seat with its own name,
+  model, voice and instructions: two Claudes as "Opus" and "Haiku", say. A seat goes by its
+  name, so pick one Whisper spells the way you say it.
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the
   turn to another model, as in a game under way, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
@@ -41,8 +44,10 @@ The window is a webview (Tauri).
 
 By default the models only talk. `connectors.toml` (copy `connectors.example.toml`; git ignores
 the real one because it holds keys) lists the MCP servers they may use, the only tools of each
-they may call, and which models get it. Headers under `[name.claude]` or `[name.gpt]` are sent
-by that model alone, so each can have its own account. Claude and GPT can use connectors;
+they may call, and which seats get it. Headers under `[name.claude]` or `[name.gpt]` are sent
+by the seats of that agent alone, and a table named after one seat (`[name.haiku]`, or
+`[name.claude2]` for "Claude 2") by that seat alone in place of its agent's, so each can have
+its own account. Claude and GPT can use connectors;
 Grok cannot yet. The file is read when the app starts.
 
 Every reply is a fresh process, so a model keeps what it must remember (a game id, a secret

@@ -325,10 +325,14 @@ function cast() {
   const names = view.cast.map(([name, colour, key], i) => {
     const span = document.createElement("span");
     span.className = "named";
-    const symbol = document.createElement("i");
-    symbol.className = "icon";
-    icon(symbol, key);
-    span.append(symbol, name);
+    // Somebody who has left the table has no agent to draw the icon of.
+    if (key) {
+      const symbol = document.createElement("i");
+      symbol.className = "icon";
+      icon(symbol, key);
+      span.append(symbol);
+    }
+    span.append(name);
     span.style.color = rgb(colour);
     return i ? [" · ", span] : [span];
   });

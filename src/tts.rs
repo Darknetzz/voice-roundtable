@@ -46,7 +46,8 @@ impl Engines {
 
     /// Builds the voice of each model taking part.
     pub fn voices(&mut self, config: &Config) -> Result<Vec<(Who, Box<dyn Voice>)>> {
-        config.enabled().into_iter().map(|who| Ok((who, self.voice(config, config.seat(who))?))).collect()
+        let taking_part = config.seats.iter().filter(|seat| seat.enabled);
+        taking_part.map(|seat| Ok((seat.who(), self.voice(config, seat)?))).collect()
     }
 }
 
