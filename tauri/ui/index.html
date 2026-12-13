@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Voice Roundtable</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <button id="call" title="Open the microphone"><i class="icon"></i><span></span></button>
+      <span class="rule"></span>
+      <button id="mic" title="Mute or unmute the microphone"><i class="icon"></i><span></span></button>
+      <button id="sound" title="Muted: replies appear as text only, and the microphone is muted too">
+        <i class="icon"></i><span></span>
+      </button>
+      <span class="rule"></span>
+      <button id="cut" title="Esc"><i class="icon" data-icon="octagon-x"></i><span>Cut off</span></button>
+    </header>
+
+    <main id="transcript">
+      <div id="lines"></div>
+      <div id="empty" hidden>
+        <button id="start"><i class="icon" data-icon="phone"></i><span>Start call</span></button>
+      </div>
+    </main>
+
+    <footer id="entry">
+      <div id="now">
+        <div id="bars"><i></i><i></i><i></i><i></i><i></i></div>
+        <strong id="status"></strong>
+      </div>
+      <div id="typing">
+        <textarea
+          id="typed"
+          rows="2"
+          placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
+        ></textarea>
+        <button id="send"><i class="icon" data-icon="send-horizontal"></i><span>Send</span></button>
+      </div>
+    </footer>
+
+    <script src="vendor/marked.umd.js"></script>
+    <script src="vendor/purify.min.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

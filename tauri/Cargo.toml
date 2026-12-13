@@ -1,0 +1,16 @@
+[package]
+name = "roundtable-tauri"
+version = "0.1.0"
+edition = "2024"
+description = "Voice Roundtable in a webview: a prototype beside the egui window"
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dependencies]
+anyhow = "1.0.105"
+roundtable = { path = "..", default-features = false, features = ["vulkan"] }
+serde = { version = "1.0.230", features = ["derive"] }
+# custom-protocol: the page in ui/ is built into the exe, so plain `cargo run` works.
+tauri = { version = "2.13.1", features = ["custom-protocol"] }
+tauri-plugin-opener = "2.7.3"

@@ -1,0 +1,208 @@
+//! Voice Roundtable in a webview: a prototype beside the egui window, on the same engine.
+//!
+//! The page in `ui/` draws; this file owns the `Engine`, ticks it and tells the page what
+//! changed. No settings window or history list yet: `roundtable.toml` is read as it is.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use roundtable::config::Config;
+use roundtable::engine::{Activity, Engine, Mic};
+use roundtable::turns::{Phase, Speaker, Who};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_opener::OpenerExt;
+
+/// How often the activity bars are told the level, at most.
+const FRAME: Duration = Duration::from_millis(33);
+
+/// The engine, and the way to make the pump look at it again.
+struct Call {
+    engine: Arc<Mutex<Engine>>,
+    wake: Sender<()>,
+    /// The page has just loaded: send it everything again.
+    fresh: Arc<AtomicBool>,
+}
+
+impl Call {
+    /// Do something to the engine and have the page hear about it.
+    fn with<T>(&self, change: impl FnOnce(&mut Engine) -> T) -> T {
+        let out = change(&mut locked(&self.engine));
+        let _ = self.wake.send(());
+        out
+    }
+}
+
+fn locked(engine: &Mutex<Engine>) -> MutexGuard<'_, Engine> {
+    engine.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Everything the page shows but the activity bars.
+#[derive(Serialize, Clone, PartialEq)]
+struct View {
+    status: String,
+    live: bool,
+    mic_on: bool,
+    sound_on: bool,
+    mic_broken: bool,
+    mic_loading: bool,
+    /// A model is thinking or speaking.
+    busy: bool,
+    /// Colour the whole message, not only the name.
+    whole: bool,
+    /// Who an `@tag` in a message names, lower case, and their colour.
+    tags: Vec<(String, [u8; 3])>,
+    lines: Vec<Shown>,
+}
+
+#[derive(Serialize, Clone, PartialEq)]
+struct Shown {
+    /// `kriss`, `model`, `aside` or `note`.
+    kind: &'static str,
+    name: String,
+    colour: Option<[u8; 3]>,
+    text: String,
+    /// The tag the reply ended on, and its colour.
+    to: Option<(String, [u8; 3])>,
+}
+
+fn view(engine: &Engine) -> View {
+    let config = &engine.config;
+    let lines = engine.turns.lines.iter().map(|line| {
+        let (kind, name, colour) = match line.speaker {
+            Speaker::Kriss => ("kriss", "Kriss".to_string(), Some(config.colour)),
+            Speaker::Model(who) => ("model", who.name().to_string(), Some(config.seat(who).colour)),
+            Speaker::Note => ("note", String::new(), None),
+            Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
+            Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
+        };
+        let to = line.to.map(|to| (to.tag().to_string(), config.seat(to).colour));
+        Shown { kind, name, colour, text: line.text.clone(), to }
+    });
+    let mut tags: Vec<_> = Who::ALL.iter().map(|who| (who.tag().to_lowercase(), config.seat(*who).colour)).collect();
+    tags.push(("kriss".into(), config.colour));
+    View {
+        status: engine.status(),
+        live: engine.live(),
+        mic_on: engine.mic_on,
+        sound_on: engine.sound(),
+        mic_broken: engine.mic == Mic::Broken,
+        mic_loading: engine.mic == Mic::Loading,
+        busy: engine.turns.phase() != Phase::Idle,
+        whole: config.colour_messages,
+        tags,
+        lines: lines.collect(),
+    }
+}
+
+/// Ticks the engine whenever something happened, and while the bars move, and sends the page
+/// what changed: `state` for the view, `level` for the activity bars.
+fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: Arc<AtomicBool>) {
+    let (mut shown, mut bars) = (None::<View>, None::<Activity>);
+    let (mut meter, mut metered) = (0.0, Instant::now());
+    let mut wait = FRAME;
+    loop {
+        if woken.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
+            return;
+        }
+        while woken.try_recv().is_ok() {}
+        if fresh.swap(false, Ordering::Relaxed) {
+            (shown, bars) = (None, None);
+        }
+        let (view, activity, quiet, moving) = {
+            let mut engine = locked(&engine);
+            let quiet = engine.tick();
+            // The meter falls a step a frame: a burst of events must not make it fall faster.
+            if metered.elapsed() >= FRAME {
+                meter = engine.meter(meter);
+                metered = Instant::now();
+            }
+            let activity = engine.activity(meter);
+            (view(&engine), activity, quiet, engine.mic_open() || activity.moving)
+        };
+        if shown.as_ref() != Some(&view) {
+            let _ = app.emit("state", &view);
+            shown = Some(view);
+        }
+        if bars != Some(activity) {
+            let _ = app.emit("level", activity);
+            bars = Some(activity);
+        }
+        wait = if moving { FRAME } else { quiet.unwrap_or(Duration::from_secs(1)) };
+    }
+}
+
+#[tauri::command]
+fn state(call: State<Call>) -> View {
+    call.fresh.store(true, Ordering::Relaxed);
+    call.with(|engine| view(engine))
+}
+
+#[tauri::command]
+fn start_call(call: State<Call>) {
+    call.with(Engine::start_call)
+}
+
+#[tauri::command]
+fn end_call(call: State<Call>) {
+    call.with(Engine::end_call)
+}
+
+#[tauri::command]
+fn set_mic(call: State<Call>, on: bool) {
+    call.with(|engine| engine.set_mic(on))
+}
+
+#[tauri::command]
+fn set_sound(call: State<Call>, on: bool) {
+    call.with(|engine| engine.set_sound(on))
+}
+
+#[tauri::command]
+fn cut(call: State<Call>) {
+    call.with(Engine::cut)
+}
+
+#[tauri::command]
+fn say(call: State<Call>, text: String) {
+    if !text.trim().is_empty() {
+        call.with(|engine| engine.say(&text))
+    }
+}
+
+/// Open a link from a message in the browser. Web addresses only: the text is a model's.
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("not a web address".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn main() -> anyhow::Result<()> {
+    let config = Config::load()?;
+    let (wake, woken) = mpsc::channel();
+    let notify = wake.clone();
+    let engine = Arc::new(Mutex::new(Engine::new(
+        config,
+        Arc::new(move || {
+            let _ = notify.send(());
+        }),
+    )));
+    let fresh = Arc::new(AtomicBool::new(false));
+    let (pumped, again) = (engine.clone(), fresh.clone());
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(Call { engine, wake, fresh })
+        .setup(move |app| {
+            let app = app.handle().clone();
+            std::thread::spawn(move || pump(app, pumped, woken, again));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![state, start_call, end_call, set_mic, set_sound, cut, say, open_link])
+        .run(tauri::generate_context!())?;
+    Ok(())
+}

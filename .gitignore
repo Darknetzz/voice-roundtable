@@ -4,3 +4,4 @@ bin/
 obj/
 conversations/
 connectors.toml
+tauri/gen/

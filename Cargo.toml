@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 description = "Spoken group chat between Kriss, Claude and GPT"
 
+[workspace]
+members = ["tauri"]
+
 # The egui window. The library beside it is the call without a window.
 [[bin]]
 name = "roundtable"

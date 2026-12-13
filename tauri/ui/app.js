@@ -1,0 +1,197 @@
+// The page: draws what the engine reports (`state`, `level`) and sends back what is clicked.
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
+const $ = (id) => document.getElementById(id);
+const rgb = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+
+let view = null;
+// What each line on screen was drawn from, to redraw only the ones that changed.
+let drawn = [];
+
+function icon(el, name) {
+  el.style.maskImage = `url(icons/${name}.svg)`;
+}
+document.querySelectorAll(".icon[data-icon]").forEach((el) => icon(el, el.dataset.icon));
+
+/// An on/off button: red, with its other icon and label, while it is off.
+function toggle(button, on, whenOn, whenOff) {
+  const [name, label] = on ? whenOn : whenOff;
+  icon(button.querySelector(".icon"), name);
+  button.querySelector("span").textContent = label;
+  button.classList.toggle("off", !on);
+}
+
+/// A model's markdown as safe HTML. Nothing it wrote reaches the page unsanitised, and
+/// pictures are left out: they would be fetched from wherever the model says.
+function markdown(text) {
+  const html = marked.parse(text, { gfm: true, breaks: true });
+  return DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["img", "picture", "video", "audio", "style", "form", "input", "textarea", "select", "button"],
+    FORBID_ATTR: ["style", "class", "id"],
+  });
+}
+
+function tag(name, colour) {
+  const span = document.createElement("span");
+  span.className = "tag";
+  span.textContent = `@${name}`;
+  if (colour) span.style.color = rgb(colour);
+  return span;
+}
+
+/// Colour each @tag by who it names. Code and links are left as they are.
+function colourTags(root, tags) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement.closest("code, pre, a") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const node of texts) {
+    const parts = node.data.split(/@(\w+)/);
+    if (parts.length === 1) continue;
+    const pieces = parts.map((part, i) => {
+      if (i % 2 === 0) return document.createTextNode(part);
+      const colour = tags.get(part.toLowerCase());
+      return colour ? tag(part, colour) : document.createTextNode(`@${part}`);
+    });
+    node.replaceWith(...pieces);
+  }
+}
+
+function line(shown, tags, whole) {
+  const el = document.createElement("div");
+  el.className = `line ${shown.kind}`;
+  // The app's own messages carry error text and paths: shown as they are.
+  if (shown.kind === "note") {
+    el.textContent = shown.text;
+    return el;
+  }
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = shown.name;
+  if (shown.colour) name.style.color = rgb(shown.colour);
+
+  const text = document.createElement("div");
+  text.className = "text";
+  text.innerHTML = markdown(shown.text);
+  if (whole && shown.colour) text.style.color = rgb(shown.colour);
+  colourTags(text, tags);
+  // The tag a reply ended on was taken out of its text: shown here instead.
+  if (shown.to) {
+    const last = text.lastElementChild?.tagName === "P" ? text.lastElementChild : text;
+    last.append(" ", tag(shown.to[0], shown.to[1]));
+  }
+  el.append(name, text);
+  return el;
+}
+
+function draw(next) {
+  view = next;
+  $("status").textContent = view.status;
+
+  const call = $("call");
+  icon(call.querySelector(".icon"), view.live ? "phone-off" : "phone");
+  call.querySelector("span").textContent = view.live ? "End call" : "Start call";
+  call.title = view.live ? "Stop listening" : "Open the microphone";
+  call.classList.toggle("off", view.live);
+  call.disabled = !view.live && view.mic_broken;
+
+  toggle($("mic"), view.mic_on, ["mic", "Mic"], ["mic-off", "Mic muted"]);
+  $("mic").disabled = view.mic_broken;
+  toggle($("sound"), view.sound_on, ["volume-2", "Sound"], ["volume-x", "Sound muted"]);
+  $("cut").disabled = !view.busy;
+
+  $("empty").hidden = view.lines.length > 0 || view.live || view.mic_broken;
+  $("start").disabled = view.mic_loading;
+
+  const transcript = $("transcript");
+  const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
+  const lines = $("lines");
+  const tags = new Map(view.tags);
+  // The colours are part of what a line was drawn from: a new setting redraws them all.
+  const style = JSON.stringify([view.tags, view.whole]);
+  view.lines.forEach((shown, i) => {
+    const key = JSON.stringify(shown) + style;
+    if (drawn[i] === key) return;
+    const el = line(shown, tags, view.whole);
+    if (i < lines.children.length) lines.children[i].replaceWith(el);
+    else lines.append(el);
+    drawn[i] = key;
+  });
+  while (lines.children.length > view.lines.length) lines.lastElementChild.remove();
+  drawn.length = view.lines.length;
+  if (atBottom) transcript.scrollTop = transcript.scrollHeight;
+}
+
+// The activity bars. The engine sends the height to aim for; the wobble is made here.
+const WEIGHTS = [0.55, 0.8, 1.0, 0.8, 0.55];
+const bars = [...$("bars").children];
+let level = { tone: "idle", moving: false, height: 0 };
+
+function tone(t) {
+  if (typeof t === "object") return rgb(t.seat);
+  return { voice: "var(--voice)", muted: "var(--muted)", idle: "var(--weak)" }[t];
+}
+
+function animate(now) {
+  const time = now / 1000;
+  bars.forEach((bar, i) => {
+    const wobble = level.moving ? 0.65 + 0.35 * Math.sin(time * 9 + i * 1.7) : 1;
+    const tall = 4 + 18 * Math.min(Math.max(level.height * WEIGHTS[i] * wobble, 0), 1);
+    bar.style.height = `${tall}px`;
+  });
+  requestAnimationFrame(animate);
+}
+
+function send() {
+  const typed = $("typed");
+  if (!typed.value.trim()) return;
+  invoke("say", { text: typed.value });
+  typed.value = "";
+  typed.focus();
+}
+
+$("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");
+$("start").onclick = () => invoke("start_call");
+$("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
+$("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
+$("cut").onclick = () => invoke("cut");
+$("send").onclick = send;
+
+$("typed").addEventListener("keydown", (e) => {
+  // Enter sends; with Shift it makes a new line.
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") invoke("cut");
+});
+
+// Links open in the browser; the window itself never goes anywhere.
+document.addEventListener("click", (e) => {
+  const link = e.target.closest?.("a[href]");
+  if (!link) return;
+  e.preventDefault();
+  invoke("open_link", { url: link.href }).catch(() => {});
+});
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("#lines, #typed")) e.preventDefault();
+});
+
+(async () => {
+  await listen("state", (e) => draw(e.payload));
+  await listen("level", (e) => {
+    level = e.payload;
+    $("bars").style.color = tone(level.tone);
+  });
+  draw(await invoke("state"));
+  requestAnimationFrame(animate);
+  $("typed").focus();
+})();

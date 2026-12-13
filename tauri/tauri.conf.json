@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Voice Roundtable",
+  "version": "0.1.0",
+  "identifier": "roundtable.voice",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Voice Roundtable",
+        "width": 1040,
+        "height": 780,
+        "minWidth": 560,
+        "minHeight": 380
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../assets/logo.ico"]
+  }
+}

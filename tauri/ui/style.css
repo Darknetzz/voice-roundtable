@@ -1,0 +1,283 @@
+:root {
+  color-scheme: dark;
+  --back: #1b1b1b;
+  --panel: #242424;
+  --edge: #3a3a3a;
+  --text: #e6e6e6;
+  --weak: #8c8c8c;
+  --warn: #ffb347;
+  --muted: #f05454;
+  --voice: #5aaaff;
+  --button: #3c3c3c;
+  --button-over: #4a4a4a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--back);
+  color: var(--text);
+  font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  /* The window is an app, not a page: only messages can be selected. */
+  user-select: none;
+  cursor: default;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--button);
+  color: var(--text);
+  font: inherit;
+  transition: background 0.12s;
+}
+
+button:hover:not(:disabled) {
+  background: var(--button-over);
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+button.off {
+  color: var(--muted);
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+
+#bar,
+#entry {
+  flex: none;
+  background: var(--panel);
+  padding: 8px 12px;
+}
+
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.rule {
+  width: 1px;
+  height: 20px;
+  background: var(--edge);
+}
+
+#transcript {
+  flex: 1;
+  overflow-y: auto;
+  position: relative;
+}
+
+#lines {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 16px 20px;
+  user-select: text;
+  cursor: auto;
+}
+
+.line {
+  margin-bottom: 14px;
+  animation: arrive 0.18s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.name {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.note {
+  color: var(--warn);
+  white-space: pre-wrap;
+}
+
+.aside,
+.aside .name {
+  color: var(--weak);
+}
+
+.tag {
+  font-weight: 600;
+}
+
+.text > :first-child {
+  margin-top: 0;
+}
+
+.text > :last-child {
+  margin-bottom: 0;
+}
+
+.text p,
+.text ul,
+.text ol,
+.text pre,
+.text table,
+.text blockquote {
+  margin: 6px 0;
+}
+
+.text a {
+  color: var(--voice);
+  cursor: pointer;
+}
+
+.text code {
+  font: 13px Consolas, monospace;
+  background: #303030;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.text pre {
+  background: #141414;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+
+.text pre code {
+  background: none;
+  padding: 0;
+}
+
+.text table {
+  border-collapse: collapse;
+}
+
+.text th,
+.text td {
+  border: 1px solid var(--edge);
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.text th {
+  background: var(--panel);
+}
+
+.text blockquote {
+  border-left: 3px solid var(--edge);
+  padding-left: 12px;
+  color: var(--weak);
+}
+
+.text h1,
+.text h2,
+.text h3,
+.text h4 {
+  font-size: 16px;
+  margin: 10px 0 4px;
+}
+
+#empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#empty[hidden] {
+  display: none;
+}
+
+#start {
+  font-size: 22px;
+  padding: 10px 22px;
+}
+
+#start .icon {
+  width: 22px;
+  height: 22px;
+}
+
+#entry {
+  border-top: 1px solid var(--edge);
+}
+
+#now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+#bars {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 42px;
+  height: 22px;
+  color: var(--weak);
+}
+
+#bars i {
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+#typing {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+#typed {
+  flex: 1;
+  resize: none;
+  padding: 6px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+#typed:focus {
+  border-color: var(--voice);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 5px;
+}

@@ -12,6 +12,7 @@ cargo test                    # turn rules, speech detector, text handling, conf
 cargo fmt                     # rustfmt.toml: max_width 120, use_small_heuristics "Max"
 cargo run --release           # the app
 cargo run --release -- --live "Claude, hi"   # real models, text only, no window
+cargo run --release -p roundtable-tauri      # the webview prototype (no settings or history yet)
 ```
 
 Build output goes to `D:/Temp/rt`, not `target/` (see `.cargo/config.toml`): whisper.cpp's
@@ -37,6 +38,7 @@ whisper.cpp and takes several minutes.
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
 | `src/lib.rs` | The modules above as a library, for the windows to use |
 | `src/main.rs` | The egui window |
+| `tauri/` | Prototype: the same engine in a webview (Tauri 2). `src/main.rs` ticks the engine, `ui/` is the page |
 
 ## Rules
 
