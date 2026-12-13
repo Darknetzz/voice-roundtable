@@ -415,8 +415,10 @@ impl Engine {
         }
         self.saved = now;
         let id = self.current.unwrap_or_else(history::now);
-        let archived = self.history.iter().any(|s| s.id == id && s.archived);
-        match history::save(&self.folder(), id, &self.turns.lines, archived) {
+        let listed = self.history.iter().find(|s| s.id == id);
+        let archived = listed.is_some_and(|s| s.archived);
+        let name = listed.filter(|s| s.named).map(|s| s.title.clone());
+        match history::save(&self.folder(), id, &self.turns.lines, archived, name.as_deref()) {
             Ok(Some(summary)) => {
                 self.current = Some(id);
                 match self.history.iter_mut().find(|s| s.id == id) {
@@ -474,6 +476,18 @@ impl Engine {
         }
         if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
             listed.archived = archived;
+        }
+    }
+
+    /// Give a conversation a title. An empty one gives it back the title it had by itself.
+    pub fn rename(&mut self, id: u64, title: &str) {
+        match history::rename(&self.folder(), id, title) {
+            Ok(summary) => {
+                if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+                    *listed = summary;
+                }
+            }
+            Err(e) => self.turns.note(&format!("{e:#}")),
         }
     }
 

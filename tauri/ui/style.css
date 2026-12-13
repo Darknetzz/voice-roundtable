@@ -643,7 +643,52 @@ details pre {
   color: var(--text);
 }
 
-.kept .bin.off {
+.kept .bin.danger {
+  color: var(--muted);
+}
+
+.kept .bin.danger:hover {
+  color: #ff7b7b;
+}
+
+.kept .naming {
+  flex: 1;
+  min-width: 0;
+  margin: 2px;
+  padding: 3px 8px;
+  border: 1px solid var(--voice);
+  border-radius: 4px;
+  outline: 0;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+}
+
+/* The menu a right click on a conversation opens. */
+
+#menu {
+  position: fixed;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+}
+
+#menu button {
+  background: none;
+  text-align: left;
+}
+
+#menu button:hover {
+  background: var(--button);
+}
+
+#menu button.danger {
   color: var(--muted);
 }
 

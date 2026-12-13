@@ -14,12 +14,21 @@ struct Conversation {
     title: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     archived: bool,
+    /// The title was typed in, so saving leaves it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    named: bool,
     lines: Vec<Line>,
 }
 
 impl Conversation {
     fn summary(&self) -> Summary {
-        Summary { id: self.id, title: self.title.clone(), archived: self.archived, who: participants(&self.lines) }
+        Summary {
+            id: self.id,
+            title: self.title.clone(),
+            archived: self.archived,
+            named: self.named,
+            who: participants(&self.lines),
+        }
     }
 }
 
@@ -31,6 +40,8 @@ pub struct Summary {
     pub title: String,
     /// Kept, but out of the main list.
     pub archived: bool,
+    /// The title was typed in, not taken from what was said.
+    pub named: bool,
     /// The models that said something, in seating order.
     pub who: Vec<Who>,
 }
@@ -77,21 +88,40 @@ pub fn load(dir: &Path, id: u64) -> Result<Vec<Line>> {
     Ok(read(&file(dir, id))?.lines)
 }
 
-/// Writes the conversation, without the app's own notes. Titled by the first thing Kriss said.
-/// Returns `None`, writing nothing, while nobody has said anything.
-pub fn save(dir: &Path, id: u64, lines: &[Line], archived: bool) -> Result<Option<Summary>> {
-    let lines: Vec<Line> = lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
-    let Some(first) = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.first()) else {
-        return Ok(None);
-    };
+/// The title a conversation gets by itself: the first thing Kriss said, cut short.
+fn titled(lines: &[Line]) -> Option<String> {
+    let first = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.first())?;
     let mut title: String = first.text.chars().take(TITLE_CHARS).collect();
     if first.text.chars().count() > TITLE_CHARS {
         title.push('…');
     }
+    Some(title)
+}
+
+/// Writes the conversation, without the app's own notes. Titled `name` if it was given one,
+/// and by the first thing Kriss said otherwise. Returns `None`, writing nothing, while nobody
+/// has said anything.
+pub fn save(dir: &Path, id: u64, lines: &[Line], archived: bool, name: Option<&str>) -> Result<Option<Summary>> {
+    let lines: Vec<Line> = lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
+    let Some(title) = name.map(str::to_string).or_else(|| titled(&lines)) else {
+        return Ok(None);
+    };
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let conversation = Conversation { id, title, archived, lines };
+    let conversation = Conversation { id, title, archived, named: name.is_some(), lines };
     write(&file(dir, id), &conversation)?;
     Ok(Some(conversation.summary()))
+}
+
+/// Give a conversation a title. An empty one gives it back the title it had by itself.
+pub fn rename(dir: &Path, id: u64, title: &str) -> Result<Summary> {
+    let path = file(dir, id);
+    let mut conversation = read(&path)?;
+    let title = title.trim();
+    conversation.named = !title.is_empty();
+    conversation.title =
+        if conversation.named { title.into() } else { titled(&conversation.lines).unwrap_or_default() };
+    write(&path, &conversation)?;
+    Ok(conversation.summary())
 }
 
 /// Move a conversation out of the main list, or back into it.
@@ -133,20 +163,27 @@ mod tests {
             line(Speaker::Model(Who::Gpt), "Hi."),
         ];
 
-        assert_eq!(save(&dir, 1, &said[..1], false).unwrap(), None);
+        assert_eq!(save(&dir, 1, &said[..1], false, None).unwrap(), None);
         assert!(list(&dir).is_empty());
 
-        let mut first = save(&dir, 1, &said, false).unwrap().unwrap();
+        let mut first = save(&dir, 1, &said, false, None).unwrap().unwrap();
         assert_eq!(first.title.chars().count(), TITLE_CHARS + 1);
         assert_eq!(first.who, [Who::Gpt]);
-        let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], false).unwrap().unwrap();
+        let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], false, None).unwrap().unwrap();
         assert_eq!(second.title, "hello");
         assert!(second.who.is_empty());
         assert_eq!(list(&dir), [second.clone(), first.clone()]);
 
         archive(&dir, 1, true).unwrap();
         first.archived = true;
-        assert_eq!(list(&dir), [second, first]);
+        assert_eq!(list(&dir), [second.clone(), first.clone()]);
+
+        let named = rename(&dir, 2, "  Greetings ").unwrap();
+        assert_eq!((named.title.as_str(), named.named), ("Greetings", true));
+        let kept = save(&dir, 2, &[line(Speaker::Kriss, "hello")], false, Some("Greetings")).unwrap().unwrap();
+        assert_eq!(kept, named);
+        assert_eq!(list(&dir), [named, first]);
+        assert_eq!(rename(&dir, 2, " ").unwrap(), second);
 
         let lines = load(&dir, 1).unwrap();
         assert_eq!(lines.len(), 2);

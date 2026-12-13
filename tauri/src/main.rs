@@ -270,6 +270,12 @@ fn archive_conversation(call: State<Call>, id: u64, archived: bool) {
     call.with(|engine| engine.archive(id, archived))
 }
 
+/// Give a conversation a title. An empty one gives it back the title it had by itself.
+#[tauri::command]
+fn rename_conversation(call: State<Call>, id: u64, title: String) {
+    call.with(|engine| engine.rename(id, &title))
+}
+
 #[tauri::command]
 fn settings(call: State<Call>) -> Settings {
     let config = locked(&call.engine).config.clone();
@@ -391,7 +397,8 @@ fn main() -> anyhow::Result<()> {
             new_conversation,
             open_conversation,
             delete_conversation,
-            archive_conversation
+            archive_conversation,
+            rename_conversation
         ])
         .run(tauri::generate_context!())?;
     Ok(())

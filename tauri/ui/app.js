@@ -132,7 +132,9 @@ function draw(next) {
 
 // The saved conversations down the left side, archived ones folded away below them. A
 // delete button asks once more before it deletes; a click anywhere else takes the question back.
+// A right click on one opens a menu, where it can be renamed too.
 let deleting = null;
+let renaming = null;
 let showArchived = false;
 let listed = "";
 
@@ -174,6 +176,15 @@ function row({ id, title, age, archived, cast }) {
   open.append(title);
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
   open.onclick = () => id !== view.current && invoke("open_conversation", { id });
+  el.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    menu(e, { id, archived });
+  };
+  if (renaming === id) {
+    el.append(naming(id, title));
+    return el;
+  }
   const keep = archived
     ? rowButton("archive-restore", "Back to the list", () => invoke("archive_conversation", { id, archived: false }))
     : rowButton("archive", "Archive", () => invoke("archive_conversation", { id, archived: true }));
@@ -182,6 +193,7 @@ function row({ id, title, age, archived, cast }) {
     deleting = deleting === id ? null : id;
     conversations();
   });
+  bin.classList.add("danger");
   if (deleting === id) {
     bin.classList.add("off");
     bin.title = "";
@@ -191,9 +203,72 @@ function row({ id, title, age, archived, cast }) {
   return el;
 }
 
+/// The box a conversation's title is typed into. Enter or a click elsewhere keeps it, Esc
+/// does not. An empty title gives back the one it had by itself.
+function naming(id, title) {
+  const box = document.createElement("input");
+  box.className = "naming";
+  box.value = title;
+  box.maxLength = 120;
+  box.spellcheck = false;
+  const done = (keep) => {
+    if (renaming !== id) return;
+    renaming = null;
+    if (keep && box.value.trim() !== title) invoke("rename_conversation", { id, title: box.value });
+    conversations();
+  };
+  box.onclick = (e) => e.stopPropagation();
+  box.onblur = () => done(true);
+  box.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") done(true);
+    if (e.key === "Escape") done(false);
+  };
+  return box;
+}
+
+/// The menu a right click on a conversation opens.
+function menu(at, { id, archived }) {
+  unmenu();
+  const item = (label, act, danger) => {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.classList.toggle("danger", !!danger);
+    button.onclick = (e) => {
+      e.stopPropagation();
+      unmenu();
+      act();
+      conversations();
+    };
+    return button;
+  };
+  const box = document.createElement("div");
+  box.id = "menu";
+  box.append(
+    item("Rename", () => {
+      deleting = null;
+      renaming = id;
+    }),
+    item(archived ? "Back to the list" : "Archive", () => invoke("archive_conversation", { id, archived: !archived })),
+    item("Delete", () => (deleting = id), true),
+  );
+  document.body.append(box);
+  box.style.left = `${Math.min(at.clientX, innerWidth - box.offsetWidth - 4)}px`;
+  box.style.top = `${Math.min(at.clientY, innerHeight - box.offsetHeight - 4)}px`;
+}
+
+/// Close the menu. True if it was open.
+function unmenu() {
+  const box = $("menu");
+  box?.remove();
+  return !!box;
+}
+
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, view.dots, deleting, showArchived]);
+  const key = JSON.stringify([view.history, view.current, view.dots, deleting, renaming, showArchived]);
   if (key === listed) return;
+  // A title being typed is left alone: the list is drawn again once it is done.
+  if (renaming !== null && document.querySelector(".naming")) return;
   listed = key;
   const rows = view.history.filter((c) => !c.archived).map(row);
   if (!rows.length) {
@@ -215,6 +290,11 @@ function conversations() {
     if (showArchived) rows.push(...archived.map(row));
   }
   $("kept").replaceChildren(...rows);
+  const box = document.querySelector(".naming");
+  if (box) {
+    box.focus();
+    box.select();
+  } else renaming = null;
 }
 
 /// Who is in the conversation on screen, across its top: those who have spoken, or while
@@ -236,6 +316,7 @@ function cast() {
 }
 
 document.addEventListener("click", () => {
+  unmenu();
   if (deleting === null) return;
   deleting = null;
   conversations();
@@ -287,9 +368,12 @@ $("typed").addEventListener("keydown", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  // Esc closes the settings if they are open, and cuts a model off otherwise.
-  if (!window.settingsClose?.()) invoke("cut");
+  // Esc closes the menu or the settings if one is open, and cuts a model off otherwise.
+  if (!unmenu() && !window.settingsClose?.()) invoke("cut");
 });
+window.addEventListener("blur", unmenu);
+window.addEventListener("resize", unmenu);
+$("kept").addEventListener("scroll", unmenu);
 
 // Links open in the browser; the window itself never goes anywhere.
 document.addEventListener("click", (e) => {
@@ -299,6 +383,7 @@ document.addEventListener("click", (e) => {
   invoke("open_link", { url: link.href }).catch(() => {});
 });
 document.addEventListener("contextmenu", (e) => {
+  unmenu();
   if (!e.target.closest("#lines, textarea, input")) e.preventDefault();
 });
 
