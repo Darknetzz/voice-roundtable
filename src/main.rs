@@ -111,7 +111,7 @@ impl App {
         let now = history::now();
         let (mut open, mut delete, mut asked) = (None, None, self.deleting);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for listed in &self.engine.history {
+            for listed in self.engine.history.iter().filter(|s| !s.archived) {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.deleting == Some(listed.id) {

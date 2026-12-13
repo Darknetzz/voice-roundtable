@@ -59,10 +59,23 @@ struct View {
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
     lines: Vec<Shown>,
-    /// The saved conversations, newest first: id, title and how long ago each started.
-    history: Vec<(u64, String, String)>,
+    /// The saved conversations, newest first.
+    history: Vec<Listed>,
+    /// The models that have spoken in the conversation on screen.
+    cast: Vec<(&'static str, [u8; 3])>,
     /// The conversation on screen, once it has been given a file.
     current: Option<u64>,
+}
+
+#[derive(Serialize, Clone, PartialEq)]
+struct Listed {
+    id: u64,
+    title: String,
+    /// How long ago it started.
+    age: String,
+    archived: bool,
+    /// The models that spoke in it, and their colours.
+    cast: Vec<(&'static str, [u8; 3])>,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -90,6 +103,14 @@ fn view(engine: &Engine) -> View {
         Shown { kind, name, colour, text: line.text.clone(), to }
     });
     let now = history::now();
+    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.seat(*w).colour)).collect::<Vec<_>>();
+    let listed = |s: &history::Summary| Listed {
+        id: s.id,
+        title: s.title.clone(),
+        age: history::age(s.id, now),
+        archived: s.archived,
+        cast: cast(&s.who),
+    };
     let mut tags: Vec<_> = Who::ALL.iter().map(|who| (who.tag().to_lowercase(), config.seat(*who).colour)).collect();
     tags.push(("kriss".into(), config.colour));
     View {
@@ -104,7 +125,8 @@ fn view(engine: &Engine) -> View {
         previewing: engine.previewing.map(|(_, who)| key(who)),
         tags,
         lines: lines.collect(),
-        history: engine.history.iter().map(|s| (s.id, s.title.clone(), history::age(s.id, now))).collect(),
+        history: engine.history.iter().map(listed).collect(),
+        cast: cast(&history::participants(&engine.turns.lines)),
         current: engine.current,
     }
 }
@@ -234,6 +256,12 @@ fn delete_conversation(call: State<Call>, id: u64) {
     call.with(|engine| engine.delete(id))
 }
 
+/// Move a conversation out of the main list, or back into it.
+#[tauri::command]
+fn archive_conversation(call: State<Call>, id: u64, archived: bool) {
+    call.with(|engine| engine.archive(id, archived))
+}
+
 #[tauri::command]
 fn settings(call: State<Call>) -> Settings {
     let config = locked(&call.engine).config.clone();
@@ -354,7 +382,8 @@ fn main() -> anyhow::Result<()> {
             told,
             new_conversation,
             open_conversation,
-            delete_conversation
+            delete_conversation,
+            archive_conversation
         ])
         .run(tauri::generate_context!())?;
     Ok(())

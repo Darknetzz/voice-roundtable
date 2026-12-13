@@ -109,6 +109,7 @@ function draw(next) {
   $("start").disabled = view.mic_loading;
   window.settingsSeen?.(view);
   conversations();
+  cast();
 
   const transcript = $("transcript");
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
@@ -129,51 +130,105 @@ function draw(next) {
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
-// The saved conversations down the left side. A delete button asks once more before it
-// deletes; a click anywhere else takes the question back.
+// The saved conversations down the left side, archived ones folded away below them. A
+// delete button asks once more before it deletes; a click anywhere else takes the question back.
 let deleting = null;
+let showArchived = false;
 let listed = "";
 
+/// A small button with only an icon, shown when the row is pointed at.
+function rowButton(name, title, act) {
+  const button = document.createElement("button");
+  button.className = "bin";
+  button.title = title;
+  const symbol = document.createElement("i");
+  symbol.className = "icon";
+  icon(symbol, name);
+  button.append(symbol);
+  button.onclick = (e) => {
+    e.stopPropagation();
+    act();
+  };
+  return button;
+}
+
+/// Who spoke in a conversation, as dots in their colours.
+function dots(cast) {
+  const span = document.createElement("span");
+  span.className = "dots";
+  for (const [, colour] of cast) {
+    const dot = document.createElement("i");
+    dot.style.background = rgb(colour);
+    span.append(dot);
+  }
+  return span;
+}
+
+function row({ id, title, age, archived, cast }) {
+  const el = document.createElement("div");
+  el.className = "kept";
+  el.classList.toggle("on", id === view.current);
+  const open = document.createElement("button");
+  open.className = "title";
+  open.append(dots(cast), title);
+  open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
+  open.onclick = () => id !== view.current && invoke("open_conversation", { id });
+  const keep = archived
+    ? rowButton("archive-restore", "Back to the list", () => invoke("archive_conversation", { id, archived: false }))
+    : rowButton("archive", "Archive", () => invoke("archive_conversation", { id, archived: true }));
+  const bin = rowButton("trash-2", "Delete", () => {
+    if (deleting === id) invoke("delete_conversation", { id });
+    deleting = deleting === id ? null : id;
+    conversations();
+  });
+  if (deleting === id) {
+    bin.classList.add("off");
+    bin.title = "";
+    bin.append("Delete?");
+  }
+  el.append(open, keep, bin);
+  return el;
+}
+
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, deleting]);
+  const key = JSON.stringify([view.history, view.current, deleting, showArchived]);
   if (key === listed) return;
   listed = key;
-  const rows = view.history.map(([id, title, age]) => {
-    const row = document.createElement("div");
-    row.className = "kept";
-    row.classList.toggle("on", id === view.current);
-    const open = document.createElement("button");
-    open.className = "title";
-    open.textContent = title;
-    open.title = age;
-    open.onclick = () => id !== view.current && invoke("open_conversation", { id });
-    const bin = document.createElement("button");
-    const symbol = document.createElement("i");
-    symbol.className = "icon";
-    icon(symbol, "trash-2");
-    bin.append(symbol);
-    if (deleting === id) {
-      bin.className = "bin off";
-      bin.append("Delete?");
-    } else {
-      bin.className = "bin";
-      bin.title = "Delete";
-    }
-    bin.onclick = (e) => {
-      e.stopPropagation();
-      if (deleting === id) invoke("delete_conversation", { id });
-      deleting = deleting === id ? null : id;
-      conversations();
-    };
-    row.append(open, bin);
-    return row;
-  });
+  const rows = view.history.filter((c) => !c.archived).map(row);
   if (!rows.length) {
     const none = document.createElement("p");
     none.textContent = "Conversations are kept here.";
     rows.push(none);
   }
+  const archived = view.history.filter((c) => c.archived);
+  if (archived.length) {
+    const fold = document.createElement("button");
+    fold.className = "fold";
+    fold.textContent = `${showArchived ? "▾" : "▸"} Archived (${archived.length})`;
+    fold.onclick = (e) => {
+      e.stopPropagation();
+      showArchived = !showArchived;
+      conversations();
+    };
+    rows.push(fold);
+    if (showArchived) rows.push(...archived.map(row));
+  }
   $("kept").replaceChildren(...rows);
+}
+
+/// The models in the conversation on screen, across the top.
+let casted = "";
+function cast() {
+  const key = JSON.stringify(view.cast);
+  if (key === casted) return;
+  casted = key;
+  const names = view.cast.map(([name, colour], i) => {
+    const span = document.createElement("span");
+    span.textContent = name;
+    span.style.color = rgb(colour);
+    return i ? [" · ", span] : [span];
+  });
+  $("cast").replaceChildren(...names.flat());
 }
 
 document.addEventListener("click", () => {

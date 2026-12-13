@@ -415,7 +415,8 @@ impl Engine {
         }
         self.saved = now;
         let id = self.current.unwrap_or_else(history::now);
-        match history::save(&self.folder(), id, &self.turns.lines) {
+        let archived = self.history.iter().any(|s| s.id == id && s.archived);
+        match history::save(&self.folder(), id, &self.turns.lines, archived) {
             Ok(Some(summary)) => {
                 self.current = Some(id);
                 match self.history.iter_mut().find(|s| s.id == id) {
@@ -462,6 +463,17 @@ impl Engine {
         if self.current == Some(id) {
             self.end_call();
             self.new_conversation();
+        }
+    }
+
+    /// Move a conversation out of the main list, or back into it. It stays open if it is.
+    pub fn archive(&mut self, id: u64, archived: bool) {
+        if let Err(e) = history::archive(&self.folder(), id, archived) {
+            self.turns.note(&format!("{e:#}"));
+            return;
+        }
+        if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+            listed.archived = archived;
         }
     }
 

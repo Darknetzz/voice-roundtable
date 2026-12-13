@@ -646,6 +646,42 @@ details pre {
   color: var(--muted);
 }
 
+.kept .title .dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.kept .title .dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.kept .title .dots:empty {
+  display: none;
+}
+
+#kept .fold {
+  margin-top: 8px;
+  background: none;
+  color: var(--weak);
+  text-align: left;
+}
+
+#kept .fold:hover {
+  color: var(--text);
+}
+
+#cast {
+  text-align: center;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 700px) {
   #history {
     width: 170px;
