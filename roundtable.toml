@@ -16,6 +16,7 @@ model = ""                   # passed to `claude --model`; empty = the CLI's def
 engine = "kokoro"
 voice = "bf_emma"            # British female
 speed = 1.0
+instructions = ""            # your own words for this model alone
 
 [gpt]
 enabled = true
@@ -23,6 +24,7 @@ model = ""                   # passed to `codex -m`; empty = the CLI's default
 engine = "kokoro"
 voice = "af_heart"           # American female
 speed = 1.0
+instructions = ""            # your own words for this model alone
 
 [grok]
 enabled = true
@@ -30,6 +32,7 @@ model = ""                   # passed to `grok -m`; empty = the CLI's default
 engine = "kokoro"
 voice = "af_bella"           # American female
 speed = 1.0
+instructions = ""            # your own words for this model alone
 
 [stt]
 model = "models/ggml-large-v3-turbo.bin"

@@ -313,7 +313,7 @@ impl App {
             solo,
             &self.config.reply_language,
             &self.connectors[who as usize],
-            &self.config.instructions,
+            &self.config.instructions_for(who),
         );
         let transcript = self.turns.prompt(who);
         let (send, ctx, cancel) = (self.send.clone(), self.ctx.clone(), self.cancel.clone());
@@ -534,7 +534,14 @@ impl App {
         if new.stt != old.stt {
             let _ = self.listening.send(new.stt.clone());
         }
-        if (&new.claude, &new.gpt, &new.grok, &new.kokoro) != (&old.claude, &old.gpt, &old.grok, &old.kokoro) {
+        // Only what the voices are made from: new instructions do not load them again.
+        let voiced = |c: &Config| {
+            (
+                Who::ALL.map(|who| c.seat(who)).map(|s| (s.enabled, s.engine.clone(), s.voice.clone(), s.speed)),
+                c.kokoro.clone(),
+            )
+        };
+        if voiced(new) != voiced(&old) {
             self.voices_ready = false;
             let _ = self.voicing.send(Voicing::Reload(Box::new(new.clone())));
         }
@@ -885,6 +892,15 @@ impl App {
                                             egui::TextEdit::singleline(&mut seat.model)
                                                 .desired_width(f32::INFINITY)
                                                 .hint_text("the CLI's default"),
+                                        );
+                                        ui.end_row();
+                                        ui.label("Instructions")
+                                            .on_hover_text("For this model alone, after the ones under General.");
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut seat.instructions)
+                                                .desired_width(f32::INFINITY)
+                                                .desired_rows(3)
+                                                .hint_text("Such as: play the sceptic, or be the funny one"),
                                         );
                                         ui.end_row();
                                     });

@@ -18,7 +18,7 @@ pub trait Backend: Send + Sync {
 
 /// The instructions each model gets. `others` are the other models in the call; `solo`
 /// means Kriss addressed only this model; `connectors` names the MCP servers it may use;
-/// `extra` is what Kriss wrote under Instructions in the settings.
+/// `extra` is what Kriss wrote under Instructions in the settings, for everyone and for this model.
 pub fn system_prompt(
     who: Who,
     others: &[Who],

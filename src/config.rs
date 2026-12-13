@@ -69,6 +69,8 @@ pub struct Seat {
     pub engine: String,
     pub voice: String,
     pub speed: f32,
+    /// Kriss's own words for this model alone, on top of the ones for everyone.
+    pub instructions: String,
 }
 
 /// High enough for two models to play a whole board game, a move per reply.
@@ -200,7 +202,14 @@ impl Default for Kokoro {
 
 impl Default for Seat {
     fn default() -> Self {
-        Seat { enabled: true, model: String::new(), engine: "kokoro".into(), voice: String::new(), speed: 1.0 }
+        Seat {
+            enabled: true,
+            model: String::new(),
+            engine: "kokoro".into(),
+            voice: String::new(),
+            speed: 1.0,
+            instructions: String::new(),
+        }
     }
 }
 
@@ -269,6 +278,16 @@ impl Config {
         }
     }
 
+    /// What Kriss wrote for every model, then what he wrote for this one.
+    pub fn instructions_for(&self, who: Who) -> String {
+        [&self.instructions, &self.seat(who).instructions]
+            .map(|text| text.trim())
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// The models taking part, in seating order.
     pub fn enabled(&self) -> Vec<Who> {
         Who::ALL.into_iter().filter(|who| self.seat(*who).enabled).collect()
@@ -293,6 +312,9 @@ mod tests {
         config.colour_messages = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
+        config.grok.instructions = "Be the sceptic.".into();
+        assert_eq!(config.instructions_for(Who::Grok), "Be blunt.\nKeep chess chat to the move.\nBe the sceptic.");
+        assert_eq!(config.instructions_for(Who::Gpt), config.instructions);
         let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
         assert_eq!(loaded.enabled(), [Who::Claude, Who::Gpt]);

@@ -160,7 +160,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         solo,
                         &config.reply_language,
                         &backend.connectors(),
-                        &config.instructions,
+                        &config.instructions_for(who),
                     );
                     let started = Instant::now();
                     let next = match backend.reply(&system, &turns.prompt(who), &never) {
