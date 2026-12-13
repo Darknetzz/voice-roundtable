@@ -383,7 +383,13 @@ impl Engine {
 
     /// Kriss said or typed something.
     pub fn say(&mut self, text: &str) {
-        let actions = self.turns.heard(text);
+        let actions = self.turns.typed(text);
+        self.act(actions);
+    }
+
+    /// Send a waiting message now, cutting off whoever has the floor.
+    pub fn send_now(&mut self, index: usize) {
+        let actions = self.turns.send_now(index);
         self.act(actions);
     }
 

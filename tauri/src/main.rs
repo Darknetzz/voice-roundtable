@@ -52,6 +52,8 @@ struct View {
     mic_loading: bool,
     /// A model is thinking or speaking.
     busy: bool,
+    /// The model that is, as its icon and colour.
+    floor: Option<(Option<&'static str>, [u8; 3])>,
     /// Colour the whole message, not only the name.
     whole: bool,
     /// What the page calls the seat whose voice preview is playing.
@@ -59,6 +61,8 @@ struct View {
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
     lines: Vec<Shown>,
+    /// What Kriss typed that waits for the reply in progress to end.
+    queued: Vec<String>,
     /// The saved conversations, newest first.
     history: Vec<Listed>,
     /// The models in the conversation on screen, in seating order.
@@ -139,10 +143,15 @@ fn view(engine: &Engine) -> View {
         mic_broken: engine.mic == Mic::Broken,
         mic_loading: engine.mic == Mic::Loading,
         busy: engine.turns.phase() != Phase::Idle,
+        floor: match engine.turns.phase() {
+            Phase::Thinking(who) | Phase::Speaking(who) => Some((agent(who), config.colour_of(who))),
+            Phase::Idle => None,
+        },
         whole: config.colour_messages,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
         lines: lines.collect(),
+        queued: engine.turns.held().to_vec(),
         history: engine.history.iter().map(listed).collect(),
         cast: cast(seated),
         absent: cast(&absent),
@@ -247,6 +256,18 @@ fn say(call: State<Call>, text: String) {
     if !text.trim().is_empty() {
         call.with(|engine| engine.say(&text))
     }
+}
+
+/// Send a waiting message now, cutting off whoever has the floor.
+#[tauri::command]
+fn send_now(call: State<Call>, index: usize) {
+    call.with(|engine| engine.send_now(index))
+}
+
+/// Throw a waiting message away.
+#[tauri::command]
+fn unqueue(call: State<Call>, index: usize) {
+    call.with(|engine| engine.turns.unhold(index))
 }
 
 /// Start afresh. A call that is running carries on in the new conversation.
@@ -413,6 +434,8 @@ fn main() -> anyhow::Result<()> {
             set_sound,
             cut,
             say,
+            send_now,
+            unqueue,
             open_link,
             settings,
             default_settings,

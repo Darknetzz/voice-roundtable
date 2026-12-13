@@ -28,6 +28,8 @@ The window is a webview (Tauri).
 - Only your speech or typed text refills the cap.
 - The mic is ignored while an assistant is speaking, so they never hear themselves.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
+- A message typed while a model is thinking or speaking waits until that reply ends.
+  **Send now** on it cuts the model off and sends it at once.
 - You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
 - **Mic** mutes your microphone (typing still works). **Sound** mutes the voices: replies
   then appear as text only. Muting sound mutes the mic too; you can unmute the mic alone,

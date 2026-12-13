@@ -151,6 +151,8 @@ pub struct Turns {
     capped: bool,
     /// The model that last gave the floor back to Kriss, until Kriss speaks again.
     handed_back: Option<Who>,
+    /// What Kriss typed while a model had the floor, waiting for the reply to end.
+    held: Vec<String>,
 }
 
 const MAX_PROMPT_LINES: usize = 200;
@@ -159,6 +161,12 @@ const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
 const MAX_ASIDES_CHARS: usize = 16_000;
+
+/// What Kriss said or typed, tidied and cut to length; nothing if it was empty.
+fn input(text: &str) -> Option<String> {
+    let text: String = squash(text).chars().take(MAX_INPUT_CHARS).collect();
+    (!text.is_empty()).then_some(text)
+}
 
 impl Turns {
     pub fn new(cap: u32, seats: Vec<Who>) -> Self {
@@ -173,6 +181,7 @@ impl Turns {
             next_id: 1,
             capped: false,
             handed_back: None,
+            held: Vec::new(),
         }
     }
 
@@ -221,7 +230,7 @@ impl Turns {
                 }
                 self.lines.push(gone);
                 out.push(Action::Silence);
-                out.extend(self.next());
+                out.extend(self.after());
             }
             None => {
                 // Whoever is speaking can no longer hand the floor to it.
@@ -252,23 +261,72 @@ impl Turns {
         self.handed_back
     }
 
-    /// Kriss said or typed something. This is the only place the reply budget is refilled.
+    /// Kriss said something, or typed it with the floor free. Whoever has the floor is cut
+    /// off, and what was waiting goes in ahead of it.
     pub fn heard(&mut self, text: &str) -> Vec<Action> {
-        let text: String = squash(text).chars().take(MAX_INPUT_CHARS).collect();
-        if text.is_empty() {
+        let Some(text) = input(text) else {
+            return Vec::new();
+        };
+        let mut texts = std::mem::take(&mut self.held);
+        texts.push(text);
+        self.take(texts)
+    }
+
+    /// Kriss typed something. While a model thinks or speaks it waits for that reply to end;
+    /// otherwise it is heard at once.
+    pub fn typed(&mut self, text: &str) -> Vec<Action> {
+        if self.current.is_none() {
+            return self.heard(text);
+        }
+        self.held.extend(input(text));
+        Vec::new()
+    }
+
+    /// What Kriss typed that is still waiting, oldest first.
+    pub fn held(&self) -> &[String] {
+        &self.held
+    }
+
+    /// Send one waiting message now, cutting off whoever has the floor. The others keep waiting.
+    pub fn send_now(&mut self, index: usize) -> Vec<Action> {
+        if index >= self.held.len() {
             return Vec::new();
         }
+        let text = self.held.remove(index);
+        self.take(vec![text])
+    }
+
+    /// Throw a waiting message away.
+    pub fn unhold(&mut self, index: usize) {
+        if index < self.held.len() {
+            self.held.remove(index);
+        }
+    }
+
+    /// The floor came free: what Kriss typed meanwhile goes in, or else the next model.
+    fn after(&mut self) -> Vec<Action> {
+        if self.held.is_empty() {
+            return self.next();
+        }
+        let texts = std::mem::take(&mut self.held);
+        self.take(texts)
+    }
+
+    /// Kriss's messages reach the table, a line each, answered as one. This is the only place
+    /// the reply budget is refilled.
+    fn take(&mut self, texts: Vec<String>) -> Vec<Action> {
         // A pause mid-sentence arrives as two pieces. If the second lands while the first is
         // still being answered and names nobody, it inherits who the first was addressed to.
         let continues = matches!(self.phase(), Phase::Thinking(_))
             && self.lines.last().is_some_and(|l| l.speaker == Speaker::Kriss);
         let mut out = self.cut();
+        let text = texts.join(" ");
         let mut to = addressed(&text, &self.seats);
         if to == Addressed::Nobody && continues {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.push(Line { speaker: Speaker::Kriss, text, to: None });
+        self.lines.extend(texts.into_iter().map(|text| Line { speaker: Speaker::Kriss, text, to: None }));
 
         match to {
             Addressed::One(who) => {
@@ -339,7 +397,7 @@ impl Turns {
             self.queue.push_front(to);
             self.solo = false;
         }
-        let out = self.next();
+        let out = self.after();
         if out.is_empty() && !self.capped {
             self.handed_back = Some(cur.who);
         }
@@ -356,10 +414,11 @@ impl Turns {
             text: format!("{} failed: {}", cur.who.name(), squash(why)),
             to: None,
         });
-        self.next()
+        self.after()
     }
 
-    /// Kriss cut the speaker off (or is about to speak). Control returns to Kriss.
+    /// Kriss cut the speaker off (or is about to speak). Control returns to Kriss. What was
+    /// waiting keeps waiting, for the next thing Kriss says or sends.
     pub fn cut(&mut self) -> Vec<Action> {
         let busy = self.current.is_some();
         if let Some(cur) = self.current.take()
@@ -376,6 +435,7 @@ impl Turns {
     pub fn clear(&mut self) -> Vec<Action> {
         let out = self.cut();
         self.lines.clear();
+        self.held.clear();
         self.capped = false;
         out
     }
@@ -659,6 +719,59 @@ mod tests {
         let spoke = t.replied(id, raw);
         assert!(matches!(spoke[..], [Action::Speak { .. }]), "expected speech, got {spoke:?}");
         t.spoken(id)
+    }
+
+    #[test]
+    fn typing_while_a_model_has_the_floor_waits_for_its_reply_to_end() {
+        let mut t = three(4);
+        assert_eq!(t.typed("hello"), ask(1, Claude, false));
+        assert_eq!(t.typed("Grok, a joke please"), vec![]);
+        assert_eq!(t.replied(1, "Hi Kriss.").len(), 1);
+        assert_eq!(t.typed("a short one"), vec![]);
+        assert_eq!(t.held(), ["Grok, a joke please", "a short one"]);
+        assert_eq!(t.lines.len(), 2);
+
+        // Both go in when Claude is done, and GPT's turn is dropped for who they name.
+        assert_eq!(t.spoken(1), ask(2, Grok, true));
+        assert!(t.held().is_empty());
+        let said: Vec<_> = t.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(said, ["hello", "Hi Kriss.", "Grok, a joke please", "a short one"]);
+    }
+
+    #[test]
+    fn a_waiting_message_goes_in_when_the_reply_fails() {
+        let mut t = two(4);
+        assert_eq!(t.typed("Claude, hello"), ask(1, Claude, true));
+        assert_eq!(t.typed("GPT, you too"), vec![]);
+        assert_eq!(t.failed(1, "timeout"), ask(2, Gpt, true));
+    }
+
+    #[test]
+    fn send_now_cuts_in_with_one_message_and_leaves_the_rest_waiting() {
+        let mut t = two(4);
+        assert_eq!(t.typed("Claude, hello"), ask(1, Claude, true));
+        t.typed("first");
+        t.typed("GPT, second");
+        assert_eq!(t.send_now(1), vec![Action::Silence, Action::Ask { id: 2, who: Gpt, solo: true }]);
+        assert_eq!(t.held(), ["first"]);
+        assert_eq!(t.send_now(5), vec![]);
+        t.unhold(0);
+        assert!(t.held().is_empty());
+    }
+
+    #[test]
+    fn a_cut_keeps_what_waits_and_speech_takes_it_along() {
+        let mut t = two(4);
+        assert_eq!(t.typed("Claude, hello"), ask(1, Claude, true));
+        t.typed("and GPT");
+        assert_eq!(t.cut(), vec![Action::Silence]);
+        assert_eq!(t.held(), ["and GPT"]);
+        assert_eq!(t.heard("what do you think"), ask(2, Gpt, true));
+        assert!(t.held().is_empty());
+        assert_eq!(t.lines.len(), 3);
+        t.typed("more");
+        t.clear();
+        assert!(t.held().is_empty());
     }
 
     #[test]

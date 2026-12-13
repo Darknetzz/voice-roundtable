@@ -118,6 +118,13 @@ function line(shown, tags, whole) {
 function draw(next) {
   view = next;
   $("status").textContent = view.status;
+  // Before the status: the icon of the model that is thinking or speaking, in its colour.
+  const [symbol, colour] = view.floor ?? [];
+  $("floor").hidden = !symbol;
+  if (symbol) {
+    icon($("floor"), symbol);
+    $("floor").style.color = rgb(colour);
+  }
 
   const call = $("call");
   icon(call.querySelector(".icon"), view.live ? "phone-off" : "phone");
@@ -153,7 +160,39 @@ function draw(next) {
   });
   while (lines.children.length > view.lines.length) lines.lastElementChild.remove();
   drawn.length = view.lines.length;
+  queued();
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
+}
+
+// What was typed while a model had the floor. It goes in when that reply ends, or at once
+// with Send now, which cuts the model off.
+let waiting = "";
+
+function queued() {
+  const key = JSON.stringify(view.queued);
+  if (key === waiting) return;
+  waiting = key;
+  $("queued").replaceChildren(
+    ...view.queued.map((said, index) => {
+      const el = document.createElement("div");
+      el.className = "line queued";
+      const name = document.createElement("div");
+      name.className = "name";
+      const label = document.createElement("span");
+      label.textContent = "Queued";
+      const now = document.createElement("button");
+      now.textContent = "Send now";
+      now.title = "Cut in with this message";
+      now.onclick = () => invoke("send_now", { index });
+      const drop = rowButton("x", "Remove", () => invoke("unqueue", { index }));
+      name.append(label, now, drop);
+      const text = document.createElement("div");
+      text.className = "text";
+      text.textContent = said;
+      el.append(name, text);
+      return el;
+    }),
+  );
 }
 
 // The saved conversations down the left side, archived ones folded away below them. A
