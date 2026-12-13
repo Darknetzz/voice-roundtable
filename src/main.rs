@@ -101,9 +101,12 @@ enum Voicing {
 /// A page of the settings window.
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
+    General,
     Call,
-    Seat(Who),
     Listening,
+    /// Every model in one list.
+    Agents,
+    Seat(Who),
 }
 
 #[derive(PartialEq)]
@@ -273,7 +276,7 @@ impl App {
             meter: 0.0,
             typed: String::new(),
             draft: None,
-            settings_page: Page::Call,
+            settings_page: Page::General,
             config,
         }
     }
@@ -715,23 +718,28 @@ impl App {
                         egui::Layout::top_down_justified(egui::Align::LEFT),
                         |ui| {
                             ui.set_width(130.0);
-                            ui.selectable_value(&mut self.settings_page, Page::Call, labelled(Icon::Phone, "Call"));
+                            let page = &mut self.settings_page;
+                            ui.label(egui::RichText::new("App").small().weak());
+                            ui.selectable_value(page, Page::General, labelled(Icon::SlidersHorizontal, "General"));
+                            ui.selectable_value(page, Page::Call, labelled(Icon::Phone, "Call"));
+                            ui.selectable_value(page, Page::Listening, labelled(Icon::Mic, "Listening"));
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("Agents").small().weak());
+                            ui.selectable_value(page, Page::Agents, labelled(Icon::Users, "Overview"));
                             for who in Who::ALL {
-                                let name = egui::RichText::new(labelled(Icon::Bot, who.name()));
-                                let name =
-                                    if draft.seat(who).enabled { name.color(seat_colour(who)) } else { name.weak() };
-                                ui.selectable_value(&mut self.settings_page, Page::Seat(who), name);
+                                let name = if draft.seat(who).enabled {
+                                    egui::RichText::new(labelled(Icon::Bot, who.name())).color(seat_colour(who))
+                                } else {
+                                    egui::RichText::new(labelled(Icon::BotOff, &format!("{} · off", who.name()))).weak()
+                                };
+                                ui.selectable_value(page, Page::Seat(who), name);
                             }
-                            ui.selectable_value(
-                                &mut self.settings_page,
-                                Page::Listening,
-                                labelled(Icon::Mic, "Listening"),
-                            );
                         },
                     );
                     ui.separator();
                     ui.vertical(|ui| {
-                        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| match self.settings_page {
+                        let page = self.settings_page;
+                        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| match page {
                             Page::Call => {
                                 ui.heading("Call");
                                 egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
@@ -741,15 +749,57 @@ impl App {
                                             .logarithmic(true),
                                     );
                                     ui.end_row();
-                                    ui.label("Reply language");
-                                    ui.text_edit_singleline(&mut draft.reply_language)
-                                        .on_hover_text("The Kokoro voices only speak English well.");
-                                    ui.end_row();
                                     ui.label("Give up on a reply after");
                                     ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
                                     ui.end_row();
+                                });
+                            }
+                            Page::Agents => {
+                                ui.heading("Agents");
+                                let on = draft.enabled().len();
+                                ui.label(
+                                    egui::RichText::new(format!("{on} of {} take part in the call", Who::ALL.len()))
+                                        .weak(),
+                                );
+                                ui.add_space(6.0);
+                                egui::Grid::new("agents").num_columns(4).spacing([16.0, 8.0]).show(ui, |ui| {
+                                    for who in Who::ALL {
+                                        let seat = draft.seat_mut(who);
+                                        let name = egui::RichText::new(labelled(
+                                            if seat.enabled { Icon::Bot } else { Icon::BotOff },
+                                            who.name(),
+                                        ));
+                                        let name =
+                                            if seat.enabled { name.color(seat_colour(who)) } else { name.weak() };
+                                        ui.checkbox(&mut seat.enabled, name)
+                                            .on_hover_text("Whether this model takes part in the call");
+                                        if seat.enabled {
+                                            ui.label(egui::RichText::new("On").color(SAVED));
+                                            ui.label(voice_label(&seat.voice));
+                                        } else {
+                                            ui.label(egui::RichText::new("Off").color(MUTED));
+                                            ui.label(egui::RichText::new("Not in the call").weak());
+                                        }
+                                        if ui
+                                            .button(labelled(Icon::Settings, "Settings"))
+                                            .on_hover_text(format!("Voice, speed and model for {}", who.name()))
+                                            .clicked()
+                                        {
+                                            self.settings_page = Page::Seat(who);
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                            }
+                            Page::General => {
+                                ui.heading("General");
+                                egui::Grid::new("general").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                                     ui.label("Volume");
                                     ui.add(egui::Slider::new(&mut draft.volume, 0..=100).suffix("%"));
+                                    ui.end_row();
+                                    ui.label("Reply language");
+                                    ui.text_edit_singleline(&mut draft.reply_language)
+                                        .on_hover_text("The Kokoro voices only speak English well.");
                                     ui.end_row();
                                     ui.label("Instructions").on_hover_text("Added to what every model is told.");
                                     ui.add(
@@ -765,8 +815,15 @@ impl App {
                                 let seat = draft.seat_mut(who);
                                 let name = egui::RichText::new(who.name()).heading();
                                 let name = if seat.enabled { name.color(seat_colour(who)) } else { name };
-                                ui.checkbox(&mut seat.enabled, name)
-                                    .on_hover_text("Whether this model takes part in the call");
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut seat.enabled, name)
+                                        .on_hover_text("Whether this model takes part in the call");
+                                    if seat.enabled {
+                                        ui.label(egui::RichText::new("On").color(SAVED));
+                                    } else {
+                                        ui.label(egui::RichText::new("Off · not in the call").color(MUTED));
+                                    }
+                                });
                                 ui.add_enabled_ui(seat.enabled, |ui| {
                                     egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                                         ui.label("Voice");
