@@ -394,7 +394,7 @@ function cast() {
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
-  label.textContent = view.cast.length ? "At the table" : "Nobody at the table";
+  label.textContent = view.cast.length ? "In this conversation" : "Nobody in this conversation";
   const open = rowButton("settings", "Who is in this conversation", () =>
     document.querySelector("#menu.seats") ? unmenu() : seatMenu(),
   );

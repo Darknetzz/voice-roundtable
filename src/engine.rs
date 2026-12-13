@@ -550,12 +550,14 @@ impl Engine {
     /// Show a saved conversation. Any call ends: resuming it takes Start call.
     pub fn open(&mut self, id: u64) {
         self.end_call();
+        // A seat that came or went a moment ago is written before the conversation is left.
+        self.keep();
         match history::load(&self.folder(), id) {
             Ok((lines, seats)) => {
                 let actions = self.turns.load(lines);
                 self.act(actions);
-                // Its own seats, but for any that have since left the settings. A conversation
-                // from before it had its own gets the ones that are on.
+                // Its own seats, but for any that have since left the settings. One with
+                // neither seats nor replies gets the ones that are on.
                 let seats = seats.unwrap_or_else(|| self.config.enabled());
                 self.seat(seats.into_iter().filter(|who| self.config.seat(*who).is_some()).collect());
                 self.current = Some(id);

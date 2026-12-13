@@ -95,10 +95,13 @@ pub fn list(dir: &Path) -> Vec<Summary> {
     all
 }
 
-/// What was said in a conversation, and who is in it if its file says.
+/// What was said in a conversation, and who is in it. A file from before a conversation had
+/// its own seats gets the models that spoke in it, and none if nobody did.
 pub fn load(dir: &Path, id: u64) -> Result<(Vec<Line>, Option<Vec<Who>>)> {
     let conversation = read(&file(dir, id))?;
-    Ok((conversation.lines, conversation.seats))
+    let spoke = || Some(participants(&conversation.lines)).filter(|who| !who.is_empty());
+    let seats = conversation.seats.clone().or_else(spoke);
+    Ok((conversation.lines, seats))
 }
 
 /// The title a conversation gets by itself: the first thing Kriss said, cut short.
@@ -213,6 +216,10 @@ mod tests {
         assert_eq!(lines.len(), 2);
         std::fs::write(file(&dir, 3), r#"{"id":3,"title":"old","lines":[]}"#).unwrap();
         assert_eq!(load(&dir, 3).unwrap().1, None);
+        // A file from before conversations had their own seats: the ones that spoke.
+        let old = r#"{"id":3,"title":"old","lines":[{"speaker":"Kriss","text":"hi"},{"speaker":{"Model":"GPT"},"text":"Hi."}]}"#;
+        std::fs::write(file(&dir, 3), old).unwrap();
+        assert_eq!(load(&dir, 3).unwrap().1.as_deref(), Some(&[gpt][..]));
         delete(&dir, 3).unwrap();
         assert_eq!((lines[1].speaker, lines[1].text.as_str()), (Speaker::Model(gpt), "Hi."));
 
