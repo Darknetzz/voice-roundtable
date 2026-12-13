@@ -9,6 +9,7 @@ mod backend;
 mod check;
 mod config;
 mod history;
+mod markdown;
 mod stt;
 mod tts;
 mod turns;
@@ -18,6 +19,7 @@ use config::{Config, Connectors};
 use eframe::egui;
 use history::Summary;
 use lucide_icons::Icon;
+use markdown::Span;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -899,10 +901,26 @@ impl eframe::App for App {
                         }
                     };
                     ui.horizontal_wrapped(|ui| {
+                        // The pieces of a message join up; the spaces are in the text.
+                        ui.spacing_mut().item_spacing.x = 0.0;
                         if !name.is_empty() {
-                            ui.label(egui::RichText::new(format!("{name}:")).color(colour).strong());
+                            ui.label(egui::RichText::new(format!("{name}:  ")).color(colour).strong());
                         }
-                        ui.label(egui::RichText::new(&line.text).color(colour));
+                        // The app's own messages carry error text and paths: shown as they are.
+                        if line.speaker == Speaker::Note {
+                            ui.label(egui::RichText::new(&line.text).color(colour));
+                            return;
+                        }
+                        for span in markdown::spans(&line.text) {
+                            let plain = |text: String| egui::RichText::new(text).color(colour);
+                            match span {
+                                Span::Text(text) => ui.label(plain(text)),
+                                Span::Bold(text) => ui.label(plain(text).strong()),
+                                Span::Italic(text) => ui.label(plain(text).italics()),
+                                Span::Code(text) => ui.label(plain(text).code()),
+                                Span::Link { label, url } => ui.hyperlink_to(label, url),
+                            };
+                        }
                     });
                     ui.add_space(6.0);
                 }

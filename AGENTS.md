@@ -29,6 +29,7 @@ whisper.cpp and takes several minutes.
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait) |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
+| `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
 | `src/config.rs` | `roundtable.toml` and `connectors.toml` |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/` |

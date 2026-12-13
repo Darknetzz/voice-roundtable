@@ -71,8 +71,10 @@ pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str, conne
     };
     format!(
         "{call} Your reply is read aloud by a text-to-speech voice. Kriss may speak English or \
-         Norwegian; always reply in {language}. Use one to three short spoken sentences: no markdown, \
-         lists, emojis or stage directions. {manners} {handoff} {tools}"
+         Norwegian; always reply in {language}. Use one to three short spoken sentences: no lists, \
+         headings, emojis or stage directions. Kriss also sees your reply as text: give a link as \
+         [short label](https://...), of which only the label is read aloud, and never spell an \
+         address out. {manners} {handoff} {tools}"
     )
 }
 

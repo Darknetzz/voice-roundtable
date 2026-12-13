@@ -24,6 +24,9 @@ other. Windows, Rust, everything except the models runs locally.
   **End call** lets go of it again. Typing works either way.
 - Conversations are kept in the `conversations` folder and listed down the left side. Click
   one to read it; Start call then picks it up where it left off.
+- Messages may hold inline markdown: `[label](https://…)` links, bare addresses, `**bold**`,
+  `*italic*` and `` `code` ``. Links are clickable (hover shows the address); the voice reads
+  a link's label and never the address.
 - **Settings** edits the reply cap, voices, models and listening options. Changes apply
   and save by themselves half a second after the last edit, rewriting `roundtable.toml`
   (comments in the file are lost); a green "Saved" confirms it. The play button
@@ -56,6 +59,7 @@ covered by its unit tests.
 | `backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
 | `stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `tts.rs` | Kokoro voices, one per seat | `Voice` trait |
+| `markdown.rs` | Inline markdown: what to draw, what to say | |
 | `audio.rs` | Speaker and microphone devices | |
 | `config.rs` | Settings (`roundtable.toml`) and connectors (`connectors.toml`) | |
 | `history.rs` | Saved conversations, one JSON file each | |

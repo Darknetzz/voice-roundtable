@@ -222,7 +222,9 @@ impl Turns {
         cur.hands_to = hands_to;
         self.left = self.left.saturating_sub(1);
         self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone() });
-        vec![Action::Speak { id, who, text }]
+
+        // The line keeps its markdown; the voice gets the words alone.
+        vec![Action::Speak { id, who, text: crate::markdown::spoken(&text) }]
     }
 
     /// The reply finished playing.
@@ -453,11 +455,12 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
         .and_then(|c| seats.iter().copied().find(|who| who.tag().eq_ignore_ascii_case(&c[1])));
     let text = HANDOFF.replace_all(raw, "");
     let text = LABEL.replace(&text, "");
-    let text: String = text.chars().filter(|c| !matches!(c, '*' | '_' | '#' | '`')).collect();
     let mut text = squash(&text);
     if text.chars().count() > MAX_REPLY_CHARS {
         let head: String = text.chars().take(MAX_REPLY_CHARS).collect();
-        let end = head.rfind(['.', '!', '?']).map(|i| i + 1).unwrap_or(head.len());
+        // A sentence end has a space after it; a dot inside a link does not.
+        let ends = head.rmatch_indices(['.', '!', '?']).find(|(i, _)| head[i + 1..].starts_with(' '));
+        let end = ends.map(|(i, _)| i + 1).unwrap_or(head.len());
         text = head[..end].to_string();
     }
     (text, hands_to.filter(|to| *to != from))
@@ -696,9 +699,18 @@ mod tests {
     }
 
     #[test]
+    fn links_are_shown_but_only_their_label_is_spoken() {
+        let mut t = two(4);
+        t.heard("Claude, where is the game?");
+        let spoke = t.replied(1, "Here is [the board](https://chess.example/g/a_b), **enjoy**. @kriss");
+        assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Here is the board, enjoy.".into() }]);
+        assert!(t.transcript().ends_with("Claude: Here is [the board](https://chess.example/g/a_b), **enjoy**."));
+    }
+
+    #[test]
     fn reply_parsing() {
         assert_eq!(parse_reply("Sure thing. @kriss", Claude, &[Claude, Gpt]), ("Sure thing.".into(), None));
-        assert_eq!(parse_reply("Claude: **Sure**.\n@GPT", Claude, &[Claude, Gpt]), ("Sure.".into(), Some(Gpt)));
+        assert_eq!(parse_reply("Claude: **Sure**.\n@GPT", Claude, &[Claude, Gpt]), ("**Sure**.".into(), Some(Gpt)));
         assert_eq!(parse_reply("Over to me? @claude", Claude, &[Claude, Gpt]), ("Over to me?".into(), None));
         assert_eq!(parse_reply("No tag here", Gpt, &[Claude, Gpt]), ("No tag here".into(), None));
         assert_eq!(parse_reply("Grok: yes. @grok", Claude, &[Claude, Gpt]), ("yes.".into(), None));
