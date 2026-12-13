@@ -196,7 +196,7 @@ impl App {
         let (send, events) = mpsc::channel();
         let live = Arc::new(AtomicBool::new(false));
         let mic_open = Arc::new(AtomicBool::new(false));
-        let sound_on = Arc::new(AtomicBool::new(true));
+        let sound_on = Arc::new(AtomicBool::new(config.sound));
         let volume = Arc::new(AtomicU32::new(config.volume));
         let mic_level = Arc::new(AtomicU32::new(0));
 
@@ -251,8 +251,9 @@ impl App {
             listening,
             cancel: Arc::new(AtomicBool::new(false)),
             mic_open,
-            mic_on: true,
-            mic_follows_sound: false,
+            mic_on: config.mic,
+            // Both off at start: take it that muting sound muted the mic.
+            mic_follows_sound: !config.mic && !config.sound,
             mic: Mic::Loading,
             sound_on,
             volume,
@@ -499,6 +500,8 @@ impl App {
         self.edited = None;
         new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
         new.stt.languages.retain(|l| !l.is_empty());
+        // The switches may have moved while the settings were open.
+        (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
         let seats = self.config.enabled();
         for who in seats.iter().filter(|who| !old.seat(**who).enabled) {
@@ -524,6 +527,15 @@ impl App {
                 self.settings_saved = None;
                 self.turns.note(&format!("Settings are in effect but were not saved: {e:#}"));
             }
+        }
+    }
+
+    /// Keep the mic and sound switches in `roundtable.toml` for next time.
+    fn remember_switches(&mut self) {
+        self.config.mic = self.mic_on;
+        self.config.sound = self.sound_on.load(Ordering::Relaxed);
+        if let Err(e) = self.config.save() {
+            self.turns.note(&format!("Mute switches were not saved: {e:#}"));
         }
     }
 
@@ -621,6 +633,7 @@ impl App {
             ui.add_enabled_ui(self.mic != Mic::Broken, |ui| {
                 if ui.toggle_value(&mut self.mic_on, label).on_hover_text("Mute or unmute the microphone").changed() {
                     self.mic_follows_sound = false;
+                    self.remember_switches();
                 }
             });
 
@@ -638,6 +651,7 @@ impl App {
                     self.mic_on = self.mic != Mic::Broken;
                     self.mic_follows_sound = false;
                 }
+                self.remember_switches();
             }
 
             ui.separator();

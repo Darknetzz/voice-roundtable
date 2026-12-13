@@ -4,6 +4,8 @@ reply_cap = 4                # most model replies after one thing you say
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English
 request_timeout_secs = 60
 volume = 100                 # percent
+mic = true                   # false starts with the microphone muted
+sound = true                 # false starts with replies as text only
 instructions = ""            # your own words, added to what every model is told
 
 [claude]
