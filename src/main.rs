@@ -248,11 +248,11 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .min_width(620.0)
-            .max_width(620.0)
+            .min_width(820.0)
+            .max_width(820.0)
             .show(ui.ctx(), |ui| {
                 // Every page gets the same height, so the window keeps its size between pages.
-                let room = (ui.ctx().content_rect().height() - 190.0).clamp(120.0, 340.0);
+                let room = (ui.ctx().content_rect().height() - 190.0).clamp(120.0, 560.0);
                 let body = egui::vec2(ui.available_width(), room);
                 ui.allocate_ui_with_layout(body, egui::Layout::left_to_right(egui::Align::Min), |ui| {
                     ui.set_height(room);
@@ -365,6 +365,7 @@ impl App {
                                     ui.label("Instructions").on_hover_text("Added to what every model is told.");
                                     ui.add(
                                         egui::TextEdit::multiline(&mut draft.instructions)
+                                            .font(egui::TextStyle::Monospace)
                                             .desired_width(f32::INFINITY)
                                             .desired_rows(3)
                                             .hint_text("Such as: keep it brief, or who you are"),
@@ -449,6 +450,7 @@ impl App {
                                             .on_hover_text("For this model alone, after the ones under General.");
                                         ui.add(
                                             egui::TextEdit::multiline(&mut seat.instructions)
+                                                .font(egui::TextStyle::Monospace)
                                                 .desired_width(f32::INFINITY)
                                                 .desired_rows(3)
                                                 .hint_text("Such as: play the sceptic, or be the funny one"),
@@ -468,7 +470,11 @@ impl App {
                                             .small()
                                             .weak(),
                                         );
-                                        ui.add(egui::Label::new(told).wrap().selectable(true));
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut told.as_str())
+                                                .font(egui::TextStyle::Monospace)
+                                                .desired_width(f32::INFINITY),
+                                        );
                                     });
                             }
                             Page::Listening => {
