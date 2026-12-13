@@ -63,6 +63,12 @@ token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the w
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model.
 Each model is shown the last 200 lines of the conversation and its latest notes.
 
+The button left of the message box chooses who a typed message is for: everyone, aloud, or one
+seat alone. A private message is shown with a 🔒, to you and that seat only, and unlike notes it
+is never cut short and does not fade. **Ask** (Enter) has the seat answer at once, privately and
+without a word spoken; **Tell** (Ctrl+Enter) only delivers it. A seat writes to you privately
+with `<note to="kriss">` (or `to="moderator"`).
+
 Settings has an Instructions box: what you write there is added to what every model is told.
 
 Two models playing each other make one move per reply and hand the floor over, so a game

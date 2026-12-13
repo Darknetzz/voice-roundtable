@@ -181,6 +181,11 @@ button.off {
   background: none;
 }
 
+/* A private message between Kriss and one model: where it would be if said aloud, dashed. */
+.line.locked {
+  border-style: dashed;
+}
+
 .line.note {
   max-width: 100%;
   padding: 0;
@@ -429,6 +434,20 @@ button.off {
 
 #typed:focus {
   border-color: var(--voice);
+}
+
+#to {
+  white-space: nowrap;
+}
+
+#to[hidden],
+#tell[hidden] {
+  display: none;
+}
+
+/* Writing to one model alone. */
+#typing.private #typed {
+  border-style: dashed;
 }
 
 ::-webkit-scrollbar {

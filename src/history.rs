@@ -1,6 +1,6 @@
 //! Saved conversations: one JSON file each in the `conversations` folder.
 
-use crate::turns::{Line, Speaker, Who};
+use crate::turns::{KRISS, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -104,10 +104,13 @@ pub fn load(dir: &Path, id: u64) -> Result<(Vec<Line>, Option<Vec<Who>>)> {
     Ok((conversation.lines, seats))
 }
 
-/// The title a conversation gets by itself: the first thing Kriss said, cut short.
+/// The title a conversation gets by itself: the first thing Kriss said, cut short. One with
+/// private messages alone is kept too, under the first of them.
 fn titled(lines: &[Line]) -> Option<String> {
     let spoken = |l: &&Line| matches!(l.speaker, Speaker::Model(_));
-    let first = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.iter().find(spoken))?;
+    let told = |l: &&Line| matches!(l.speaker, Speaker::Aside { from, .. } if from == KRISS);
+    let said = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.iter().find(spoken));
+    let first = said.or(lines.iter().find(told))?;
     let mut title: String = first.text.chars().take(TITLE_CHARS).collect();
     if first.text.chars().count() > TITLE_CHARS {
         title.push('…');
@@ -220,6 +223,12 @@ fn markdown(conversation: &Conversation) -> String {
             Speaker::Kriss => format!("**Kriss:** {}", line.text),
             Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
             Speaker::Note => continue,
+            Speaker::Aside { from, to } if from == KRISS => {
+                format!("*🔒 Kriss to {}, private:* {}", to.name(), line.text)
+            }
+            Speaker::Aside { from, to } if to == KRISS => {
+                format!("*🔒 {} to Kriss, private:* {}", from.name(), line.text)
+            }
             Speaker::Aside { from, to } if from == to => format!("*{} notes:* {}", from.name(), line.text),
             Speaker::Aside { from, to } => format!("*{} notes for {}:* {}", from.name(), to.name(), line.text),
             Speaker::Joined(who) => format!("*{} joined.*", who.name()),
@@ -301,6 +310,9 @@ mod tests {
         assert_eq!(first.who, [gpt]);
         let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], false, None).unwrap().unwrap();
         assert_eq!(second.title, "hello");
+        let private = [line(Speaker::Aside { from: KRISS, to: gpt }, "psst")];
+        assert_eq!(save(&dir, 4, &private, &seats, false, None).unwrap().unwrap().title, "psst");
+        delete(&dir, 4).unwrap();
         assert!(second.who.is_empty());
         assert_eq!(list(&dir), [second.clone(), first.clone()]);
 
@@ -344,6 +356,8 @@ mod tests {
             line(Speaker::Kriss, "What: is <this>?", None),
             line(Speaker::Model(gpt), "A test.", Some(claude)),
             line(Speaker::Aside { from: claude, to: claude }, "Remember it.", None),
+            line(Speaker::Aside { from: KRISS, to: claude }, "You are the spy.", None),
+            line(Speaker::Aside { from: claude, to: KRISS }, "Understood.", None),
             line(Speaker::Left(gpt), "", None),
         ];
         let id = 1_765_584_000_000;
@@ -359,7 +373,8 @@ mod tests {
         export(&dir, id, &to, Format::Markdown).unwrap();
         let text = std::fs::read_to_string(&to).unwrap();
         let expected = "# What: is <this>?\n\n2025-12-13 · GPT, Claude\n\n**Kriss:** What: is <this>?\n\n\
-                        **GPT:** A test. @claude\n\n*Claude notes:* Remember it.\n\n*GPT left.*\n";
+                        **GPT:** A test. @claude\n\n*Claude notes:* Remember it.\n\n*🔒 Kriss to Claude, private:* You are the spy.\n\n\
+                        *🔒 Claude to Kriss, private:* Understood.\n\n*GPT left.*\n";
         assert_eq!(text, expected);
 
         assert_eq!(export_all(&dir, &out, Format::Json).unwrap(), 2);

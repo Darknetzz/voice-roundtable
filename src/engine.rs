@@ -387,6 +387,12 @@ impl Engine {
         self.act(actions);
     }
 
+    /// Kriss wrote to one seat alone. With `answer` it is asked to answer, privately.
+    pub fn tell(&mut self, name: &str, text: &str, answer: bool) {
+        let actions = self.turns.tell(Who::new(name), text, answer);
+        self.act(actions);
+    }
+
     /// Send a waiting message now, cutting off whoever has the floor.
     pub fn send_now(&mut self, index: usize) {
         let actions = self.turns.send_now(index);

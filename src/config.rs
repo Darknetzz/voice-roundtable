@@ -339,10 +339,10 @@ impl Config {
     }
 
     /// Makes the seats fit to sit: names of letters, digits and spaces that no two share and
-    /// that are not Kriss's, and no more seats than the table holds.
+    /// that are not Kriss's (`turns::RESERVED`), and no more seats than the table holds.
     pub fn tidy(&mut self) {
         self.seats.truncate(MAX_SEATS);
-        let mut taken: Vec<String> = vec!["kriss".into()];
+        let mut taken: Vec<String> = turns::RESERVED.map(String::from).to_vec();
         for seat in &mut self.seats {
             let plain: String = seat.name.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
             let plain: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -491,6 +491,10 @@ mod tests {
         config.tidy();
         let names: Vec<&str> = config.seats.iter().map(|seat| seat.name.as_str()).collect();
         assert_eq!(names, ["Claude", "GPT", "Grok", "Claude 2", "claude 2 2", "Kriss 2", "Grok 2", "Dr Opus4"]);
+        // A model's note to the moderator is Kriss's, so no seat is called that either.
+        config.seats[7].name = "Moderator".into();
+        config.tidy();
+        assert_eq!(config.seats[7].name, "Moderator 2");
         config.seats.extend(vec![Seat::of(Agent::Gpt); 5]);
         config.tidy();
         assert_eq!(config.seats.len(), MAX_SEATS);

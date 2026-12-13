@@ -86,6 +86,11 @@ pub fn system_prompt(
             connectors.join(" and ")
         )
     };
+    // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
+    let private = "Kriss may write to you privately: those messages are listed apart from the conversation \
+                   and no other assistant sees them. To tell Kriss something nobody else may know, write \
+                   <note to=\"kriss\">...</note>: it is shown to Kriss alone and never read aloud. Never \
+                   say aloud what was written privately unless Kriss says you may.";
     let extra: String = extra.trim().chars().take(MAX_INSTRUCTIONS_CHARS).collect();
     let extra = if extra.is_empty() { extra } else { format!(" Kriss's own instructions for you: {extra}") };
     format!(
@@ -93,7 +98,7 @@ pub fn system_prompt(
          Norwegian; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. Kriss also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, and never spell an \
-         address out. {manners} {handoff} {tools}{extra}"
+         address out. {manners} {handoff} {private} {tools}{extra}"
     )
 }
 
@@ -416,4 +421,20 @@ fn codex_store_install() -> Option<PathBuf> {
         return None;
     }
     Some(Path::new(&location).join("app").join("resources").join("codex.exe")).filter(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_model_is_told_how_to_answer_kriss_privately() {
+        let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
+        for connectors in [vec![], vec!["chess".to_string()]] {
+            for others in [vec![], vec![gpt]] {
+                let told = system_prompt(claude, &others, false, "English", &connectors, "");
+                assert!(told.contains(r#"<note to="kriss">"#), "{told}");
+            }
+        }
+    }
 }

@@ -65,6 +65,7 @@ function colourTags(root, tags) {
 function line(shown, tags, whole) {
   const el = document.createElement("div");
   el.className = `line ${shown.kind}`;
+  el.classList.toggle("locked", shown.locked);
   // The app's own messages carry error text and paths: shown as they are.
   if (shown.kind === "note") {
     el.textContent = shown.text;
@@ -87,14 +88,16 @@ function line(shown, tags, whole) {
     icon(badge, shown.icon);
   } else {
     badge.className = "initials";
+    // A private message is named "You → Claude": the sender comes first.
     badge.textContent = shown.name
+      .split(" → ")[0]
       .split(/\s+/)
       .map((word) => word[0] ?? "")
       .join("")
       .slice(0, 2)
       .toUpperCase();
   }
-  name.append(badge, shown.name);
+  name.append(badge, shown.locked ? `🔒 ${shown.name}` : shown.name);
   if (shown.colour) {
     name.style.color = rgb(shown.colour);
     // The bubble is tinted with the speaker's colour.
@@ -143,6 +146,7 @@ function draw(next) {
   window.settingsSeen?.(view);
   conversations();
   cast();
+  addressing();
 
   const transcript = $("transcript");
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
@@ -515,10 +519,40 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 
-function send() {
+// Who the message box writes to: everyone, aloud, or one seat alone, by name. It stays on
+// that seat until changed, so nothing meant for one is sent to all.
+let dm = null;
+const ALOUD = $("typed").placeholder;
+
+function addressing() {
+  if (dm && !view.cast.some(([name]) => name === dm)) dm = null;
+  $("typing").classList.toggle("private", !!dm);
+  $("to").textContent = dm ? `🔒 ${dm}` : "Everyone";
+  $("to").hidden = !view.cast.length;
+  $("tell").hidden = !dm;
+  $("tell").title = dm ? `Only ${dm} sees it, and is not asked to answer · Ctrl+Enter` : "";
+  $("send").querySelector("span").textContent = dm ? "Ask" : "Send";
+  $("send").title = dm ? `Only ${dm} sees it, and answers you privately · Enter` : "";
+  $("typed").placeholder = dm ? `Private message to ${dm} · Enter asks for an answer, Ctrl+Enter only tells` : ALOUD;
+}
+
+function choose(name) {
+  dm = name;
+  addressing();
+  $("typed").focus();
+}
+
+$("to").onclick = (e) => {
+  e.stopPropagation();
+  popup(e, [["Everyone, aloud", () => choose(null)], ...view.cast.map(([name]) => [`🔒 ${name} alone`, () => choose(name)])]);
+};
+
+/// Send what was typed: aloud, or to one seat alone, which is asked to answer if `answer`.
+function send(answer) {
   const typed = $("typed");
   if (!typed.value.trim()) return;
-  invoke("say", { text: typed.value });
+  if (dm) invoke("tell", { name: dm, text: typed.value, answer });
+  else invoke("say", { text: typed.value });
   typed.value = "";
   typed.focus();
 }
@@ -528,7 +562,8 @@ $("start").onclick = () => invoke("start_call");
 $("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
 $("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
 $("cut").onclick = () => invoke("cut");
-$("send").onclick = send;
+$("send").onclick = () => send(true);
+$("tell").onclick = () => send(false);
 
 // Typing @ in the message box suggests who is in the conversation. The arrow keys choose,
 // Enter or Tab takes the one chosen, Esc puts the list away.
@@ -605,7 +640,7 @@ $("typed").addEventListener("keydown", (e) => {
   // Enter sends; with Shift it makes a new line.
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    send();
+    send(!e.ctrlKey);
   }
 });
 

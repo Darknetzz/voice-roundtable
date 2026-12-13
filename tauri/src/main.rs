@@ -8,7 +8,7 @@
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
-use roundtable::turns::{Phase, Speaker, Who};
+use roundtable::turns::{KRISS, Phase, Speaker, Who};
 use roundtable::{backend, history};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +94,8 @@ type Cast = (&'static str, [u8; 3], Option<&'static str>);
 struct Shown {
     /// `kriss`, `model`, `aside`, `note`, or `joined` or `left` for somebody coming or going.
     kind: &'static str,
+    /// A private message between Kriss and one model.
+    locked: bool,
     name: String,
     /// The agent whose icon goes before the name.
     icon: Option<&'static str>,
@@ -113,6 +115,12 @@ fn view(engine: &Engine) -> View {
             Speaker::Note => ("note", String::new(), None),
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(config.colour_of(who))),
             Speaker::Left(who) => ("left", who.name().to_string(), Some(config.colour_of(who))),
+            Speaker::Aside { from, to } if from == KRISS => {
+                ("kriss", format!("You → {}", to.name()), Some(config.colour))
+            }
+            Speaker::Aside { from, to } if to == KRISS => {
+                ("model", format!("{} → You", from.name()), Some(config.colour_of(from)))
+            }
             Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
             Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
         };
@@ -121,7 +129,8 @@ fn view(engine: &Engine) -> View {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } => agent(who),
             Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) => None,
         };
-        Shown { kind, name, icon, colour, text: line.text.clone(), to }
+        let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == KRISS || to == KRISS);
+        Shown { kind, locked, name, icon, colour, text: line.text.clone(), to }
     });
     let now = history::now();
     let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.colour_of(*w), agent(*w))).collect::<Vec<_>>();
@@ -257,6 +266,12 @@ fn say(call: State<Call>, text: String) {
     if !text.trim().is_empty() {
         call.with(|engine| engine.say(&text))
     }
+}
+
+/// Write to one seat alone. With `answer` it is asked to answer, privately.
+#[tauri::command]
+fn tell(call: State<Call>, name: String, text: String, answer: bool) {
+    call.with(|engine| engine.tell(&name, &text, answer))
 }
 
 /// Send a waiting message now, cutting off whoever has the floor.
@@ -477,6 +492,7 @@ fn main() -> anyhow::Result<()> {
             set_sound,
             cut,
             say,
+            tell,
             send_now,
             unqueue,
             open_link,
