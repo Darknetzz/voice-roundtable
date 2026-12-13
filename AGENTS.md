@@ -1,26 +1,31 @@
 # AGENTS.md
 
-Voice Roundtable: a Windows desktop app (Rust 2024, egui/eframe) where one person talks and
-Claude, GPT and Grok answer out loud. `README.md` describes what the app does and how to
+Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
+and Grok answer out loud. The window is a Tauri 2 webview; the earlier egui window is kept
+beside it on the same engine. `README.md` describes what the app does and how to
 build it; this file is what to know before changing the code.
 
 ## Commands
 
 ```powershell
-cargo clippy --all-targets    # must be clean before committing
-cargo test                    # turn rules, speech detector, text handling, config
-cargo fmt                     # rustfmt.toml: max_width 120, use_small_heuristics "Max"
-cargo run --release           # the app
+cargo clippy --all-targets --workspace   # must be clean before committing
+cargo test --workspace                   # turn rules, speech detector, text handling, config
+cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
+cargo run --release -p roundtable-tauri  # the app (Tauri window)
+cargo run --release                      # the egui window
 cargo run --release -- --live "Claude, hi"   # real models, text only, no window
-cargo run --release -p roundtable-tauri      # the webview prototype (no history list yet)
 ```
+
+There is no Node, bundler or `tauri-cli`: the page in `tauri/ui/` is plain files that
+`cargo build` puts into the exe.
 
 Build output goes to `D:/Temp/rt`, not `target/` (see `.cargo/config.toml`): whisper.cpp's
 shader build passes Windows' 260-character path limit otherwise. The first build compiles
 whisper.cpp and takes several minutes.
 
 `--selftest`, `--say` and `--hear` need the files in `models/` (git-ignored, about 2 GB).
-`--live` and the app need the `claude`, `codex` and `grok` CLIs signed in.
+`--live` and the app need the `claude`, `codex` and `grok` CLIs signed in. The checks are
+in the egui binary only.
 
 ## Layout
 
@@ -38,7 +43,11 @@ whisper.cpp and takes several minutes.
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
 | `src/lib.rs` | The modules above as a library, for the windows to use |
 | `src/main.rs` | The egui window |
-| `tauri/` | Prototype: the same engine in a webview (Tauri 2). `src/main.rs` ticks the engine, `ui/` is the page |
+| `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
+| `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
+| `tauri/ui/settings.js` | The settings window: edits a copy, applies it once it has settled |
+| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1 and Lucide 1.91.0 icons, as files |
+| `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
 ## Rules
 
@@ -46,7 +55,17 @@ whisper.cpp and takes several minutes.
   `replied`, `spoken`, `failed`, `cut`) and returns actions. Every rule change gets a unit
   test there.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
-  `Transcriber`, `Voice`), not into `main.rs`.
+  `Transcriber`, `Voice`), not into either `main.rs`.
+- What the call does goes in `engine.rs`, so both windows get it. A window only draws the
+  engine's state and calls its methods. New features go into the Tauri window; the egui
+  one need not follow.
+- A model's text is untrusted in the page: it reaches the DOM only through `markdown()` in
+  `app.js` (marked, then DOMPurify), or as `textContent`. No pictures, no remote resources,
+  and links only through the `open_link` command, which takes web addresses alone.
+- The page gets no more than `core:default` and the app's own commands. Do not add plugin
+  permissions or loosen the content security policy to make something work.
+- Page libraries and icons are vendored files. Check the npm registry for the current
+  version before adding or bumping one, and keep the versions in the table above right.
 - The models run as CLI processes with no tools, no project files and no user config. Keep
   it that way: a new flag must not open file, shell or web access. Tools come only from
   `connectors.toml`, restricted to the listed tool names.
@@ -70,10 +89,18 @@ whisper.cpp and takes several minutes.
   own variables break a nested `claude` login.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
+- `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
+- Windows cannot replace an exe that is running. Close the app before building, and when
+  testing stop only the instance you started, by process id: the user may have one open.
+- A second Tauri instance started with other WebView2 arguments (a debug port, say) fails
+  while one is open: both use the same WebView2 data folder.
+- A value `roundtable.toml` leaves out falls back to the default for its own place
+  (`Config::parse` lays the file over `Config::default()`), so do not read settings with
+  `toml::from_str` directly: a seat would get the grey every seat starts from.
 
 ## Git
 
 `origin` is the self-hosted GitLab and the only remote; GitHub is a read-only mirror, never
-push there. Work lands directly on `tauri`, the default branch, with short commit messages; `egui` is
-the app as it was before the Tauri window. No feature branches or
-merge requests unless asked.
+push there. Work lands directly on `tauri`, the default branch, with short commit messages.
+`egui` is the app as it was before the Tauri window; there is no `main`. No feature branches
+or merge requests unless asked.

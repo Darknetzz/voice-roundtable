@@ -5,6 +5,9 @@
 A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
 other. Windows, Rust, everything except the models runs locally.
 
+The window is a webview (Tauri). The earlier egui window is still built beside it, on the
+same engine: see [Two windows](#two-windows).
+
 ## The rules of the call
 
 - Settings chooses which of Claude, GPT and Grok take part: any one, two or all three.
@@ -25,13 +28,14 @@ other. Windows, Rust, everything except the models runs locally.
   **End call** lets go of it again. Typing works either way.
 - Conversations are kept in the `conversations` folder and listed down the left side. Click
   one to read it; Start call then picks it up where it left off.
-- Messages may hold inline markdown: `[label](https://…)` links, bare addresses, `**bold**`,
-  `*italic*` and `` `code` ``. Links are clickable (hover shows the address); the voice reads
-  a link's label and never the address.
-- **Settings** edits the reply cap, voices, models and listening options. Changes apply
-  and save by themselves half a second after the last edit, rewriting `roundtable.toml`
-  (comments in the file are lost); a green "Saved" confirms it. The play button
-  beside a voice speaks a sample of it at the chosen speed.
+- Messages may hold markdown: links, bare addresses, `**bold**`, `*italic*`, `` `code` ``,
+  lists, tables and code blocks. Links open in your browser (hover shows the address); the
+  voice reads a link's label and never the address. Pictures are not shown.
+- **Settings** edits the reply cap, voices, models, colours and listening options. Changes
+  apply and save by themselves half a second after the last edit, rewriting
+  `roundtable.toml` (comments in the file are lost); a green "Saved" confirms it. The play
+  button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
+  agent's colour picks one for you.
 
 ## Connectors
 
@@ -55,20 +59,38 @@ Try it without the window: `roundtable --live "Claude and GPT, play chess agains
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
 
+## Two windows
+
+Both run the same call: `src/engine.rs` holds it, and a window only draws it and passes on
+what you click. They read the same `roundtable.toml` and the same `conversations` folder.
+
+| | Tauri (`roundtable-tauri`) | egui (`roundtable`) |
+|---|---|---|
+| Markdown in messages | All of it, tables and code blocks included | Inline only |
+| Random agent colour | Yes | No |
+| Headless checks (`--live` and the rest) | No | Yes |
+| `--settings` to open on the settings | No | Yes |
+
+New work goes into the Tauri window. Run one at a time: each opens the microphone and saves
+the settings file.
+
 ## Parts
 
 | File | Job | Swap point |
 |---|---|---|
-| `turns.rs` | Who answers, in what order, the cap | |
-| `backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
-| `stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
-| `tts.rs` | Kokoro voices, one per seat | `Voice` trait |
-| `markdown.rs` | Inline markdown: what to draw, what to say | |
-| `audio.rs` | Speaker and microphone devices | |
-| `config.rs` | Settings (`roundtable.toml`) and connectors (`connectors.toml`) | |
-| `history.rs` | Saved conversations, one JSON file each | |
-| `main.rs` | Window and wiring | |
-| `check.rs` | Headless checks | |
+| `src/turns.rs` | Who answers, in what order, the cap | |
+| `src/backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
+| `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
+| `src/tts.rs` | Kokoro voices, one per seat | `Voice` trait |
+| `src/markdown.rs` | Inline markdown: what the egui window draws, what the voice says | |
+| `src/audio.rs` | Speaker and microphone devices | |
+| `src/config.rs` | Settings (`roundtable.toml`) and connectors (`connectors.toml`) | |
+| `src/history.rs` | Saved conversations, one JSON file each | |
+| `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
+| `src/check.rs` | Headless checks | |
+| `src/main.rs` | The egui window | |
+| `tauri/src/main.rs` | The Tauri window: ticks the engine, tells the page what changed | |
+| `tauri/ui/` | The page: plain HTML, CSS and JavaScript, no build step | |
 
 Each seat has its own `Voice`, chosen by `engine` in `roundtable.toml`. Adding ElevenLabs or
 OpenAI TTS means one new `Voice` implementation and one new arm in `tts::voices`.
@@ -83,6 +105,10 @@ Needs, besides Rust and the MSVC build tools:
 - eSpeak NG on PATH (turns text into phonemes for Kokoro)
 - `claude`, Codex and `grok` signed in, for the models you enable. No API keys are used.
   Codex is found on PATH or as the Microsoft Store app, also after the Store updates it.
+- WebView2 for the Tauri window. Windows 11 has it.
+
+The page needs no Node or bundler: its two libraries (marked, DOMPurify) and the Lucide
+icons are files in `tauri/ui/`, built into the exe.
 
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
 output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit
@@ -102,10 +128,17 @@ curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/w
 Then, from this folder:
 
 ```powershell
-cargo run --release
+cargo run --release -p roundtable-tauri   # the app
+cargo run --release                       # the egui window
 ```
 
+The exes land in `D:/Temp/rt/release`. They look for `roundtable.toml` and `models` in the
+working folder, then beside the exe and up to three folders above it, then in the folder
+they were built from.
+
 ## Checks
+
+The checks are in the egui binary and open no window.
 
 ```powershell
 cargo test                                   # turn rules, speech detector, text handling

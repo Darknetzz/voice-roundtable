@@ -1,4 +1,4 @@
-//! Voice Roundtable in a webview: a prototype beside the egui window, on the same engine.
+//! Voice Roundtable in a webview (Tauri), on the same engine as the egui window.
 //!
 //! The page in `ui/` draws; this file owns the `Engine`, ticks it and tells the page what
 //! changed. The page edits a copy of the settings and sends it back to be applied.
