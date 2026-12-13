@@ -17,6 +17,8 @@ pub struct Config {
     pub request_timeout_secs: u64,
     /// Loudness of the voices, in percent.
     pub volume: u32,
+    /// Kriss's own words, added to what every model is told.
+    pub instructions: String,
     pub stt: Stt,
     pub kokoro: Kokoro,
     pub claude: Seat,
@@ -149,6 +151,7 @@ impl Default for Config {
             reply_language: "English".into(),
             request_timeout_secs: 60,
             volume: 100,
+            instructions: String::new(),
             stt: Stt::default(),
             kokoro: Kokoro::default(),
             claude: Seat { voice: "bf_emma".into(), ..Seat::default() },
@@ -271,6 +274,7 @@ mod tests {
         let mut config = Config { reply_cap: 7, ..Config::default() };
         config.gpt.voice = "af_bella".into();
         config.grok.enabled = false;
+        config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);

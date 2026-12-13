@@ -17,8 +17,16 @@ pub trait Backend: Send + Sync {
 }
 
 /// The instructions each model gets. `others` are the other models in the call; `solo`
-/// means Kriss addressed only this model; `connectors` names the MCP servers it may use.
-pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str, connectors: &[String]) -> String {
+/// means Kriss addressed only this model; `connectors` names the MCP servers it may use;
+/// `extra` is what Kriss wrote under Instructions in the settings.
+pub fn system_prompt(
+    who: Who,
+    others: &[Who],
+    solo: bool,
+    language: &str,
+    connectors: &[String],
+    extra: &str,
+) -> String {
     let me = who.name();
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
     let (call, manners) = if names.is_empty() {
@@ -64,19 +72,25 @@ pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str, conne
             "You may use the {} tools when the conversation calls for it, and no others. Every reply is a \
              fresh start: you remember only this transcript and your notes. Put what you must remember \
              but must not say aloud, such as ids and secret tokens, inside <note>...</note>: notes are \
-             never read aloud and only you see them.{pass} In a turn-based game against another \
+             never read aloud and only you see them. Old notes fade, so repeat in each new note \
+             what you still need.{pass} In a turn-based game against another \
              assistant, make one move per reply, say it in a few words and tag that assistant.",
             connectors.join(" and ")
         )
     };
+    let extra: String = extra.trim().chars().take(MAX_INSTRUCTIONS_CHARS).collect();
+    let extra = if extra.is_empty() { extra } else { format!(" Kriss's own instructions for you: {extra}") };
     format!(
         "{call} Your reply is read aloud by a text-to-speech voice. Kriss may speak English or \
          Norwegian; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. Kriss also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, and never spell an \
-         address out. {manners} {handoff} {tools}"
+         address out. {manners} {handoff} {tools}{extra}"
     )
 }
+
+/// The instructions travel on a command line, which Windows caps at about 32 000 characters.
+const MAX_INSTRUCTIONS_CHARS: usize = 4_000;
 
 /// A model reached by starting its CLI once per reply.
 #[derive(Clone)]

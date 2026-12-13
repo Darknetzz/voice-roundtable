@@ -43,6 +43,9 @@ Grok cannot yet. The file is read when the app starts.
 Every reply is a fresh process, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model.
+Each model is shown the last 200 lines of the conversation and its latest notes.
+
+Settings has an Instructions box: what you write there is added to what every model is told.
 
 Two models playing each other make one move per reply and hand the floor over, so a game
 lasts as long as the reply cap allows: raise it in Settings (up to 300) for a whole game.

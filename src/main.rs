@@ -290,8 +290,14 @@ impl App {
             }
         };
         let others: Vec<Who> = self.turns.seats().iter().copied().filter(|w| *w != who).collect();
-        let system =
-            backend::system_prompt(who, &others, solo, &self.config.reply_language, &self.connectors[who as usize]);
+        let system = backend::system_prompt(
+            who,
+            &others,
+            solo,
+            &self.config.reply_language,
+            &self.connectors[who as usize],
+            &self.config.instructions,
+        );
         let transcript = self.turns.prompt(who);
         let (send, ctx, cancel) = (self.send.clone(), self.ctx.clone(), self.cancel.clone());
         std::thread::spawn(move || {
@@ -687,6 +693,13 @@ impl App {
                         ui.end_row();
                         ui.label("Volume");
                         ui.add(egui::Slider::new(&mut draft.volume, 0..=100).suffix("%"));
+                        ui.end_row();
+                        ui.label("Instructions").on_hover_text("Added to what every model is told.");
+                        ui.add(
+                            egui::TextEdit::multiline(&mut draft.instructions)
+                                .desired_rows(3)
+                                .hint_text("Such as: keep it brief, or who you are"),
+                        );
                         ui.end_row();
                     });
 

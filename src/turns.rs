@@ -116,12 +116,12 @@ pub struct Turns {
     handed_back: Option<Who>,
 }
 
-const MAX_PROMPT_LINES: usize = 40;
-const MAX_PROMPT_CHARS: usize = 12_000;
+const MAX_PROMPT_LINES: usize = 200;
+const MAX_PROMPT_CHARS: usize = 40_000;
 const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
-const MAX_ASIDES: usize = 12;
+const MAX_ASIDES_CHARS: usize = 16_000;
 
 impl Turns {
     pub fn new(cap: u32, seats: Vec<Who>) -> Self {
@@ -329,8 +329,10 @@ impl Turns {
         prompt
     }
 
-    /// The latest things written down for this model, by itself or by another model.
+    /// The latest things written down for this model, by itself or by another model, bounded
+    /// in characters.
     pub fn asides(&self, who: Who) -> Vec<String> {
+        let mut chars = 0;
         let mut kept: Vec<String> = self
             .lines
             .iter()
@@ -340,7 +342,10 @@ impl Turns {
                 Speaker::Aside { from, to } if to == who => Some(format!("(from {}) {}", from.name(), line.text)),
                 _ => None,
             })
-            .take(MAX_ASIDES)
+            .take_while(|note| {
+                chars += note.len();
+                chars <= MAX_ASIDES_CHARS
+            })
             .collect();
         kept.reverse();
         kept
@@ -748,6 +753,26 @@ mod tests {
         assert_eq!(say(&mut t, 2, "e5. <note>token B2 is mine @claude"), vec![]);
         assert_eq!(t.asides(Gpt).len(), 2);
         assert!(t.transcript().ends_with("GPT: e5."));
+    }
+
+    #[test]
+    fn a_note_outlasts_a_long_game() {
+        let mut t = two(300);
+        t.heard("play chess, you two");
+        say(&mut t, 1, "Game on. <note>my token W1</note> @gpt");
+        for i in 0..40 {
+            say(&mut t, 2 + i * 2, &format!("Move {i}. @claude"));
+            say(&mut t, 3 + i * 2, &format!("Move {i}. <note>ply {i}</note> @gpt"));
+        }
+        assert_eq!(t.asides(Claude).first().map(String::as_str), Some("my token W1"));
+        assert!(t.transcript().starts_with("Kriss: play chess, you two"));
+        // Notes are bounded too: the oldest go first.
+        for i in 0..40 {
+            say(&mut t, 82 + i * 2, "Move. @claude");
+            say(&mut t, 83 + i * 2, &format!("Move. <note>{}</note> @gpt", "n".repeat(MAX_ASIDE_CHARS)));
+        }
+        let notes = t.asides(Claude);
+        assert!(notes.concat().len() <= MAX_ASIDES_CHARS && notes.len() > 20);
     }
 
     #[test]

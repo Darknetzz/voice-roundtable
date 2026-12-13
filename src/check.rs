@@ -154,8 +154,14 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                 Action::Ask { id, who, solo } => {
                     let backend = &backends[&who];
                     let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
-                    let system =
-                        backend::system_prompt(who, &others, solo, &config.reply_language, &backend.connectors());
+                    let system = backend::system_prompt(
+                        who,
+                        &others,
+                        solo,
+                        &config.reply_language,
+                        &backend.connectors(),
+                        &config.instructions,
+                    );
                     let started = Instant::now();
                     let next = match backend.reply(&system, &turns.prompt(who), &never) {
                         Ok(text) => turns.replied(id, &text),

@@ -6,7 +6,7 @@
 [chess]
 url = "https://chess.roste.org/mcp"
 # The only tools of this server the models may call.
-tools = ["create_game", "get_board", "make_move", "resign", "draw", "list_games"]
+tools = ["create_game", "get_board", "make_move", "resign", "draw", "list_games", "recover_token"]
 
 # Sent by every model: the server's MCP token.
 [chess.headers]
