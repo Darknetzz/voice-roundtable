@@ -137,6 +137,17 @@ function colour(get, set) {
   return input;
 }
 
+/// A colour picker with a button beside it that picks one at random.
+function colourPick(get, set) {
+  const picked = colour(get, set);
+  const random = el("button", { title: "Pick a colour at random" }, symbol("dices"), "Random");
+  random.onclick = () => {
+    picked.value = hex(randomColour());
+    picked.dispatchEvent(new Event("input"));
+  };
+  return el("div", { className: "pick" }, picked, random);
+}
+
 /// A tick box. Ticking one can change what else is on the page, so the page is drawn again.
 function check(get, set, label) {
   const input = el("input", { type: "checkbox", checked: get() });
@@ -198,7 +209,7 @@ const pages = {
         }),
         "Text and controls. Changes when you let go.",
       ],
-      ["Your colour", colour(() => draft.colour, (v) => (draft.colour = v)), "Your name, and @kriss in a message."],
+      ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and @kriss in a message."],
       [
         "Messages",
         check(() => draft.colour_messages, (v) => (draft.colour_messages = v), "Colour the whole message"),
@@ -269,7 +280,7 @@ const pages = {
     const rows = el("div", { className: "grid agents" });
     for (const [key, name] of meta.seats) {
       const seat = draft[key];
-      const label = el("span", { className: "named" }, symbol(seat.enabled ? "bot" : "bot-off"), name);
+      const label = el("span", { className: "named" }, symbol(key), name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
       const more = el("button", { title: `Voice, speed and model for ${name}` }, symbol("settings"), "Settings");
@@ -304,12 +315,7 @@ function seatPage(key, name) {
   play.onclick = () =>
     view.previewing === key ? invoke("hush") : invoke("preview", { who: key, voice: seat });
 
-  const picked = colour(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
-  const random = el("button", { title: "Pick a colour at random" }, symbol("dices"), "Random");
-  random.onclick = () => {
-    picked.value = hex(randomColour());
-    picked.dispatchEvent(new Event("input"));
-  };
+  const picked = colourPick(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
 
   const rows = grid(
     ["Voice", el("div", { className: "pick" }, voices, play)],
@@ -318,7 +324,7 @@ function seatPage(key, name) {
       slider(() => seat.speed, (v) => (seat.speed = v), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
     ["Model", text(() => seat.model, (v) => (seat.model = v), "the CLI's default")],
-    ["Colour", el("div", { className: "pick" }, picked, random), "Its name, and its tag in a message."],
+    ["Colour", picked, "Its name, and its tag in a message."],
     [
       "Instructions",
       area(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
@@ -353,7 +359,7 @@ function seatPage(key, name) {
 }
 
 function nav() {
-  // An agent's entry is in its colour, or weak with a struck-out icon while it is off.
+  // An agent's entry has its own icon, in its colour, or weak while it is off.
   const item = (key, label, name, colour) => {
     const button = el("button", { className: page === key ? "on" : "" }, symbol(name), label);
     if (colour) button.style.color = rgb(colour);
@@ -370,7 +376,7 @@ function nav() {
     el("small", {}, "Agents"),
     item("agents", "Overview", "users"),
     ...meta.seats.map(([key, name]) =>
-      draft[key].enabled ? item(key, name, "bot", draft[key].colour) : item(key, `${name} · off`, "bot-off", null),
+      draft[key].enabled ? item(key, name, key, draft[key].colour) : item(key, `${name} · off`, key, null),
     ),
   );
 }
