@@ -112,6 +112,8 @@ pub struct Turns {
     /// Counts unaddressed remarks, so a different model answers first each time.
     opener: usize,
     capped: bool,
+    /// The model that last gave the floor back to Kriss, until Kriss speaks again.
+    handed_back: Option<Who>,
 }
 
 const MAX_PROMPT_LINES: usize = 40;
@@ -134,6 +136,7 @@ impl Turns {
             next_id: 1,
             opener: 0,
             capped: false,
+            handed_back: None,
         }
     }
 
@@ -161,6 +164,11 @@ impl Turns {
     /// True when the last exchange ended because the reply cap ran out.
     pub fn capped(&self) -> bool {
         self.capped
+    }
+
+    /// The model whose reply ended the last exchange by handing back to Kriss, not by the cap.
+    pub fn handed_back(&self) -> Option<Who> {
+        self.handed_back
     }
 
     /// Kriss said or typed something. This is the only place the reply budget is refilled.
@@ -199,6 +207,7 @@ impl Turns {
         }
         self.left = self.cap;
         self.capped = false;
+        self.handed_back = None;
         out.extend(self.next());
         out
     }
@@ -240,7 +249,11 @@ impl Turns {
             self.queue.retain(|who| *who != to);
             self.queue.push_front(to);
         }
-        self.next()
+        let out = self.next();
+        if out.is_empty() && !self.capped {
+            self.handed_back = Some(cur.who);
+        }
+        out
     }
 
     /// The request or the voice failed. The models still queued get their turn.
@@ -262,6 +275,7 @@ impl Turns {
             line.text.push_str(" [cut off by Kriss]");
         }
         self.queue.clear();
+        self.handed_back = None;
         if busy { vec![Action::Silence] } else { Vec::new() }
     }
 
@@ -447,12 +461,12 @@ static HANDOFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@\s*(claude|
 static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(claude|gpt|grok)\s*:\s*").unwrap());
 
 /// Split a raw model reply into the words to speak and who it hands the floor to.
-/// The last `@name` tag decides; no tag, `@kriss`, or a model not taking part hands back to Kriss.
+/// The last `@name` tag decides; `@kriss` or a model not taking part hands back to Kriss.
+/// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
 fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
-    let hands_to = HANDOFF
-        .captures_iter(raw)
-        .last()
-        .and_then(|c| seats.iter().copied().find(|who| who.tag().eq_ignore_ascii_case(&c[1])));
+    let tag = HANDOFF.captures_iter(raw).last();
+    let tagged = tag.is_some();
+    let hands_to = tag.and_then(|c| seats.iter().copied().find(|who| who.tag().eq_ignore_ascii_case(&c[1])));
     let text = HANDOFF.replace_all(raw, "");
     let text = LABEL.replace(&text, "");
     let mut text = squash(&text);
@@ -463,7 +477,27 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
         let end = ends.map(|(i, _)| i + 1).unwrap_or(head.len());
         text = head[..end].to_string();
     }
+    let hands_to = if tagged { hands_to } else { addressed_last(&text, from, seats) };
     (text, hands_to.filter(|to| *to != from))
+}
+
+/// The one other model the last sentence is addressed to, by name and comma: "GPT, your move."
+/// or "Your move, GPT." A name merely mentioned does not count.
+fn addressed_last(text: &str, from: Who, seats: &[Who]) -> Option<Who> {
+    let body = text.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let sentence = &body[body.rfind(['.', '!', '?']).map_or(0, |i| i + 1)..];
+    let mut named = seats.iter().copied().filter(|who| *who != from).filter(|who| {
+        who.spoken().find_iter(sentence).any(|m| {
+            let (before, after) = (&sentence[..m.start()], &sentence[m.end()..]);
+            let opens = LEAD_IN.is_match(before) && after.trim_start().starts_with(',');
+            let closes = after.is_empty() && before.trim_end().ends_with(',');
+            opens || closes
+        })
+    });
+    match (named.next(), named.next()) {
+        (Some(who), None) => Some(who),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -523,6 +557,24 @@ mod tests {
         assert_eq!(say(&mut t, 3, "Because. And you? @GPT"), vec![]);
         assert!(t.capped());
         assert_eq!(t.phase(), Phase::Idle);
+    }
+
+    #[test]
+    fn a_reply_without_a_tag_hands_to_the_model_it_addresses() {
+        let mut t = two(10);
+        assert_eq!(t.heard("play a game"), ask(1, Claude, false));
+        // GPT is queued anyway; after its turn the queue is empty, so the names alone decide.
+        assert_eq!(say(&mut t, 1, "I've played e4. Your move, GPT."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Claude, your move."), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "I've castled kingside. Your move, GPT!"), ask(4, Gpt, false));
+        // Merely mentioning a model, or an explicit @kriss, hands back to Kriss.
+        assert_eq!(say(&mut t, 4, "I agree with Claude."), vec![]);
+        assert_eq!(t.handed_back(), Some(Gpt));
+        assert!(!t.capped());
+        t.heard("again");
+        assert_eq!(t.handed_back(), None);
+        let (_, to) = parse_reply("Your move, GPT. @kriss", Claude, &[Claude, Gpt]);
+        assert_eq!(to, None);
     }
 
     #[test]

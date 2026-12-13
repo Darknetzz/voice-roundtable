@@ -45,8 +45,8 @@ pub fn system_prompt(who: Who, others: &[Who], solo: bool, language: &str, conne
     } else {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
-            "End your reply with exactly one tag: {} if you are asking that assistant a direct question \
-             it should answer now, otherwise @kriss.",
+            "End your reply with exactly one tag: {} if you are asking that assistant something it \
+             should answer now or giving it the turn, such as its move in a game, otherwise @kriss.",
             tags.join(" or ")
         )
     };

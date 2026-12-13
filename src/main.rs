@@ -521,19 +521,31 @@ impl App {
         }
     }
 
+    /// Why the models stopped talking, if they did since Kriss last spoke.
+    fn ended(&self) -> Option<String> {
+        if self.turns.capped() {
+            Some("Reply cap reached · your turn".into())
+        } else {
+            self.turns.handed_back().map(|who| format!("{} handed back to you", who.name()))
+        }
+    }
+
     fn status(&self) -> String {
         match self.turns.phase() {
             Phase::Thinking(who) => format!("{} is thinking…", who.name()),
             Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
             Phase::Idle if self.turns.seats().is_empty() => "No models enabled · see Settings".into(),
             Phase::Idle if !self.voices_ready => "Loading voices…".into(),
+            Phase::Idle if !self.live.load(Ordering::Relaxed) && self.ended().is_some() => {
+                format!("{} · not in a call, type below", self.ended().unwrap_or_default())
+            }
             Phase::Idle if !self.live.load(Ordering::Relaxed) => match self.mic {
                 Mic::Loading => "Not in a call · loading speech recognition…".into(),
                 Mic::Broken => "Not in a call · mic unavailable, type below".into(),
                 _ => "Not in a call · Start call to talk, or type below".into(),
             },
             Phase::Idle => {
-                let turn = if self.turns.capped() { "Reply cap reached · your turn" } else { "Your turn" };
+                let turn = self.ended().unwrap_or_else(|| "Your turn".into());
                 let mic = match self.mic {
                     Mic::Loading => "loading speech recognition…",
                     Mic::Broken => "mic unavailable, type below",
@@ -870,16 +882,16 @@ impl eframe::App for App {
         egui::Panel::top("bar").show(ui, |ui| {
             ui.add_space(6.0);
             self.bar(ui);
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                self.activity(ui);
-                ui.label(egui::RichText::new(self.status()).strong());
-            });
             ui.add_space(6.0);
         });
 
         egui::Panel::bottom("entry").show(ui, |ui| {
-            ui.add_space(6.0);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                self.activity(ui);
+                ui.label(egui::RichText::new(self.status()).strong());
+            });
+            ui.add_space(2.0);
             ui.horizontal(|ui| {
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut self.typed)
