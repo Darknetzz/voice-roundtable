@@ -20,7 +20,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::time::Instant;
 
 pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
-    attach_console();
     match mode {
         "--selftest" => selftest(config),
         "--live" if !args.is_empty() => live(config, &args),
@@ -233,16 +232,4 @@ fn wav(audio: &Audio) -> Vec<u8> {
         out.extend(((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
     out
-}
-
-/// A release build has no console of its own; borrow the one it was started from.
-fn attach_console() {
-    #[cfg(windows)]
-    {
-        unsafe extern "system" {
-            fn AttachConsole(process: u32) -> i32;
-        }
-        // SAFETY: plain Win32 call with no pointers; failing (no parent console) is harmless.
-        unsafe { AttachConsole(u32::MAX) };
-    }
 }

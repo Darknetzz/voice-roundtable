@@ -5,8 +5,7 @@
 A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
 other. Windows, Rust, everything except the models runs locally.
 
-The window is a webview (Tauri). The earlier egui window is still built beside it, on the
-same engine: see [Two windows](#two-windows).
+The window is a webview (Tauri).
 
 ## The rules of the call
 
@@ -60,21 +59,6 @@ Try it without the window: `roundtable --live "Claude and GPT, play chess agains
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
 
-## Two windows
-
-Both run the same call: `src/engine.rs` holds it, and a window only draws it and passes on
-what you click. They read the same `roundtable.toml` and the same `conversations` folder.
-
-| | Tauri (`roundtable-tauri`) | egui (`roundtable`) |
-|---|---|---|
-| Markdown in messages | All of it, tables and code blocks included | Inline only |
-| Random agent colour | Yes | No |
-| Headless checks (`--live` and the rest) | No | Yes |
-| `--settings` to open on the settings | No | Yes |
-
-New work goes into the Tauri window. Run one at a time: each opens the microphone and saves
-the settings file.
-
 ## Parts
 
 | File | Job | Swap point |
@@ -83,13 +67,13 @@ the settings file.
 | `src/backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `src/tts.rs` | Kokoro voices, one per seat | `Voice` trait |
-| `src/markdown.rs` | Inline markdown: what the egui window draws, what the voice says | |
+| `src/markdown.rs` | Inline markdown: what the voice says of a message | |
 | `src/audio.rs` | Speaker and microphone devices | |
 | `src/config.rs` | Settings (`roundtable.toml`) and connectors (`connectors.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
 | `src/check.rs` | Headless checks | |
-| `src/main.rs` | The egui window | |
+| `src/main.rs` | The `roundtable` program: the checks, no window | |
 | `tauri/src/main.rs` | The Tauri window: ticks the engine, tells the page what changed | |
 | `tauri/ui/` | The page: plain HTML, CSS and JavaScript, no build step | |
 
@@ -130,7 +114,6 @@ Then, from this folder:
 
 ```powershell
 cargo run --release -p roundtable-tauri   # the app
-cargo run --release                       # the egui window
 ```
 
 The exes land in `D:/Temp/rt/release`. They look for `roundtable.toml` and `models` in the
@@ -139,7 +122,7 @@ they were built from.
 
 ## Checks
 
-The checks are in the egui binary and open no window.
+The checks are a program of their own, `roundtable`, and open no window.
 
 ```powershell
 cargo test                                   # turn rules, speech detector, text handling

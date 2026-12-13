@@ -1,9 +1,8 @@
 # AGENTS.md
 
 Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
-and Grok answer out loud. The window is a Tauri 2 webview; the earlier egui window is kept
-beside it on the same engine. `README.md` describes what the app does and how to
-build it; this file is what to know before changing the code.
+and Grok answer out loud. The window is a Tauri 2 webview. `README.md` describes what the
+app does and how to build it; this file is what to know before changing the code.
 
 ## Commands
 
@@ -12,7 +11,6 @@ cargo clippy --all-targets --workspace   # must be clean before committing
 cargo test --workspace                   # turn rules, speech detector, text handling, config
 cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
 cargo run --release -p roundtable-tauri  # the app (Tauri window)
-cargo run --release                      # the egui window
 cargo run --release -- --live "Claude, hi"   # real models, text only, no window
 ```
 
@@ -25,7 +23,7 @@ whisper.cpp and takes several minutes.
 
 `--selftest`, `--say` and `--hear` need the files in `models/` (git-ignored, about 2 GB).
 `--live` and the app need the `claude`, `codex` and `grok` CLIs signed in. The checks are
-in the egui binary only.
+a program of their own, `roundtable` (`src/main.rs`), with no window.
 
 ## Layout
 
@@ -41,8 +39,8 @@ in the egui binary only.
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/` |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
-| `src/lib.rs` | The modules above as a library, for the windows to use |
-| `src/main.rs` | The egui window |
+| `src/lib.rs` | The modules above as a library, for the window and the checks |
+| `src/main.rs` | The `roundtable` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/settings.js` | The settings window: edits a copy, applies it once it has settled |
@@ -56,9 +54,8 @@ in the egui binary only.
   test there.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
   `Transcriber`, `Voice`), not into either `main.rs`.
-- What the call does goes in `engine.rs`, so both windows get it. A window only draws the
-  engine's state and calls its methods. New features go into the Tauri window; the egui
-  one need not follow.
+- What the call does goes in `engine.rs`. The window only draws the engine's state and
+  calls its methods.
 - A model's text is untrusted in the page: it reaches the DOM only through `markdown()` in
   `app.js` (marked, then DOMPurify), or as `textContent`. No pictures, no remote resources,
   and links only through the `open_link` command, which takes web addresses alone.
@@ -102,5 +99,5 @@ in the egui binary only.
 
 `origin` is the self-hosted GitLab and the only remote; GitHub is a read-only mirror, never
 push there. Work lands directly on `tauri`, the default branch, with short commit messages.
-`egui` is the app as it was before the Tauri window; there is no `main`. No feature branches
-or merge requests unless asked.
+`egui` is the app as it was before the Tauri window, deprecated; there is no `main`. No
+feature branches or merge requests unless asked.

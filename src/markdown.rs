@@ -1,5 +1,5 @@
 //! Inline markdown in messages: links, bold, italic and code. A message is markdown source;
-//! the window draws its `spans` and the voice reads its `spoken` words. Pure text handling.
+//! `spans` takes it apart and the voice reads its `spoken` words. Pure text handling.
 
 use regex::Regex;
 use std::sync::LazyLock;
