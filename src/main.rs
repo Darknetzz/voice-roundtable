@@ -146,8 +146,8 @@ struct App {
     edited: Option<Instant>,
     /// When the settings were last written, for the confirmation in the settings window.
     settings_saved: Option<Instant>,
-    /// The voice preview that is playing; the mic stays shut until it ends.
-    previewing: Option<u64>,
+    /// The voice preview that is playing, and whose seat it is; the mic stays shut until it ends.
+    previewing: Option<(u64, Who)>,
     previews: u64,
     /// Set to stop the preview; replaced for each one.
     preview_cancel: Arc<AtomicBool>,
@@ -314,7 +314,7 @@ impl App {
                 self.act(actions);
             }
             Event::Previewed { id, problem } => {
-                if self.previewing == Some(id) {
+                if self.previewing.is_some_and(|(playing, _)| playing == id) {
                     self.hush();
                 }
                 if let Some(why) = problem {
@@ -352,7 +352,7 @@ impl App {
     fn preview(&mut self, who: Who, seat: config::Seat) {
         self.hush();
         self.previews += 1;
-        self.previewing = Some(self.previews);
+        self.previewing = Some((self.previews, who));
         let job = Voicing::Preview { id: self.previews, who, seat, cancel: self.preview_cancel.clone() };
         let _ = self.voicing.send(job);
     }
@@ -644,6 +644,8 @@ impl App {
         // The confirmation stays for a moment after a save, then fades.
         let saved = self.settings_saved.map(|at| at.elapsed()).filter(|age| *age < SAVED_SHOWN);
         let mut preview = None;
+        let mut stop_preview = false;
+        let previewing = self.previewing.map(|(_, who)| who);
         // A preview waits its turn behind a reply being spoken, so it is only offered in between.
         let quiet = self.turns.phase() == Phase::Idle;
         egui::Window::new(labelled(Icon::Settings, "Settings"))
@@ -685,7 +687,15 @@ impl App {
                                                 ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
                                             }
                                         });
-                                    if ui
+                                    if previewing == Some(who) {
+                                        if ui
+                                            .button(Icon::Square.unicode().to_string())
+                                            .on_hover_text("Stop the preview")
+                                            .clicked()
+                                        {
+                                            stop_preview = true;
+                                        }
+                                    } else if ui
                                         .add_enabled(quiet, egui::Button::new(Icon::Play.unicode().to_string()))
                                         .on_hover_text("Hear this voice at this speed")
                                         .clicked()
@@ -768,6 +778,9 @@ impl App {
             self.settings_saved = None;
         } else {
             self.draft = Some(draft);
+            if stop_preview {
+                self.hush();
+            }
             if let Some((who, seat)) = preview {
                 self.preview(who, seat);
             }
