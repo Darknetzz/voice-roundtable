@@ -309,7 +309,7 @@ button.off {
 }
 
 #window {
-  width: 660px;
+  width: 860px;
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
   display: flex;
@@ -342,7 +342,7 @@ button.plain {
 #body {
   display: flex;
   gap: 14px;
-  height: 360px;
+  height: 580px;
   min-height: 120px;
   flex-shrink: 1;
 }
@@ -480,6 +480,12 @@ button.plain {
   outline: none;
 }
 
+/* Prompts are read as text files are: in a fixed-width face. */
+#page textarea,
+details pre {
+  font: 13px/1.5 Consolas, monospace;
+}
+
 #page textarea {
   resize: vertical;
 }
@@ -528,8 +534,11 @@ details small {
 
 details pre {
   margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
   white-space: pre-wrap;
-  font: inherit;
   user-select: text;
   cursor: auto;
 }
