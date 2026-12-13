@@ -92,8 +92,8 @@ Needs, besides Rust and the MSVC build tools:
   Codex is found on PATH or as the Microsoft Store app, also after the Store updates it.
 - WebView2 for the Tauri window. Windows 11 has it.
 
-The page needs no Node or bundler: its two libraries (marked, DOMPurify) and the Lucide
-icons are files in `tauri/ui/`, built into the exe.
+The page needs no Node or bundler: its two libraries (marked, DOMPurify), the Lucide
+icons and the agents' logos are files in `tauri/ui/`, built into the exe.
 
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
 output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit

@@ -304,9 +304,13 @@ function cast() {
   const key = JSON.stringify([view.cast, view.spoken]);
   if (key === casted) return;
   casted = key;
-  const names = view.cast.map(([name, colour], i) => {
+  const names = view.cast.map(([name, colour, key], i) => {
     const span = document.createElement("span");
-    span.textContent = name;
+    span.className = "named";
+    const symbol = document.createElement("i");
+    symbol.className = "icon";
+    icon(symbol, key);
+    span.append(symbol, name);
     span.style.color = rgb(colour);
     return i ? [" · ", span] : [span];
   });

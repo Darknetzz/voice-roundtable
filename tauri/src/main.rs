@@ -63,7 +63,7 @@ struct View {
     history: Vec<Listed>,
     /// The models that have spoken in the conversation on screen, or while nobody has, those
     /// at the table.
-    cast: Vec<(&'static str, [u8; 3])>,
+    cast: Vec<(&'static str, [u8; 3], &'static str)>,
     /// Somebody has spoken in the conversation on screen.
     spoken: bool,
     /// Dots in the conversation list for who took part.
@@ -80,7 +80,7 @@ struct Listed {
     age: String,
     archived: bool,
     /// The models that spoke in it, and their colours.
-    cast: Vec<(&'static str, [u8; 3])>,
+    cast: Vec<(&'static str, [u8; 3], &'static str)>,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -108,7 +108,7 @@ fn view(engine: &Engine) -> View {
         Shown { kind, name, colour, text: line.text.clone(), to }
     });
     let now = history::now();
-    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.seat(*w).colour)).collect::<Vec<_>>();
+    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.seat(*w).colour, key(*w))).collect::<Vec<_>>();
     let listed = |s: &history::Summary| Listed {
         id: s.id,
         title: s.title.clone(),

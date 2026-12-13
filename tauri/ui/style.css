@@ -735,6 +735,10 @@ details pre {
   overflow: hidden;
 }
 
+#cast .named {
+  align-self: center;
+}
+
 #cast small {
   margin-right: 4px;
   color: var(--weak);
