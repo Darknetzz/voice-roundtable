@@ -65,6 +65,9 @@ pub enum Speaker {
 pub struct Line {
     pub speaker: Speaker,
     pub text: String,
+    /// The model this reply gave the floor to. Its tag is taken out of the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Who>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -184,7 +187,7 @@ impl Turns {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.push(Line { speaker: Speaker::Kriss, text });
+        self.lines.push(Line { speaker: Speaker::Kriss, text, to: None });
 
         match to {
             Addressed::One(who) => {
@@ -223,8 +226,11 @@ impl Turns {
         let (raw, asides) = take_asides(raw, who, &self.seats);
         let (text, hands_to) = parse_reply(&raw, who, &self.seats);
         // What it wrote down is kept even if it then said nothing.
-        self.lines
-            .extend(asides.into_iter().map(|(to, text)| Line { speaker: Speaker::Aside { from: who, to }, text }));
+        self.lines.extend(asides.into_iter().map(|(to, text)| Line {
+            speaker: Speaker::Aside { from: who, to },
+            text,
+            to: None,
+        }));
         if text.is_empty() {
             return self.failed(id, "empty reply");
         }
@@ -232,7 +238,7 @@ impl Turns {
         cur.speaking = true;
         cur.hands_to = hands_to;
         self.left = self.left.saturating_sub(1);
-        self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone() });
+        self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone(), to: hands_to });
 
         // The line keeps its markdown; the voice gets the words alone.
         vec![Action::Speak { id, who, text: crate::markdown::spoken(&text) }]
@@ -264,7 +270,11 @@ impl Turns {
         let Some(cur) = self.current.take_if(|c| c.id == id) else {
             return Vec::new();
         };
-        self.lines.push(Line { speaker: Speaker::Note, text: format!("{} failed: {}", cur.who.name(), squash(why)) });
+        self.lines.push(Line {
+            speaker: Speaker::Note,
+            text: format!("{} failed: {}", cur.who.name(), squash(why)),
+            to: None,
+        });
         self.next()
     }
 
@@ -298,7 +308,7 @@ impl Turns {
 
     /// Add an app message to the window.
     pub fn note(&mut self, text: &str) {
-        self.lines.push(Line { speaker: Speaker::Note, text: squash(text) });
+        self.lines.push(Line { speaker: Speaker::Note, text: squash(text), to: None });
     }
 
     /// What the models are shown: the recent conversation, bounded in lines and characters.
@@ -767,7 +777,7 @@ mod tests {
     fn an_earlier_conversation_can_be_resumed() {
         let mut t = two(4);
         t.heard("hello");
-        let earlier = vec![Line { speaker: Speaker::Kriss, text: "my cat is called Ada".into() }];
+        let earlier = vec![Line { speaker: Speaker::Kriss, text: "my cat is called Ada".into(), to: None }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
         t.heard("Claude, what is my cat called?");
@@ -782,6 +792,7 @@ mod tests {
             t.replied(1, "Game on. <note>game abc, my token W1</note><note to=\"gpt\">your token B2</note> @gpt");
         assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Game on.".into() }]);
         assert_eq!(t.spoken(1), ask(2, Gpt, false));
+        assert_eq!(t.lines.last().unwrap().to, Some(Gpt));
         assert_eq!(t.asides(Claude), ["game abc, my token W1"]);
         assert_eq!(t.asides(Gpt), ["(from Claude) your token B2"]);
         assert_eq!(t.transcript(), "Kriss: play chess, you two\nClaude: Game on.");

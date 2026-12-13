@@ -24,6 +24,8 @@ pub struct Config {
     pub zoom: u32,
     /// Whether a message is drawn in its speaker's colour, or only the name.
     pub colour_messages: bool,
+    /// Kriss's own colour in the window, as red, green, blue.
+    pub colour: [u8; 3],
     /// Kriss's own words, added to what every model is told.
     pub instructions: String,
     pub stt: Stt,
@@ -71,6 +73,8 @@ pub struct Seat {
     pub speed: f32,
     /// Kriss's own words for this model alone, on top of the ones for everyone.
     pub instructions: String,
+    /// This model's colour in the window, as red, green, blue.
+    pub colour: [u8; 3],
 }
 
 /// High enough for two models to play a whole board game, a move per reply.
@@ -166,12 +170,13 @@ impl Default for Config {
             sound: true,
             zoom: 100,
             colour_messages: false,
+            colour: [255, 255, 255],
             instructions: String::new(),
             stt: Stt::default(),
             kokoro: Kokoro::default(),
-            claude: Seat { voice: "bf_emma".into(), ..Seat::default() },
-            gpt: Seat { voice: "af_heart".into(), ..Seat::default() },
-            grok: Seat { voice: "af_bella".into(), ..Seat::default() },
+            claude: Seat { voice: "bf_emma".into(), colour: [224, 138, 92], ..Seat::default() },
+            gpt: Seat { voice: "af_heart".into(), colour: [64, 176, 140], ..Seat::default() },
+            grok: Seat { voice: "af_bella".into(), colour: [155, 135, 245], ..Seat::default() },
             base: PathBuf::new(),
         }
     }
@@ -209,6 +214,7 @@ impl Default for Seat {
             voice: String::new(),
             speed: 1.0,
             instructions: String::new(),
+            colour: [200, 200, 200],
         }
     }
 }
@@ -309,6 +315,8 @@ mod tests {
         config.grok.enabled = false;
         config.sound = false;
         config.zoom = 125;
+        config.colour = [1, 2, 3];
+        config.gpt.colour = [4, 5, 6];
         config.colour_messages = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];

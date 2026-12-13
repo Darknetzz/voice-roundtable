@@ -615,8 +615,10 @@ impl App {
 
         let idle = ui.visuals().weak_text_color();
         let (colour, moving, height): (_, bool, f32) = match self.turns.phase() {
-            Phase::Speaking(who) if self.sound_on.load(Ordering::Relaxed) => (seat_colour(who), true, 0.75),
-            Phase::Speaking(who) | Phase::Thinking(who) => (seat_colour(who), true, 0.2),
+            Phase::Speaking(who) if self.sound_on.load(Ordering::Relaxed) => {
+                (rgb(self.config.seat(who).colour), true, 0.75)
+            }
+            Phase::Speaking(who) | Phase::Thinking(who) => (rgb(self.config.seat(who).colour), true, 0.2),
             Phase::Idle if !open => (if self.mic_on { idle } else { MUTED }, false, 0.0),
             Phase::Idle => match self.mic {
                 Mic::Hearing => (egui::Color32::from_rgb(90, 170, 255), true, self.meter.max(0.35)),
@@ -739,7 +741,8 @@ impl App {
                             ui.selectable_value(page, Page::Agents, labelled(Icon::Users, "Overview"));
                             for who in Who::ALL {
                                 let name = if draft.seat(who).enabled {
-                                    egui::RichText::new(labelled(Icon::Bot, who.name())).color(seat_colour(who))
+                                    egui::RichText::new(labelled(Icon::Bot, who.name()))
+                                        .color(rgb(draft.seat(who).colour))
                                 } else {
                                     egui::RichText::new(labelled(Icon::BotOff, &format!("{} · off", who.name()))).weak()
                                 };
@@ -771,6 +774,9 @@ impl App {
                                     ui.label("Size").on_hover_text("Text and controls. Changes when you let go.");
                                     ui.add(egui::Slider::new(&mut draft.zoom, config::ZOOM).step_by(5.0).suffix("%"));
                                     ui.end_row();
+                                    ui.label("Your colour").on_hover_text("Your name, and @kriss in a message.");
+                                    ui.color_edit_button_srgb(&mut draft.colour);
+                                    ui.end_row();
                                     ui.label("Messages");
                                     ui.checkbox(&mut draft.colour_messages, "Colour the whole message")
                                         .on_hover_text("Off colours only the name.");
@@ -793,7 +799,7 @@ impl App {
                                             who.name(),
                                         ));
                                         let name =
-                                            if seat.enabled { name.color(seat_colour(who)) } else { name.weak() };
+                                            if seat.enabled { name.color(rgb(seat.colour)) } else { name.weak() };
                                         ui.checkbox(&mut seat.enabled, name)
                                             .on_hover_text("Whether this model takes part in the call");
                                         if seat.enabled {
@@ -835,9 +841,19 @@ impl App {
                                 });
                             }
                             Page::Seat(who) => {
+                                // As asked when Kriss names nobody; naming one model changes the tag rule.
+                                let others: Vec<Who> = draft.enabled().into_iter().filter(|w| *w != who).collect();
+                                let told = backend::system_prompt(
+                                    who,
+                                    &others,
+                                    false,
+                                    &draft.reply_language,
+                                    &self.connectors[who as usize],
+                                    &draft.instructions_for(who),
+                                );
                                 let seat = draft.seat_mut(who);
                                 let name = egui::RichText::new(who.name()).heading();
-                                let name = if seat.enabled { name.color(seat_colour(who)) } else { name };
+                                let name = if seat.enabled { name.color(rgb(seat.colour)) } else { name };
                                 ui.horizontal(|ui| {
                                     ui.checkbox(&mut seat.enabled, name)
                                         .on_hover_text("Whether this model takes part in the call");
@@ -894,6 +910,9 @@ impl App {
                                                 .hint_text("the CLI's default"),
                                         );
                                         ui.end_row();
+                                        ui.label("Colour").on_hover_text("Its name, and its tag in a message.");
+                                        ui.color_edit_button_srgb(&mut seat.colour);
+                                        ui.end_row();
                                         ui.label("Instructions")
                                             .on_hover_text("For this model alone, after the ones under General.");
                                         ui.add(
@@ -905,6 +924,20 @@ impl App {
                                         ui.end_row();
                                     });
                                 });
+                                ui.add_space(6.0);
+                                egui::CollapsingHeader::new(format!("What {} is told", who.name()))
+                                    .id_salt((who.name(), "told"))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new(
+                                                "Built in, with your instructions at the end. Naming one model \
+                                                 changes the sentence about tags.",
+                                            )
+                                            .small()
+                                            .weak(),
+                                        );
+                                        ui.add(egui::Label::new(told).wrap().selectable(true));
+                                    });
                             }
                             Page::Listening => {
                                 ui.heading("Listening");
@@ -998,12 +1031,8 @@ fn written(turns: &Turns) -> (usize, usize) {
     (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()))
 }
 
-fn seat_colour(who: Who) -> egui::Color32 {
-    match who {
-        Who::Claude => egui::Color32::from_rgb(224, 138, 92),
-        Who::Gpt => egui::Color32::from_rgb(64, 176, 140),
-        Who::Grok => egui::Color32::from_rgb(155, 135, 245),
-    }
+fn rgb([r, g, b]: [u8; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(r, g, b)
 }
 
 /// The label of an on/off button: red while it is off.
@@ -1114,8 +1143,8 @@ impl eframe::App for App {
                 let whole = self.config.colour_messages;
                 for line in &self.turns.lines {
                     let (name, colour) = match line.speaker {
-                        Speaker::Kriss => ("Kriss".to_string(), ui.visuals().strong_text_color()),
-                        Speaker::Model(who) => (who.name().to_string(), seat_colour(who)),
+                        Speaker::Kriss => ("Kriss".to_string(), rgb(self.config.colour)),
+                        Speaker::Model(who) => (who.name().to_string(), rgb(self.config.seat(who).colour)),
                         Speaker::Note => (String::new(), ui.visuals().warn_fg_color),
                         Speaker::Aside { from, to } if from == to => {
                             (format!("{} notes", from.name()), ui.visuals().weak_text_color())
@@ -1130,9 +1159,9 @@ impl eframe::App for App {
                         if !name.is_empty() {
                             ui.label(egui::RichText::new(format!("{name}:  ")).color(colour).strong());
                         }
-                        // A model's colour is for its name alone, unless the setting says otherwise.
+                        // A speaker's colour is for the name alone, unless the setting says otherwise.
                         let colour = match line.speaker {
-                            Speaker::Model(_) if !whole => ui.visuals().strong_text_color(),
+                            Speaker::Kriss | Speaker::Model(_) if !whole => ui.visuals().strong_text_color(),
                             _ => colour,
                         };
                         // The app's own messages carry error text and paths: shown as they are.
@@ -1148,7 +1177,25 @@ impl eframe::App for App {
                                 Span::Italic(text) => ui.label(plain(text).italics()),
                                 Span::Code(text) => ui.label(plain(text).code()),
                                 Span::Link { label, url } => ui.hyperlink_to(label, url),
+                                // A tag takes the colour of whoever it names.
+                                Span::Tag(name) => {
+                                    let tagged = match Who::ALL.iter().find(|w| w.tag().eq_ignore_ascii_case(&name)) {
+                                        Some(who) => Some(self.config.seat(*who).colour),
+                                        None if name.eq_ignore_ascii_case("kriss") => Some(self.config.colour),
+                                        None => None,
+                                    };
+                                    let tag = plain(format!("@{name}"));
+                                    ui.label(match tagged {
+                                        Some(colour) => tag.color(rgb(colour)).strong(),
+                                        None => tag,
+                                    })
+                                }
                             };
+                        }
+                        // The tag a reply ended on was taken out of its text: shown here instead.
+                        if let Some(to) = line.to {
+                            let tag = egui::RichText::new(format!(" @{}", to.tag()));
+                            ui.label(tag.color(rgb(self.config.seat(to).colour)).strong());
                         }
                     });
                     ui.add_space(6.0);

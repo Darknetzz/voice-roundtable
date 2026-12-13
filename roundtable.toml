@@ -8,6 +8,7 @@ mic = true                   # false starts with the microphone muted
 sound = true                 # false starts with replies as text only
 zoom = 100                   # size of text and controls, percent (75-200)
 colour_messages = false      # true colours a whole message, not only the name
+colour = [255, 255, 255]     # your own colour: red, green, blue
 instructions = ""            # your own words, added to what every model is told
 
 [claude]
@@ -17,6 +18,7 @@ engine = "kokoro"
 voice = "bf_emma"            # British female
 speed = 1.0
 instructions = ""            # your own words for this model alone
+colour = [224, 138, 92]      # its name and tag in the window
 
 [gpt]
 enabled = true
@@ -25,6 +27,7 @@ engine = "kokoro"
 voice = "af_heart"           # American female
 speed = 1.0
 instructions = ""            # your own words for this model alone
+colour = [64, 176, 140]      # its name and tag in the window
 
 [grok]
 enabled = true
@@ -33,6 +36,7 @@ engine = "kokoro"
 voice = "af_bella"           # American female
 speed = 1.0
 instructions = ""            # your own words for this model alone
+colour = [155, 135, 245]     # its name and tag in the window
 
 [stt]
 model = "models/ggml-large-v3-turbo.bin"

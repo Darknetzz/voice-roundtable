@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn conversations_are_saved_listed_loaded_and_deleted() {
         let dir = std::env::temp_dir().join(format!("roundtable-test-{}", now()));
-        let line = |speaker, text: &str| Line { speaker, text: text.into() };
+        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
         let long = "word ".repeat(40);
         let said = [
             line(Speaker::Note, "Grok cannot join"),

@@ -10,6 +10,8 @@ pub enum Span {
     Bold(String),
     Italic(String),
     Code(String),
+    /// `@name`, held without the `@`. Whether the name is anyone is for the window to say.
+    Tag(String),
     /// A bare URL is a link whose label is the URL itself.
     Link {
         label: String,
@@ -26,7 +28,8 @@ static MARK: LazyLock<Regex> = LazyLock::new(|| {
         | (https?://[^\s<>\]]+)
         | \*\*([^*\s](?:[^*]*[^*\s])?)\*\*
         | \*([^*\s](?:[^*]*[^*\s])?)\*
-        | `([^`]+)`",
+        | `([^`]+)`
+        | \B@(\w+)",
     )
     .unwrap()
 });
@@ -58,6 +61,8 @@ pub fn spans(text: &str) -> Vec<Span> {
             out.push(Span::Italic(italic));
         } else if let Some(code) = part(6) {
             out.push(Span::Code(code));
+        } else if let Some(tag) = part(7) {
+            out.push(Span::Tag(tag));
         }
     }
     plain(&mut out, &text[at..]);
@@ -72,7 +77,8 @@ pub fn spoken(text: &str) -> String {
         .map(|span| match span {
             Span::Text(text) => text.chars().filter(|c| !matches!(c, '*' | '_' | '#' | '`')).collect(),
             Span::Link { label, url } if label == url => "link".to_string(),
-            Span::Bold(text) | Span::Italic(text) | Span::Code(text) | Span::Link { label: text, .. } => text,
+            Span::Bold(text) | Span::Italic(text) | Span::Code(text) | Span::Tag(text) => text,
+            Span::Link { label: text, .. } => text,
         })
         .collect();
     words.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -111,6 +117,16 @@ mod tests {
     fn a_bare_address_is_a_link_without_the_full_stop() {
         let url = "https://chess.example/g/RCc_1";
         assert_eq!(spans(&format!("See {url}. Go")), vec![text("See "), link(url, url), text(". Go")]);
+    }
+
+    #[test]
+    fn a_tag_is_a_name_after_an_at_sign() {
+        assert_eq!(
+            spans("@claude and @GPT."),
+            vec![Span::Tag("claude".into()), text(" and "), Span::Tag("GPT".into()), text(".")]
+        );
+        assert_eq!(spans("mail me@example.org"), vec![text("mail me@example.org")]);
+        assert_eq!(spoken("Your move, @grok."), "Your move, grok.");
     }
 
     #[test]
