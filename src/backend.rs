@@ -48,8 +48,16 @@ pub fn system_prompt(
             ),
         )
     };
-    let handoff = if solo || others.is_empty() {
+    let handoff = if others.is_empty() {
         "Kriss addressed only you, so end your reply with the tag @kriss.".to_string()
+    } else if solo {
+        let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
+        format!(
+            "Kriss addressed only you, so end your reply with the tag @kriss. The one exception: if \
+             you just made your move in a game against another assistant, end with {} to give it \
+             the turn.",
+            tags.join(" or ")
+        )
     } else {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(

@@ -8,7 +8,8 @@ other. Windows, Rust, everything except the models runs locally.
 ## The rules of the call
 
 - Settings chooses which of Claude, GPT and Grok take part: any one, two or all three.
-- Name one model ("Claude, …" or "…, GPT?") and only that one answers, once.
+- Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the
+  turn to another model, as in a game under way, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
 - Name nobody, or say "all of you", and everyone answers once. Who goes first rotates.
 - A model can hand the floor to another with a direct question. That continues until

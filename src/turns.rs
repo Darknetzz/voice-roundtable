@@ -241,13 +241,14 @@ impl Turns {
         let Some(cur) = self.current.take_if(|c| c.id == id && c.speaking) else {
             return Vec::new();
         };
-        if !self.solo
-            && let Some(to) = cur.hands_to
+        if let Some(to) = cur.hands_to
             && to != cur.who
         {
-            // The model asked goes next, in place of any turn it already had coming.
+            // The model asked goes next, in place of any turn it already had coming. This holds
+            // after a remark to one model too, so a word to a player does not stop a game.
             self.queue.retain(|who| *who != to);
             self.queue.push_front(to);
+            self.solo = false;
         }
         let out = self.next();
         if out.is_empty() && !self.capped {
@@ -462,7 +463,8 @@ fn take_asides(raw: &str, from: Who, seats: &[Who]) -> (String, Vec<(Who, String
     (ASIDE.replace_all(raw, " ").into_owned(), asides)
 }
 
-static HANDOFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@\s*(claude|gpt|grok|kriss)\b").unwrap());
+static HANDOFF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\s*@\s*(claude|gpt|grok|kriss)\b([.!?]*)").unwrap());
 static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(claude|gpt|grok)\s*:\s*").unwrap());
 
 /// Split a raw model reply into the words to speak and who it hands the floor to.
@@ -472,7 +474,19 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
     let tag = HANDOFF.captures_iter(raw).last();
     let tagged = tag.is_some();
     let hands_to = tag.and_then(|c| seats.iter().copied().find(|who| who.tag().eq_ignore_ascii_case(&c[1])));
-    let text = HANDOFF.replace_all(raw, "");
+    let text = HANDOFF.replace_all(raw, |tag: &regex::Captures| {
+        let before = raw[..tag.get(0).unwrap().start()].trim_end();
+        if before.ends_with(',') {
+            // A tag inside the sentence stands for the name: "Your turn, @claude."
+            let name =
+                Who::ALL.iter().find(|who| who.tag().eq_ignore_ascii_case(&tag[1])).map_or("Kriss", |w| w.name());
+            format!(" {name}{}", &tag[2])
+        } else if before.ends_with(['.', '!', '?']) {
+            String::new()
+        } else {
+            tag[2].to_string()
+        }
+    });
     let text = LABEL.replace(&text, "");
     let mut text = squash(&text);
     if text.chars().count() > MAX_REPLY_CHARS {
@@ -534,10 +548,10 @@ mod tests {
     fn naming_one_model_silences_the_other() {
         let mut t = two(4);
         assert_eq!(t.heard("Claude, what do you think?"), ask(1, Claude, true));
-        // Even if Claude tries to pull GPT in, a solo question gets one answer.
-        assert_eq!(say(&mut t, 1, "I think it's fine. @gpt"), vec![]);
+        assert_eq!(say(&mut t, 1, "I think it's fine. @kriss"), vec![]);
         assert_eq!(t.phase(), Phase::Idle);
         assert!(!t.capped());
+        assert_eq!(t.handed_back(), Some(Claude));
 
         assert_eq!(t.heard("and GPT?"), ask(2, Gpt, true));
         assert_eq!(say(&mut t, 2, "Agreed. @kriss"), vec![]);
@@ -709,7 +723,7 @@ mod tests {
         assert_eq!(say(&mut t, 5, "None. @kriss"), ask(6, Grok, false));
         assert_eq!(say(&mut t, 6, "Same."), vec![]);
         assert_eq!(t.heard("Grok, only you"), ask(7, Grok, true));
-        assert_eq!(say(&mut t, 7, "Me. @gpt"), vec![]);
+        assert_eq!(say(&mut t, 7, "Me. @kriss"), vec![]);
     }
 
     #[test]
@@ -756,6 +770,21 @@ mod tests {
     }
 
     #[test]
+    fn a_word_to_one_player_does_not_stop_the_game() {
+        let mut t = two(10);
+        t.heard("play chess, you two");
+        assert_eq!(say(&mut t, 1, "e4. @gpt"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "e5. @claude"), ask(3, Claude, false));
+        assert_eq!(
+            t.heard("Claude, less talk about your moves"),
+            vec![Action::Silence, Action::Ask { id: 4, who: Claude, solo: true }]
+        );
+        assert_eq!(say(&mut t, 4, "Fair point. Your move, GPT."), ask(5, Gpt, false));
+        assert_eq!(say(&mut t, 5, "Nc6. @claude"), ask(6, Claude, false));
+        assert_eq!(t.handed_back(), None);
+    }
+
+    #[test]
     fn a_note_outlasts_a_long_game() {
         let mut t = two(300);
         t.heard("play chess, you two");
@@ -790,6 +819,11 @@ mod tests {
         assert_eq!(parse_reply("Claude: **Sure**.\n@GPT", Claude, &[Claude, Gpt]), ("**Sure**.".into(), Some(Gpt)));
         assert_eq!(parse_reply("Over to me? @claude", Claude, &[Claude, Gpt]), ("Over to me?".into(), None));
         assert_eq!(parse_reply("No tag here", Gpt, &[Claude, Gpt]), ("No tag here".into(), None));
+        // A tag used as the name in a sentence is kept as the name.
+        let moved = parse_reply("I've moved. Your turn, @claude.", Gpt, &[Claude, Gpt]);
+        assert_eq!(moved, ("I've moved. Your turn, Claude.".into(), Some(Claude)));
+        assert_eq!(parse_reply("Done @kriss.", Gpt, &[Claude, Gpt]), ("Done.".into(), None));
+        assert_eq!(parse_reply("Done. @kriss.", Gpt, &[Claude, Gpt]), ("Done.".into(), None));
         assert_eq!(parse_reply("Grok: yes. @grok", Claude, &[Claude, Gpt]), ("yes.".into(), None));
         assert_eq!(parse_reply("You? @grok", Claude, &Who::ALL), ("You?".into(), Some(Grok)));
         let long = "word ".repeat(400) + ". tail";
