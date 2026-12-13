@@ -117,9 +117,15 @@ $k = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main"
 mkdir models/voices -Force
 curl.exe -L -o models/kokoro.onnx "$k/onnx/model.onnx"
 curl.exe -L -o models/tokenizer.json "$k/tokenizer.json"
-"af_heart","af_bella","bf_emma" | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
+$voices = "af_alloy af_aoede af_bella af_heart af_jessica af_kore af_nicole af_nova af_river af_sarah af_sky " +
+  "am_adam am_echo am_eric am_fenrir am_liam am_michael am_onyx am_puck am_santa " +
+  "bf_alice bf_emma bf_isabella bf_lily bm_daniel bm_fable bm_george bm_lewis"
+$voices -split " " | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin" }
 curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
 ```
+
+Settings offers every voice in `models/voices`; `af_` is American female, `bm_` British male
+and so on. Kokoro rates `af_heart` and `af_bella` best.
 
 Then, from this folder:
 
