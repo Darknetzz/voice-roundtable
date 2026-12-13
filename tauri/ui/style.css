@@ -555,6 +555,11 @@ button.plain {
   flex: 1;
 }
 
+/* The select takes the chosen voice's colour; the group headings stay grey. */
+.pick optgroup {
+  color: var(--weak);
+}
+
 #page input[type="text"],
 #page textarea,
 #page select {

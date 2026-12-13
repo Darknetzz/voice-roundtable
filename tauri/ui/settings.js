@@ -44,6 +44,12 @@ function randomColour() {
   return [channel(0), channel(8), channel(4)];
 }
 
+/// The Kokoro voices its makers grade best, best first; the select lists them above the rest.
+const BEST_VOICES = [
+  "af_heart", "af_bella", "af_nicole", "bf_emma", "af_aoede", "af_kore", "af_sarah",
+  "am_fenrir", "am_michael", "am_puck",
+];
+
 /// "bf_emma" as "Emma · British female".
 function voiceLabel(voice) {
   const [kind, name] = voice.split("_");
@@ -387,10 +393,17 @@ function seatPage(i) {
   };
 
   const voices = el("select");
-  for (const voice of new Set([...meta.voices, seat.voice])) {
-    const option = el("option", { value: voice, selected: voice === seat.voice }, voiceLabel(voice));
-    option.style.color = voiceColour(voice);
-    voices.append(option);
+  const all = new Set([...meta.voices, seat.voice]);
+  const best = BEST_VOICES.filter((voice) => all.has(voice));
+  const rest = [...all].filter((voice) => !best.includes(voice));
+  for (const [label, group] of [["Recommended", best], ["Others", rest]]) {
+    if (!group.length) continue;
+    const options = group.map((voice) => {
+      const option = el("option", { value: voice, selected: voice === seat.voice }, voiceLabel(voice));
+      option.style.color = voiceColour(voice);
+      return option;
+    });
+    voices.append(el("optgroup", { label }, ...options));
   }
   voices.style.color = voiceColour(seat.voice);
   voices.onchange = () => ((seat.voice = voices.value), (voices.style.color = voiceColour(seat.voice)), edited());
