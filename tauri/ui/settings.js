@@ -28,6 +28,19 @@ const symbol = (name) => {
   return i;
 };
 
+/// A colour picked at random that reads well on the dark window: any hue, never dull or dim.
+function randomColour() {
+  const hue = Math.random() * 360;
+  const saturation = 0.55 + Math.random() * 0.3;
+  const lightness = 0.6 + Math.random() * 0.12;
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const channel = (n) => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (lightness - (chroma / 2) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [channel(0), channel(8), channel(4)];
+}
+
 /// "bf_emma" as "Emma · British female".
 function voiceLabel(voice) {
   const [kind, name] = voice.split("_");
@@ -286,6 +299,13 @@ function seatPage(key, name) {
   play.onclick = () =>
     view.previewing === key ? invoke("hush") : invoke("preview", { who: key, voice: seat });
 
+  const picked = colour(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
+  const random = el("button", { title: "Pick a colour at random" }, symbol("dices"), "Random");
+  random.onclick = () => {
+    picked.value = hex(randomColour());
+    picked.dispatchEvent(new Event("input"));
+  };
+
   const rows = grid(
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
@@ -293,7 +313,7 @@ function seatPage(key, name) {
       slider(() => seat.speed, (v) => (seat.speed = v), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
     ["Model", text(() => seat.model, (v) => (seat.model = v), "the CLI's default")],
-    ["Colour", colour(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v)))), "Its name, and its tag in a message."],
+    ["Colour", el("div", { className: "pick" }, picked, random), "Its name, and its tag in a message."],
     [
       "Instructions",
       area(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),

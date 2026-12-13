@@ -74,5 +74,6 @@ whisper.cpp and takes several minutes.
 ## Git
 
 `origin` is the self-hosted GitLab and the only remote; GitHub is a read-only mirror, never
-push there. Work lands directly on `main` with short commit messages. No feature branches or
+push there. Work lands directly on `tauri`, the default branch, with short commit messages; `main` is
+the app as it was before the Tauri window. No feature branches or
 merge requests unless asked.
