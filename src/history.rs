@@ -1,5 +1,6 @@
 //! Saved conversations: one JSON file each in the `conversations` folder.
 
+use crate::config::Seat;
 use crate::turns::{KRISS, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,10 @@ struct Conversation {
     /// Who is in it, in seating order. Not in files from before a conversation had its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     seats: Option<Vec<Who>>,
+    /// Everyone who is or was in it, as they are in this conversation: name, agent, model,
+    /// voice, colour and instructions. Not in files from before a conversation kept its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cast: Option<Vec<Seat>>,
     lines: Vec<Line>,
 }
 
@@ -31,6 +36,7 @@ impl Conversation {
             archived: self.archived,
             named: self.named,
             who: participants(&self.lines),
+            cast: self.cast.clone().unwrap_or_default(),
         }
     }
 }
@@ -47,6 +53,8 @@ pub struct Summary {
     pub named: bool,
     /// The models that said something, in the order they first did.
     pub who: Vec<Who>,
+    /// The conversation's own seats, for their colours and icons.
+    pub cast: Vec<Seat>,
 }
 
 /// The models that said something in these lines, in the order they first did.
@@ -97,11 +105,44 @@ pub fn list(dir: &Path) -> Vec<Summary> {
 
 /// What was said in a conversation, and who is in it. A file from before a conversation had
 /// its own seats gets the models that spoke in it, and none if nobody did.
-pub fn load(dir: &Path, id: u64) -> Result<(Vec<Line>, Option<Vec<Who>>)> {
+pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let conversation = read(&file(dir, id))?;
     let spoke = || Some(participants(&conversation.lines)).filter(|who| !who.is_empty());
     let seats = conversation.seats.clone().or_else(spoke);
-    Ok((conversation.lines, seats))
+    Ok((conversation.lines, seats, conversation.cast.unwrap_or_default()))
+}
+
+/// A conversation as it is opened: its lines, who is in it if it says, and its own seats.
+pub type Loaded = (Vec<Line>, Option<Vec<Who>>, Vec<Seat>);
+
+/// Everybody a conversation names: who is in it, then who spoke, came or went.
+fn named(conversation: &Conversation) -> Vec<Who> {
+    let mut all = conversation.seats.clone().unwrap_or_default();
+    for line in &conversation.lines {
+        if let Speaker::Model(who) | Speaker::Joined(who) | Speaker::Left(who) = line.speaker
+            && !all.contains(&who)
+        {
+            all.push(who);
+        }
+    }
+    all
+}
+
+/// Give every conversation from before they kept their own seats a copy of the seats it names,
+/// as the settings have them now. Says how many were given one.
+pub fn adopt(dir: &Path, settings: &[Seat]) -> usize {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut adopted = 0;
+    for path in files.filter(|path| path.extension().is_some_and(|e| e == "json")) {
+        let Ok(mut conversation) = read(&path) else { continue };
+        if conversation.cast.is_some() {
+            continue;
+        }
+        let seat = |who: Who| settings.iter().find(|seat| seat.who() == who).cloned();
+        conversation.cast = Some(named(&conversation).into_iter().filter_map(seat).collect());
+        adopted += usize::from(write(&path, &conversation).is_ok());
+    }
+    adopted
 }
 
 /// The title a conversation gets by itself: the first thing Kriss said, cut short. One with
@@ -119,14 +160,16 @@ fn titled(lines: &[Line]) -> Option<String> {
     Some(title)
 }
 
-/// Writes the conversation and who is in it (`seats`), without the app's own notes. Titled `name` if it was given one,
-/// and by the first thing Kriss said otherwise. Returns `None`, writing nothing, while nobody
+/// Writes the conversation, who is in it (`seats`) and what they are there (`cast`), without
+/// the app's own notes. Titled `name` if it was given one, and by the first thing Kriss said
+/// otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything.
 pub fn save(
     dir: &Path,
     id: u64,
     lines: &[Line],
     seats: &[Who],
+    cast: &[Seat],
     archived: bool,
     name: Option<&str>,
 ) -> Result<Option<Summary>> {
@@ -135,7 +178,8 @@ pub fn save(
         return Ok(None);
     };
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let conversation = Conversation { id, title, archived, named: name.is_some(), seats: Some(seats.to_vec()), lines };
+    let (seats, cast) = (Some(seats.to_vec()), Some(cast.to_vec()));
+    let conversation = Conversation { id, title, archived, named: name.is_some(), seats, cast, lines };
     write(&file(dir, id), &conversation)?;
     Ok(Some(conversation.summary()))
 }
@@ -294,6 +338,28 @@ mod tests {
     use crate::turns::Who;
 
     #[test]
+    fn an_older_conversation_is_given_the_seats_it_names() {
+        use crate::config::Agent;
+        let dir = std::env::temp_dir().join(format!("roundtable-adopt-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = r#"{"id":5,"title":"hello","seats":["Ash"],"lines":[
+            {"speaker":"Kriss","text":"hello"},{"speaker":{"Model":"Finch"},"text":"Hi."},
+            {"speaker":{"Model":"Gone"},"text":"Bye."}]}"#;
+        std::fs::write(file(&dir, 5), old).unwrap();
+        let seat = |name: &str, agent| Seat { name: name.into(), model: "m".into(), ..Seat::of(agent) };
+        let settings = [seat("Finch", Agent::Grok), seat("Other", Agent::Gpt), seat("Ash", Agent::Claude)];
+        assert_eq!(adopt(&dir, &settings), 1);
+        // Who is in it, then who spoke; nobody for a name the settings do not know.
+        let cast = load(&dir, 5).unwrap().2;
+        assert_eq!(cast, [settings[2].clone(), settings[0].clone()]);
+        assert_eq!(list(&dir)[0].cast, cast);
+        // Its seats are its own from then on.
+        assert_eq!(adopt(&dir, &[seat("Ash", Agent::Gpt)]), 0);
+        assert_eq!(load(&dir, 5).unwrap().2, cast);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn conversations_are_saved_listed_loaded_and_deleted() {
         let dir = std::env::temp_dir().join(format!("roundtable-test-{}", now()));
         let gpt = Who::new("GPT");
@@ -304,21 +370,21 @@ mod tests {
 
         let seats = [gpt, Who::new("Haiku")];
         let joined = [line(Speaker::Joined(gpt), "")];
-        assert_eq!(save(&dir, 1, &said[..1], &seats, false, None).unwrap(), None);
-        assert_eq!(save(&dir, 1, &joined, &seats, false, None).unwrap(), None);
+        assert_eq!(save(&dir, 1, &said[..1], &seats, &[], false, None).unwrap(), None);
+        assert_eq!(save(&dir, 1, &joined, &seats, &[], false, None).unwrap(), None);
         assert!(list(&dir).is_empty());
 
-        let mut first = save(&dir, 1, &said, &seats, false, None).unwrap().unwrap();
+        let mut first = save(&dir, 1, &said, &seats, &[], false, None).unwrap().unwrap();
         assert_eq!(first.title.chars().count(), TITLE_CHARS + 1);
         assert_eq!(first.who, [gpt]);
-        let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], false, None).unwrap().unwrap();
+        let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], &[], false, None).unwrap().unwrap();
         assert_eq!(second.title, "hello");
         let private = [line(Speaker::Aside { from: KRISS, to: gpt }, "psst")];
-        assert_eq!(save(&dir, 4, &private, &seats, false, None).unwrap().unwrap().title, "psst");
+        assert_eq!(save(&dir, 4, &private, &seats, &[], false, None).unwrap().unwrap().title, "psst");
         delete(&dir, 4).unwrap();
         let briefed = [line(Speaker::Brief, ""), line(Speaker::Brief, "Speak as pirates.")];
-        assert_eq!(save(&dir, 4, &briefed[..1], &seats, false, None).unwrap(), None);
-        assert_eq!(save(&dir, 4, &briefed, &seats, false, None).unwrap().unwrap().title, "Speak as pirates.");
+        assert_eq!(save(&dir, 4, &briefed[..1], &seats, &[], false, None).unwrap(), None);
+        assert_eq!(save(&dir, 4, &briefed, &seats, &[], false, None).unwrap().unwrap().title, "Speak as pirates.");
         delete(&dir, 4).unwrap();
         assert!(second.who.is_empty());
         assert_eq!(list(&dir), [second.clone(), first.clone()]);
@@ -329,13 +395,14 @@ mod tests {
 
         let named = rename(&dir, 2, "  Greetings ").unwrap();
         assert_eq!((named.title.as_str(), named.named), ("Greetings", true));
-        let kept = save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], false, Some("Greetings")).unwrap().unwrap();
+        let kept =
+            save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], &[], false, Some("Greetings")).unwrap().unwrap();
         assert_eq!(kept, named);
         assert_eq!(list(&dir), [named, first]);
         assert_eq!(rename(&dir, 2, " ").unwrap(), second);
 
         // Renaming and archiving keep who is in it.
-        let (lines, kept) = load(&dir, 1).unwrap();
+        let (lines, kept, _) = load(&dir, 1).unwrap();
         assert_eq!(kept.as_deref(), Some(&seats[..]));
         assert_eq!(lines.len(), 2);
         std::fs::write(file(&dir, 3), r#"{"id":3,"title":"old","lines":[]}"#).unwrap();
@@ -368,9 +435,9 @@ mod tests {
             line(Speaker::Left(gpt), "", None),
         ];
         let id = 1_765_584_000_000;
-        let summary = save(&dir, id, &said, &[gpt, claude], false, None).unwrap().unwrap();
+        let summary = save(&dir, id, &said, &[gpt, claude], &[], false, None).unwrap().unwrap();
         // The same day and title again.
-        save(&dir, id + 1, &said[..1], &[], false, None).unwrap();
+        save(&dir, id + 1, &said[..1], &[], &[], false, None).unwrap();
 
         assert_eq!(export_name(&summary, Format::Markdown), "2025-12-13 What is this.md");
         assert_eq!(day(0), "1970-01-01");

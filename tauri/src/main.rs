@@ -68,8 +68,12 @@ struct View {
     history: Vec<Listed>,
     /// The models in the conversation on screen, in seating order.
     cast: Vec<Cast>,
-    /// The seats in the settings that are not in it, and so can be added.
+    /// Those who left it, and so can come back.
     absent: Vec<Cast>,
+    /// The seats in the settings: each can be copied into it as a seat of its own.
+    templates: Vec<Cast>,
+    /// It holds as many seats as a conversation may.
+    full: bool,
     /// Dots in the conversation list for who took part.
     dots: bool,
     /// The conversation on screen, once it has been given a file.
@@ -89,7 +93,7 @@ struct Listed {
     cast: Vec<Cast>,
 }
 
-/// A model by name, its colour, and its agent for the icon: none once it has left the table.
+/// A model by name, its colour, and its agent for the icon: none for one nobody knows.
 type Cast = (&'static str, [u8; 3], Option<&'static str>);
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -110,25 +114,26 @@ struct Shown {
 
 fn view(engine: &Engine) -> View {
     let config = &engine.config;
-    let agent = |who| config.seat(who).map(|seat| seat.agent.key());
+    let agent = |who| engine.seat_of(who).map(|seat| seat.agent.key());
+    let colour_of = |who| engine.colour_of(who);
     let lines = engine.turns.lines.iter().map(|line| {
         let (kind, name, colour) = match line.speaker {
             Speaker::Kriss => ("kriss", "Kriss".to_string(), Some(config.colour)),
-            Speaker::Model(who) => ("model", who.name().to_string(), Some(config.colour_of(who))),
+            Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
             Speaker::Note => ("note", String::new(), None),
-            Speaker::Joined(who) => ("joined", who.name().to_string(), Some(config.colour_of(who))),
-            Speaker::Left(who) => ("left", who.name().to_string(), Some(config.colour_of(who))),
+            Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
+            Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
             Speaker::Aside { from, to } if from == KRISS => {
                 ("kriss", format!("You → {}", to.name()), Some(config.colour))
             }
             Speaker::Aside { from, to } if to == KRISS => {
-                ("model", format!("{} → You", from.name()), Some(config.colour_of(from)))
+                ("model", format!("{} → You", from.name()), Some(colour_of(from)))
             }
             Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
             Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
         };
-        let to = line.to.map(|to| (to.tag(), config.colour_of(to)));
+        let to = line.to.map(|to| (to.tag(), colour_of(to)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } => agent(who),
             Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief => None,
@@ -137,17 +142,23 @@ fn view(engine: &Engine) -> View {
         Shown { kind, locked, name, icon, colour, text: line.text.clone(), to }
     });
     let now = history::now();
-    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.colour_of(*w), agent(*w))).collect::<Vec<_>>();
-    let listed = |s: &history::Summary| Listed {
-        id: s.id,
-        title: s.title.clone(),
-        age: history::age(s.id, now),
-        archived: s.archived,
-        cast: cast(&s.who),
+    let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.agent.key()));
+    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), colour_of(*w), agent(*w))).collect::<Vec<_>>();
+    // Each conversation in the list is drawn with its own seats.
+    let listed = |s: &history::Summary| {
+        let one = |who: &Who| s.cast.iter().find(|seat| seat.who() == *who).or(config.seat(*who));
+        let one = |who: &Who| one(who).map_or((who.name(), [200, 200, 200], None), drawn);
+        Listed {
+            id: s.id,
+            title: s.title.clone(),
+            age: history::age(s.id, now),
+            archived: s.archived,
+            cast: s.who.iter().map(one).collect(),
+        }
     };
     let seated = engine.turns.seats();
-    let absent: Vec<Who> = config.seats.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
-    let mut tags: Vec<_> = config.seats.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
+    let absent: Vec<Who> = engine.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
+    let mut tags: Vec<_> = engine.cast.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
     tags.push(("kriss".into(), config.colour));
     View {
         status: engine.status(),
@@ -158,7 +169,7 @@ fn view(engine: &Engine) -> View {
         mic_loading: engine.mic == Mic::Loading,
         busy: engine.turns.phase() != Phase::Idle,
         floor: match engine.turns.phase() {
-            Phase::Thinking(who) | Phase::Speaking(who) => Some((agent(who), config.colour_of(who))),
+            Phase::Thinking(who) | Phase::Speaking(who) => Some((agent(who), colour_of(who))),
             Phase::Idle => None,
         },
         whole: config.colour_messages,
@@ -169,6 +180,8 @@ fn view(engine: &Engine) -> View {
         history: engine.history.iter().map(listed).collect(),
         cast: cast(seated),
         absent: cast(&absent),
+        templates: config.seats.iter().map(drawn).collect(),
+        full: seated.len() >= config::MAX_SEATS,
         dots: config.list_dots,
         current: engine.current,
         brief: engine.turns.brief().to_string(),
@@ -179,6 +192,10 @@ fn view(engine: &Engine) -> View {
 #[derive(Serialize)]
 struct Settings {
     config: Config,
+    /// The seats of the conversation on screen, which are its own.
+    cast: Vec<Seat>,
+    /// Those of them a line names: their names stay.
+    fixed: Vec<String>,
     /// The voice files there are to choose from.
     voices: Vec<String>,
     /// A new seat of each agent, as it comes.
@@ -362,7 +379,19 @@ fn export_all(app: AppHandle, format: Format) {
     }
 }
 
-/// Add one of the seats in the settings to the conversation on screen.
+/// Give the conversation on screen a seat of its own, copied from one in the settings.
+#[tauri::command]
+fn add_seat(call: State<Call>, name: String) {
+    call.with(|engine| engine.add(&name))
+}
+
+/// Change the seats of the conversation on screen. Returns their names as they now are.
+#[tauri::command]
+fn edit_seats(call: State<Call>, seats: Vec<Seat>) -> Vec<String> {
+    call.with(|engine| engine.edit(seats))
+}
+
+/// Bring back somebody who left the conversation on screen.
 #[tauri::command]
 fn join_conversation(call: State<Call>, name: String) {
     call.with(|engine| engine.join(&name))
@@ -382,8 +411,12 @@ fn set_brief(call: State<Call>, text: String) {
 
 #[tauri::command]
 fn settings(call: State<Call>) -> Settings {
-    let config = locked(&call.engine).config.clone();
+    let engine = locked(&call.engine);
+    let config = engine.config.clone();
+    let named = engine.cast.iter().filter(|seat| engine.turns.names(seat.who()));
     Settings {
+        cast: engine.cast.clone(),
+        fixed: named.map(|seat| seat.name.clone()).collect(),
         voices: config.voices(),
         agents: Agent::ALL.map(Seat::of).to_vec(),
         max_seats: config::MAX_SEATS,
@@ -522,6 +555,8 @@ fn main() -> anyhow::Result<()> {
             rename_conversation,
             export_conversation,
             export_all,
+            add_seat,
+            edit_seats,
             join_conversation,
             leave_conversation,
             set_brief

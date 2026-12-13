@@ -39,14 +39,14 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
-| `src/history.rs` | Saved conversations, one JSON file each in `conversations/` |
+| `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
-| `tauri/ui/settings.js` | The settings window: edits a copy, applies it once it has settled |
+| `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.91.0 icons and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
@@ -56,12 +56,16 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `replied`, `spoken`, `failed`, `cut`) and returns actions. Every rule change gets a unit
   test there.
 - A seat is its name (`turns::Who`), not its agent: two seats may run the same CLI. Rules
-  and saved conversations know names only; `config::Agent` says which CLI a seat runs.
-  `Config::tidy` keeps names plain and apart, so look a seat up with `Config::seat`, which
-  finds none for somebody who has left the table.
-- Who is in a conversation is the conversation's own (`Turns::seats`, saved in its file). A
-  seat's `enabled` only says whether it joins new ones. Coming and going mid-conversation goes
-  through `Engine::join` / `Engine::leave`, which leave a `Joined` / `Left` line.
+  know names only; `config::Agent` says which CLI or server a seat's replies come from.
+- A conversation owns its seats (`Engine::cast`, saved whole in its file): a seat is copied
+  from the settings when the conversation starts or by `Engine::add`, and nothing in the
+  settings changes it afterwards. The seats in the settings (`Config::seats`) are only what new
+  ones start as, and `enabled` only says whether one joins a new conversation. For anything
+  about the conversation on screen look a seat up with `Engine::seat_of`, not `Config::seat`.
+- Who is in a conversation now is `Turns::seats`; the cast also holds those who left. Coming
+  and going goes through `Engine::join` / `Engine::leave`, which leave a `Joined` / `Left`
+  line, and changes to a seat through `Engine::edit`. A seat that a line names
+  (`Turns::names`) keeps its name, since lines know seats by name.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
   `Transcriber`, `Voice`), not into either `main.rs`.
 - What the call does goes in `engine.rs`. The window only draws the engine's state and
@@ -112,6 +116,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The MCP client in `mcp.rs` only lists and calls tools: no resources, prompts, sampling or
   OAuth. A server that needs a sign-in in the browser works with the CLIs only.
 - The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.
+- Conversation files from before they kept their seats are given them once, at start
+  (`history::adopt`), from the settings as they are then. A file is never adopted twice.
+- Applying settings before anything is said sets the table anew only if the seats in the
+  settings changed: otherwise seats added or edited in the new conversation would be lost.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.

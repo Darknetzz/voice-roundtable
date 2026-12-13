@@ -214,6 +214,19 @@ impl Turns {
         self.cut()
     }
 
+    /// Whether the conversation has a line by, to or about this model: its name is then part
+    /// of what was said, and stays.
+    pub fn names(&self, who: Who) -> bool {
+        self.lines.iter().any(|line| {
+            line.to == Some(who)
+                || match line.speaker {
+                    Speaker::Model(named) | Speaker::Joined(named) | Speaker::Left(named) => named == who,
+                    Speaker::Aside { from, to } => from == who || to == who,
+                    Speaker::Kriss | Speaker::Note | Speaker::Brief => false,
+                }
+        })
+    }
+
     /// Whether anybody has said anything yet.
     pub fn said(&self) -> bool {
         self.lines.iter().any(|line| matches!(line.speaker, Speaker::Kriss | Speaker::Model(_)))
@@ -851,6 +864,19 @@ mod tests {
         let spoke = t.replied(id, raw);
         assert!(matches!(spoke[..], [Action::Speak { .. }]), "expected speech, got {spoke:?}");
         t.spoken(id)
+    }
+
+    #[test]
+    fn a_model_is_named_once_a_line_is_by_to_or_about_it() {
+        let (claude, gpt, grok) = (Who::new("Claude"), Who::new("GPT"), Who::new("Grok"));
+        let mut t = Turns::new(4, vec![claude, gpt, grok]);
+        assert!(!t.names(claude));
+        t.lines.push(Line { speaker: Speaker::Kriss, text: "Claude, hi".into(), to: None });
+        assert!(!t.names(claude));
+        t.lines.push(Line { speaker: Speaker::Model(claude), text: "Hi.".into(), to: Some(gpt) });
+        t.lines.push(Line { speaker: Speaker::Aside { from: KRISS, to: grok }, text: "psst".into(), to: None });
+        assert!(t.names(claude) && t.names(gpt) && t.names(grok));
+        assert!(!t.names(Who::new("Haiku")));
     }
 
     #[test]

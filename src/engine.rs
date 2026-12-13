@@ -96,6 +96,9 @@ pub struct Engine {
     /// Where each agent's replies come from, as found at startup, indexed like `Agent::ALL`.
     sources: [Result<Source, String>; 5],
     providers: Providers,
+    /// Everyone who is or was in the conversation on screen, as they are in it: a seat is copied
+    /// from the settings when it joins and is the conversation's own from then on.
+    pub cast: Vec<Seat>,
     /// The seats taking part, each with its agent's CLI set up for it.
     seated: Vec<Seated>,
     connectors: Connectors,
@@ -145,16 +148,20 @@ const SPEAKER_FULL: f32 = 0.2;
 /// speed, and where Kokoro's files are.
 type Voiced = (Vec<(String, String, String, f32)>, config::Kokoro);
 
-/// Lines, the last line's length and who is in the conversation, as last written to its file.
-type Written = (usize, usize, Vec<Who>);
+/// Lines, the last line's length, who is in the conversation and what they are there, as last
+/// written to its file.
+type Written = (usize, usize, Vec<Who>, Vec<Seat>);
 
-/// The settings as the voice thread reads them: the seats in the conversation are the ones on.
-fn voicing(config: &Config, roster: &[Who]) -> Config {
-    let mut config = config.clone();
-    for seat in &mut config.seats {
-        seat.enabled = roster.contains(&seat.who());
-    }
-    config
+/// The settings as the voice thread reads them: its seats are the ones in the conversation.
+fn voicing(config: &Config, cast: &[Seat], roster: &[Who]) -> Config {
+    let seat = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
+    let seats = roster.iter().filter_map(seat).map(|seat| Seat { enabled: true, ..seat }).collect();
+    Config { seats, ..config.clone() }
+}
+
+/// The seats that are on in the settings, as a new conversation takes them.
+fn fresh(config: &Config) -> Vec<Seat> {
+    config.seats.iter().filter(|seat| seat.enabled).cloned().collect()
 }
 
 fn voiced(voicing: &Config) -> Voiced {
@@ -177,7 +184,7 @@ struct Tables<'a> {
     providers: &'a Providers,
 }
 
-fn seated(tables: Tables, config: &Config, roster: &[Who]) -> Vec<Seated> {
+fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
         let mcp = tables.connectors.for_seat(seat);
         let connectors = mcp.iter().map(|c| c.name.clone()).collect();
@@ -187,7 +194,7 @@ fn seated(tables: Tables, config: &Config, roster: &[Who]) -> Vec<Seated> {
         });
         Seated { who: seat.who(), connectors, backend }
     };
-    roster.iter().filter_map(|who| config.seat(*who)).map(seat).collect()
+    roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
 }
 
 impl Engine {
@@ -228,16 +235,20 @@ impl Engine {
         });
         let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
         let tables = Tables { sources: &sources, connectors: &connectors, providers: &providers };
-        let seated = seated(tables, &config, turns.seats());
+        let cast = fresh(&config);
+        let seated = seated(tables, &config, &cast, turns.seats());
+        let folder = config.path("conversations".as_ref());
+        history::adopt(&folder, &config.seats);
         for seat in &seated {
             if let Err(problem) = &seat.backend {
                 turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
             }
         }
         Engine {
-            history: history::list(&config.path("conversations".as_ref())),
+            history: history::list(&folder),
             current: None,
-            saved: written(&turns),
+            saved: written(&turns, &cast),
+            cast,
             previewing: None,
             previews: 0,
             preview_cancel: Arc::new(AtomicBool::new(false)),
@@ -305,7 +316,7 @@ impl Engine {
             &self.config.reply_language,
             connectors,
             self.turns.brief(),
-            &self.config.instructions_for(who),
+            &self.instructions_for(who),
         );
         let transcript = self.turns.prompt(who);
         let (send, wake, cancel) = (self.send.clone(), self.wake.clone(), self.cancel.clone());
@@ -488,7 +499,7 @@ impl Engine {
 
     /// Write the conversation to its file if it changed since it was last written.
     pub fn keep(&mut self) {
-        let now = written(&self.turns);
+        let now = written(&self.turns, &self.cast);
         if now == self.saved {
             return;
         }
@@ -497,7 +508,8 @@ impl Engine {
         let listed = self.history.iter().find(|s| s.id == id);
         let archived = listed.is_some_and(|s| s.archived);
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
-        match history::save(&self.folder(), id, &self.turns.lines, self.turns.seats(), archived, name.as_deref()) {
+        let (lines, seats) = (&self.turns.lines, self.turns.seats());
+        match history::save(&self.folder(), id, lines, seats, &self.cast, archived, name.as_deref()) {
             Ok(Some(summary)) => {
                 self.current = Some(id);
                 match self.history.iter_mut().find(|s| s.id == id) {
@@ -508,7 +520,7 @@ impl Engine {
             Ok(None) => {}
             Err(e) => {
                 self.turns.note(&format!("This conversation was not saved: {e:#}"));
-                self.saved = written(&self.turns);
+                self.saved = written(&self.turns, &self.cast);
             }
         }
     }
@@ -517,14 +529,14 @@ impl Engine {
     /// before: only a newcomer that cannot join is worth a note.
     fn reseat(&mut self, was: &[Who]) {
         let tables = Tables { sources: &self.sources, connectors: &self.connectors, providers: &self.providers };
-        self.seated = seated(tables, &self.config, self.turns.seats());
+        self.seated = seated(tables, &self.config, &self.cast, self.turns.seats());
         for seat in self.seated.iter().filter(|seat| !was.contains(&seat.who)) {
             if let Err(problem) = &seat.backend {
                 self.turns.note(&format!("{} cannot join: {problem}", seat.who.name()));
             }
         }
         // Only what the voices are made from: new instructions do not load them again.
-        let voicing = voicing(&self.config, self.turns.seats());
+        let voicing = voicing(&self.config, &self.cast, self.turns.seats());
         let now = voiced(&voicing);
         if now != self.voiced {
             self.voiced = now;
@@ -541,12 +553,68 @@ impl Engine {
         self.reseat(&was);
     }
 
-    /// Add one of the seats in the settings to the conversation on screen. Once somebody has
-    /// spoken, the conversation says so.
+    /// The seat somebody has in the conversation on screen.
+    pub fn seat_of(&self, who: Who) -> Option<&Seat> {
+        self.cast.iter().find(|seat| seat.who() == who)
+    }
+
+    /// A seat's colour in the window: grey for somebody the conversation does not know.
+    pub fn colour_of(&self, who: Who) -> [u8; 3] {
+        self.seat_of(who).map_or([200, 200, 200], |seat| seat.colour)
+    }
+
+    /// What Kriss wrote for every model, then what he wrote for this seat in this conversation.
+    fn instructions_for(&self, who: Who) -> String {
+        [self.config.instructions.as_str(), self.seat_of(who).map_or("", |seat| &seat.instructions)]
+            .map(|text| text.trim())
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Give the conversation on screen a seat of its own, copied from the one of this name in
+    /// the settings. If the name is taken here it gets a number: "Claude 2".
+    pub fn add(&mut self, name: &str) {
+        let Some(seat) = self.config.seat(Who::new(name)).cloned() else { return };
+        let mut taken: Vec<String> = crate::turns::RESERVED.map(String::from).to_vec();
+        taken.extend(self.cast.iter().map(|seat| seat.who().tag()));
+        let name = config::free_name(&seat.name, &taken);
+        self.cast.push(Seat { name: name.clone(), enabled: true, ..seat });
+        self.join(&name);
+    }
+
+    /// Change the seats of the conversation on screen: `seats` is its cast, edited, in the same
+    /// order. A seat that a line names keeps its name. Returns the names as they now are.
+    pub fn edit(&mut self, seats: Vec<Seat>) -> Vec<String> {
+        let was = self.turns.seats().to_vec();
+        let mut roster = was.clone();
+        if seats.len() == self.cast.len() {
+            for (i, new) in seats.into_iter().enumerate() {
+                let old = self.cast[i].who();
+                let mut taken: Vec<String> = crate::turns::RESERVED.map(String::from).to_vec();
+                taken.extend(self.cast.iter().filter(|seat| seat.who() != old).map(|seat| seat.who().tag()));
+                let name = config::plain_name(&new.name);
+                let free = !name.is_empty() && !taken.contains(&crate::turns::tag(&name));
+                let name = if free && !self.turns.names(old) { name } else { self.cast[i].name.clone() };
+                self.cast[i] = Seat { name, enabled: true, ..new };
+                let now = self.cast[i].who();
+                roster.iter_mut().filter(|who| **who == old).for_each(|who| *who = now);
+            }
+            let actions = self.turns.set_seats(roster);
+            self.act(actions);
+            // Also when nobody was renamed: a model or a voice may have changed.
+            self.reseat(&was);
+        }
+        self.cast.iter().map(|seat| seat.name.clone()).collect()
+    }
+
+    /// Bring back somebody who left the conversation on screen. Once somebody has spoken, the
+    /// conversation says so.
     pub fn join(&mut self, name: &str) {
         let who = Who::new(name);
         let was = self.turns.seats().to_vec();
-        if self.config.seat(who).is_none() || was.contains(&who) {
+        if self.seat_of(who).is_none() || was.contains(&who) || was.len() >= config::MAX_SEATS {
             return;
         }
         if self.turns.said() {
@@ -569,6 +637,8 @@ impl Engine {
             self.act(actions);
             self.reseat(&was);
         } else {
+            // Nothing said yet: it was never here.
+            self.cast.retain(|seat| seat.who() != who);
             self.seat(was.into_iter().filter(|seat| *seat != who).collect());
         }
     }
@@ -584,9 +654,10 @@ impl Engine {
     pub fn new_conversation(&mut self) {
         let actions = self.turns.clear();
         self.act(actions);
+        self.cast = fresh(&self.config);
         self.seat(self.config.enabled());
         self.current = None;
-        self.saved = written(&self.turns);
+        self.saved = written(&self.turns, &self.cast);
     }
 
     /// Show a saved conversation. Any call ends: resuming it takes Start call.
@@ -595,18 +666,18 @@ impl Engine {
         // A seat that came or went a moment ago is written before the conversation is left.
         self.keep();
         match history::load(&self.folder(), id) {
-            Ok((lines, seats)) => {
+            Ok((lines, seats, cast)) => {
                 let actions = self.turns.load(lines);
                 self.act(actions);
-                // Its own seats, but for any that have since left the settings. One with
-                // neither seats nor replies gets the ones that are on.
+                // Its own seats. One with neither seats nor replies gets the ones that are on.
+                self.cast = if seats.is_none() && cast.is_empty() { fresh(&self.config) } else { cast };
                 let seats = seats.unwrap_or_else(|| self.config.enabled());
-                self.seat(seats.into_iter().filter(|who| self.config.seat(*who).is_some()).collect());
+                self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.current = Some(id);
             }
             Err(e) => self.turns.note(&format!("{e:#}")),
         }
-        self.saved = written(&self.turns);
+        self.saved = written(&self.turns, &self.cast);
     }
 
     pub fn delete(&mut self, id: u64) {
@@ -654,24 +725,10 @@ impl Engine {
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
         let was = self.turns.seats().to_vec();
-        if self.turns.said() {
-            // The conversation keeps its own seats. One renamed in the settings (the same
-            // place at the table, another name) keeps its place; one deleted there leaves.
-            let mut roster = was.clone();
-            if old.seats.len() == self.config.seats.len() {
-                for (before, after) in old.seats.iter().zip(&self.config.seats) {
-                    roster.iter_mut().filter(|who| **who == before.who()).for_each(|who| *who = after.who());
-                }
-            }
-            let actions = self.turns.set_seats(roster.clone());
-            self.act(actions);
-            let gone: Vec<Who> = roster.into_iter().filter(|who| self.config.seat(*who).is_none()).collect();
-            for who in gone {
-                let actions = self.turns.leave(who);
-                self.act(actions);
-            }
-        } else {
-            // Nothing said yet: the table is the seats that are on.
+        // A conversation under way keeps its own seats, whatever the settings now say. With
+        // nothing said yet, seats changed in the settings set the table anew.
+        if !self.turns.said() && old.seats != self.config.seats {
+            self.cast = fresh(&self.config);
             let actions = self.turns.set_seats(self.config.enabled());
             self.act(actions);
         }
@@ -768,7 +825,7 @@ impl Engine {
     /// assistant that has the floor, as loud as they are. `meter` is the eased loudness from
     /// `meter`.
     pub fn activity(&self, meter: f32) -> Activity {
-        let seat = |who| Tone::Seat(self.config.colour_of(who));
+        let seat = |who| Tone::Seat(self.colour_of(who));
         let (tone, moving, height) = match self.turns.phase() {
             Phase::Speaking(who) if self.sound() => (seat(who), true, meter.max(0.15)),
             Phase::Speaking(who) | Phase::Thinking(who) => (seat(who), true, 0.05),
@@ -785,8 +842,8 @@ impl Engine {
 
 /// What `Engine::saved` compares: changes whenever a line is added or cut off, or somebody
 /// comes or goes.
-fn written(turns: &Turns) -> Written {
-    (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()), turns.seats().to_vec())
+fn written(turns: &Turns, cast: &[Seat]) -> Written {
+    (turns.lines.len(), turns.lines.last().map_or(0, |line| line.text.len()), turns.seats().to_vec(), cast.to_vec())
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before

@@ -9,6 +9,9 @@ const SAVED_SHOWN = 2500;
 
 let meta = null; // voices, a new seat of each agent, limits and the build line
 let draft = null; // the settings being edited while the window is open; `draft.seat` is the list of seats
+let cast = null; // the seats of the conversation on screen, edited in the same way
+let castEdited = false; // they were edited and have not been applied yet
+let draftEdited = false; // so were the settings
 let page = "general";
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
@@ -22,9 +25,12 @@ const el = (tag, props = {}, ...children) => {
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const anyone = () => draft.seat.some((seat) => seat.enabled);
-/// A seat's page is called by its place at the table: "seat-0".
+/// A seat's page is called by its place at the table: "seat-0". One of the conversation's own
+/// seats is "cast-0".
 const seatKey = (i) => `seat-${i}`;
 const seatAt = (key) => (key.startsWith("seat-") ? Number(key.slice(5)) : -1);
+const castKey = (i) => `cast-${i}`;
+const castAt = (key) => (key.startsWith("cast-") ? Number(key.slice(5)) : -1);
 const symbol = (name) => {
   const i = el("i", { className: "icon" });
   icon(i, name);
@@ -65,6 +71,8 @@ function voiceColour(voice) {
 }
 
 function edited() {
+  if (castAt(page) >= 0) castEdited = true;
+  else draftEdited = true;
   nav();
   footer();
   clearTimeout(settling);
@@ -80,9 +88,29 @@ async function settle() {
   await apply();
 }
 
+/// Put the edited seats of the conversation into effect. A name that could not be had comes
+/// back as it was.
+async function applyCast() {
+  castEdited = false;
+  const sent = cast;
+  const names = await invoke("edit_seats", { seats: sent }).catch(() => null);
+  if (!names || sent !== cast || names.length !== cast.length) return;
+  names.forEach((name, i) => (cast[i].name = name));
+  nav();
+  const box = $("seat-name");
+  const at = castAt(page);
+  if (box && at >= 0 && document.activeElement !== box) {
+    box.value = cast[at].name;
+    box.oninput(false);
+  }
+  showSaved();
+}
+
 /// Put the draft into effect. Settings with nobody enabled are never applied.
 async function apply() {
-  if (!anyone()) return;
+  if (castEdited) await applyCast();
+  if (!draftEdited || !anyone()) return;
+  draftEdited = false;
   const sent = draft;
   const applied = await invoke("apply_settings", { config: sent }).catch(() => null);
   if (!applied) return;
@@ -358,12 +386,15 @@ function freeName(name) {
 }
 
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
-/// instructions.
-function seatPage(i) {
-  const key = seatKey(i);
-  const seat = draft.seat[i];
+/// instructions. `own` is the place of one of the conversation's own seats instead: it has
+/// no switch and is not removed here, and its name stays once a line names it.
+function seatPage(i, own = -1) {
+  const mine = own >= 0;
+  const key = mine ? castKey(own) : seatKey(i);
+  const seat = mine ? cast[own] : draft.seat[i];
+  const fixed = mine && meta.fixed.includes(seat.name);
   const heading = el("span", {}, seat.name);
-  if (seat.enabled) heading.style.color = rgb(seat.colour);
+  if (seat.enabled || mine) heading.style.color = rgb(seat.colour);
 
   const summary = el("summary", {}, `What ${seat.name} is told`);
   const name = el("input", { id: "seat-name", type: "text", maxLength: meta.max_name, spellcheck: false });
@@ -376,6 +407,7 @@ function seatPage(i) {
     if (typed) edited();
   };
   name.onblur = () => (name.value = seat.name);
+  name.disabled = fixed;
 
   const agents = el("select");
   for (const fresh of meta.agents) {
@@ -414,7 +446,13 @@ function seatPage(i) {
   const picked = colourPick(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
 
   const rows = grid(
-    ["Name", name, "What you and the other models call it. Letters, digits and spaces; no two seats share one."],
+    [
+      "Name",
+      name,
+      fixed
+        ? "It is named in this conversation, so its name stays."
+        : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
+    ],
     ["Agent", agents, "Where its replies come from."],
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
@@ -429,6 +467,10 @@ function seatPage(i) {
       "For this seat alone, after the ones under General.",
     ],
   );
+  if (mine) {
+    const note = "Only in this conversation. What a new seat starts as is set under Agents.";
+    return [el("h2", {}, heading), el("p", { className: "weak" }, note), rows];
+  }
 
   // What the model is told is asked for when the box is opened: it follows the draft.
   const told = el("pre");
@@ -478,15 +520,19 @@ function nav() {
         ? item(seatKey(i), seat.name, seat.agent, seat.colour)
         : item(seatKey(i), `${seat.name} · off`, seat.agent, null),
     ),
+    // The conversation's own seats: copies, changed here without touching the ones above.
+    ...(cast.length ? [el("small", {}, "This conversation")] : []),
+    ...cast.map((seat, i) => item(castKey(i), seat.name, seat.agent, seat.colour)),
   );
 }
 
 /// Draw the page on show.
 function show() {
   // A seat that has been removed leaves its page.
-  if (!pages[page] && !draft.seat[seatAt(page)]) page = "agents";
+  if (!pages[page] && !draft.seat[seatAt(page)] && !cast[castAt(page)]) page = "agents";
   nav();
-  $("page").replaceChildren(...(pages[page] ? pages[page]() : seatPage(seatAt(page))));
+  const own = castAt(page);
+  $("page").replaceChildren(...(pages[page] ? pages[page]() : own >= 0 ? seatPage(-1, own) : seatPage(seatAt(page))));
   settingsSeen(view);
 }
 
@@ -505,6 +551,8 @@ async function open() {
   if (draft) return;
   meta = await invoke("settings");
   draft = meta.config;
+  cast = meta.cast;
+  castEdited = draftEdited = false;
   $("build").textContent = meta.build;
   $("saved").replaceChildren();
   $("settings").hidden = false;
@@ -518,7 +566,7 @@ function settingsClose() {
   const pending = settling !== null;
   clearTimeout(settling);
   settling = null;
-  const last = pending && anyone() ? apply() : Promise.resolve();
+  const last = pending ? apply() : Promise.resolve();
   // A volume that was tried out but never saved goes back to what it was.
   last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
   invoke("hush");
@@ -531,6 +579,7 @@ $("open-settings").onclick = open;
 $("close").onclick = settingsClose;
 $("close-x").onclick = settingsClose;
 $("defaults").onclick = async () => {
+  if (castAt(page) >= 0) page = "agents";
   draft = await invoke("default_settings");
   invoke("set_volume", { percent: draft.volume });
   edited();
@@ -545,9 +594,11 @@ document.addEventListener("pointerup", () => (held = false));
 // What the rest of the page calls.
 window.settingsSeen = settingsSeen;
 /// Open the settings on a page of them, such as "agents".
+/// "seat:Name" opens the page of that seat of the conversation on screen.
 window.settingsOpen = async (to) => {
   await open();
-  page = to;
+  const own = to.startsWith("seat:") ? cast.findIndex((seat) => seat.name === to.slice(5)) : -1;
+  page = own >= 0 ? castKey(own) : to.startsWith("seat:") ? "agents" : to;
   show();
 };
 window.settingsClose = settingsClose;

@@ -103,7 +103,7 @@ impl Agent {
     }
 }
 
-#[derive(Deserialize, Serialize, Clone, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Seat {
     /// What it is called: by Kriss, by the other models and in the window. No two seats
@@ -399,15 +399,9 @@ impl Config {
         self.seats.truncate(MAX_SEATS);
         let mut taken: Vec<String> = turns::RESERVED.map(String::from).to_vec();
         for seat in &mut self.seats {
-            let plain: String = seat.name.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
-            let plain: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-            let plain: String = plain.chars().take(MAX_NAME_CHARS).collect();
-            let base = if plain.trim().is_empty() { seat.agent.name().to_string() } else { plain.trim().to_string() };
-            // A name that is taken gets the first free number: "Claude 2".
-            seat.name = (1..)
-                .map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") })
-                .find(|name| !taken.contains(&turns::tag(name)))
-                .unwrap_or(base);
+            let plain = plain_name(&seat.name);
+            let base = if plain.is_empty() { seat.agent.name().to_string() } else { plain };
+            seat.name = free_name(&base, &taken);
             taken.push(seat.who().tag());
         }
     }
@@ -461,6 +455,20 @@ impl Config {
     pub fn path(&self, relative: &Path) -> PathBuf {
         self.base.join(relative)
     }
+}
+
+/// A name as a seat may have it: letters, digits and single spaces, and not too long.
+pub fn plain_name(name: &str) -> String {
+    let plain: String = name.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    let plain: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    plain.chars().take(MAX_NAME_CHARS).collect::<String>().trim().to_string()
+}
+
+/// `base`, or if somebody with one of the `taken` tags has that name, `base` with the first
+/// free number: "Claude 2".
+pub fn free_name(base: &str, taken: &[String]) -> String {
+    let numbered = |n: usize| if n == 1 { base.to_string() } else { format!("{base} {n}") };
+    (1..).map(numbered).find(|name| !taken.contains(&turns::tag(name))).unwrap_or_else(|| base.to_string())
 }
 
 /// Puts every value of `from` into `onto`, table by table, leaving what `from` lacks.

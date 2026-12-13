@@ -418,8 +418,9 @@ function seatName([name, colour, agent]) {
   return span;
 }
 
-/// This conversation's settings: every seat from the settings, ticked if it is in the
-/// conversation. A click adds it or takes it out, and the menu stays open for the next.
+/// This conversation's seats: those in it are ticked, and a click takes one out or brings one
+/// back. Below them, a seat from the settings can be copied in as one of the conversation's
+/// own. The menu stays open for the next click.
 function seatMenu() {
   unmenu();
   const box = document.createElement("div");
@@ -432,22 +433,56 @@ function seatMenu() {
     icon(tick, "check");
     if (!here) tick.style.visibility = "hidden";
     button.append(tick, seatName(seat));
-    button.title = here ? `Take ${seat[0]} out of this conversation` : `Add ${seat[0]} to this conversation`;
+    button.title = here ? `Take ${seat[0]} out of this conversation` : `Bring ${seat[0]} back`;
+    button.disabled = !here && view.full;
     button.onclick = (e) => {
       e.stopPropagation();
       invoke(here ? "leave_conversation" : "join_conversation", { name: seat[0] });
     };
-    return button;
+    // Its voice, model and instructions in this conversation.
+    const more = document.createElement("button");
+    more.className = "more";
+    const gear = document.createElement("i");
+    gear.className = "icon";
+    icon(gear, "settings");
+    more.append(gear);
+    more.title = `Voice, model and instructions for ${seat[0]} in this conversation`;
+    more.onclick = (e) => {
+      e.stopPropagation();
+      unmenu();
+      window.settingsOpen(`seat:${seat[0]}`);
+    };
+    const row = document.createElement("div");
+    row.className = "seat";
+    row.append(button, more);
+    return row;
   };
   const label = document.createElement("small");
   label.textContent = "In this conversation";
-  // New seats, and each seat's name, voice and model, are in the settings.
+  // A copy of a seat in the settings: from then on it is this conversation's own.
+  const copy = (seat) => {
+    const button = document.createElement("button");
+    const plus = document.createElement("i");
+    plus.className = "icon";
+    icon(plus, "plus");
+    button.append(plus, seatName(seat));
+    button.disabled = view.full;
+    button.title = view.full ? "This conversation is full" : `Add a ${seat[0]} to this conversation`;
+    button.onclick = (e) => {
+      e.stopPropagation();
+      invoke("add_seat", { name: seat[0] });
+    };
+    return button;
+  };
+  const add = document.createElement("small");
+  add.textContent = view.full ? "Add a seat · the conversation is full" : "Add a seat";
+  // What a new seat starts as is in the settings.
   const manage = document.createElement("button");
   manage.className = "manage";
   const users = document.createElement("i");
   users.className = "icon";
   icon(users, "users");
-  manage.append(users, "Add or manage agents…");
+  manage.append(users, "Agents in the settings…");
   manage.onclick = (e) => {
     e.stopPropagation();
     unmenu();
@@ -457,6 +492,8 @@ function seatMenu() {
     label,
     ...view.cast.map((seat) => item(seat, true)),
     ...view.absent.map((seat) => item(seat, false)),
+    add,
+    ...view.templates.map(copy),
     manage,
   );
   document.body.append(box);
@@ -469,7 +506,7 @@ function seatMenu() {
 /// settings, where seats are added and taken out.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.absent, view.brief]);
+  const key = JSON.stringify([view.cast, view.absent, view.templates, view.brief]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");

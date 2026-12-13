@@ -10,15 +10,21 @@ The window is a webview (Tauri).
 
 ## The rules of the call
 
-- Settings chooses who sits at the table: Claude, GPT and Grok to begin with, any of them on or
-  off, and Gemini or DeepSeek once `providers.toml` says where they are (see Providers). The
-  same agent can sit more than once (up to eight seats; with eight, remove one to add another), each seat with its own name,
-  model, voice and instructions: two Claudes as "Opus" and "Haiku", say. A seat goes by its
-  name, so pick one Whisper spells the way you say it.
-- Each conversation has its own table. A new one starts with the seats that are on in Settings;
-  the settings button in the bar above the chat adds a seat or takes one out at any point, and
-  the conversation says who joined or left, to the models too. Opening an earlier conversation
-  brings its own table back.
+- Settings, Agents holds the seats a conversation can start from: Claude, GPT and Grok to
+  begin with, and Gemini or DeepSeek once `providers.toml` says where they are (see Providers).
+  Each has a name, model, voice, colour and instructions, and the same agent can be there more
+  than once (up to eight): two Claudes as "Opus" and "Haiku", say. A seat goes by its name, so
+  pick one Whisper spells the way you say it.
+- Each conversation has its own table, of seats that are its own. A new one starts with a copy
+  of every seat that is on in Settings. The settings button in the bar above the chat takes a
+  seat out or brings it back, and adds a copy of any seat in Settings (a second "Claude" comes
+  in as "Claude 2"); a conversation holds up to eight. The conversation says who joined or
+  left, to the models too.
+- The gear beside a seat in that menu opens its page: its voice, model, colour and
+  instructions in this conversation alone, and its name until a line names it. Nothing done
+  to a seat in Settings afterwards changes a conversation that already has its copy, so a seat
+  can be removed from Settings without any conversation losing it. Opening an earlier
+  conversation brings its own table back.
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the
   turn to another model, as in a game under way, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.

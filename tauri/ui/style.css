@@ -982,6 +982,19 @@ details pre {
   gap: 8px;
 }
 
+/* A seat in the menu, and the button that opens its page. */
+#menu .seat {
+  display: flex;
+}
+
+#menu .seat > button:first-child {
+  flex: 1;
+}
+
+#menu .seat .more {
+  color: var(--weak);
+}
+
 #cast #instruct.set {
   color: var(--voice);
 }
