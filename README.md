@@ -2,6 +2,10 @@
 
 # Voice Roundtable
 
+> **Deprecated.** This branch is the app as it was with only the egui window, and gets no
+> further changes. Work continues on the [`tauri`](../../tree/tauri) branch, where the window
+> is a Tauri webview.
+
 A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
 other. Windows, Rust, everything except the models runs locally.
 
