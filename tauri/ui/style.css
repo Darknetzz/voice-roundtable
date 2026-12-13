@@ -843,6 +843,14 @@ details pre {
   color: var(--weak);
 }
 
+#menu .manage {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+  border-radius: 0 0 5px 5px;
+  color: var(--weak);
+}
+
 #menu.seats button {
   display: flex;
   align-items: center;

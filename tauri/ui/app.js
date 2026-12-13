@@ -362,7 +362,24 @@ function seatMenu() {
   };
   const label = document.createElement("small");
   label.textContent = "In this conversation";
-  box.append(label, ...view.cast.map((seat) => item(seat, true)), ...view.absent.map((seat) => item(seat, false)));
+  // New seats, and each seat's name, voice and model, are in the settings.
+  const manage = document.createElement("button");
+  manage.className = "manage";
+  const users = document.createElement("i");
+  users.className = "icon";
+  icon(users, "users");
+  manage.append(users, "Add or manage agents…");
+  manage.onclick = (e) => {
+    e.stopPropagation();
+    unmenu();
+    window.settingsOpen("agents");
+  };
+  box.append(
+    label,
+    ...view.cast.map((seat) => item(seat, true)),
+    ...view.absent.map((seat) => item(seat, false)),
+    manage,
+  );
   document.body.append(box);
   const at = $("seats").getBoundingClientRect();
   box.style.left = `${Math.min(at.left, innerWidth - box.offsetWidth - 4)}px`;

@@ -531,5 +531,11 @@ document.addEventListener("pointerup", () => (held = false));
 
 // What the rest of the page calls.
 window.settingsSeen = settingsSeen;
+/// Open the settings on a page of them, such as "agents".
+window.settingsOpen = async (to) => {
+  await open();
+  page = to;
+  show();
+};
 window.settingsClose = settingsClose;
 })();
