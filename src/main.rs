@@ -98,6 +98,14 @@ enum Voicing {
     Reload(Box<Config>),
 }
 
+/// A page of the settings window.
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Call,
+    Seat(Who),
+    Listening,
+}
+
 #[derive(PartialEq)]
 enum Mic {
     Loading,
@@ -144,6 +152,8 @@ struct App {
     typed: String,
     /// The settings being edited while the settings window is open.
     draft: Option<Config>,
+    /// The settings page on show; kept when the window is closed and opened again.
+    settings_page: Page,
     /// When the draft last changed, until that change has been applied.
     edited: Option<Instant>,
     /// When the settings were last written, for the confirmation in the settings window.
@@ -263,6 +273,7 @@ impl App {
             meter: 0.0,
             typed: String::new(),
             draft: None,
+            settings_page: Page::Call,
             config,
         }
     }
@@ -690,97 +701,150 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .min_width(620.0)
+            .max_width(620.0)
             .show(ui.ctx(), |ui| {
-                let room = ui.ctx().content_rect().height() - 150.0;
-                egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
-                    ui.heading("Call");
-                    egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                        ui.label("Reply cap").on_hover_text("Most model replies after one thing you say.");
-                        ui.add(egui::Slider::new(&mut draft.reply_cap, 1..=config::MAX_REPLY_CAP).logarithmic(true));
-                        ui.end_row();
-                        ui.label("Reply language");
-                        ui.text_edit_singleline(&mut draft.reply_language)
-                            .on_hover_text("The Kokoro voices only speak English well.");
-                        ui.end_row();
-                        ui.label("Give up on a reply after");
-                        ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
-                        ui.end_row();
-                        ui.label("Volume");
-                        ui.add(egui::Slider::new(&mut draft.volume, 0..=100).suffix("%"));
-                        ui.end_row();
-                        ui.label("Instructions").on_hover_text("Added to what every model is told.");
-                        ui.add(
-                            egui::TextEdit::multiline(&mut draft.instructions)
-                                .desired_rows(3)
-                                .hint_text("Such as: keep it brief, or who you are"),
-                        );
-                        ui.end_row();
-                    });
-
-                    for who in Who::ALL {
-                        let seat = draft.seat_mut(who);
-                        ui.add_space(10.0);
-                        let name = egui::RichText::new(who.name()).heading();
-                        let name = if seat.enabled { name.color(seat_colour(who)) } else { name };
-                        ui.checkbox(&mut seat.enabled, name).on_hover_text("Whether this model takes part in the call");
-                        ui.add_enabled_ui(seat.enabled, |ui| {
-                            egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                                ui.label("Voice");
-                                ui.horizontal(|ui| {
-                                    egui::ComboBox::from_id_salt((who.name(), "voice"))
-                                        .selected_text(voice_label(&seat.voice))
-                                        .show_ui(ui, |ui| {
-                                            for voice in &voices {
-                                                ui.selectable_value(&mut seat.voice, voice.clone(), voice_label(voice));
+                // Every page gets the same height, so the window keeps its size between pages.
+                let room = (ui.ctx().content_rect().height() - 190.0).clamp(120.0, 340.0);
+                let body = egui::vec2(ui.available_width(), room);
+                ui.allocate_ui_with_layout(body, egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                    ui.set_height(room);
+                    // The nav buttons fill its width.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(130.0, 0.0),
+                        egui::Layout::top_down_justified(egui::Align::LEFT),
+                        |ui| {
+                            ui.set_width(130.0);
+                            ui.selectable_value(&mut self.settings_page, Page::Call, labelled(Icon::Phone, "Call"));
+                            for who in Who::ALL {
+                                let name = egui::RichText::new(labelled(Icon::Bot, who.name()));
+                                let name =
+                                    if draft.seat(who).enabled { name.color(seat_colour(who)) } else { name.weak() };
+                                ui.selectable_value(&mut self.settings_page, Page::Seat(who), name);
+                            }
+                            ui.selectable_value(
+                                &mut self.settings_page,
+                                Page::Listening,
+                                labelled(Icon::Mic, "Listening"),
+                            );
+                        },
+                    );
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| match self.settings_page {
+                            Page::Call => {
+                                ui.heading("Call");
+                                egui::Grid::new("call").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                                    ui.label("Reply cap").on_hover_text("Most model replies after one thing you say.");
+                                    ui.add(
+                                        egui::Slider::new(&mut draft.reply_cap, 1..=config::MAX_REPLY_CAP)
+                                            .logarithmic(true),
+                                    );
+                                    ui.end_row();
+                                    ui.label("Reply language");
+                                    ui.text_edit_singleline(&mut draft.reply_language)
+                                        .on_hover_text("The Kokoro voices only speak English well.");
+                                    ui.end_row();
+                                    ui.label("Give up on a reply after");
+                                    ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
+                                    ui.end_row();
+                                    ui.label("Volume");
+                                    ui.add(egui::Slider::new(&mut draft.volume, 0..=100).suffix("%"));
+                                    ui.end_row();
+                                    ui.label("Instructions").on_hover_text("Added to what every model is told.");
+                                    ui.add(
+                                        egui::TextEdit::multiline(&mut draft.instructions)
+                                            .desired_width(f32::INFINITY)
+                                            .desired_rows(3)
+                                            .hint_text("Such as: keep it brief, or who you are"),
+                                    );
+                                    ui.end_row();
+                                });
+                            }
+                            Page::Seat(who) => {
+                                let seat = draft.seat_mut(who);
+                                let name = egui::RichText::new(who.name()).heading();
+                                let name = if seat.enabled { name.color(seat_colour(who)) } else { name };
+                                ui.checkbox(&mut seat.enabled, name)
+                                    .on_hover_text("Whether this model takes part in the call");
+                                ui.add_enabled_ui(seat.enabled, |ui| {
+                                    egui::Grid::new(who.name()).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                                        ui.label("Voice");
+                                        ui.horizontal(|ui| {
+                                            egui::ComboBox::from_id_salt((who.name(), "voice"))
+                                                .selected_text(voice_label(&seat.voice))
+                                                .show_ui(ui, |ui| {
+                                                    for voice in &voices {
+                                                        ui.selectable_value(
+                                                            &mut seat.voice,
+                                                            voice.clone(),
+                                                            voice_label(voice),
+                                                        );
+                                                    }
+                                                });
+                                            if previewing == Some(who) {
+                                                if ui
+                                                    .button(Icon::Square.unicode().to_string())
+                                                    .on_hover_text("Stop the preview")
+                                                    .clicked()
+                                                {
+                                                    stop_preview = true;
+                                                }
+                                            } else if ui
+                                                .add_enabled(quiet, egui::Button::new(Icon::Play.unicode().to_string()))
+                                                .on_hover_text("Hear this voice at this speed")
+                                                .clicked()
+                                            {
+                                                preview = Some((who, seat.clone()));
                                             }
                                         });
-                                    if previewing == Some(who) {
-                                        if ui
-                                            .button(Icon::Square.unicode().to_string())
-                                            .on_hover_text("Stop the preview")
-                                            .clicked()
-                                        {
-                                            stop_preview = true;
-                                        }
-                                    } else if ui
-                                        .add_enabled(quiet, egui::Button::new(Icon::Play.unicode().to_string()))
-                                        .on_hover_text("Hear this voice at this speed")
-                                        .clicked()
-                                    {
-                                        preview = Some((who, seat.clone()));
-                                    }
+                                        ui.end_row();
+                                        ui.label("Speed");
+                                        ui.add(
+                                            egui::Slider::new(&mut seat.speed, 0.7..=1.5)
+                                                .step_by(0.05)
+                                                .fixed_decimals(2)
+                                                .suffix("×"),
+                                        );
+                                        ui.end_row();
+                                        ui.label("Model");
+                                        ui.add(
+                                            egui::TextEdit::singleline(&mut seat.model)
+                                                .desired_width(f32::INFINITY)
+                                                .hint_text("the CLI's default"),
+                                        );
+                                        ui.end_row();
+                                    });
                                 });
-                                ui.end_row();
-                                ui.label("Speed");
-                                ui.add(
-                                    egui::Slider::new(&mut seat.speed, 0.7..=1.5)
-                                        .step_by(0.05)
-                                        .fixed_decimals(2)
-                                        .suffix("×"),
-                                );
-                                ui.end_row();
-                                ui.label("Model");
-                                ui.add(egui::TextEdit::singleline(&mut seat.model).hint_text("the CLI's default"));
-                                ui.end_row();
-                            });
+                            }
+                            Page::Listening => {
+                                ui.heading("Listening");
+                                egui::Grid::new("listening").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                                    ui.label("Languages you speak");
+                                    let mut languages = draft.stt.languages.join(", ");
+                                    if ui
+                                        .text_edit_singleline(&mut languages)
+                                        .on_hover_text("Codes such as en, no")
+                                        .changed()
+                                    {
+                                        draft.stt.languages =
+                                            languages.split(',').map(|l| l.trim().to_lowercase()).collect();
+                                    }
+                                    ui.end_row();
+                                    ui.label("Pause that ends your turn");
+                                    ui.add(
+                                        egui::Slider::new(&mut draft.stt.silence_ms, 400..=2500)
+                                            .step_by(50.0)
+                                            .suffix(" ms"),
+                                    );
+                                    ui.end_row();
+                                    ui.label("Mic threshold")
+                                        .on_hover_text("Raise if background noise keeps opening the mic.");
+                                    ui.add(egui::Slider::new(&mut draft.stt.threshold, 0.003..=0.08).logarithmic(true));
+                                    ui.end_row();
+                                });
+                            }
                         });
-                    }
-
-                    ui.add_space(10.0);
-                    ui.heading("Listening");
-                    egui::Grid::new("listening").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                        ui.label("Languages you speak");
-                        let mut languages = draft.stt.languages.join(", ");
-                        if ui.text_edit_singleline(&mut languages).on_hover_text("Codes such as en, no").changed() {
-                            draft.stt.languages = languages.split(',').map(|l| l.trim().to_lowercase()).collect();
-                        }
-                        ui.end_row();
-                        ui.label("Pause that ends your turn");
-                        ui.add(egui::Slider::new(&mut draft.stt.silence_ms, 400..=2500).step_by(50.0).suffix(" ms"));
-                        ui.end_row();
-                        ui.label("Mic threshold").on_hover_text("Raise if background noise keeps opening the mic.");
-                        ui.add(egui::Slider::new(&mut draft.stt.threshold, 0.003..=0.08).logarithmic(true));
-                        ui.end_row();
                     });
                 });
 
