@@ -24,6 +24,8 @@ pub struct Config {
     pub zoom: u32,
     /// Whether a message is drawn in its speaker's colour, or only the name.
     pub colour_messages: bool,
+    /// Coloured dots in the conversation list for the models that took part.
+    pub list_dots: bool,
     /// Kriss's own colour in the window, as red, green, blue.
     pub colour: [u8; 3],
     /// Kriss's own words, added to what every model is told.
@@ -170,6 +172,7 @@ impl Default for Config {
             sound: true,
             zoom: 100,
             colour_messages: false,
+            list_dots: true,
             colour: [255, 255, 255],
             instructions: String::new(),
             stt: Stt::default(),
@@ -336,6 +339,7 @@ mod tests {
         config.colour = [1, 2, 3];
         config.gpt.colour = [4, 5, 6];
         config.colour_messages = true;
+        config.list_dots = false;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.grok.instructions = "Be the sceptic.".into();

@@ -675,11 +675,24 @@ details pre {
 }
 
 #cast {
-  text-align: center;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--back);
+  border-bottom: 1px solid var(--edge);
   font-weight: 600;
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+#cast small {
+  margin-right: 4px;
+  color: var(--weak);
+  font-weight: normal;
 }
 
 @media (max-width: 700px) {

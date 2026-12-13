@@ -204,6 +204,11 @@ const pages = {
         check(() => draft.colour_messages, (v) => (draft.colour_messages = v), "Colour the whole message"),
         "Off colours only the name.",
       ],
+      [
+        "Conversations",
+        check(() => draft.list_dots, (v) => (draft.list_dots = v), "Dots for who took part"),
+        "In the list on the left.",
+      ],
     ),
   ],
 

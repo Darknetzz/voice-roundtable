@@ -170,7 +170,8 @@ function row({ id, title, age, archived, cast }) {
   el.classList.toggle("on", id === view.current);
   const open = document.createElement("button");
   open.className = "title";
-  open.append(dots(cast), title);
+  if (view.dots) open.append(dots(cast));
+  open.append(title);
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
   open.onclick = () => id !== view.current && invoke("open_conversation", { id });
   const keep = archived
@@ -191,7 +192,7 @@ function row({ id, title, age, archived, cast }) {
 }
 
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, deleting, showArchived]);
+  const key = JSON.stringify([view.history, view.current, view.dots, deleting, showArchived]);
   if (key === listed) return;
   listed = key;
   const rows = view.history.filter((c) => !c.archived).map(row);
@@ -216,10 +217,11 @@ function conversations() {
   $("kept").replaceChildren(...rows);
 }
 
-/// The models in the conversation on screen, across the top.
+/// Who is in the conversation on screen, across its top: those who have spoken, or while
+/// nobody has, those at the table.
 let casted = "";
 function cast() {
-  const key = JSON.stringify(view.cast);
+  const key = JSON.stringify([view.cast, view.spoken]);
   if (key === casted) return;
   casted = key;
   const names = view.cast.map(([name, colour], i) => {
@@ -228,7 +230,9 @@ function cast() {
     span.style.color = rgb(colour);
     return i ? [" · ", span] : [span];
   });
-  $("cast").replaceChildren(...names.flat());
+  const label = document.createElement("small");
+  label.textContent = view.spoken ? "In this conversation" : "At the table";
+  $("cast").replaceChildren(label, ...names.flat());
 }
 
 document.addEventListener("click", () => {

@@ -61,8 +61,13 @@ struct View {
     lines: Vec<Shown>,
     /// The saved conversations, newest first.
     history: Vec<Listed>,
-    /// The models that have spoken in the conversation on screen.
+    /// The models that have spoken in the conversation on screen, or while nobody has, those
+    /// at the table.
     cast: Vec<(&'static str, [u8; 3])>,
+    /// Somebody has spoken in the conversation on screen.
+    spoken: bool,
+    /// Dots in the conversation list for who took part.
+    dots: bool,
     /// The conversation on screen, once it has been given a file.
     current: Option<u64>,
 }
@@ -111,6 +116,7 @@ fn view(engine: &Engine) -> View {
         archived: s.archived,
         cast: cast(&s.who),
     };
+    let spoken = history::participants(&engine.turns.lines);
     let mut tags: Vec<_> = Who::ALL.iter().map(|who| (who.tag().to_lowercase(), config.seat(*who).colour)).collect();
     tags.push(("kriss".into(), config.colour));
     View {
@@ -126,7 +132,9 @@ fn view(engine: &Engine) -> View {
         tags,
         lines: lines.collect(),
         history: engine.history.iter().map(listed).collect(),
-        cast: cast(&history::participants(&engine.turns.lines)),
+        cast: if spoken.is_empty() { cast(&config.enabled()) } else { cast(&spoken) },
+        spoken: !spoken.is_empty(),
+        dots: config.list_dots,
         current: engine.current,
     }
 }
