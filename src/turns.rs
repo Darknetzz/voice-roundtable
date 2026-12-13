@@ -551,6 +551,12 @@ impl Turns {
                 "\n\nKriss is waiting for your answer to the last private message. Whatever you write now \
                  goes to Kriss alone and is not read aloud.",
             );
+        } else if !private.is_empty() {
+            // Told each time: here a forgotten note is read aloud to the whole table.
+            prompt.push_str(
+                "\n\nThose messages are private, and your reply now is read aloud to everyone. Anything you \
+                 answer to them must go inside <note to=\"kriss\">...</note>; say nothing of them outside it.",
+            );
         }
         prompt
     }
@@ -1141,6 +1147,9 @@ mod tests {
         assert!(claude.contains(&format!("Kriss to you: {brief}")));
         assert!(claude.contains("You to Kriss: HOWL understood"));
         assert!(claude.find("Your notes").is_none() && claude.contains("Private messages between you and Kriss"));
+        // In a turn that is read aloud it is told so, last of all; the others are told nothing.
+        assert!(claude.ends_with("must go inside <note to=\"kriss\">...</note>; say nothing of them outside it."));
+        assert!(!t.prompt(Gpt).contains("private"));
         for other in [Gpt, Grok] {
             let shown = t.prompt(other);
             assert!(!shown.contains("WEREWOLF") && !shown.contains("HOWL"), "{}", other.name());
