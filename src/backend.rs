@@ -1,5 +1,5 @@
-//! Where replies come from. `Backend` is the seam: today every model is reached through
-//! its command-line tool; a direct API client only has to implement the same trait.
+//! Where replies come from. `Backend` is the seam: Claude, GPT and Grok are reached through
+//! their command-line tools here, and `api.rs` implements the same trait for servers.
 
 use crate::api::Api;
 use crate::config::{Agent, Mcp, Providers, Seat};

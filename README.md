@@ -3,14 +3,16 @@
 # Voice Roundtable
 
 A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
-other. Windows, Rust, everything except the models runs locally.
+other, and Gemini, DeepSeek or a model of your own can be given a seat too. Windows, Rust,
+everything except the models runs locally.
 
 The window is a webview (Tauri).
 
 ## The rules of the call
 
 - Settings chooses who sits at the table: Claude, GPT and Grok to begin with, any of them on or
-  off. The same agent can sit more than once (up to eight seats), each seat with its own name,
+  off, and Gemini or DeepSeek once `providers.toml` says where they are (see Providers). The
+  same agent can sit more than once (up to eight seats; with eight, remove one to add another), each seat with its own name,
   model, voice and instructions: two Claudes as "Opus" and "Haiku", say. A seat goes by its
   name, so pick one Whisper spells the way you say it.
 - Each conversation has its own table. A new one starts with the seats that are on in Settings;
@@ -50,24 +52,44 @@ The window is a webview (Tauri).
 
 ## Providers
 
-Gemini and DeepSeek have no CLI here: a seat of theirs (add one in Settings) sends each reply's
-request to a server that speaks OpenAI's chat completions. `providers.toml` (copy
-`providers.example.toml`; git ignores the real one because it holds keys) says where: a `url`,
-a `key`, the `model` for a seat that names none, and any extra `headers`. The url can be the
-provider's own or a gateway in front of it, such as APISIX. A table named after one seat
-(`[local]` for a seat "Local") points that seat at another server altogether, an Ollama on
-this machine for one. The file is read when the app starts.
+Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Gemini and DeepSeek
+have no CLI here: a seat of theirs (Settings, Agents, Add a seat) sends each reply's request to
+a server that speaks OpenAI's chat completions, and `providers.toml` says which. Copy
+`providers.example.toml` to `providers.toml` (git ignores it because it holds keys) and fill in
+a table for each agent you want:
+
+| Key | What it is |
+|---|---|
+| `url` | The server's address up to, but not including, `/chat/completions`: the provider's own, or a gateway in front of it such as APISIX |
+| `key` | Sent as `Authorization: Bearer`; leave it out for a server that asks for none |
+| `model` | The model of a seat whose own Model box is empty |
+| `[name.headers]` | Extra headers on every request, such as a gateway's own key |
+
+A seat uses the table named after it (its name in lower case without spaces: `[local]` for a
+seat "Local", `[gemini2]` for "Gemini 2"), or without one the table of its agent (`[gemini]`,
+`[deepseek]`). So one seat can be pointed at another server altogether, an Ollama on this
+machine for one, whichever of the two agents it is set to. A seat with no table, a wrong key or
+a model the server does not know says so in the conversation when it is asked. The file is read
+when the app starts.
 
 ## Connectors
 
 By default the models only talk. `connectors.toml` (copy `connectors.example.toml`; git ignores
 the real one because it holds keys) lists the MCP servers they may use, the only tools of each
-they may call, and which seats get it. Headers under `[name.claude]` or `[name.gpt]` are sent
-by the seats of that agent alone, and a table named after one seat (`[name.haiku]`, or
-`[name.claude2]` for "Claude 2") by that seat alone in place of its agent's, so each can have
-its own account. The file is read when the app starts.
+they may call, and which seats get it. A seat gets a server only if there is a table for it:
+headers under `[name.claude]`, `[name.gpt]`, `[name.grok]`, `[name.gemini]` or
+`[name.deepseek]` are sent by the seats of that agent alone, and a table named after one seat
+(`[name.haiku]`, or `[name.claude2]` for "Claude 2") by that seat alone in place of its
+agent's, so each can have its own account. An empty table lets a seat in with no key of its
+own. The file is read when the app starts.
 
-Every reply is a fresh process, so a model keeps what it must remember (a game id, a secret
+Claude, GPT and Grok reach the servers through their own CLIs; for Gemini and DeepSeek seats
+the app is the MCP client, and lets a model go to its tools at most eight times in one reply.
+With connectors a Grok seat runs in a folder of its own that Grok is told to trust, so Grok
+keeps one entry for each set of servers in `~/.grok/trusted_folders.toml`. A model that tries a
+tool the file does not list is refused, and a Grok seat's reply then fails.
+
+Every reply is a fresh start, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model
 alone, and the sender keeps a copy among its own notes.
@@ -123,8 +145,8 @@ Needs, besides Rust and the MSVC build tools:
 - CMake and Ninja on PATH
 - eSpeak NG on PATH (turns text into phonemes for Kokoro)
 - `claude`, Codex and `grok` signed in, for the models you enable: those use no API keys.
-- For a Gemini or DeepSeek seat, an API key in `providers.toml` (see Providers).
   Codex is found on PATH or as the Microsoft Store app, also after the Store updates it.
+- For a Gemini or DeepSeek seat, an API key in `providers.toml` (see Providers).
 - WebView2 for the Tauri window. Windows 11 has it.
 
 The page needs no Node or bundler: its two libraries (marked, DOMPurify), the Lucide
@@ -170,12 +192,14 @@ cargo test --workspace                       # turn rules, speech detector, text
 cargo run --release -p roundtable -- --selftest            # each voice -> WAV -> Whisper, plus Norwegian
 cargo run --release -p roundtable -- --say "Hello there"   # hear both voices
 cargo run --release -p roundtable -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
-cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only
+cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only, with their connectors
 ```
 
 ## Limits
 
-- Each reply starts a CLI process: about 4-5 s before speech begins, 15-25 s for Grok.
+- Each reply of Claude, GPT or Grok starts a CLI process: about 4-5 s before speech begins,
+  15-25 s for Grok. Gemini and DeepSeek seats answer as fast as their server does.
+- `connectors.toml` and `providers.toml` are read at start: a change needs a restart.
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
 - The default microphone and speakers are picked at start; replugging needs a restart.

@@ -1,14 +1,14 @@
 # AGENTS.md
 
 Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
-and Grok answer out loud, each of them in one seat or several. The window is a Tauri 2 webview. `README.md` describes what the
+and Grok (through their CLIs) and Gemini and DeepSeek (through an API) answer out loud, each of them in one seat or several. The window is a Tauri 2 webview. `README.md` describes what the
 app does and how to build it; this file is what to know before changing the code.
 
 ## Commands
 
 ```powershell
 cargo clippy --all-targets --workspace   # must be clean before committing
-cargo test --workspace                   # turn rules, speech detector, text handling, config
+cargo test --workspace                   # turn rules, speech detector, text handling, config, API and MCP parsing
 cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
 cargo run --release                      # the app (Tauri window), `roundtable.exe`
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
@@ -99,6 +99,19 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   folder named after its servers, kept from reply to reply (`Cli::connect`); the file holds
   `${VARIABLE}` names, the keys are in the environment. Grok also lists the MCP servers of the
   account it is signed in with: only the `--allow` rules keep a seat from calling those.
+- `Agent::ALL` is every agent and `Agent::SEATED` the three with a CLI: the default table and the
+  example settings file hold only those, since a Gemini or DeepSeek seat needs `providers.toml`.
+  Arrays indexed by agent (`Engine::sources`) follow the order of the enum.
+- `connectors.toml` and `providers.toml` are read once, in `Engine::new`. The settings window
+  neither shows nor writes them.
+- A model's name is never guessed in code: an API seat without a model in its seat or its
+  provider table is refused (`Api::new`). Check the provider's docs before naming one in
+  `providers.example.toml`.
+- ureq reports a failed request with its address; `api::plain` makes the error that is shown.
+  Parse errors of `providers.toml` are shown without the line at fault (`Providers::load`).
+- The MCP client in `mcp.rs` only lists and calls tools: no resources, prompts, sampling or
+  OAuth. A server that needs a sign-in in the browser works with the CLIs only.
+- The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.

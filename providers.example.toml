@@ -1,25 +1,41 @@
-# Where the agents without a CLI are reached: Gemini and DeepSeek. Copy to providers.toml (which
-# git ignores) and fill in. Each server speaks OpenAI's chat completions; `url` is the address up
-# to, but not including, /chat/completions, so a gateway such as APISIX in front works as well.
-# A seat uses the table named after it, the seat's name in lower case without spaces, or without
-# one, the table of its agent (gemini, deepseek). The file is read when the app starts.
+# Where the agents without a CLI are reached: Gemini and DeepSeek. Claude, GPT and Grok are not
+# set here: they answer through their own CLIs. Copy this file to providers.toml (which git
+# ignores, because it holds keys) and fill in. It is read when the app starts.
+#
+# Each [table] is one server that speaks OpenAI's chat completions:
+#   url      the address up to, but not including, /chat/completions
+#   key      sent as "Authorization: Bearer <key>"; leave it out if the server asks for none
+#   model    the model of a seat whose own Model box in Settings is empty
+#   [table.headers]   extra headers on every request, such as a gateway's own key
+#
+# A seat uses the table named after it, its name in lower case without spaces ("Gemini 2" is
+# [gemini2]), or without one, the table of its agent: [gemini] or [deepseek]. A seat with no
+# table cannot join, and says so in the conversation.
 
+# Google's own server.
 [gemini]
 url = "https://generativelanguage.googleapis.com/v1beta/openai"
-key = "YOUR_GEMINI_API_KEY"   # sent as Authorization: Bearer; leave out if the server needs none
-model = "gemini-4-hydrogen"   # for a seat whose own model is empty
+key = "YOUR_GEMINI_API_KEY"
+model = "gemini-4-hydrogen"
 
+# DeepSeek's own server.
 [deepseek]
 url = "https://api.deepseek.com"
 key = "YOUR_DEEPSEEK_API_KEY"
 model = "deepseek-flash"
 
-# Sent with every request to this server, such as a gateway's own key.
+# Through a gateway such as APISIX instead: its address as url, and its own key as a header
+# if it wants one (key-auth reads "apikey"). Leave `key` out when the gateway adds the
+# provider's key itself.
+# [deepseek]
+# url = "https://gateway.example.com/deepseek/v1"
+# model = "deepseek-flash"
+#
 # [deepseek.headers]
 # apikey = "YOUR_GATEWAY_KEY"
 
-# One seat of its own: a seat named "Local" (agent = "deepseek" or "gemini") talks to this
-# server instead, whatever it is.
+# One seat with a server of its own: a seat named "Local", set to either agent, talks to this
+# one instead, here an Ollama on this machine, which needs no key.
 [local]
 url = "http://localhost:11434/v1"
 model = "llama3"

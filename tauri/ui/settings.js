@@ -342,7 +342,7 @@ const pages = {
         `${on} of ${draft.seat.length} join new conversations. Who is in the one on screen is set with the button in the bar above it.`,
       ),
       rows,
-      el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add a seat"), ...add),
+      el("div", { className: "pick add" }, el("span", { className: "weak" }, full ? `The table is full (${meta.max_seats}): remove a seat to add one` : "Add a seat"), ...add),
     ];
   },
 };
