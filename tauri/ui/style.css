@@ -383,11 +383,10 @@ button.plain {
   color: var(--weak);
 }
 
-.dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: currentColor;
+.named {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 
 #page {

@@ -251,9 +251,9 @@ const pages = {
     const rows = el("div", { className: "grid agents" });
     for (const [key, name] of meta.seats) {
       const seat = draft[key];
-      const label = el("span", {}, name);
+      const label = el("span", { className: "named" }, symbol(seat.enabled ? "bot" : "bot-off"), name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
-      else label.className = "weak";
+      else label.classList.add("weak");
       const more = el("button", { title: `Voice, speed and model for ${name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = key), show());
       rows.append(
@@ -328,27 +328,24 @@ function seatPage(key, name) {
 }
 
 function nav() {
-  const item = (key, label, colour) => {
-    const button = el("button", { className: page === key ? "on" : "" }, label);
-    if (colour !== undefined) {
-      const dot = el("i", { className: "dot" });
-      if (colour) dot.style.color = rgb(colour);
-      else button.classList.add("out");
-      button.prepend(dot);
-    }
+  // An agent's entry is in its colour, or weak with a struck-out icon while it is off.
+  const item = (key, label, name, colour) => {
+    const button = el("button", { className: page === key ? "on" : "" }, symbol(name), label);
+    if (colour) button.style.color = rgb(colour);
+    else if (colour === null) button.classList.add("out");
     button.onclick = () => ((page = key), show());
     return button;
   };
   $("nav").replaceChildren(
     el("small", {}, "App"),
-    item("general", "General"),
-    item("appearance", "Appearance"),
-    item("call", "Call"),
-    item("listening", "Listening"),
+    item("general", "General", "sliders-horizontal"),
+    item("appearance", "Appearance", "palette"),
+    item("call", "Call", "phone"),
+    item("listening", "Listening", "mic"),
     el("small", {}, "Agents"),
-    item("agents", "Overview"),
+    item("agents", "Overview", "users"),
     ...meta.seats.map(([key, name]) =>
-      draft[key].enabled ? item(key, name, draft[key].colour) : item(key, `${name} · off`, null),
+      draft[key].enabled ? item(key, name, "bot", draft[key].colour) : item(key, `${name} · off`, "bot-off", null),
     ),
   );
 }
