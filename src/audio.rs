@@ -21,9 +21,16 @@ pub fn gain(percent: u32) -> f32 {
     (percent.min(100) as f32 / 100.0).powi(2)
 }
 
+/// How far the activity bars reach (0 to 1) for a loudness, full at `full`. The square root
+/// keeps quiet speech visible.
+pub fn reach(loudness: f32, full: f32) -> f32 {
+    (loudness / full).clamp(0.0, 1.0).sqrt()
+}
+
 impl Player {
     /// `volume` is in percent and is read as audio plays, so a change is heard at once.
-    pub fn open(volume: Arc<AtomicU32>) -> Result<Player> {
+    /// `level` is given the loudness of what plays, before the volume (the bits of an `f32`).
+    pub fn open(volume: Arc<AtomicU32>, level: Arc<AtomicU32>) -> Result<Player> {
         let device = cpal::default_host().default_output_device().context("no speaker or headphones found")?;
         let supported = device.default_output_config()?;
         let format = supported.sample_format();
@@ -32,6 +39,8 @@ impl Player {
         let rate = config.sample_rate;
         let queue = Arc::new(Mutex::new(VecDeque::<f32>::new()));
         let source = queue.clone();
+        let heard = level.clone();
+        let frames = move |samples: usize| (samples / channels).max(1) as f32;
         let failed = |e: cpal::Error| eprintln!("speaker: {e}");
         let stream = match format {
             SampleFormat::F32 => device.build_output_stream(
@@ -39,9 +48,13 @@ impl Player {
                 move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     let gain = gain(volume.load(Ordering::Relaxed));
                     let mut queue = source.lock().unwrap();
+                    let mut power = 0.0;
                     for frame in out.chunks_mut(channels) {
-                        frame.fill(queue.pop_front().unwrap_or(0.0) * gain);
+                        let sample = queue.pop_front().unwrap_or(0.0);
+                        power += sample * sample;
+                        frame.fill(sample * gain);
                     }
+                    heard.store((power / frames(out.len())).sqrt().to_bits(), Ordering::Relaxed);
                 },
                 failed,
                 None,
@@ -51,10 +64,13 @@ impl Player {
                 move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
                     let gain = gain(volume.load(Ordering::Relaxed));
                     let mut queue = source.lock().unwrap();
+                    let mut power = 0.0;
                     for frame in out.chunks_mut(channels) {
-                        let sample = (queue.pop_front().unwrap_or(0.0) * gain).clamp(-1.0, 1.0);
-                        frame.fill((sample * i16::MAX as f32) as i16);
+                        let sample = queue.pop_front().unwrap_or(0.0);
+                        power += sample * sample;
+                        frame.fill(((sample * gain).clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
                     }
+                    level.store((power / frames(out.len())).sqrt().to_bits(), Ordering::Relaxed);
                 },
                 failed,
                 None,
@@ -167,6 +183,14 @@ impl Downsampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bars_reach_further_for_louder_sound_and_no_further_than_the_edges() {
+        assert_eq!(reach(0.0, 0.2), 0.0);
+        assert_eq!(reach(0.05, 0.2), 0.5);
+        assert_eq!(reach(0.2, 0.2), 1.0);
+        assert_eq!(reach(3.0, 0.2), 1.0);
+    }
 
     #[test]
     fn volume_is_squared_and_capped() {

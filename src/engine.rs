@@ -75,7 +75,8 @@ pub enum Tone {
     Muted,
 }
 
-/// The activity bars: their colour, whether they move, and how tall they stand (0 to 1).
+/// The activity bars: their colour, whether they move, and how far from the middle they are
+/// lit (0 to 1).
 #[derive(Clone, Copy, PartialEq, Serialize)]
 pub struct Activity {
     pub tone: Tone,
@@ -120,6 +121,8 @@ pub struct Engine {
     quiet_until: Instant,
     /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
     mic_level: Arc<AtomicU32>,
+    /// Loudness of what the speaker plays, written by the player (the bits of an `f32`).
+    out_level: Arc<AtomicU32>,
     /// The voice preview that is playing, and what the page calls the seat it is for; the mic
     /// stays shut until it ends.
     pub previewing: Option<(u64, String)>,
@@ -133,6 +136,9 @@ pub struct Engine {
     /// Line count and last line's length when the conversation was last written.
     saved: Written,
 }
+
+/// The loudness of a voice at which the activity bars reach the edges.
+const SPEAKER_FULL: f32 = 0.2;
 
 /// What the voices are made from: each seat in the conversation with its engine, voice and
 /// speed, and where Kokoro's files are.
@@ -185,6 +191,7 @@ impl Engine {
         let sound_on = Arc::new(AtomicBool::new(config.sound));
         let volume = Arc::new(AtomicU32::new(config.volume));
         let mic_level = Arc::new(AtomicU32::new(0));
+        let out_level = Arc::new(AtomicU32::new(0));
 
         let (listening, changes) = mpsc::channel();
         let (notify, woken) = (send.clone(), wake.clone());
@@ -194,10 +201,10 @@ impl Engine {
         });
 
         let (voicing, jobs) = mpsc::channel();
-        let (notify, woken, settings, sound, loudness) =
-            (send.clone(), wake.clone(), config.clone(), sound_on.clone(), volume.clone());
+        let (notify, woken, settings, sound, loudness, played) =
+            (send.clone(), wake.clone(), config.clone(), sound_on.clone(), volume.clone(), out_level.clone());
         std::thread::spawn(move || {
-            speak(settings, jobs, &sound, loudness, |event| {
+            speak(settings, jobs, &sound, loudness, played, |event| {
                 let _ = notify.send(event);
                 woken();
             })
@@ -244,6 +251,7 @@ impl Engine {
             voiced: voiced(&config),
             quiet_until: Instant::now(),
             mic_level,
+            out_level,
             config,
         }
     }
@@ -708,30 +716,34 @@ impl Engine {
         self.mic_open.load(Ordering::Relaxed)
     }
 
-    /// The loudness at the microphone eased for drawing: rises at once, falls slowly. `last`
-    /// is what this returned a frame ago.
+    /// The loudness eased for drawing: rises at once, falls slowly. At the microphone while
+    /// it listens, at the speaker while an assistant talks. `last` is what this returned a
+    /// frame ago.
     pub fn meter(&self, last: f32) -> f32 {
-        if !self.mic_open() {
+        let level = if self.mic_open() {
+            // Full at eight times the level that counts as sound.
+            let loudness = f32::from_bits(self.mic_level.load(Ordering::Relaxed));
+            audio::reach(loudness, self.config.stt.threshold * 8.0)
+        } else if matches!(self.turns.phase(), Phase::Speaking(_)) && self.sound() {
+            audio::reach(f32::from_bits(self.out_level.load(Ordering::Relaxed)), SPEAKER_FULL)
+        } else {
             return 0.0;
-        }
-        // Full height at eight times the level that counts as sound; the square root keeps
-        // quiet speech visible.
-        let loudness = f32::from_bits(self.mic_level.load(Ordering::Relaxed));
-        let level = (loudness / (self.config.stt.threshold * 8.0)).min(1.0).sqrt();
+        };
         level.max(last * 0.85)
     }
 
     /// The bars that move with whoever is talking: Kriss's voice at the microphone, or the
-    /// assistant that has the floor. `meter` is the eased loudness from `meter`.
+    /// assistant that has the floor, as loud as they are. `meter` is the eased loudness from
+    /// `meter`.
     pub fn activity(&self, meter: f32) -> Activity {
         let seat = |who| Tone::Seat(self.config.colour_of(who));
         let (tone, moving, height) = match self.turns.phase() {
-            Phase::Speaking(who) if self.sound() => (seat(who), true, 0.75),
-            Phase::Speaking(who) | Phase::Thinking(who) => (seat(who), true, 0.2),
+            Phase::Speaking(who) if self.sound() => (seat(who), true, meter.max(0.15)),
+            Phase::Speaking(who) | Phase::Thinking(who) => (seat(who), true, 0.05),
             Phase::Idle if !self.mic_open() => (if self.mic_on { Tone::Idle } else { Tone::Muted }, false, 0.0),
             Phase::Idle => match self.mic {
-                Mic::Hearing => (Tone::Voice, true, meter.max(0.35)),
-                Mic::Transcribing => (Tone::Voice, true, 0.2),
+                Mic::Hearing => (Tone::Voice, true, meter.max(0.15)),
+                Mic::Transcribing => (Tone::Voice, true, 0.05),
                 _ => (Tone::Idle, false, meter * 0.5),
             },
         };
@@ -753,6 +765,7 @@ fn speak(
     jobs: Receiver<Voicing>,
     sound_on: &AtomicBool,
     volume: Arc<AtomicU32>,
+    level: Arc<AtomicU32>,
     report: impl Fn(Event),
 ) {
     let mut engines = tts::Engines::default();
@@ -762,7 +775,7 @@ fn speak(
         voices
     };
     let mut voices = load(&mut engines, &config);
-    let player = audio::Player::open(volume);
+    let player = audio::Player::open(volume, level);
     for job in jobs {
         match job {
             Voicing::Reload(new) => {

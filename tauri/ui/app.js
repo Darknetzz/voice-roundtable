@@ -412,10 +412,20 @@ document.addEventListener("click", () => {
 });
 $("new").onclick = () => invoke("new_conversation");
 
-// The activity bars. The engine sends the height to aim for; the wobble is made here.
-const WEIGHTS = [0.55, 0.8, 1.0, 0.8, 0.55];
-const bars = [...$("bars").children];
+// The activity bars: a row as wide as the window, lit from the middle outwards. The engine
+// sends how far to reach (0 to 1); the wobble is made here.
+const PITCH = 6; // a bar and its gap, as in style.css
+const CORE = 2; // bars each side of the middle that are lit by any activity at all
+let bars = [];
 let level = { tone: "idle", moving: false, height: 0 };
+
+function fit() {
+  const count = Math.max(5, (Math.floor($("bars").clientWidth / PITCH) - 1) | 1);
+  if (count === bars.length) return;
+  bars = Array.from({ length: count }, () => document.createElement("i"));
+  $("bars").replaceChildren(...bars);
+}
+new ResizeObserver(fit).observe($("bars"));
 
 function tone(t) {
   if (typeof t === "object") return rgb(t.seat);
@@ -424,11 +434,20 @@ function tone(t) {
 
 function animate(now) {
   const time = now / 1000;
+  const mid = (bars.length - 1) / 2;
+  const reach = Math.min(Math.max(level.height, 0), 1);
+  const edge = reach > 0 ? Math.max(reach * mid, CORE) : -1;
+  const strength = Math.min(0.35 + reach, 1);
   bars.forEach((bar, i) => {
-    const wobble = level.moving ? 0.65 + 0.35 * Math.sin(time * 9 + i * 1.7) : 1;
-    const tall = 4 + 18 * Math.min(Math.max(level.height * WEIGHTS[i] * wobble, 0), 1);
+    const away = Math.abs(i - mid);
+    const lit = away <= edge;
+    const wobble = level.moving ? 0.6 + 0.4 * Math.sin(time * 9 + i * 1.7) * Math.cos(time * 4 - i * 0.6) : 1;
+    const tall = lit ? 4 + 20 * strength * (1 - 0.75 * (away / edge)) * wobble : 3;
+    bar.classList.toggle("lit", lit);
     bar.style.height = `${tall}px`;
   });
+  $("bars").style.setProperty("--spread", `${Math.max(reach * 115, 4)}%`);
+  $("bars").style.setProperty("--glow", edge < 0 ? 0 : 0.3 + 0.7 * reach);
   requestAnimationFrame(animate);
 }
 

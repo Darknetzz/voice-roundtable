@@ -109,7 +109,7 @@ fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32)> {
 fn say(config: &Config, line: &str) -> Result<()> {
     let voices = tts::voices(&everyone(config))?;
     let mut whisper = stt::transcriber(config)?;
-    let player = crate::audio::Player::open(Arc::new(AtomicU32::new(config.volume)))?;
+    let player = crate::audio::Player::open(Arc::new(AtomicU32::new(config.volume)), Arc::default())?;
     let folder = std::env::temp_dir().join("roundtable-selftest");
     std::fs::create_dir_all(&folder)?;
     for (who, mut voice) in voices {

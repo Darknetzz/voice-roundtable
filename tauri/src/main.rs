@@ -174,7 +174,8 @@ fn zoom(app: &AppHandle, percent: u32) {
 }
 
 /// Ticks the engine whenever something happened, and while the bars move, and sends the page
-/// what changed: `state` for the view, `level` for the activity bars.
+/// what changed: `state` for the view, `level` for the activity bars (the loudness at the mic
+/// or the speaker).
 fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: Arc<AtomicBool>) {
     let (mut shown, mut bars) = (None::<View>, None::<Activity>);
     let (mut meter, mut metered) = (0.0, Instant::now());
