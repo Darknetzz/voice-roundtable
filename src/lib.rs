@@ -21,6 +21,7 @@ pub mod config;
 pub mod engine;
 pub mod history;
 pub mod markdown;
+pub mod mcp;
 pub mod stt;
 pub mod tts;
 pub mod turns;

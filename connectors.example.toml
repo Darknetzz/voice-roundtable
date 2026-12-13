@@ -2,7 +2,8 @@
 # Each [name] is one server. A seat gets it only if there is a table for it, and the headers
 # in that table are sent by that seat alone: that is where its own key goes. The table is
 # [name.<seat>], the seat's name in lower case without spaces ("Claude 2" is claude2), or
-# without one, [name.<agent>] (claude, gpt, grok), which every seat of that agent shares.
+# without one, [name.<agent>] (claude, gpt, grok, gemini, deepseek), which every seat of that
+# agent shares.
 
 [chess]
 url = "https://chess.roste.org/mcp"

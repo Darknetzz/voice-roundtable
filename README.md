@@ -56,8 +56,7 @@ request to a server that speaks OpenAI's chat completions. `providers.toml` (cop
 a `key`, the `model` for a seat that names none, and any extra `headers`. The url can be the
 provider's own or a gateway in front of it, such as APISIX. A table named after one seat
 (`[local]` for a seat "Local") points that seat at another server altogether, an Ollama on
-this machine for one. These seats only talk; they cannot use connectors yet. The file is read
-when the app starts.
+this machine for one. The file is read when the app starts.
 
 ## Connectors
 
@@ -103,6 +102,7 @@ covered by its unit tests.
 | `src/tts.rs` | Kokoro voices, one per seat | `Voice` trait |
 | `src/markdown.rs` | Inline markdown: what the voice says of a message | |
 | `src/audio.rs` | Speaker and microphone devices | |
+| `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |

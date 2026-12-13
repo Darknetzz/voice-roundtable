@@ -32,7 +32,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 |---|---|
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
-| `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers, one request per reply |
+| `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
+| `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -73,7 +74,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Page libraries and icons are vendored files. Check the npm registry for the current
   version before adding or bumping one, and keep the versions in the table above right.
 - The models run as CLI processes with no tools, no project files and no user config, or
-  (`api.rs`) as plain chat requests. Keep it that way: a new flag must not open file, shell or web access. Tools come only from
+  (`api.rs`) as chat requests whose only tools are the listed ones `mcp.rs` offers. Keep it that way: a new flag must not open file, shell or web access. Tools come only from
   `connectors.toml`, restricted to the listed tool names.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
