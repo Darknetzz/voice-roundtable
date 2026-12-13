@@ -14,7 +14,7 @@ The window is a webview (Tauri).
   model, voice and instructions: two Claudes as "Opus" and "Haiku", say. A seat goes by its
   name, so pick one Whisper spells the way you say it.
 - Each conversation has its own table. A new one starts with the seats that are on in Settings;
-  the bar above the chat adds a seat (+) or takes one out (× beside its name) at any point, and
+  the settings button in the bar above the chat adds a seat or takes one out at any point, and
   the conversation says who joined or left, to the models too. Opening an earlier conversation
   brings its own table back.
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the

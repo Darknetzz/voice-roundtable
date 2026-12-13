@@ -339,49 +339,52 @@ function seatName([name, colour, agent]) {
   return span;
 }
 
-/// The menu of seats that can be added to the conversation.
-function seatMenu(under) {
+/// This conversation's settings: every seat from the settings, ticked if it is in the
+/// conversation. A click adds it or takes it out, and the menu stays open for the next.
+function seatMenu() {
   unmenu();
   const box = document.createElement("div");
   box.id = "menu";
-  for (const seat of view.absent) {
+  box.className = "seats";
+  const item = (seat, here) => {
     const button = document.createElement("button");
-    button.append(seatName(seat));
+    const tick = document.createElement("i");
+    tick.className = "icon";
+    icon(tick, "check");
+    if (!here) tick.style.visibility = "hidden";
+    button.append(tick, seatName(seat));
+    button.title = here ? `Take ${seat[0]} out of this conversation` : `Add ${seat[0]} to this conversation`;
     button.onclick = (e) => {
       e.stopPropagation();
-      unmenu();
-      invoke("join_conversation", { name: seat[0] });
+      invoke(here ? "leave_conversation" : "join_conversation", { name: seat[0] });
     };
-    box.append(button);
-  }
+    return button;
+  };
+  const label = document.createElement("small");
+  label.textContent = "In this conversation";
+  box.append(label, ...view.cast.map((seat) => item(seat, true)), ...view.absent.map((seat) => item(seat, false)));
   document.body.append(box);
-  const at = under.getBoundingClientRect();
+  const at = $("seats").getBoundingClientRect();
   box.style.left = `${Math.min(at.left, innerWidth - box.offsetWidth - 4)}px`;
   box.style.top = `${at.bottom + 4}px`;
 }
 
-/// Who is in the conversation on screen, across its top. Each can be taken out of it, and the
-/// seats from the settings that are not in it can be added.
+/// Who is in the conversation on screen, across its top, and the button that opens its
+/// settings, where seats are added and taken out.
 let casted = "";
 function cast() {
   const key = JSON.stringify([view.cast, view.absent]);
   if (key === casted) return;
   casted = key;
-  unmenu();
-  const names = view.cast.map((seat) => {
-    const span = seatName(seat);
-    span.append(rowButton("x", `Take ${seat[0]} out of this conversation`, () => invoke("leave_conversation", { name: seat[0] })));
-    return span;
-  });
   const label = document.createElement("small");
   label.textContent = view.cast.length ? "At the table" : "Nobody at the table";
-  const parts = [label, ...names];
-  if (view.absent.length) {
-    const add = rowButton("plus", "Add someone to this conversation", () => seatMenu(add));
-    add.classList.add("add");
-    parts.push(add);
-  }
-  $("cast").replaceChildren(...parts);
+  const open = rowButton("settings", "Who is in this conversation", () =>
+    document.querySelector("#menu.seats") ? unmenu() : seatMenu(),
+  );
+  open.id = "seats";
+  $("cast").replaceChildren(label, ...view.cast.map(seatName), open);
+  // The menu follows who came or went while it is open.
+  if (document.querySelector("#menu.seats")) seatMenu();
 }
 
 document.addEventListener("click", () => {

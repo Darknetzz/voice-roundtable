@@ -827,26 +827,26 @@ details pre {
   gap: 5px;
 }
 
-/* The button that takes a seat out shows when its name is pointed at. */
+/* The button that opens this conversation's settings. */
 #cast .bin {
   align-self: center;
-  padding: 2px 4px;
-  background: none;
+  padding: 3px 5px;
   color: var(--weak);
-}
-
-#cast .named .bin {
-  margin-left: -3px;
-  opacity: 0;
-}
-
-#cast .named:hover .bin,
-#cast .bin:focus-visible {
-  opacity: 1;
 }
 
 #cast .bin:hover {
   color: var(--text);
+}
+
+#menu small {
+  padding: 4px 8px;
+  color: var(--weak);
+}
+
+#menu.seats button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 #cast small {
