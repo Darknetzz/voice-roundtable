@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use cpal::SampleFormat;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -15,8 +16,14 @@ pub struct Player {
     _stream: cpal::Stream,
 }
 
+/// Playback gain for a volume in percent. Squared, so the slider feels even to the ear.
+pub fn gain(percent: u32) -> f32 {
+    (percent.min(100) as f32 / 100.0).powi(2)
+}
+
 impl Player {
-    pub fn open() -> Result<Player> {
+    /// `volume` is in percent and is read as audio plays, so a change is heard at once.
+    pub fn open(volume: Arc<AtomicU32>) -> Result<Player> {
         let device = cpal::default_host().default_output_device().context("no speaker or headphones found")?;
         let supported = device.default_output_config()?;
         let format = supported.sample_format();
@@ -30,9 +37,10 @@ impl Player {
             SampleFormat::F32 => device.build_output_stream(
                 config,
                 move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                    let gain = gain(volume.load(Ordering::Relaxed));
                     let mut queue = source.lock().unwrap();
                     for frame in out.chunks_mut(channels) {
-                        frame.fill(queue.pop_front().unwrap_or(0.0));
+                        frame.fill(queue.pop_front().unwrap_or(0.0) * gain);
                     }
                 },
                 failed,
@@ -41,9 +49,10 @@ impl Player {
             SampleFormat::I16 => device.build_output_stream(
                 config,
                 move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
+                    let gain = gain(volume.load(Ordering::Relaxed));
                     let mut queue = source.lock().unwrap();
                     for frame in out.chunks_mut(channels) {
-                        let sample = queue.pop_front().unwrap_or(0.0).clamp(-1.0, 1.0);
+                        let sample = (queue.pop_front().unwrap_or(0.0) * gain).clamp(-1.0, 1.0);
                         frame.fill((sample * i16::MAX as f32) as i16);
                     }
                 },
@@ -158,6 +167,14 @@ impl Downsampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_is_squared_and_capped() {
+        assert_eq!(gain(0), 0.0);
+        assert_eq!(gain(50), 0.25);
+        assert_eq!(gain(100), 1.0);
+        assert_eq!(gain(250), 1.0);
+    }
 
     #[test]
     fn downsampler_keeps_the_rate_ratio() {

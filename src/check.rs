@@ -15,7 +15,8 @@ use anyhow::{Context, Result, bail, ensure};
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::process::Stdio;
-use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::time::Instant;
 
 pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
@@ -109,7 +110,7 @@ fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32)> {
 fn say(config: &Config, line: &str) -> Result<()> {
     let voices = tts::voices(&everyone(config))?;
     let mut whisper = stt::transcriber(config)?;
-    let player = crate::audio::Player::open()?;
+    let player = crate::audio::Player::open(Arc::new(AtomicU32::new(config.volume)))?;
     let folder = std::env::temp_dir().join("roundtable-selftest");
     std::fs::create_dir_all(&folder)?;
     for (who, mut voice) in voices {

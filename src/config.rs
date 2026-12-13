@@ -15,6 +15,8 @@ pub struct Config {
     pub reply_language: String,
     /// Seconds before a model request is abandoned.
     pub request_timeout_secs: u64,
+    /// Loudness of the voices, in percent.
+    pub volume: u32,
     pub stt: Stt,
     pub kokoro: Kokoro,
     pub claude: Seat,
@@ -146,6 +148,7 @@ impl Default for Config {
             reply_cap: 4,
             reply_language: "English".into(),
             request_timeout_secs: 60,
+            volume: 100,
             stt: Stt::default(),
             kokoro: Kokoro::default(),
             claude: Seat { voice: "bf_emma".into(), ..Seat::default() },
@@ -208,6 +211,7 @@ impl Config {
             Config::default()
         };
         config.reply_cap = config.reply_cap.clamp(1, MAX_REPLY_CAP);
+        config.volume = config.volume.min(100);
         config.base = base;
         Ok(config)
     }

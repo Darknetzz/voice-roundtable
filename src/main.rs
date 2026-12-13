@@ -132,6 +132,8 @@ struct App {
     mic: Mic,
     /// Off means replies appear as text only.
     sound_on: Arc<AtomicBool>,
+    /// Speaker volume in percent, read by the player as it plays.
+    volume: Arc<AtomicU32>,
     voices_ready: bool,
     /// The room keeps ringing briefly after playback; the mic stays shut until then.
     quiet_until: Instant,
@@ -195,6 +197,7 @@ impl App {
         let live = Arc::new(AtomicBool::new(false));
         let mic_open = Arc::new(AtomicBool::new(false));
         let sound_on = Arc::new(AtomicBool::new(true));
+        let volume = Arc::new(AtomicU32::new(config.volume));
         let mic_level = Arc::new(AtomicU32::new(0));
 
         let (listening, changes) = mpsc::channel();
@@ -205,9 +208,10 @@ impl App {
         });
 
         let (voicing, jobs) = mpsc::channel();
-        let (notify, wake, settings, sound) = (send.clone(), ctx.clone(), config.clone(), sound_on.clone());
+        let (notify, wake, settings, sound, loudness) =
+            (send.clone(), ctx.clone(), config.clone(), sound_on.clone(), volume.clone());
         std::thread::spawn(move || {
-            speak(settings, jobs, &sound, |event| {
+            speak(settings, jobs, &sound, loudness, |event| {
                 let _ = notify.send(event);
                 wake.request_repaint();
             })
@@ -251,6 +255,7 @@ impl App {
             mic_follows_sound: false,
             mic: Mic::Loading,
             sound_on,
+            volume,
             voices_ready: false,
             quiet_until: Instant::now(),
             mic_level,
@@ -668,6 +673,9 @@ impl App {
                         ui.label("Give up on a reply after");
                         ui.add(egui::Slider::new(&mut draft.request_timeout_secs, 10..=180).suffix(" s"));
                         ui.end_row();
+                        ui.label("Volume");
+                        ui.add(egui::Slider::new(&mut draft.volume, 0..=100).suffix("%"));
+                        ui.end_row();
                     });
 
                     for who in Who::ALL {
@@ -785,6 +793,9 @@ impl App {
                 self.preview(who, seat);
             }
         }
+        // Volume is heard while the slider moves, before the change is saved.
+        let volume = self.draft.as_ref().map_or(self.config.volume, |draft| draft.volume);
+        self.volume.store(volume, Ordering::Relaxed);
     }
 }
 
@@ -958,7 +969,13 @@ impl eframe::App for App {
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
 /// the whole reply is ready and can be dropped between sentences. With sound muted a reply
 /// counts as spoken at once.
-fn speak(mut config: Config, jobs: Receiver<Voicing>, sound_on: &AtomicBool, report: impl Fn(Event)) {
+fn speak(
+    mut config: Config,
+    jobs: Receiver<Voicing>,
+    sound_on: &AtomicBool,
+    volume: Arc<AtomicU32>,
+    report: impl Fn(Event),
+) {
     let mut engines = tts::Engines::default();
     let load = |engines: &mut tts::Engines, config: &Config| {
         let voices = engines.voices(config);
@@ -966,7 +983,7 @@ fn speak(mut config: Config, jobs: Receiver<Voicing>, sound_on: &AtomicBool, rep
         voices
     };
     let mut voices = load(&mut engines, &config);
-    let player = audio::Player::open();
+    let player = audio::Player::open(volume);
     for job in jobs {
         match job {
             Voicing::Reload(new) => {
