@@ -760,6 +760,20 @@ details pre {
   justify-content: center;
 }
 
+#export-all {
+  justify-content: center;
+  background: none;
+  color: var(--weak);
+}
+
+#export-all[hidden] {
+  display: none;
+}
+
+#export-all:hover {
+  color: var(--text);
+}
+
 #kept {
   flex: 1;
   overflow-y: auto;

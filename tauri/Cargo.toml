@@ -19,3 +19,5 @@ serde = { version = "1.0.230", features = ["derive"] }
 # custom-protocol: the page in ui/ is built into the exe, so plain `cargo run` works.
 tauri = { version = "2.13.1", features = ["custom-protocol"] }
 tauri-plugin-opener = "2.7.3"
+# The save and folder dialogs of an export, opened from this side: the page gets no plugin.
+rfd = { version = "0.18.0", default-features = false }

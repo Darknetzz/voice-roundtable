@@ -461,7 +461,8 @@ impl Engine {
         }
     }
 
-    fn folder(&self) -> PathBuf {
+    /// Where the conversations are kept.
+    pub fn folder(&self) -> PathBuf {
         self.config.path("conversations".as_ref())
     }
 

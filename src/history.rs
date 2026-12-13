@@ -161,6 +161,111 @@ pub fn delete(dir: &Path, id: u64) -> Result<()> {
     std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))
 }
 
+/// What a conversation can be exported as: a transcript to read, or the file it is kept in.
+#[derive(Clone, Copy, PartialEq, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Markdown,
+    Json,
+}
+
+impl Format {
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Markdown => "Markdown",
+            Format::Json => "JSON",
+        }
+    }
+
+    pub fn ext(self) -> &'static str {
+        match self {
+            Format::Markdown => "md",
+            Format::Json => "json",
+        }
+    }
+}
+
+/// The day a conversation started, in UTC: `2026-12-13`.
+fn day(id: u64) -> String {
+    // Days since 1970 to a date, after Howard Hinnant's `civil_from_days`.
+    let z = id / 86_400_000 + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{:02}", doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// The file name an exported conversation gets: the day it started and its title, without
+/// what Windows does not take in a name.
+pub fn export_name(summary: &Summary, format: Format) -> String {
+    let plain = |c: char| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c };
+    let title: String = summary.title.chars().map(plain).collect();
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{} {title}", day(summary.id)).trim_end_matches(['.', ' ']).to_string() + "." + format.ext()
+}
+
+fn markdown(conversation: &Conversation) -> String {
+    let who = conversation.seats.clone().unwrap_or_else(|| participants(&conversation.lines));
+    let names: Vec<&str> = who.iter().map(|w| w.name()).collect();
+    let mut text = format!("# {}\n\n{}", conversation.title, day(conversation.id));
+    if !names.is_empty() {
+        text += &format!(" · {}", names.join(", "));
+    }
+    text.push('\n');
+    for line in &conversation.lines {
+        let said = match line.speaker {
+            Speaker::Kriss => format!("**Kriss:** {}", line.text),
+            Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
+            Speaker::Note => continue,
+            Speaker::Aside { from, to } if from == to => format!("*{} notes:* {}", from.name(), line.text),
+            Speaker::Aside { from, to } => format!("*{} notes for {}:* {}", from.name(), to.name(), line.text),
+            Speaker::Joined(who) => format!("*{} joined.*", who.name()),
+            Speaker::Left(who) => format!("*{} left.*", who.name()),
+        };
+        text += &format!("\n{said}");
+        if let Some(to) = line.to {
+            text += &format!(" @{}", to.tag());
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn exported(conversation: &Conversation, format: Format) -> Result<String> {
+    Ok(match format {
+        Format::Markdown => markdown(conversation),
+        Format::Json => serde_json::to_string_pretty(conversation)?,
+    })
+}
+
+/// Write a conversation to a file of its own, somewhere else.
+pub fn export(dir: &Path, id: u64, to: &Path, format: Format) -> Result<()> {
+    let text = exported(&read(&file(dir, id))?, format)?;
+    std::fs::write(to, text).with_context(|| format!("writing {}", to.display()))
+}
+
+/// Write every conversation into a folder, one file each, and say how many. Two with the
+/// same day and title get a number after the name.
+pub fn export_all(dir: &Path, into: &Path, format: Format) -> Result<usize> {
+    let all = list(dir);
+    let mut taken = std::collections::BTreeSet::new();
+    for summary in &all {
+        let name = export_name(summary, format);
+        let stem = name.strip_suffix(&format!(".{}", format.ext())).unwrap_or(&name);
+        let mut name = name.clone();
+        let mut n = 1;
+        while !taken.insert(name.to_lowercase()) {
+            n += 1;
+            name = format!("{stem} ({n}).{}", format.ext());
+        }
+        export(dir, summary.id, &into.join(name), format)?;
+    }
+    Ok(all.len())
+}
+
 /// How long ago a conversation started: "just now", "5 min ago", "3 h ago", "12 d ago".
 pub fn age(id: u64, now: u64) -> String {
     match now.saturating_sub(id) / 60_000 {
@@ -225,6 +330,43 @@ mod tests {
 
         delete(&dir, 1).unwrap();
         assert_eq!(list(&dir).len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn conversations_are_exported() {
+        let dir = std::env::temp_dir().join(format!("roundtable-export-{}", now()));
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
+        let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to };
+        let said = [
+            line(Speaker::Kriss, "What: is <this>?", None),
+            line(Speaker::Model(gpt), "A test.", Some(claude)),
+            line(Speaker::Aside { from: claude, to: claude }, "Remember it.", None),
+            line(Speaker::Left(gpt), "", None),
+        ];
+        let id = 1_765_584_000_000;
+        let summary = save(&dir, id, &said, &[gpt, claude], false, None).unwrap().unwrap();
+        // The same day and title again.
+        save(&dir, id + 1, &said[..1], &[], false, None).unwrap();
+
+        assert_eq!(export_name(&summary, Format::Markdown), "2025-12-13 What is this.md");
+        assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(951_782_400_000), "2000-02-29");
+
+        let to = out.join("one.md");
+        export(&dir, id, &to, Format::Markdown).unwrap();
+        let text = std::fs::read_to_string(&to).unwrap();
+        let expected = "# What: is <this>?\n\n2025-12-13 · GPT, Claude\n\n**Kriss:** What: is <this>?\n\n\
+                        **GPT:** A test. @claude\n\n*Claude notes:* Remember it.\n\n*GPT left.*\n";
+        assert_eq!(text, expected);
+
+        assert_eq!(export_all(&dir, &out, Format::Json).unwrap(), 2);
+        // What is exported as JSON can be put back among the conversations.
+        let copy = read(&out.join("2025-12-13 What is this.json")).unwrap();
+        let again = read(&out.join("2025-12-13 What is this (2).json")).unwrap();
+        assert_eq!((copy.id.min(again.id), copy.id.max(again.id)), (id, id + 1));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

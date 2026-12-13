@@ -7,6 +7,7 @@
 
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
+use roundtable::history::Format;
 use roundtable::turns::{Phase, Speaker, Who};
 use roundtable::{backend, history};
 use serde::Serialize;
@@ -299,6 +300,48 @@ fn rename_conversation(call: State<Call>, id: u64, title: String) {
     call.with(|engine| engine.rename(id, &title))
 }
 
+/// A file dialog over the app's window.
+fn dialog(app: &AppHandle) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    match app.get_webview_window("main") {
+        Some(window) => dialog.set_parent(&window),
+        None => dialog,
+    }
+}
+
+/// Show what was exported in Explorer, or say in the window why it was not.
+fn exported(app: &AppHandle, done: anyhow::Result<std::path::PathBuf>) {
+    match done {
+        Ok(path) => drop(app.opener().reveal_item_in_dir(path)),
+        Err(e) => app.state::<Call>().with(|engine| engine.turns.note(&format!("Not exported: {e:#}"))),
+    }
+}
+
+/// Save a conversation to a file Kriss picks. Not on the main thread: the dialog waits.
+#[tauri::command(async)]
+fn export_conversation(app: AppHandle, id: u64, format: Format) {
+    let call = app.state::<Call>();
+    let (folder, name) = {
+        let engine = locked(&call.engine);
+        let listed = engine.history.iter().find(|s| s.id == id);
+        (engine.folder(), listed.map(|s| history::export_name(s, format)))
+    };
+    let Some(name) = name else { return };
+    let picked = dialog(&app).set_file_name(name).add_filter(format.label(), &[format.ext()]).save_file();
+    if let Some(to) = picked {
+        exported(&app, history::export(&folder, id, &to, format).map(|()| to));
+    }
+}
+
+/// Save every conversation into a folder Kriss picks, one file each.
+#[tauri::command(async)]
+fn export_all(app: AppHandle, format: Format) {
+    let folder = locked(&app.state::<Call>().engine).folder();
+    if let Some(into) = dialog(&app).set_title("Export all conversations to").pick_folder() {
+        exported(&app, history::export_all(&folder, &into, format).map(|_| into));
+    }
+}
+
 /// Add one of the seats in the settings to the conversation on screen.
 #[tauri::command]
 fn join_conversation(call: State<Call>, name: String) {
@@ -449,6 +492,8 @@ fn main() -> anyhow::Result<()> {
             delete_conversation,
             archive_conversation,
             rename_conversation,
+            export_conversation,
+            export_all,
             join_conversation,
             leave_conversation
         ])

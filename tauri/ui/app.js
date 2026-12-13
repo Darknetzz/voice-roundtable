@@ -214,7 +214,7 @@ function rowButton(name, title, act) {
   button.append(symbol);
   button.onclick = (e) => {
     e.stopPropagation();
-    act();
+    act(e);
   };
   return button;
 }
@@ -253,6 +253,7 @@ function row({ id, title, age, archived, cast }) {
   const keep = archived
     ? rowButton("archive-restore", "Back to the list", () => invoke("archive_conversation", { id, archived: false }))
     : rowButton("archive", "Archive", () => invoke("archive_conversation", { id, archived: true }));
+  const save = rowButton("download", "Export", (e) => exporting(e, (format) => invoke("export_conversation", { id, format })));
   const bin = rowButton("trash-2", "Delete", () => {
     if (deleting === id) invoke("delete_conversation", { id });
     deleting = deleting === id ? null : id;
@@ -264,7 +265,7 @@ function row({ id, title, age, archived, cast }) {
     bin.title = "";
     bin.append("Delete?");
   }
-  el.append(open, keep, bin);
+  el.append(open, save, keep, bin);
   return el;
 }
 
@@ -292,10 +293,12 @@ function naming(id, title) {
   return box;
 }
 
-/// The menu a right click on a conversation opens.
-function menu(at, { id, archived }) {
+/// A menu at the pointer: each entry a label, what it does, and whether it is the dangerous one.
+function popup(at, entries) {
   unmenu();
-  const item = (label, act, danger) => {
+  const box = document.createElement("div");
+  box.id = "menu";
+  for (const [label, act, danger] of entries) {
     const button = document.createElement("button");
     button.textContent = label;
     button.classList.toggle("danger", !!danger);
@@ -305,21 +308,38 @@ function menu(at, { id, archived }) {
       act();
       conversations();
     };
-    return button;
-  };
-  const box = document.createElement("div");
-  box.id = "menu";
-  box.append(
-    item("Rename", () => {
-      deleting = null;
-      renaming = id;
-    }),
-    item(archived ? "Back to the list" : "Archive", () => invoke("archive_conversation", { id, archived: !archived })),
-    item("Delete", () => (deleting = id), true),
-  );
+    box.append(button);
+  }
   document.body.append(box);
   box.style.left = `${Math.min(at.clientX, innerWidth - box.offsetWidth - 4)}px`;
   box.style.top = `${Math.min(at.clientY, innerHeight - box.offsetHeight - 4)}px`;
+}
+
+/// What an export can be saved as, for a menu: `act` gets the one chosen.
+const formats = (act) => [
+  ["Export as Markdown", () => act("markdown")],
+  ["Export as JSON", () => act("json")],
+];
+
+/// The menu an export button opens: as what to export.
+function exporting(at, act) {
+  popup(at, formats(act));
+}
+
+/// The menu a right click on a conversation opens.
+function menu(at, { id, archived }) {
+  popup(at, [
+    [
+      "Rename",
+      () => {
+        deleting = null;
+        renaming = id;
+      },
+    ],
+    ...formats((format) => invoke("export_conversation", { id, format })),
+    [archived ? "Back to the list" : "Archive", () => invoke("archive_conversation", { id, archived: !archived })],
+    ["Delete", () => (deleting = id), true],
+  ]);
 }
 
 /// Close the menu. True if it was open.
@@ -355,6 +375,7 @@ function conversations() {
     if (showArchived) rows.push(...archived.map(row));
   }
   $("kept").replaceChildren(...rows);
+  $("export-all").hidden = !view.history.length;
   const box = document.querySelector(".naming");
   if (box) {
     box.focus();
@@ -450,6 +471,10 @@ document.addEventListener("click", () => {
   conversations();
 });
 $("new").onclick = () => invoke("new_conversation");
+$("export-all").onclick = (e) => {
+  e.stopPropagation();
+  exporting(e, (format) => invoke("export_all", { format }));
+};
 
 // The activity bars: a row as wide as the window, lit from the middle outwards. The engine
 // sends how far to reach (0 to 1); the wobble is made here.
