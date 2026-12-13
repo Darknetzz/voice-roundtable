@@ -140,7 +140,7 @@ function colour(get, set) {
 /// A colour picker with a button beside it that picks one at random.
 function colourPick(get, set) {
   const picked = colour(get, set);
-  const random = el("button", { title: "Pick a colour at random" }, symbol("dices"), "Random");
+  const random = el("button", { title: "Pick a colour at random" }, symbol("dices"));
   random.onclick = () => {
     picked.value = hex(randomColour());
     picked.dispatchEvent(new Event("input"));
