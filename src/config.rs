@@ -237,7 +237,7 @@ impl Config {
         let file = base.join("roundtable.toml");
         let mut config: Config = if file.is_file() {
             let text = std::fs::read_to_string(&file)?;
-            toml::from_str(&text).with_context(|| format!("in {}", file.display()))?
+            Config::parse(&text).with_context(|| format!("in {}", file.display()))?
         } else {
             Config::default()
         };
@@ -246,6 +246,14 @@ impl Config {
         config.zoom = config.zoom.clamp(*ZOOM.start(), *ZOOM.end());
         config.base = base;
         Ok(config)
+    }
+
+    /// Reads settings. What the text leaves out is the default for its own place: a seat
+    /// with no colour keeps that seat's colour, not the grey every seat starts from.
+    pub fn parse(text: &str) -> Result<Config> {
+        let mut whole = toml::Table::try_from(Config::default())?;
+        overlay(&mut whole, text.parse()?);
+        Ok(whole.try_into()?)
     }
 
     /// Writes the settings back to `roundtable.toml`. Comments in the file are not kept.
@@ -304,6 +312,16 @@ impl Config {
     }
 }
 
+/// Puts every value of `from` into `onto`, table by table, leaving what `from` lacks.
+fn overlay(onto: &mut toml::Table, from: toml::Table) {
+    for (key, value) in from {
+        match (onto.get_mut(&key), value) {
+            (Some(toml::Value::Table(kept)), toml::Value::Table(new)) => overlay(kept, new),
+            (_, value) => drop(onto.insert(key, value)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,9 +341,23 @@ mod tests {
         config.grok.instructions = "Be the sceptic.".into();
         assert_eq!(config.instructions_for(Who::Grok), "Be blunt.\nKeep chess chat to the move.\nBe the sceptic.");
         assert_eq!(config.instructions_for(Who::Gpt), config.instructions);
-        let loaded: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        let loaded = Config::parse(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
         assert_eq!(loaded.enabled(), [Who::Claude, Who::Gpt]);
+    }
+
+    #[test]
+    fn a_seat_keeps_its_own_defaults_for_what_the_file_leaves_out() {
+        let config =
+            Config::parse("[claude]\nspeed = 1.2\n\n[grok]\ncolour = [1, 2, 3]\n\n[stt]\nthreads = 2").unwrap();
+        let shipped = Config::default();
+        assert_eq!(config.claude.speed, 1.2);
+        assert_eq!((config.claude.colour, &config.claude.voice), (shipped.claude.colour, &shipped.claude.voice));
+        assert_eq!((config.grok.colour, &config.grok.voice), ([1, 2, 3], &shipped.grok.voice));
+        assert!(config.gpt == shipped.gpt);
+        assert_eq!((config.stt.threads, config.stt.silence_ms), (2, shipped.stt.silence_ms));
+        // A setting that does not exist is still refused.
+        assert!(Config::parse("[claude]\ncolor = [1, 2, 3]").is_err());
     }
 
     #[test]
@@ -351,7 +383,7 @@ mod tests {
 
     #[test]
     fn the_shipped_settings_file_is_the_defaults() {
-        let shipped: Config = toml::from_str(include_str!("../roundtable.toml")).unwrap();
+        let shipped = Config::parse(include_str!("../roundtable.toml")).unwrap();
         assert!(shipped == Config::default());
     }
 }
