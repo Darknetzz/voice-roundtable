@@ -753,7 +753,8 @@ details pre {
 
 /* The menu a right click on a conversation opens. */
 
-#menu {
+#menu,
+#mentions {
   position: fixed;
   z-index: 5;
   display: flex;
@@ -766,12 +767,15 @@ details pre {
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
 }
 
-#menu button {
+#menu button,
+#mentions button {
   background: none;
   text-align: left;
 }
 
-#menu button:hover {
+#menu button:hover,
+#mentions button:hover,
+#mentions button.on {
   background: var(--button);
 }
 

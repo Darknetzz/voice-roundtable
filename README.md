@@ -20,6 +20,8 @@ The window is a webview (Tauri).
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the
   turn to another model, as in a game under way, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
+- Typing @ in the message box suggests who is in the conversation. Everyone tagged
+  ("… @Claude and @Grok?") answers, wherever in the sentence the tags are.
 - Name nobody, or say "all of you", and everyone answers once. Whoever spoke last goes first.
 - A model can hand the floor to another with a direct question. That continues until
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.

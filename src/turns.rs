@@ -491,13 +491,14 @@ static LEAD_IN: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Who Kriss is talking to, among the models taking part. One name means only that model.
 /// With several names, a name used to address someone ("Claude, ...", "..., GPT?") wins over
-/// names that are only mentioned.
+/// names that are only mentioned, and a tag ("@claude") wins over both: everyone tagged answers.
 fn addressed(text: &str, seats: &[Who]) -> Addressed {
     struct Named {
         who: Who,
         at: usize,
         opens: bool,
         closes: bool,
+        tagged: bool,
     }
     let said: Vec<(Who, std::ops::Range<usize>)> = seats
         .iter()
@@ -511,7 +512,8 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
     for &who in seats {
         let mut found: Option<Named> = None;
         for (_, m) in said.iter().filter(|(w, at)| *w == who && !inside(who, at)) {
-            let n = found.get_or_insert(Named { who, at: m.start, opens: false, closes: false });
+            let n = found.get_or_insert(Named { who, at: m.start, opens: false, closes: false, tagged: false });
+            n.tagged |= text[..m.start].ends_with('@');
             n.opens |= LEAD_IN.is_match(&text[..m.start]);
             n.closes |= text[m.end..].chars().all(|c| !c.is_alphanumeric());
         }
@@ -522,6 +524,13 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
 
     if named.is_empty() {
         return Addressed::Nobody;
+    }
+    // A tag is as plain as addressing gets: those tagged answer, in the order they come.
+    let tagged: Vec<&Named> = named.iter().filter(|n| n.tagged).collect();
+    match &tagged[..] {
+        [] => {}
+        [one] => return Addressed::One(one.who),
+        several => return in_order(several),
     }
     // Names side by side are exactly who is meant, even with "you two" after them.
     let side_by_side: Vec<_> = together(seats).find_iter(text).map(|m| m.range()).collect();
@@ -791,6 +800,11 @@ mod tests {
             ("Claude, both of you answer this", Several(vec![Claude, Gpt])),
             ("both of you, say hi", Nobody),
             ("the cloud is down", Nobody),
+            // Tags: everyone tagged answers, wherever in the sentence, and a bare name does not.
+            ("What do you think about that @Claude and @GPT?", Several(vec![Claude, Gpt])),
+            ("@gpt what do you make of this, @claude?", Several(vec![Gpt, Claude])),
+            ("@GPT is Claude right?", One(Gpt)),
+            ("Claude said so. What say you @gpt", One(Gpt)),
         ] {
             assert_eq!(addressed(text, &[Claude, Gpt]), want, "{text}");
         }

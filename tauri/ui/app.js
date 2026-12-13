@@ -447,7 +447,78 @@ $("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
 $("cut").onclick = () => invoke("cut");
 $("send").onclick = send;
 
+// Typing @ in the message box suggests who is in the conversation. The arrow keys choose,
+// Enter or Tab takes the one chosen, Esc puts the list away.
+let mention = null; // { from: where the @ is, seats, at: the one chosen }
+
+/// A seat's tag as typed: its name without spaces.
+const tagOf = (name) => name.replace(/[^\p{L}\p{N}]/gu, "");
+
+function unmention() {
+  $("mentions")?.remove();
+  mention = null;
+}
+
+function suggest() {
+  const typed = $("typed");
+  const before = typed.value.slice(0, typed.selectionStart);
+  const found = typed.selectionStart === typed.selectionEnd && /(^|[^\p{L}\p{N}])@([\p{L}\p{N}]*)$/u.exec(before);
+  const begun = found ? found[2].toLowerCase() : "";
+  const seats = found ? view.cast.filter(([name]) => tagOf(name).toLowerCase().startsWith(begun)) : [];
+  if (!seats.length) return unmention();
+  const at = mention ? Math.min(mention.at, seats.length - 1) : 0;
+  mention = { from: before.length - found[2].length - 1, seats, at };
+  const box = $("mentions") ?? document.createElement("div");
+  box.id = "mentions";
+  box.replaceChildren(
+    ...seats.map((seat, i) => {
+      const button = document.createElement("button");
+      button.classList.toggle("on", i === at);
+      button.append(seatName(seat));
+      // Kept from taking the focus, so the message box stays the one typed in.
+      button.onmousedown = (e) => e.preventDefault();
+      button.onclick = (e) => {
+        e.stopPropagation();
+        mention.at = i;
+        take();
+      };
+      return button;
+    }),
+  );
+  document.body.append(box);
+  const place = typed.getBoundingClientRect();
+  box.style.left = `${place.left}px`;
+  box.style.bottom = `${innerHeight - place.top + 4}px`;
+}
+
+/// Put the chosen seat's tag where the @ was begun.
+function take() {
+  const typed = $("typed");
+  const tag = `@${tagOf(mention.seats[mention.at][0])} `;
+  const rest = typed.value.slice(typed.selectionStart);
+  typed.value = typed.value.slice(0, mention.from) + tag + rest;
+  typed.selectionStart = typed.selectionEnd = mention.from + tag.length;
+  unmention();
+  typed.focus();
+}
+
+$("typed").addEventListener("input", suggest);
+$("typed").addEventListener("click", suggest);
+$("typed").addEventListener("blur", unmention);
+
 $("typed").addEventListener("keydown", (e) => {
+  if (mention) {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) {
+      mention.at = (mention.at + step + mention.seats.length) % mention.seats.length;
+      suggest();
+    } else if (e.key === "Enter" || e.key === "Tab") take();
+    else if (e.key === "Escape") unmention();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   // Enter sends; with Shift it makes a new line.
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
