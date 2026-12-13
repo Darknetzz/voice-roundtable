@@ -10,8 +10,8 @@ app does and how to build it; this file is what to know before changing the code
 cargo clippy --all-targets --workspace   # must be clean before committing
 cargo test --workspace                   # turn rules, speech detector, text handling, config
 cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
-cargo run --release -p roundtable-tauri  # the app (Tauri window)
-cargo run --release -- --live "Claude, hi"   # real models, text only, no window
+cargo run --release                      # the app (Tauri window), `roundtable.exe`
+cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 ```
 
 There is no Node, bundler or `tauri-cli`: the page in `tauri/ui/` is plain files that
@@ -23,7 +23,7 @@ whisper.cpp and takes several minutes.
 
 `--selftest`, `--say` and `--hear` need the files in `models/` (git-ignored, about 2 GB).
 `--live` and the app need the `claude`, `codex` and `grok` CLIs signed in. The checks are
-a program of their own, `roundtable` (`src/main.rs`), with no window.
+a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 
 ## Layout
 
@@ -40,7 +40,7 @@ a program of their own, `roundtable` (`src/main.rs`), with no window.
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
-| `src/main.rs` | The `roundtable` program: runs the checks, no window |
+| `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/settings.js` | The settings window: edits a copy, applies it once it has settled |

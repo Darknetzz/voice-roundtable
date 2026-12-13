@@ -26,7 +26,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--say" if !args.is_empty() => say(config, &args.join(" ")),
         "--hear" if !args.is_empty() => hear(config, &args),
         _ => bail!(
-            "usage: roundtable [--selftest | --say \"text\" | --hear file.wav ... | --live \"what Kriss says\" ...]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live \"what Kriss says\" ...]"
         ),
     }
 }

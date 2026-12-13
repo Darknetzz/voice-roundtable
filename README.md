@@ -54,7 +54,7 @@ Settings has an Instructions box: what you write there is added to what every mo
 
 Two models playing each other make one move per reply and hand the floor over, so a game
 lasts as long as the reply cap allows: raise it in Settings (up to 300) for a whole game.
-Try it without the window: `roundtable --live "Claude and GPT, play chess against each other"`.
+Try it without the window: `roundtable-check --live "Claude and GPT, play chess against each other"`.
 
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
@@ -73,7 +73,7 @@ covered by its unit tests.
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
 | `src/check.rs` | Headless checks | |
-| `src/main.rs` | The `roundtable` program: the checks, no window | |
+| `src/main.rs` | The `roundtable-check` program: the checks, no window | |
 | `tauri/src/main.rs` | The Tauri window: ticks the engine, tells the page what changed | |
 | `tauri/ui/` | The page: plain HTML, CSS and JavaScript, no build step | |
 
@@ -113,7 +113,7 @@ curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/w
 Then, from this folder:
 
 ```powershell
-cargo run --release -p roundtable-tauri   # the app
+cargo run --release   # the app, `roundtable.exe`
 ```
 
 The exes land in `D:/Temp/rt/release`. They look for `roundtable.toml` and `models` in the
@@ -122,14 +122,14 @@ they were built from.
 
 ## Checks
 
-The checks are a program of their own, `roundtable`, and open no window.
+The checks are a program of their own, `roundtable-check`, and open no window.
 
 ```powershell
-cargo test                                   # turn rules, speech detector, text handling
-cargo run --release -- --selftest            # each voice -> WAV -> Whisper, plus Norwegian
-cargo run --release -- --say "Hello there"   # hear both voices
-cargo run --release -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
-cargo run --release -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only
+cargo test --workspace                       # turn rules, speech detector, text handling
+cargo run --release -p roundtable -- --selftest            # each voice -> WAV -> Whisper, plus Norwegian
+cargo run --release -p roundtable -- --say "Hello there"   # hear both voices
+cargo run --release -p roundtable -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
+cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only
 ```
 
 ## Limits

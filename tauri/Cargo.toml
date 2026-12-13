@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 description = "Voice Roundtable in a webview"
 
+# The app is `roundtable.exe`.
+[[bin]]
+name = "roundtable"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = "2.8.1"
 

@@ -1,5 +1,5 @@
 //! The checks, run from a console with no window: `--selftest`, `--say`, `--hear`, `--live`.
-//! The app itself is in `tauri/`.
+//! Built as `roundtable-check`; the app itself, `roundtable`, is in `tauri/`.
 
 use roundtable::check;
 use roundtable::config::Config;

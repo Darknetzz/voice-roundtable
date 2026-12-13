@@ -4,8 +4,15 @@ version = "0.1.0"
 edition = "2024"
 description = "Spoken group chat between Kriss, Claude and GPT"
 
+# `cargo run` and `cargo build` here mean the app, in `tauri/`.
 [workspace]
 members = ["tauri"]
+default-members = ["tauri"]
+
+# The checks, with no window. The app has the plain name.
+[[bin]]
+name = "roundtable-check"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
