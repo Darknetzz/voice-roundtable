@@ -291,6 +291,7 @@ impl Engine {
             solo,
             &self.config.reply_language,
             connectors,
+            self.turns.brief(),
             &self.config.instructions_for(who),
         );
         let transcript = self.turns.prompt(who);
@@ -556,6 +557,12 @@ impl Engine {
         } else {
             self.seat(was.into_iter().filter(|seat| *seat != who).collect());
         }
+    }
+
+    /// Set the instructions for the conversation on screen, which every seat in it is given
+    /// from its next reply on.
+    pub fn brief(&mut self, text: &str) {
+        self.turns.set_brief(text);
     }
 
     /// Start afresh, with the seats that are on in the settings. A call that is running

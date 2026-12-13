@@ -71,6 +71,9 @@ without a word spoken; **Tell** (Ctrl+Enter) only delivers it. A seat writes to 
 with `<note to="kriss">` (or `to="moderator"`).
 
 Settings has an Instructions box: what you write there is added to what every model is told.
+A conversation can have instructions of its own too (the scroll button beside who is in it):
+every seat in that conversation is given them, knows the others were too, and they are saved
+with it. Changing them leaves a line in the conversation.
 
 Two models playing each other make one move per reply and hand the floor over, so a game
 lasts as long as the reply cap allows: raise it in Settings (up to 300) for a whole game.

@@ -102,6 +102,9 @@ pub enum Speaker {
     /// the models, never spoken.
     Joined(Who),
     Left(Who),
+    /// Kriss set the instructions for this conversation, which every model in it is given;
+    /// empty text takes them away. The latest one holds. Shown in the window, never spoken.
+    Brief,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -172,6 +175,7 @@ const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
 const MAX_ASIDES_CHARS: usize = 16_000;
+const MAX_BRIEF_CHARS: usize = 2_000;
 
 /// What Kriss said or typed, tidied and cut to length; nothing if it was empty.
 fn input(text: &str) -> Option<String> {
@@ -254,6 +258,24 @@ impl Turns {
             }
         }
         out
+    }
+
+    /// The instructions for this conversation, which every model in it is given: the latest
+    /// ones Kriss set, or none.
+    pub fn brief(&self) -> &str {
+        self.lines.iter().rev().find(|line| line.speaker == Speaker::Brief).map_or("", |line| &line.text)
+    }
+
+    /// Set the instructions for this conversation; empty text takes them away. Line breaks
+    /// are kept. Nobody is interrupted: the next reply follows them. False if nothing changed.
+    pub fn set_brief(&mut self, text: &str) -> bool {
+        let lines: Vec<String> = text.lines().map(squash).filter(|line| !line.is_empty()).collect();
+        let text: String = lines.join("\n").chars().take(MAX_BRIEF_CHARS).collect();
+        if text == self.brief() {
+            return false;
+        }
+        self.lines.push(Line { speaker: Speaker::Brief, text, to: None });
+        true
     }
 
     pub fn phase(&self) -> Phase {
@@ -519,6 +541,8 @@ impl Turns {
                 Speaker::Model(who) => format!("{}: {}", who.name(), line.text),
                 Speaker::Joined(who) => format!("({} joined the call)", who.name()),
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
+                Speaker::Brief if line.text.is_empty() => "(Kriss took away the instructions for this call)".into(),
+                Speaker::Brief => "(Kriss changed the instructions for this call)".into(),
                 Speaker::Note | Speaker::Aside { .. } => continue,
             };
             chars += entry.len();
@@ -1417,5 +1441,33 @@ mod tests {
         let private: Line =
             serde_json::from_str(r#"{"speaker":{"Aside":{"from":"Kriss","to":"Claude"}},"text":"x"}"#).unwrap();
         assert_eq!(private.speaker, Speaker::Aside { from: KRISS, to: Claude });
+    }
+
+    #[test]
+    fn the_brief_is_the_latest_one_set() {
+        let mut t = Turns::new(3, vec![Claude, Gpt]);
+        assert_eq!(t.brief(), "");
+        assert!(!t.set_brief("  \n "));
+        assert!(t.set_brief("  Speak  as pirates.\n\n Keep it short. "));
+        assert_eq!(t.brief(), "Speak as pirates.\nKeep it short.");
+        assert!(!t.set_brief("Speak as pirates.\nKeep it short."));
+        assert_eq!(t.heard("hello"), ask(1, Claude, false));
+        // Changed while a model has the floor: nothing is interrupted.
+        assert!(t.set_brief("Be serious."));
+        assert_eq!(t.phase(), Phase::Thinking(Claude));
+        assert_eq!(t.brief(), "Be serious.");
+        assert!(t.set_brief(""));
+        assert_eq!(t.brief(), "");
+        assert_eq!(
+            t.transcript(),
+            "(Kriss changed the instructions for this call)\nKriss: hello\n(Kriss changed the instructions \
+             for this call)\n(Kriss took away the instructions for this call)"
+        );
+        assert!(t.set_brief(&"x".repeat(5_000)));
+        assert_eq!(t.brief().len(), MAX_BRIEF_CHARS);
+        let saved = serde_json::to_string(t.lines.last().unwrap()).unwrap();
+        assert!(saved.starts_with(r#"{"speaker":"Brief","#));
+        t.clear();
+        assert_eq!(t.brief(), "");
     }
 }

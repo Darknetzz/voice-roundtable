@@ -74,6 +74,8 @@ struct View {
     dots: bool,
     /// The conversation on screen, once it has been given a file.
     current: Option<u64>,
+    /// The instructions for it, which every seat in it is given.
+    brief: String,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -92,7 +94,8 @@ type Cast = (&'static str, [u8; 3], Option<&'static str>);
 
 #[derive(Serialize, Clone, PartialEq)]
 struct Shown {
-    /// `kriss`, `model`, `aside`, `note`, or `joined` or `left` for somebody coming or going.
+    /// `kriss`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going, or
+    /// `brief` for new instructions for the conversation.
     kind: &'static str,
     /// A private message between Kriss and one model.
     locked: bool,
@@ -115,6 +118,7 @@ fn view(engine: &Engine) -> View {
             Speaker::Note => ("note", String::new(), None),
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(config.colour_of(who))),
             Speaker::Left(who) => ("left", who.name().to_string(), Some(config.colour_of(who))),
+            Speaker::Brief => ("brief", String::new(), None),
             Speaker::Aside { from, to } if from == KRISS => {
                 ("kriss", format!("You → {}", to.name()), Some(config.colour))
             }
@@ -127,7 +131,7 @@ fn view(engine: &Engine) -> View {
         let to = line.to.map(|to| (to.tag(), config.colour_of(to)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } => agent(who),
-            Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) => None,
+            Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief => None,
         };
         let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == KRISS || to == KRISS);
         Shown { kind, locked, name, icon, colour, text: line.text.clone(), to }
@@ -167,6 +171,7 @@ fn view(engine: &Engine) -> View {
         absent: cast(&absent),
         dots: config.list_dots,
         current: engine.current,
+        brief: engine.turns.brief().to_string(),
     }
 }
 
@@ -369,6 +374,12 @@ fn leave_conversation(call: State<Call>, name: String) {
     call.with(|engine| engine.leave(&name))
 }
 
+/// Set the instructions for the conversation on screen.
+#[tauri::command]
+fn set_brief(call: State<Call>, text: String) {
+    call.with(|engine| engine.brief(&text))
+}
+
 #[tauri::command]
 fn settings(call: State<Call>) -> Settings {
     let config = locked(&call.engine).config.clone();
@@ -449,6 +460,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         false,
         &config.reply_language,
         &engine.connectors_for(seat),
+        engine.turns.brief(),
         &config.instructions_for(who),
     ))
 }
@@ -511,7 +523,8 @@ fn main() -> anyhow::Result<()> {
             export_conversation,
             export_all,
             join_conversation,
-            leave_conversation
+            leave_conversation,
+            set_brief
         ])
         .run(tauri::generate_context!())?;
     Ok(())

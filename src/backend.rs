@@ -18,13 +18,15 @@ pub trait Backend: Send + Sync {
 
 /// The instructions each model gets. `others` are the other models in the call; `solo`
 /// means Kriss addressed only this model; `connectors` names the MCP servers it may use;
-/// `extra` is what Kriss wrote under Instructions in the settings, for everyone and for this model.
+/// `brief` is what Kriss set for this conversation, which every model in it is given; `extra` is
+/// what Kriss wrote under Instructions in the settings, for everyone and for this model.
 pub fn system_prompt(
     who: Who,
     others: &[Who],
     solo: bool,
     language: &str,
     connectors: &[String],
+    brief: &str,
     extra: &str,
 ) -> String {
     let me = who.name();
@@ -98,6 +100,13 @@ pub fn system_prompt(
                    and no other assistant sees them. To tell Kriss something nobody else may know, write \
                    <note to=\"kriss\">...</note>: it is shown to Kriss alone and never read aloud. Never \
                    say aloud what was written privately unless Kriss says you may.";
+    let brief = brief.trim();
+    let brief = if brief.is_empty() {
+        String::new()
+    } else {
+        let all = if others.is_empty() { "" } else { ", which every assistant in it is given too" };
+        format!(" Kriss's instructions for this conversation{all}: {brief}")
+    };
     let extra: String = extra.trim().chars().take(MAX_INSTRUCTIONS_CHARS).collect();
     let extra = if extra.is_empty() { extra } else { format!(" Kriss's own instructions for you: {extra}") };
     format!(
@@ -105,7 +114,7 @@ pub fn system_prompt(
          Norwegian; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. Kriss also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, and never spell an \
-         address out. {manners} {handoff} {private} {tools} {notes}{extra}"
+         address out. {manners} {handoff} {private} {tools} {notes}{brief}{extra}"
     )
 }
 
@@ -439,7 +448,7 @@ mod tests {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
         for connectors in [vec![], vec!["chess".to_string()]] {
             for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
-                let told = system_prompt(claude, &others, false, "English", &connectors, "");
+                let told = system_prompt(claude, &others, false, "English", &connectors, "", "");
                 assert!(told.contains(r#"<note to="kriss">"#), "{told}");
                 assert!(told.contains("inside <note>...</note>"), "{told}");
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");

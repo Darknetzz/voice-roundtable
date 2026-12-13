@@ -194,7 +194,8 @@ button.off {
 }
 
 .line.joined,
-.line.left {
+.line.left,
+.line.brief {
   align-self: center;
   padding: 0;
   border: 0;
@@ -979,6 +980,51 @@ details pre {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+#cast #instruct.set {
+  color: var(--voice);
+}
+
+/* The instructions for the conversation, under who is in it. */
+#brief {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--edge);
+  cursor: pointer;
+}
+
+#brief small {
+  color: var(--weak);
+}
+
+#brief .said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#brief textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--voice);
+  border-radius: 4px;
+  outline: 0;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+#brief .buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.line.brief {
+  max-width: 85%;
+  text-align: center;
+  white-space: pre-wrap;
 }
 
 #cast small {

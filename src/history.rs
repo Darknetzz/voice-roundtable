@@ -105,13 +105,14 @@ pub fn load(dir: &Path, id: u64) -> Result<(Vec<Line>, Option<Vec<Who>>)> {
 }
 
 /// The title a conversation gets by itself: the first thing Kriss said, cut short. One with
-/// private messages alone is kept too, under the first of them.
+/// private messages or instructions alone is kept too, under the first of them.
 fn titled(lines: &[Line]) -> Option<String> {
     let spoken = |l: &&Line| matches!(l.speaker, Speaker::Model(_));
     let told = |l: &&Line| matches!(l.speaker, Speaker::Aside { from, .. } if from == KRISS);
+    let briefed = |l: &&Line| l.speaker == Speaker::Brief && !l.text.is_empty();
     let said = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.iter().find(spoken));
-    let first = said.or(lines.iter().find(told))?;
-    let mut title: String = first.text.chars().take(TITLE_CHARS).collect();
+    let first = said.or(lines.iter().find(told)).or(lines.iter().find(briefed))?;
+    let mut title: String = first.text.replace('\n', " ").chars().take(TITLE_CHARS).collect();
     if first.text.chars().count() > TITLE_CHARS {
         title.push('…');
     }
@@ -233,6 +234,8 @@ fn markdown(conversation: &Conversation) -> String {
             Speaker::Aside { from, to } => format!("*{} notes for {}:* {}", from.name(), to.name(), line.text),
             Speaker::Joined(who) => format!("*{} joined.*", who.name()),
             Speaker::Left(who) => format!("*{} left.*", who.name()),
+            Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
+            Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
         };
         text += &format!("\n{said}");
         if let Some(to) = line.to {
@@ -312,6 +315,10 @@ mod tests {
         assert_eq!(second.title, "hello");
         let private = [line(Speaker::Aside { from: KRISS, to: gpt }, "psst")];
         assert_eq!(save(&dir, 4, &private, &seats, false, None).unwrap().unwrap().title, "psst");
+        delete(&dir, 4).unwrap();
+        let briefed = [line(Speaker::Brief, ""), line(Speaker::Brief, "Speak as pirates.")];
+        assert_eq!(save(&dir, 4, &briefed[..1], &seats, false, None).unwrap(), None);
+        assert_eq!(save(&dir, 4, &briefed, &seats, false, None).unwrap().unwrap().title, "Speak as pirates.");
         delete(&dir, 4).unwrap();
         assert!(second.who.is_empty());
         assert_eq!(list(&dir), [second.clone(), first.clone()]);

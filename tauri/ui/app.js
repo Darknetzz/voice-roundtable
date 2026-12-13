@@ -79,6 +79,18 @@ function line(shown, tags, whole) {
     el.append(who, shown.kind === "joined" ? " joined" : " left");
     return el;
   }
+  // Kriss set the instructions for the conversation, or took them away.
+  if (shown.kind === "brief") {
+    const label = document.createElement("strong");
+    label.textContent = shown.text ? "Instructions for everyone" : "Instructions taken away";
+    el.append(label);
+    if (shown.text) {
+      const text = document.createElement("div");
+      text.textContent = shown.text;
+      el.append(text);
+    }
+    return el;
+  }
   const name = document.createElement("div");
   name.className = "name";
   // Before the name: a model's own icon, or Kriss's initials.
@@ -141,11 +153,14 @@ function draw(next) {
   toggle($("sound"), view.sound_on, ["volume-2", "Sound"], ["volume-x", "Sound muted"]);
   $("cut").disabled = !view.busy;
 
-  $("empty").hidden = view.lines.length > 0 || view.live || view.mic_broken;
+  // Instructions alone are not a conversation yet: Start call stays.
+  const begun = view.lines.some((shown) => shown.kind !== "brief");
+  $("empty").hidden = begun || view.live || view.mic_broken;
   $("start").disabled = view.mic_loading;
   window.settingsSeen?.(view);
   conversations();
   cast();
+  brief();
   addressing();
 
   const transcript = $("transcript");
@@ -454,7 +469,7 @@ function seatMenu() {
 /// settings, where seats are added and taken out.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.absent]);
+  const key = JSON.stringify([view.cast, view.absent, view.brief]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
@@ -463,9 +478,84 @@ function cast() {
     document.querySelector("#menu.seats") ? unmenu() : seatMenu(),
   );
   open.id = "seats";
-  $("cast").replaceChildren(label, ...view.cast.map(seatName), open);
+  const instruct = rowButton("scroll-text", "Instructions for this conversation, given to everyone in it", () =>
+    briefing ? unbrief() : editBrief(),
+  );
+  instruct.id = "instruct";
+  instruct.classList.toggle("set", !!view.brief);
+  $("cast").replaceChildren(label, ...view.cast.map(seatName), open, instruct);
   // The menu follows who came or went while it is open.
   if (document.querySelector("#menu.seats")) seatMenu();
+}
+
+/// The instructions for the conversation on screen, under who is in it: shown while they are
+/// set, and typed in here. Every seat in the conversation is given them.
+let briefing = false;
+let briefed = null;
+let briefingFor = null;
+function brief() {
+  // Another conversation was opened: what was being typed was for the one before.
+  if (briefing && briefingFor !== view.current) briefing = false;
+  if (briefing || briefed === view.brief) return;
+  briefed = view.brief;
+  const box = $("brief");
+  box.hidden = !view.brief;
+  if (!view.brief) return box.replaceChildren();
+  const label = document.createElement("small");
+  label.textContent = "Instructions for everyone";
+  const text = document.createElement("div");
+  text.className = "said";
+  text.textContent = view.brief;
+  box.replaceChildren(label, text);
+  box.title = "Click to change";
+  box.onclick = editBrief;
+}
+
+function editBrief() {
+  briefing = true;
+  briefingFor = view.current;
+  const box = $("brief");
+  box.hidden = false;
+  box.onclick = null;
+  box.title = "";
+  const area = document.createElement("textarea");
+  area.value = view.brief;
+  area.rows = 3;
+  area.maxLength = 2000;
+  area.placeholder = "Such as: this is a debate, Claude argues for and Grok against";
+  const save = document.createElement("button");
+  save.textContent = "Save";
+  save.title = "Ctrl+Enter";
+  // The click must not reach the box, which opens this again once it is shown.
+  save.onclick = (e) => {
+    e?.stopPropagation();
+    invoke("set_brief", { text: area.value });
+    unbrief();
+  };
+  const cancel = document.createElement("button");
+  cancel.textContent = "Cancel";
+  cancel.onclick = (e) => {
+    e.stopPropagation();
+    unbrief();
+  };
+  area.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") unbrief();
+    if (e.key === "Enter" && e.ctrlKey) save.onclick();
+  };
+  const label = document.createElement("small");
+  label.textContent = "Instructions for everyone in this conversation";
+  const buttons = document.createElement("div");
+  buttons.className = "buttons";
+  buttons.append(save, cancel);
+  box.replaceChildren(label, area, buttons);
+  area.focus();
+}
+
+function unbrief() {
+  briefing = false;
+  briefed = null;
+  brief();
 }
 
 document.addEventListener("click", () => {
