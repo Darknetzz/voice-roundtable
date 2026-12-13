@@ -19,12 +19,18 @@
       <button id="open-settings"><i class="icon" data-icon="settings"></i><span>Settings</span></button>
     </header>
 
-    <main id="transcript">
-      <div id="lines"></div>
-      <div id="empty" hidden>
-        <button id="start"><i class="icon" data-icon="phone"></i><span>Start call</span></button>
-      </div>
-    </main>
+    <div id="middle">
+      <aside id="history">
+        <button id="new"><i class="icon" data-icon="plus"></i><span>New conversation</span></button>
+        <div id="kept"></div>
+      </aside>
+      <main id="transcript">
+        <div id="lines"></div>
+        <div id="empty" hidden>
+          <button id="start"><i class="icon" data-icon="phone"></i><span>Start call</span></button>
+        </div>
+      </main>
+    </div>
 
     <footer id="entry">
       <div id="now">

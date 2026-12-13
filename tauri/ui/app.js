@@ -108,6 +108,7 @@ function draw(next) {
   $("empty").hidden = view.lines.length > 0 || view.live || view.mic_broken;
   $("start").disabled = view.mic_loading;
   window.settingsSeen?.(view);
+  conversations();
 
   const transcript = $("transcript");
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
@@ -127,6 +128,60 @@ function draw(next) {
   drawn.length = view.lines.length;
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
+
+// The saved conversations down the left side. A delete button asks once more before it
+// deletes; a click anywhere else takes the question back.
+let deleting = null;
+let listed = "";
+
+function conversations() {
+  const key = JSON.stringify([view.history, view.current, deleting]);
+  if (key === listed) return;
+  listed = key;
+  const rows = view.history.map(([id, title, age]) => {
+    const row = document.createElement("div");
+    row.className = "kept";
+    row.classList.toggle("on", id === view.current);
+    const open = document.createElement("button");
+    open.className = "title";
+    open.textContent = title;
+    open.title = age;
+    open.onclick = () => id !== view.current && invoke("open_conversation", { id });
+    const bin = document.createElement("button");
+    const symbol = document.createElement("i");
+    symbol.className = "icon";
+    icon(symbol, "trash-2");
+    bin.append(symbol);
+    if (deleting === id) {
+      bin.className = "bin off";
+      bin.append("Delete?");
+    } else {
+      bin.className = "bin";
+      bin.title = "Delete";
+    }
+    bin.onclick = (e) => {
+      e.stopPropagation();
+      if (deleting === id) invoke("delete_conversation", { id });
+      deleting = deleting === id ? null : id;
+      conversations();
+    };
+    row.append(open, bin);
+    return row;
+  });
+  if (!rows.length) {
+    const none = document.createElement("p");
+    none.textContent = "Conversations are kept here.";
+    rows.push(none);
+  }
+  $("kept").replaceChildren(...rows);
+}
+
+document.addEventListener("click", () => {
+  if (deleting === null) return;
+  deleting = null;
+  conversations();
+});
+$("new").onclick = () => invoke("new_conversation");
 
 // The activity bars. The engine sends the height to aim for; the wobble is made here.
 const WEIGHTS = [0.55, 0.8, 1.0, 0.8, 0.55];

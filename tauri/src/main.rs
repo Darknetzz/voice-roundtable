@@ -1,15 +1,14 @@
 //! Voice Roundtable in a webview: a prototype beside the egui window, on the same engine.
 //!
 //! The page in `ui/` draws; this file owns the `Engine`, ticks it and tells the page what
-//! changed. The page edits a copy of the settings and sends it back to be applied. No
-//! history list yet.
+//! changed. The page edits a copy of the settings and sends it back to be applied.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use roundtable::backend;
 use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::turns::{Phase, Speaker, Who};
+use roundtable::{backend, history};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -60,6 +59,10 @@ struct View {
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
     lines: Vec<Shown>,
+    /// The saved conversations, newest first: id, title and how long ago each started.
+    history: Vec<(u64, String, String)>,
+    /// The conversation on screen, once it has been given a file.
+    current: Option<u64>,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -86,6 +89,7 @@ fn view(engine: &Engine) -> View {
         let to = line.to.map(|to| (to.tag().to_string(), config.seat(to).colour));
         Shown { kind, name, colour, text: line.text.clone(), to }
     });
+    let now = history::now();
     let mut tags: Vec<_> = Who::ALL.iter().map(|who| (who.tag().to_lowercase(), config.seat(*who).colour)).collect();
     tags.push(("kriss".into(), config.colour));
     View {
@@ -100,6 +104,8 @@ fn view(engine: &Engine) -> View {
         previewing: engine.previewing.map(|(_, who)| key(who)),
         tags,
         lines: lines.collect(),
+        history: engine.history.iter().map(|s| (s.id, s.title.clone(), history::age(s.id, now))).collect(),
+        current: engine.current,
     }
 }
 
@@ -209,6 +215,23 @@ fn say(call: State<Call>, text: String) {
     if !text.trim().is_empty() {
         call.with(|engine| engine.say(&text))
     }
+}
+
+/// Start afresh. A call that is running carries on in the new conversation.
+#[tauri::command]
+fn new_conversation(call: State<Call>) {
+    call.with(Engine::new_conversation)
+}
+
+/// Show a saved conversation. Any call ends: resuming it takes Start call.
+#[tauri::command]
+fn open_conversation(call: State<Call>, id: u64) {
+    call.with(|engine| engine.open(id))
+}
+
+#[tauri::command]
+fn delete_conversation(call: State<Call>, id: u64) {
+    call.with(|engine| engine.delete(id))
 }
 
 #[tauri::command]
@@ -328,7 +351,10 @@ fn main() -> anyhow::Result<()> {
             set_volume,
             preview,
             hush,
-            told
+            told,
+            new_conversation,
+            open_conversation,
+            delete_conversation
         ])
         .run(tauri::generate_context!())?;
     Ok(())
