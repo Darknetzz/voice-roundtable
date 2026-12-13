@@ -72,7 +72,21 @@ function line(shown, tags, whole) {
   }
   const name = document.createElement("div");
   name.className = "name";
-  name.textContent = shown.name;
+  // Before the name: a model's own icon, or Kriss's initials.
+  const badge = document.createElement("i");
+  if (shown.icon) {
+    badge.className = "icon";
+    icon(badge, shown.icon);
+  } else {
+    badge.className = "initials";
+    badge.textContent = shown.name
+      .split(/\s+/)
+      .map((word) => word[0] ?? "")
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+  }
+  name.append(badge, shown.name);
   if (shown.colour) {
     name.style.color = rgb(shown.colour);
     // The bubble is tinted with the speaker's colour.

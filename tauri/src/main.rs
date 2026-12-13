@@ -88,6 +88,8 @@ struct Shown {
     /// `kriss`, `model`, `aside` or `note`.
     kind: &'static str,
     name: String,
+    /// The seat whose icon goes before the name.
+    icon: Option<&'static str>,
     colour: Option<[u8; 3]>,
     text: String,
     /// The tag the reply ended on, and its colour.
@@ -105,7 +107,11 @@ fn view(engine: &Engine) -> View {
             Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
         };
         let to = line.to.map(|to| (to.tag().to_string(), config.seat(to).colour));
-        Shown { kind, name, colour, text: line.text.clone(), to }
+        let icon = match line.speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } => Some(key(who)),
+            Speaker::Kriss | Speaker::Note => None,
+        };
+        Shown { kind, name, icon, colour, text: line.text.clone(), to }
     });
     let now = history::now();
     let cast = |who: &[Who]| who.iter().map(|w| (w.name(), config.seat(*w).colour, key(*w))).collect::<Vec<_>>();

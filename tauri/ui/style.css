@@ -157,8 +157,30 @@ button.off {
 }
 
 .name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
   font-weight: 600;
   font-size: 13px;
+}
+
+.name .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.name .initials {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--back);
+  font: 700 10px/18px "Segoe UI", system-ui, sans-serif;
+  text-align: center;
 }
 
 .note {
