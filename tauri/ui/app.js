@@ -250,24 +250,49 @@ function dots(cast) {
   return span;
 }
 
-/// A conversation as a chat app lists it: who said the last message (or the title it was
-/// given) and how long ago, and below, the start of that message.
+/// Who took part, as up to four round faces in their colours with their agent's icon; one
+/// grey face while no model has spoken.
+function avatars(cast) {
+  const box = document.createElement("span");
+  const shown = cast.slice(0, 4);
+  box.className = `faces n${Math.max(shown.length, 1)}`;
+  if (!shown.length) shown.push(["", null, "user"]);
+  for (const [name, colour, agent] of shown) {
+    const face = document.createElement("i");
+    face.className = "face";
+    if (colour) face.style.background = rgb(colour);
+    if (agent) {
+      const symbol = document.createElement("i");
+      symbol.className = "icon";
+      icon(symbol, agent);
+      face.append(symbol);
+    } else face.textContent = name.slice(0, 1);
+    box.append(face);
+  }
+  return box;
+}
+
+/// A conversation as a chat app lists it: who took part, who said the last message (or the
+/// title it was given) and how long ago, and below, the start of that message.
 function lastMessage(open, { title, named, ago, last, cast }) {
   open.classList.add("two");
+  const text = document.createElement("span");
+  text.className = "text";
   const top = document.createElement("span");
   top.className = "top";
-  const who = named ? document.createElement("span") : seatName(last[0]);
-  if (named) who.textContent = title;
-  who.classList.add("who");
+  const who = document.createElement("span");
+  who.className = "who";
+  who.textContent = named ? title : last[0][0];
+  if (!named) who.style.color = rgb(last[0][1]);
   const when = document.createElement("span");
   when.className = "ago";
   when.textContent = ago;
-  if (view.dots) top.append(dots(cast));
   top.append(who, when);
   const snippet = document.createElement("span");
   snippet.className = "snippet";
   snippet.textContent = last[1];
-  open.append(top, snippet);
+  text.append(top, snippet);
+  open.append(avatars(cast), text);
 }
 
 function row(conversation) {

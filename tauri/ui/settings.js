@@ -219,6 +219,14 @@ function grid(...rows) {
   return out;
 }
 
+/// The dots are for the list of first words: the last-message list shows faces instead.
+function dotsCheck() {
+  const box = check(() => draft.list_dots, (v) => (draft.list_dots = v), "Dots for who took part");
+  box.querySelector("input").disabled = draft.list_last;
+  box.classList.toggle("weak", draft.list_last);
+  return box;
+}
+
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
@@ -272,8 +280,8 @@ const pages = {
       ],
       [
         "Conversations",
-        check(() => draft.list_dots, (v) => (draft.list_dots = v), "Dots for who took part"),
-        "In the list on the left.",
+        dotsCheck(),
+        "In the list on the left, when it shows the first words.",
       ],
       [
         "",
