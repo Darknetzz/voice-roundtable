@@ -447,9 +447,9 @@ impl Engine {
         self.live.store(true, Ordering::Relaxed);
     }
 
+    /// Close the mic and the sound. A reply in progress carries on, as text.
     pub fn end_call(&mut self) {
         self.live.store(false, Ordering::Relaxed);
-        self.cut();
     }
 
     pub fn sound(&self) -> bool {
@@ -678,6 +678,7 @@ impl Engine {
     /// Show a saved conversation. Any call ends: resuming it takes Start call.
     pub fn open(&mut self, id: u64) {
         self.end_call();
+        self.cut();
         // A seat that came or went a moment ago is written before the conversation is left.
         self.keep();
         match history::load(&self.folder(), id) {

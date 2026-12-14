@@ -725,7 +725,7 @@ function animate(now) {
 }
 
 // Doing something that would stop a reply in progress asks first. `what` names the doing,
-// as in "Ending the call".
+// as in "A new conversation".
 function interrupting(what, run) {
   if (!view?.busy) return run();
   unask();
@@ -800,8 +800,7 @@ function send(answer) {
   typed.focus();
 }
 
-$("call").onclick = () =>
-  view?.live ? interrupting("Ending the call", () => invoke("end_call")) : invoke("start_call");
+$("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");
 $("start").onclick = () => invoke("start_call");
 $("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
 $("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
