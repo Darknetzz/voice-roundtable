@@ -113,6 +113,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `providers.example.toml`.
 - ureq reports a failed request with its address; `api::plain` makes the error that is shown.
   Parse errors of `providers.toml` are shown without the line at fault (`Providers::load`).
+- A provider with `tools = "text"` is sent no `tools` field: `api::manual` describes them and
+  `api::written` finds the calls in the model's text. Only a tag naming an offered tool is
+  run, and through the same `Session::call`, so the listed-tools rule holds either way.
 - The MCP client in `mcp.rs` only lists and calls tools: no resources, prompts, sampling or
   OAuth. A server that needs a sign-in in the browser works with the CLIs only.
 - The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.

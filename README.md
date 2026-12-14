@@ -69,7 +69,7 @@ a table for each agent you want:
 | `url` | The server's address up to, but not including, `/chat/completions`: the provider's own, or a gateway in front of it such as APISIX |
 | `key` | Sent as `Authorization: Bearer`; leave it out for a server that asks for none |
 | `model` | The model of a seat whose own Model box is empty |
-| `tools` | `false` for a server that cannot take tools: its seats get no connectors, whatever `connectors.toml` says |
+| `tools` | How its seats get their connectors' tools. Left out: in the request, as OpenAI's servers take them. `"text"`: for a server that fails on such a request, the tools are described in what the model is told and the calls it writes out as `<name>{arguments}</name>` are run, so the request is plain conversation; less dependable, since a model can get the form wrong. `false`: no connectors at all, whatever `connectors.toml` says |
 | `[name.headers]` | Extra headers on every request, such as a gateway's own key |
 
 A seat uses the table named after it (its name in lower case without spaces: `[local]` for a

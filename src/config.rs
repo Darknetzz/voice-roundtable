@@ -230,14 +230,36 @@ pub struct Provider {
     /// Sent with every request, such as a gateway's own key.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
-    /// False for a server that cannot take tools: its seats get no connectors, whatever
-    /// `connectors.toml` says, since some servers fail on a request that offers any.
-    #[serde(default = "yes")]
-    pub tools: bool,
+    /// How its seats are given the tools of their connectors.
+    #[serde(default)]
+    pub tools: Tools,
 }
 
-fn yes() -> bool {
-    true
+/// How a server is offered tools: some fail on a request that carries any.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(try_from = "toml::Value")]
+pub enum Tools {
+    /// In the request, the way OpenAI's servers take them. `true` in the file.
+    #[default]
+    Sent,
+    /// Described in what the model is told, which then writes its calls out as text: the
+    /// request is plain conversation. `"text"` in the file.
+    Text,
+    /// Not at all: its seats get no connectors, whatever `connectors.toml` says. `false`.
+    None,
+}
+
+impl TryFrom<toml::Value> for Tools {
+    type Error = String;
+
+    fn try_from(value: toml::Value) -> Result<Tools, String> {
+        match value {
+            toml::Value::Boolean(true) => Ok(Tools::Sent),
+            toml::Value::Boolean(false) => Ok(Tools::None),
+            toml::Value::String(word) if word == "text" => Ok(Tools::Text),
+            _ => Err("tools is true, false or \"text\"".into()),
+        }
+    }
 }
 
 impl Providers {

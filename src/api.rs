@@ -2,7 +2,7 @@
 //! `providers.toml` points a seat at. No process is started; the key travels in a header.
 
 use crate::backend::{Backend, TOOL_TIMEOUT};
-use crate::config::{Mcp, Provider};
+use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ impl Api {
         anyhow::ensure!(!model.is_empty(), "no model: set one for the seat or in providers.toml");
         anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
         // A server that cannot take tools is never offered any.
-        let connectors = if provider.tools { connectors } else { Vec::new() };
+        let connectors = if provider.tools == Tools::None { Vec::new() } else { connectors };
         Ok(Api { provider, model, timeout: Duration::from_secs(timeout_secs.max(5)), connectors })
     }
 
@@ -63,10 +63,6 @@ impl Api {
     /// set once nobody waits for the reply: no tool is called after that.
     fn converse(&self, system: &str, transcript: &str, stop: &AtomicBool) -> Result<String> {
         let agent = agent(self.limit());
-        let mut messages = vec![
-            json!({ "role": "system", "content": system }),
-            json!({ "role": "user", "content": format!("Call transcript so far:\n{transcript}\n") }),
-        ];
         // Each tool is offered as `server__tool`, and found again by that name.
         let (mut sessions, mut tools, mut offered) = (Vec::new(), Vec::new(), Vec::new());
         for server in &self.connectors {
@@ -78,22 +74,41 @@ impl Api {
             }
             sessions.push(session);
         }
+        // A server that cannot take tools is told of them in words, and sent none.
+        let text = self.provider.tools == Tools::Text && !tools.is_empty();
+        let system = if text { format!("{system}\n\n{}", manual(&tools)) } else { system.to_string() };
+        let sent = if text { Vec::new() } else { tools };
+        let mut messages = vec![
+            json!({ "role": "system", "content": system }),
+            json!({ "role": "user", "content": format!("Call transcript so far:\n{transcript}\n") }),
+        ];
         for _ in 0..=ROUNDS {
-            let message = self.ask(&agent, &messages, &tools)?;
-            let calls = calls(&message);
+            let message = self.ask(&agent, &messages, &sent)?;
+            let names: Vec<&str> = offered.iter().map(|(name, ..)| name.as_str()).collect();
+            let calls = if text { written(message["content"].as_str().unwrap_or(""), &names) } else { calls(&message) };
             if calls.is_empty() {
                 return said(&message);
             }
             // The whole message goes back, with whatever the server wants to see again.
             messages.push(message);
+            let mut results = String::new();
             for (id, name, arguments) in calls {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "cancelled");
-                let answer = match offered.iter().find(|(offered, ..)| *offered == name) {
-                    Some((_, session, tool)) => sessions[*session].call(tool, arguments),
-                    None => Err(anyhow::anyhow!("there is no tool {name}")),
+                let answer = match (offered.iter().find(|(offered, ..)| *offered == name), arguments) {
+                    (Some((_, session, tool)), Ok(arguments)) => sessions[*session].call(tool, arguments),
+                    (Some(_), Err(wrong)) => Err(anyhow::anyhow!("{wrong}")),
+                    (None, _) => Err(anyhow::anyhow!("there is no tool {name}")),
                 };
                 let answer = answer.unwrap_or_else(|e| format!("Error: {e:#}"));
-                messages.push(json!({ "role": "tool", "tool_call_id": id, "content": answer }));
+                if text {
+                    results.push_str(&format!("Result of {name}:\n{answer}\n\n"));
+                } else {
+                    messages.push(json!({ "role": "tool", "tool_call_id": id, "content": answer }));
+                }
+            }
+            if text {
+                results.push_str("Answer in words now, or use another tool.");
+                messages.push(json!({ "role": "user", "content": results }));
             }
         }
         bail!("kept using tools without answering")
@@ -155,15 +170,74 @@ fn function(name: &str, description: &str, schema: Value) -> Value {
     json!({ "type": "function", "function": { "name": name, "description": description, "parameters": schema } })
 }
 
-/// The tools a message asks for: each call's id, the tool's name and its arguments.
-fn calls(message: &Value) -> Vec<(String, String, Value)> {
+/// One use of a tool a model asks for: the call's id, the tool's name, and its arguments or
+/// what was wrong with them.
+type Call = (String, String, Result<Value, String>);
+
+/// What a model that is sent no tools is told about them, after everything else it is told.
+fn manual(tools: &[Value]) -> String {
+    let mut out = String::from(
+        "Your tools are listed below. To use one, write its name as a tag around its arguments as \
+         JSON, like <NAME>{\"key\": \"value\"}</NAME>, or <NAME>{}</NAME> for no arguments, and \
+         nothing else in that message. You are then given the result, and answer in words. Never \
+         write a result yourself, and never say a tool was used unless you were given its result. \
+         Nobody else sees these tags or the results.\n",
+    );
+    for tool in tools {
+        let function = &tool["function"];
+        let name = function["name"].as_str().unwrap_or("");
+        let description = function["description"].as_str().unwrap_or("").trim();
+        out.push_str(&format!("\n<{name}>: {description}\nArguments (JSON Schema): {}\n", function["parameters"]));
+    }
+    out
+}
+
+/// The uses of a tool written out in a message, as `manual` asks for them. A tag counts when it
+/// names one of the `offered` tools, in full or by the part after `__` where only one has it, or
+/// when it holds a JSON object: that one is answered with "no such tool".
+fn written(text: &str, offered: &[&str]) -> Vec<Call> {
+    let named = |tag: &str| {
+        let short: Vec<&&str> =
+            offered.iter().filter(|name| name.split_once("__").is_some_and(|(_, tool)| tool == tag)).collect();
+        offered.iter().find(|name| **name == tag).or(if short.len() == 1 { Some(short[0]) } else { None }).copied()
+    };
+    let (mut calls, mut rest) = (Vec::new(), text);
+    while let Some(start) = rest.find('<') {
+        rest = &rest[start + 1..];
+        let Some(end) = rest.find('>') else { break };
+        let tag = &rest[..end];
+        let plain = !tag.is_empty() && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        let Some(close) = plain.then(|| rest.find(&format!("</{tag}>"))).flatten() else { continue };
+        let inside = rest[end + 1..close].trim();
+        let arguments = if inside.is_empty() { Some(json!({})) } else { serde_json::from_str(inside).ok() };
+        let arguments = arguments.filter(Value::is_object);
+        let call = match (named(tag), arguments) {
+            (Some(name), Some(arguments)) => Some((name.to_string(), Ok(arguments))),
+            (Some(name), None) => Some((name.to_string(), Err("the arguments were not a JSON object".to_string()))),
+            (None, Some(arguments)) if !inside.is_empty() => Some((tag.to_string(), Ok(arguments))),
+            (None, _) => None,
+        };
+        if let Some((name, arguments)) = call {
+            calls.push((String::new(), name, arguments));
+            rest = &rest[close + tag.len() + 3..];
+        }
+    }
+    calls
+}
+
+/// The tools a message asks for.
+fn calls(message: &Value) -> Vec<Call> {
     let calls = message["tool_calls"].as_array().map(Vec::as_slice).unwrap_or_default();
     let call = |call: &Value| {
         let function = &call["function"];
         // The arguments come as JSON in a string; a model that sends none means none.
         let arguments = function["arguments"].as_str().and_then(|text| serde_json::from_str(text).ok());
         let arguments = arguments.filter(Value::is_object).unwrap_or_else(|| json!({}));
-        (call["id"].as_str().unwrap_or("").to_string(), function["name"].as_str().unwrap_or("").to_string(), arguments)
+        (
+            call["id"].as_str().unwrap_or("").to_string(),
+            function["name"].as_str().unwrap_or("").to_string(),
+            Ok(arguments),
+        )
     };
     calls.iter().map(call).collect()
 }
@@ -212,11 +286,44 @@ mod tests {
             { "id": "b", "type": "function", "function": { "name": "chess__get_board", "arguments": "" } },
         ] });
         let found = calls(&asks);
-        assert_eq!(found[0], ("a".to_string(), "chess__make_move".to_string(), json!({ "move": "e2e4" })));
-        assert_eq!(found[1], ("b".to_string(), "chess__get_board".to_string(), json!({})));
+        assert_eq!(found[0], ("a".to_string(), "chess__make_move".to_string(), Ok(json!({ "move": "e2e4" }))));
+        assert_eq!(found[1], ("b".to_string(), "chess__get_board".to_string(), Ok(json!({}))));
         assert!(calls(&json!({ "role": "assistant", "content": "Hi." })).is_empty());
         assert!(body("m", &[], &[]).get("tools").is_none());
         assert_eq!(body("m", &[], &[function("a__b", "", json!({}))])["tools"][0]["function"]["name"], "a__b");
+    }
+
+    #[test]
+    fn calls_written_as_text_are_found() {
+        let offered = ["chess__make_move", "chess__get_board", "casino__get_rules", "chess__get_rules"];
+        let found = |text| {
+            written(text, &offered).into_iter().map(|(_, name, arguments)| (name, arguments)).collect::<Vec<_>>()
+        };
+        // In full, by the tool's own name, and with nothing between the tags.
+        assert_eq!(
+            found("<chess__make_move>{\"move\": \"e2e4\"}</chess__make_move> Done! <get_board> </get_board>"),
+            [
+                ("chess__make_move".to_string(), Ok(json!({ "move": "e2e4" }))),
+                ("chess__get_board".to_string(), Ok(json!({})))
+            ]
+        );
+        // A name two servers share says too little; with arguments it is answered as unknown.
+        assert!(found("<get_rules></get_rules>").is_empty());
+        assert_eq!(found("<get_rules>{\"a\":1}</get_rules>")[0].0, "get_rules");
+        assert_eq!(found("<delete_all>{\"sure\":true}</delete_all>")[0].0, "delete_all");
+        // Broken arguments are reported, not guessed at.
+        assert!(found("<make_move>e2e4</make_move>")[0].1.is_err());
+        // Anything else is just text.
+        assert!(found("I think 2 < 3 and <b>bold</b>, <think>hm</think> or <make_move> unclosed").is_empty());
+    }
+
+    #[test]
+    fn a_model_sent_no_tools_is_told_of_them() {
+        let told = manual(&[function("chess__make_move", " Plays a move. ", json!({ "type": "object" }))]);
+        assert!(told.contains("\n<chess__make_move>: Plays a move.\nArguments (JSON Schema): {\"type\":\"object\"}\n"));
+        let provider: Provider = toml::from_str("url = \"https://x.example/v1\"\ntools = \"text\"").unwrap();
+        assert_eq!(provider.tools, Tools::Text);
+        assert!(toml::from_str::<Provider>("url = \"x\"\ntools = \"maybe\"").is_err());
     }
 
     #[test]
@@ -237,7 +344,7 @@ mod tests {
         };
         let able: Provider = toml::from_str("url = \"https://x.example/v1\"\nmodel = \"m\"").unwrap();
         assert_eq!(Api::new(able.clone(), "", 60, vec![mcp()]).unwrap().connectors(), ["chess"]);
-        let unable = Provider { tools: false, ..able };
+        let unable = Provider { tools: Tools::None, ..able };
         assert!(Api::new(unable, "", 60, vec![mcp()]).unwrap().connectors().is_empty());
     }
 

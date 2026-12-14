@@ -6,8 +6,12 @@
 #   url      the address up to, but not including, /chat/completions
 #   key      sent as "Authorization: Bearer <key>"; leave it out if the server asks for none
 #   model    the model of a seat whose own Model box in Settings is empty
-#   tools    false for a server that cannot take tools: its seats then get no connectors,
-#            whatever connectors.toml says. Some servers fail on a request that offers any.
+#   tools    how its seats get the tools of their connectors. Leave it out for a server that
+#            takes tools the way OpenAI's do. Some fail on a request that carries any:
+#            "text" describes the tools in what the model is told instead, and runs the calls
+#            it writes out as <name>{arguments}</name>, so the request is plain conversation
+#            (less dependable: a model can get the form wrong). false gives its seats no
+#            connectors at all, whatever connectors.toml says.
 #   [table.headers]   extra headers on every request, such as a gateway's own key
 #
 # A seat uses the table named after it, its name in lower case without spaces ("Gemini 2" is

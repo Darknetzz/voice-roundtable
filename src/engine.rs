@@ -751,7 +751,7 @@ impl Engine {
     /// Names of the MCP servers a seat would be allowed, for showing what it is told.
     pub fn connectors_for(&self, seat: &Seat) -> Vec<String> {
         let api = matches!(self.sources[seat.agent as usize], Ok(Source::Api));
-        if api && self.providers.for_seat(seat).is_some_and(|provider| !provider.tools) {
+        if api && self.providers.for_seat(seat).is_some_and(|provider| provider.tools == config::Tools::None) {
             return Vec::new();
         }
         self.connectors.for_seat(seat).into_iter().map(|c| c.name).collect()
