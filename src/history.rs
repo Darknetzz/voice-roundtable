@@ -74,7 +74,7 @@ fn last(lines: &[Line]) -> Option<&Line> {
     lines.iter().rev().find(|line| match line.speaker {
         Speaker::Kriss | Speaker::Model(_) => true,
         Speaker::Aside { from, to } => from != to && (from == KRISS || to == KRISS),
-        Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief => false,
+        Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief | Speaker::Tool { .. } => false,
     })
 }
 
@@ -316,6 +316,7 @@ fn markdown(conversation: &Conversation) -> String {
             Speaker::Left(who) => format!("*{} left.*", who.name()),
             Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
             Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
+            Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
         };
         text += &format!("\n{said}");
         if let Some(to) = line.to {

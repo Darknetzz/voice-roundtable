@@ -103,6 +103,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   folder named after its servers, kept from reply to reply (`Cli::connect`); the file holds
   `${VARIABLE}` names, the keys are in the environment. Grok also lists the MCP servers of the
   account it is signed in with: only the `--allow` rules keep a seat from calling those.
+- A seat with connectors runs its CLI with JSON events (Claude and Grok `stream-json`, Codex
+  `--json`), and `events_of` reads the reply and the tools used from them; without connectors the
+  output is the plain reply. Grok's `result` runs all its messages together, so its last message
+  is taken. Each tool used becomes a `Speaker::Tool` line (`Turns::used`), from `api.rs` too.
 - `Agent::ALL` is every agent and `Agent::SEATED` the three with a CLI: the default table and the
   example settings file hold only those, since a Gemini or DeepSeek seat needs `providers.toml`.
   Arrays indexed by agent (`Engine::sources`) follow the order of the enum.

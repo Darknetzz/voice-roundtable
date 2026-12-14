@@ -189,6 +189,7 @@ button.off {
 
 .line.joined,
 .line.left,
+.line.tool,
 .line.brief {
   align-self: center;
   padding: 0;
@@ -196,6 +197,15 @@ button.off {
   background: none;
   color: var(--weak);
   font-size: 12px;
+}
+
+.line.tool {
+  max-width: 85%;
+  text-align: center;
+}
+
+.line.tool.failed {
+  color: var(--warn);
 }
 
 .text {

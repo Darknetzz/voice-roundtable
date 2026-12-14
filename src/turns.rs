@@ -105,7 +105,23 @@ pub enum Speaker {
     /// Kriss set the instructions for this conversation, which every model in it is given;
     /// empty text takes them away. The latest one holds. Shown in the window, never spoken.
     Brief,
+    /// A tool a model used for its reply, and how it went. Shown to the models unless it was
+    /// for a private answer, never spoken.
+    Tool {
+        by: Who,
+        private: bool,
+    },
 }
+
+/// A tool a model used while writing a reply: its server, its name, and why it failed if it did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Used {
+    pub server: String,
+    pub tool: String,
+    pub failed: Option<String>,
+}
+
+const MAX_FAILURE_CHARS: usize = 160;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Line {
@@ -222,6 +238,7 @@ impl Turns {
                 || match line.speaker {
                     Speaker::Model(named) | Speaker::Joined(named) | Speaker::Left(named) => named == who,
                     Speaker::Aside { from, to } => from == who || to == who,
+                    Speaker::Tool { by, .. } => by == who,
                     Speaker::Kriss | Speaker::Note | Speaker::Brief => false,
                 }
         })
@@ -427,6 +444,23 @@ impl Turns {
         out
     }
 
+    /// The tools the model asked for `id` used, whether its reply then came or not. Each gets a
+    /// line before the reply, so the models see what happened, not only what was said of it.
+    pub fn used(&mut self, id: u64, used: &[Used]) {
+        let Some(cur) = self.current.as_ref().filter(|c| c.id == id) else {
+            return;
+        };
+        let speaker = Speaker::Tool { by: cur.who, private: cur.private };
+        for one in used {
+            let mut text = squash(&format!("{} {}", one.server, one.tool));
+            if let Some(why) = &one.failed {
+                let why: String = squash(why).chars().take(MAX_FAILURE_CHARS).collect();
+                text.push_str(&format!(" (failed: {why})"));
+            }
+            self.lines.push(Line { speaker, text, to: None });
+        }
+    }
+
     /// A model's reply arrived.
     pub fn replied(&mut self, id: u64, raw: &str) -> Vec<Action> {
         let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) else {
@@ -556,7 +590,8 @@ impl Turns {
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
                 Speaker::Brief if line.text.is_empty() => "(Kriss took away the instructions for this call)".into(),
                 Speaker::Brief => "(Kriss changed the instructions for this call)".into(),
-                Speaker::Note | Speaker::Aside { .. } => continue,
+                Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
+                Speaker::Note | Speaker::Aside { .. } | Speaker::Tool { private: true, .. } => continue,
             };
             chars += entry.len();
             if kept.len() == MAX_PROMPT_LINES || (chars > MAX_PROMPT_CHARS && !kept.is_empty()) {
@@ -1495,5 +1530,40 @@ mod tests {
         assert!(saved.starts_with(r#"{"speaker":"Brief","#));
         t.clear();
         assert_eq!(t.brief(), "");
+    }
+
+    #[test]
+    fn tools_used_come_before_the_reply_and_private_ones_stay_out_of_the_transcript() {
+        let used = |failed: Option<&str>| Used {
+            server: "chess".into(),
+            tool: "make_move".into(),
+            failed: failed.map(String::from),
+        };
+        let mut t = two(4);
+        t.heard("Claude, your move");
+        // Only the model whose turn it is: a stale id adds nothing.
+        t.used(9, &[used(None)]);
+        assert!(t.lines.iter().all(|l| !matches!(l.speaker, Speaker::Tool { .. })));
+        t.used(1, &[used(None), used(Some("Not   your\nturn"))]);
+        say(&mut t, 1, "Done.");
+        assert_eq!(
+            t.transcript(),
+            "Kriss: Claude, your move\n(Claude used chess make_move)\n\
+             (Claude used chess make_move (failed: Not your turn))\nClaude: Done."
+        );
+        assert!(t.names(Claude));
+
+        // A failed reply keeps them too.
+        t.heard("Claude, again");
+        t.used(2, &[used(None)]);
+        t.failed(2, "timed out");
+        assert!(t.transcript().ends_with("Kriss: Claude, again\n(Claude used chess make_move)"));
+
+        // For a private answer they are shown in the window only.
+        let mut t = two(4);
+        t.tell(Gpt, "psst", true);
+        t.used(1, &[used(None)]);
+        assert_eq!(t.lines.last().unwrap().speaker, Speaker::Tool { by: Gpt, private: true });
+        assert_eq!(t.transcript(), "");
     }
 }

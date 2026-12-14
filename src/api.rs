@@ -1,9 +1,10 @@
 //! Replies from a server that speaks OpenAI's chat completions: Gemini, DeepSeek, or whatever
 //! `providers.toml` points a seat at. No process is started; the key travels in a header.
 
-use crate::backend::{Backend, TOOL_TIMEOUT};
+use crate::backend::{Backend, TOOL_TIMEOUT, Uses, record};
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
+use crate::turns::Used;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,7 +62,7 @@ impl Api {
 
     /// Asks the model, and runs the tools it asks for until it answers in words. `stop` is
     /// set once nobody waits for the reply: no tool is called after that.
-    fn converse(&self, system: &str, transcript: &str, stop: &AtomicBool) -> Result<String> {
+    fn converse(&self, system: &str, transcript: &str, stop: &AtomicBool, used: &Uses) -> Result<String> {
         let agent = agent(self.limit());
         // Each tool is offered as `server__tool`, and found again by that name.
         let (mut sessions, mut tools, mut offered) = (Vec::new(), Vec::new(), Vec::new());
@@ -99,6 +100,9 @@ impl Api {
                     (Some(_), Err(wrong)) => Err(anyhow::anyhow!("{wrong}")),
                     (None, _) => Err(anyhow::anyhow!("there is no tool {name}")),
                 };
+                let (server, tool) = name.split_once("__").unwrap_or(("", &name));
+                let failed = answer.as_ref().err().map(|e| format!("{e:#}"));
+                record(used, Used { server: server.to_string(), tool: tool.to_string(), failed });
                 let answer = answer.unwrap_or_else(|e| format!("Error: {e:#}"));
                 if text {
                     results.push_str(&format!("Result of {name}:\n{answer}\n\n"));
@@ -116,13 +120,13 @@ impl Api {
 }
 
 impl Backend for Api {
-    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool) -> Result<String> {
+    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String> {
         // The request blocks, so it runs beside this thread, which watches the clock and `cancel`.
         let (done, result) = mpsc::channel();
-        let (api, system, transcript) = (self.clone(), system.to_string(), transcript.to_string());
+        let (api, system, transcript, used) = (self.clone(), system.to_string(), transcript.to_string(), used.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
-        std::thread::spawn(move || done.send(api.converse(&system, &transcript, &stopped)));
+        std::thread::spawn(move || done.send(api.converse(&system, &transcript, &stopped, &used)));
         let started = Instant::now();
         let result = loop {
             match result.recv_timeout(Duration::from_millis(20)) {

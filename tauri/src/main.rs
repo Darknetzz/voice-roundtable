@@ -106,8 +106,8 @@ type Cast = (&'static str, [u8; 3], Option<&'static str>);
 
 #[derive(Serialize, Clone, PartialEq)]
 struct Shown {
-    /// `kriss`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going, or
-    /// `brief` for new instructions for the conversation.
+    /// `kriss`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going,
+    /// `brief` for new instructions for the conversation, or `tool` for a tool a model used.
     kind: &'static str,
     /// A private message between Kriss and one model.
     locked: bool,
@@ -132,6 +132,7 @@ fn view(engine: &Engine) -> View {
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
+            Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
             Speaker::Aside { from, to } if from == KRISS => {
                 ("kriss", format!("You → {}", to.name()), Some(config.colour))
             }
@@ -143,7 +144,7 @@ fn view(engine: &Engine) -> View {
         };
         let to = line.to.map(|to| (to.tag(), colour_of(to)));
         let icon = match line.speaker {
-            Speaker::Model(who) | Speaker::Aside { from: who, .. } => agent(who),
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief => None,
         };
         let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == KRISS || to == KRISS);

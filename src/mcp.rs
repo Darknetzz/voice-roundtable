@@ -67,6 +67,8 @@ impl Session {
     pub fn call(&mut self, tool: &str, arguments: Value) -> Result<String> {
         anyhow::ensure!(self.server.tools.iter().any(|listed| listed == tool), "{tool} is not a listed tool");
         let result = self.ask("tools/call", json!({ "name": tool, "arguments": arguments }))?;
+        // A tool that reports an error has failed, even though the request went through.
+        anyhow::ensure!(!result["isError"].as_bool().unwrap_or(false), "{}", text_of(&result));
         Ok(text_of(&result))
     }
 
@@ -154,9 +156,6 @@ fn text_of(result: &Value) -> String {
     if text.is_empty() && !result["structuredContent"].is_null() {
         text = result["structuredContent"].to_string();
     }
-    if result["isError"].as_bool().unwrap_or(false) {
-        text = format!("Error: {text}");
-    }
     if text.chars().count() > MAX_RESULT_CHARS {
         text = text.chars().take(MAX_RESULT_CHARS).collect::<String>() + "\n[cut short]";
     }
@@ -198,7 +197,7 @@ mod tests {
         let said = json!({ "content": [{ "type": "text", "text": "e2e4" }, { "type": "image" }, { "type": "text", "text": "ok" }] });
         assert_eq!(text_of(&said), "e2e4\nok");
         let failed = json!({ "content": [{ "type": "text", "text": "Not your turn" }], "isError": true });
-        assert_eq!(text_of(&failed), "Error: Not your turn");
+        assert_eq!(text_of(&failed), "Not your turn");
         assert_eq!(text_of(&json!({ "content": [], "structuredContent": { "n": 1 } })), r#"{"n":1}"#);
         let long = json!({ "content": [{ "type": "text", "text": "x".repeat(MAX_RESULT_CHARS + 5) }] });
         assert!(text_of(&long).ends_with("x\n[cut short]"));

@@ -80,6 +80,15 @@ function line(shown, tags, whole) {
     el.append(who, shown.kind === "joined" ? " joined" : " left");
     return el;
   }
+  // A tool a model used for its reply, and whether it failed.
+  if (shown.kind === "tool") {
+    const who = document.createElement("span");
+    who.textContent = shown.name;
+    if (shown.colour) who.style.color = rgb(shown.colour);
+    el.classList.toggle("failed", shown.text.includes("(failed:"));
+    el.append(who, ` used ${shown.text}`);
+    return el;
+  }
   // Kriss set the instructions for the conversation, or took them away.
   if (shown.kind === "brief") {
     const label = document.createElement("strong");

@@ -1,11 +1,11 @@
 //! The call without a window: the turn rules wired to the microphone, the models and the
 //! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
 
-use crate::backend::{self, Backend, Source};
+use crate::backend::{self, Backend, Source, Uses};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::history::{self, Summary};
 use crate::stt::{self, Heard};
-use crate::turns::{Action, Phase, Turns, Who};
+use crate::turns::{Action, Phase, Turns, Used, Who};
 use crate::{audio, tts};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -19,6 +19,8 @@ enum Event {
     Reply {
         id: u64,
         result: Result<String, String>,
+        /// The tools it used on the way.
+        used: Vec<Used>,
     },
     Spoken {
         id: u64,
@@ -296,11 +298,11 @@ impl Engine {
         let (backend, connectors) = match seat.map(|seat| (&seat.backend, &seat.connectors)) {
             Some((Ok(backend), connectors)) => (backend.clone(), connectors),
             Some((Err(why), _)) => {
-                let _ = self.send.send(Event::Reply { id, result: Err(why.clone()) });
+                let _ = self.send.send(Event::Reply { id, result: Err(why.clone()), used: Vec::new() });
                 return;
             }
             None => {
-                let _ = self.send.send(Event::Reply { id, result: Err("not at the table".into()) });
+                let _ = self.send.send(Event::Reply { id, result: Err("not at the table".into()), used: Vec::new() });
                 return;
             }
         };
@@ -317,9 +319,11 @@ impl Engine {
         let transcript = self.turns.prompt(who);
         let (send, wake, cancel) = (self.send.clone(), self.wake.clone(), self.cancel.clone());
         std::thread::spawn(move || {
-            let result = backend.reply(&system, &transcript, &cancel).map_err(|e| format!("{e:#}"));
+            let uses = Uses::default();
+            let result = backend.reply(&system, &transcript, &cancel, &uses).map_err(|e| format!("{e:#}"));
             if !cancel.load(Ordering::Relaxed) {
-                let _ = send.send(Event::Reply { id, result });
+                let used = std::mem::take(&mut *uses.lock().unwrap_or_else(|e| e.into_inner()));
+                let _ = send.send(Event::Reply { id, result, used });
                 wake();
             }
         });
@@ -327,11 +331,17 @@ impl Engine {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Reply { id, result: Ok(text) } => {
+            Event::Reply { id, result: Ok(text), used } => {
+                self.turns.used(id, &used);
                 let actions = self.turns.replied(id, &text);
                 self.act(actions);
             }
-            Event::Reply { id, result: Err(why) } | Event::VoiceFailed { id, why } => {
+            Event::Reply { id, result: Err(why), used } => {
+                self.turns.used(id, &used);
+                let actions = self.turns.failed(id, &why);
+                self.act(actions);
+            }
+            Event::VoiceFailed { id, why } => {
                 let actions = self.turns.failed(id, &why);
                 self.act(actions);
             }

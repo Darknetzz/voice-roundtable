@@ -148,6 +148,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
     let never = AtomicBool::new(false);
+    let mut tools = 0;
     for line in said {
         println!("Kriss: {line}");
         let mut actions = VecDeque::from(turns.heard(line));
@@ -167,7 +168,14 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         &config.instructions_for(who),
                     );
                     let started = Instant::now();
-                    let next = match backend.reply(&system, &turns.prompt(who), &never) {
+                    let uses = backend::Uses::default();
+                    let reply = backend.reply(&system, &turns.prompt(who), &never, &uses);
+                    turns.used(id, &uses.lock().unwrap());
+                    for line in turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).skip(tools) {
+                        println!("  [tool] {}", line.text);
+                    }
+                    tools = turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).count();
+                    let next = match reply {
                         Ok(text) => turns.replied(id, &text),
                         Err(e) => turns.failed(id, &format!("{e:#}")),
                     };

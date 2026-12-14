@@ -3,7 +3,7 @@
 
 use crate::api::Api;
 use crate::config::{Agent, Mcp, Providers, Seat};
-use crate::turns::Who;
+use crate::turns::{Used, Who};
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
@@ -15,7 +15,16 @@ use std::time::{Duration, Instant};
 
 pub trait Backend: Send + Sync {
     /// Blocks until the model has answered. Returns early with an error once `cancel` is set.
-    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool) -> Result<String>;
+    /// Each tool the model uses on the way goes into `used`, there even if the reply fails.
+    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String>;
+}
+
+/// Where a reply's tool uses are kept as they happen.
+pub type Uses = Arc<Mutex<Vec<Used>>>;
+
+/// Keep one more tool use.
+pub fn record(used: &Uses, one: Used) {
+    used.lock().unwrap_or_else(|e| e.into_inner()).push(one);
 }
 
 /// The instructions each model gets. `others` are the other models in the call; `solo`
@@ -280,7 +289,7 @@ impl Cli {
 }
 
 impl Backend for Cli {
-    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool) -> Result<String> {
+    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String> {
         static RUN: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "roundtable-{}-{}",
@@ -288,7 +297,7 @@ impl Backend for Cli {
             RUN.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir)?;
-        let result = self.run(&dir, system, transcript, cancel);
+        let result = self.run(&dir, system, transcript, cancel, used);
         let _ = std::fs::remove_dir_all(&dir);
         result
     }
@@ -309,7 +318,7 @@ impl Cli {
         moved.clone().unwrap_or_else(|| self.exe.clone())
     }
 
-    fn run(&self, dir: &Path, system: &str, transcript: &str, cancel: &AtomicBool) -> Result<String> {
+    fn run(&self, dir: &Path, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String> {
         let exe = self.exe();
         let mut command = quiet(&exe);
         command.args(&self.args);
@@ -367,13 +376,15 @@ impl Cli {
         };
         let _ = writer.join();
         let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
+        // With tools each CLI prints events, which say what it used, the reply last.
+        let reply = (!self.connectors.is_empty()).then(|| events_of(self.kind, &out, used));
         if !status.success() {
             let detail = if err.trim().is_empty() { out } else { err };
             let detail = detail.trim();
             let tail: String = detail.chars().skip(detail.chars().count().saturating_sub(300)).collect();
             bail!("{tail}");
         }
-        if self.kind == Kind::Grok && !self.connectors.is_empty() { grok_reply(&out) } else { Ok(out) }
+        reply.unwrap_or(Ok(out))
     }
 }
 
@@ -401,6 +412,7 @@ impl Cli {
                     .collect();
                 let file = dir.join("mcp.json");
                 std::fs::write(&file, serde_json::json!({ "mcpServers": servers }).to_string())?;
+                command.args(["--output-format", "stream-json", "--verbose"]);
                 command.arg("--mcp-config").arg(&file).arg("--allowedTools");
                 for c in &self.connectors {
                     command.args(c.tools.iter().map(|tool| format!("mcp__{}__{tool}", c.name)));
@@ -408,6 +420,7 @@ impl Cli {
             }
             Kind::Codex => {
                 let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
+                command.arg("--json");
                 for (i, c) in self.connectors.iter().enumerate() {
                     let key = format!("mcp_servers.{}", c.name);
                     // Codex reads each header's value from the environment variable named here.
@@ -435,8 +448,8 @@ impl Cli {
                     }
                 }
                 // A tool that is not allowed stops the run; as JSON it says so instead of
-                // passing for a reply.
-                command.args(["--trust", "--output-format", "json"]);
+                // passing for a reply. The events also say which tools it used.
+                command.args(["--trust", "--output-format", "stream-json"]);
                 // Grok reads servers only from the config of a folder it trusts, and keeps a
                 // list of those: one folder for the same servers, not one for each reply.
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -469,13 +482,100 @@ fn grok_config(connectors: &[Mcp]) -> (String, Vec<(String, String)>) {
     (config, keys)
 }
 
-/// The reply in what Grok prints as JSON, or why there is none.
-fn grok_reply(out: &str) -> Result<String> {
-    let said: serde_json::Value = serde_json::from_str(out.trim()).context("Grok's answer was not JSON")?;
-    if said["is_error"].as_bool().unwrap_or(false) {
-        bail!("stopped before answering: it may have tried a tool it is not allowed");
+/// The reply in the events a CLI prints, one JSON object a line: Claude's and Grok's
+/// `stream-json`, Codex's `--json`. Each tool it used goes into `used`, with why it failed if it did.
+fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<String> {
+    use serde_json::Value;
+    let text = |content: &Value| match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    };
+    // Claude names a tool `mcp__server__tool` when it asks, and says how it went in a later event.
+    let mut asked: Vec<(String, String)> = Vec::new();
+    let mut reply = None;
+    // Grok's result runs together all it wrote, what it said before using a tool too: its last
+    // message is the reply.
+    let mut last = None;
+    for event in out.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        let parts = event["message"]["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+        match (kind, event["type"].as_str().unwrap_or("")) {
+            (Kind::Claude, "assistant") => {
+                for part in parts.iter().filter(|p| p["type"] == "tool_use") {
+                    let id = part["id"].as_str().unwrap_or("").to_string();
+                    asked.push((id, part["name"].as_str().unwrap_or("").to_string()));
+                }
+            }
+            (Kind::Claude, "user") => {
+                for part in parts.iter().filter(|p| p["type"] == "tool_result") {
+                    let Some((_, name)) = asked.iter().find(|(id, _)| part["tool_use_id"] == id.as_str()) else {
+                        continue;
+                    };
+                    let name = name.strip_prefix("mcp__").unwrap_or(name);
+                    let (server, tool) = name.split_once("__").unwrap_or(("", name));
+                    let failed = part["is_error"].as_bool().unwrap_or(false).then(|| text(&part["content"]));
+                    record(used, Used { server: server.into(), tool: tool.into(), failed });
+                }
+            }
+            // Grok calls every tool through its own `use_tool`, after finding it with `search_tool`.
+            (Kind::Grok, "tool_call") if event["subtype"] == "completed" => {
+                let function = &event["tool_call"]["function"];
+                if function["name"] != "use_tool" {
+                    continue;
+                }
+                let asked: Value =
+                    serde_json::from_str(function["arguments"].as_str().unwrap_or("")).unwrap_or_default();
+                let name = asked["tool_name"].as_str().unwrap_or("");
+                let (server, tool) = name.split_once("__").unwrap_or(("", name));
+                let error = &function["result"]["error"];
+                // Its error text repeats itself as JSON on the next line.
+                let failed = (!error.is_null()).then(|| match &error["output"] {
+                    Value::String(why) => why.lines().next().unwrap_or("").to_string(),
+                    output => output["Error"]
+                        .as_str()
+                        .map_or_else(|| output.to_string(), |why| why.lines().next().unwrap_or("").to_string()),
+                });
+                record(used, Used { server: server.into(), tool: tool.into(), failed });
+            }
+            (Kind::Grok, "assistant") => last = Some(text(&event["message"]["content"])),
+            (Kind::Claude | Kind::Grok, "result") => {
+                let said = if kind == Kind::Grok {
+                    last.as_deref().or(event["result"].as_str())
+                } else {
+                    event["result"].as_str()
+                };
+                reply = Some(match said {
+                    Some(said) if !event["is_error"].as_bool().unwrap_or(false) => Ok(said.to_string()),
+                    // Grok stops so when it tries a tool it is not allowed.
+                    _ if kind == Kind::Grok => {
+                        Err(anyhow::anyhow!("stopped before answering: it may have tried a tool it is not allowed"))
+                    }
+                    said => Err(anyhow::anyhow!("{}", said.unwrap_or("stopped before answering"))),
+                });
+            }
+            (Kind::Codex, "item.completed") => {
+                let item = &event["item"];
+                match item["type"].as_str().unwrap_or("") {
+                    "mcp_tool_call" => {
+                        // A tool that reported an error says why in its result; a call that never
+                        // reached it, in `error`.
+                        let why = || match item["error"]["message"].as_str() {
+                            Some(why) => why.to_string(),
+                            None => text(&item["result"]["content"]),
+                        };
+                        let failed = (item["status"] != "completed").then(why);
+                        let (server, tool) = (item["server"].as_str(), item["tool"].as_str());
+                        let (server, tool) = (server.unwrap_or("").into(), tool.unwrap_or("").into());
+                        record(used, Used { server, tool, failed });
+                    }
+                    "agent_message" => reply = item["text"].as_str().map(|said| Ok(said.to_string())),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
     }
-    said["result"].as_str().map(String::from).context("Grok's answer had no reply in it")
+    reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))
 }
 
 /// A command that does not flash a console window.
@@ -552,8 +652,46 @@ mod tests {
 
     #[test]
     fn a_grok_run_that_was_stopped_is_no_reply() {
-        assert_eq!(grok_reply(r#"{"result":"Hello.","is_error":false}"#).unwrap(), "Hello.");
-        assert!(grok_reply(r#"{"result":"I'll look it up.","is_error":true}"#).is_err());
-        assert!(grok_reply("permission required").is_err());
+        let reply = |out: &str| events_of(Kind::Grok, out, &Uses::default());
+        assert_eq!(reply(r#"{"type":"result","result":"Hello.","is_error":false}"#).unwrap(), "Hello.");
+        assert!(reply(r#"{"type":"result","result":"I'll look it up.","is_error":true}"#).is_err());
+        assert!(reply("permission required").is_err());
+    }
+
+    #[test]
+    fn the_tools_each_cli_used_are_found_in_its_events() {
+        let used = |kind, out: &str| {
+            let uses = Uses::default();
+            let reply = events_of(kind, out, &uses).unwrap();
+            let uses = uses.lock().unwrap().clone();
+            (reply, uses)
+        };
+        let one = |tool: &str, failed: Option<&str>| Used {
+            server: "chess".into(),
+            tool: tool.into(),
+            failed: failed.map(String::from),
+        };
+        let claude = [
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__chess__list_games"},{"type":"tool_use","id":"b","name":"mcp__chess__get_board"}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"none"},{"type":"tool_result","tool_use_id":"b","is_error":true,"content":[{"type":"text","text":"No game"}]}]}}"#,
+            r#"{"type":"result","result":"Nothing on.","is_error":false}"#,
+        ];
+        let expected = vec![one("list_games", None), one("get_board", Some("No game"))];
+        assert_eq!(used(Kind::Claude, &claude.join("\n")), ("Nothing on.".into(), expected.clone()));
+        let codex = [
+            r#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"chess","tool":"list_games","status":"completed"}}"#,
+            r#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"chess","tool":"get_board","status":"failed","error":null,"result":{"content":[{"type":"text","text":"No game"}]}}}"#,
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"Nothing on."}}"#,
+        ];
+        assert_eq!(used(Kind::Codex, &codex.join("\n")), ("Nothing on.".into(), expected.clone()));
+        let grok = [
+            r#"{"type":"tool_call","subtype":"completed","tool_call":{"function":{"name":"search_tool","arguments":"{}","result":{"success":{}}}}}"#,
+            r#"{"type":"tool_call","subtype":"completed","tool_call":{"function":{"name":"use_tool","arguments":"{\"tool_name\":\"chess__list_games\"}","result":{"success":{}}}}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."}]}}"#,
+            r#"{"type":"tool_call","subtype":"completed","tool_call":{"function":{"name":"use_tool","arguments":"{\"tool_name\":\"chess__get_board\"}","result":{"error":{"output":{"Error":"No game\n{\"error\":1}"}}}}}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Nothing on."}]}}"#,
+            r#"{"type":"result","result":"Let me look.Nothing on.","is_error":false}"#,
+        ];
+        assert_eq!(used(Kind::Grok, &grok.join("\n")), ("Nothing on.".into(), expected));
     }
 }
