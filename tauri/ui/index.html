@@ -7,14 +7,6 @@
   </head>
   <body>
     <header id="bar">
-      <button id="call" title="Open the microphone"><i class="icon"></i><span></span></button>
-      <span class="rule"></span>
-      <button id="mic" title="Mute or unmute the microphone"><i class="icon"></i><span></span></button>
-      <button id="sound" title="Muted: replies appear as text only, and the microphone is muted too">
-        <i class="icon"></i><span></span>
-      </button>
-      <span class="rule"></span>
-      <button id="cut" title="Esc"><i class="icon" data-icon="octagon-x"></i><span>Cut off</span></button>
       <span class="gap"></span>
       <button id="open-settings"><i class="icon" data-icon="settings"></i><span>Settings</span></button>
     </header>
@@ -40,8 +32,18 @@
 
     <footer id="entry">
       <div id="now">
-        <div id="who"><i id="floor" class="icon" hidden></i><strong id="status"></strong></div>
-        <div id="bars"></div>
+        <div class="side">
+          <button id="call" title="Open the microphone"><i class="icon"></i><span></span></button>
+          <button id="mic"><i class="icon"></i></button>
+          <button id="sound"><i class="icon"></i></button>
+        </div>
+        <div id="meter">
+          <div id="who"><i id="floor" class="icon" hidden></i><strong id="status"></strong></div>
+          <div id="bars"></div>
+        </div>
+        <div class="side end">
+          <button id="cut" title="Esc"><i class="icon" data-icon="octagon-x"></i><span>Cut off</span></button>
+        </div>
       </div>
       <div id="typing">
         <button id="to" title="Who this message is for"></button>

@@ -16,10 +16,11 @@ function icon(el, name) {
 document.querySelectorAll(".icon[data-icon]").forEach((el) => icon(el, el.dataset.icon));
 
 /// An on/off button: red, with its other icon and label, while it is off.
+/// An icon button that is on or off; what it does is in its tooltip.
 function toggle(button, on, whenOn, whenOff) {
   const [name, label] = on ? whenOn : whenOff;
   icon(button.querySelector(".icon"), name);
-  button.querySelector("span").textContent = label;
+  button.title = label;
   button.classList.toggle("off", !on);
 }
 
@@ -148,9 +149,16 @@ function draw(next) {
   call.classList.toggle("off", view.live);
   call.disabled = !view.live && view.mic_broken;
 
-  toggle($("mic"), view.mic_on, ["mic", "Mic"], ["mic-off", "Mic muted"]);
+  // Mic and sound belong to a call: shown only while one is on.
+  $("mic").hidden = $("sound").hidden = !view.live;
+  toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
   $("mic").disabled = view.mic_broken;
-  toggle($("sound"), view.sound_on, ["volume-2", "Sound"], ["volume-x", "Sound muted"]);
+  toggle(
+    $("sound"),
+    view.sound_on,
+    ["volume-2", "Mute the sound: replies appear as text only, and the microphone is muted too"],
+    ["volume-x", "Sound muted: unmute"],
+  );
   $("cut").disabled = !view.busy;
 
   // Instructions alone are not a conversation yet: Start call stays.
