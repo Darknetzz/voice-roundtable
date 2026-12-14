@@ -149,8 +149,9 @@ function draw(next) {
   call.classList.toggle("off", view.live);
   call.disabled = !view.live && view.mic_broken;
 
-  // Mic and sound belong to a call: shown only while one is on.
-  $("mic").hidden = $("sound").hidden = !view.live;
+  // Mic and sound belong to a call: shown only while one is on, and sound also while muted.
+  $("mic").hidden = !view.live;
+  $("sound").hidden = !view.live && view.sound_on;
   toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
   $("mic").disabled = view.mic_broken;
   toggle(
