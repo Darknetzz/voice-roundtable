@@ -195,7 +195,7 @@ fn view(engine: &Engine) -> View {
         history: engine.history.iter().map(listed).collect(),
         cast: cast(seated),
         absent: cast(&absent),
-        templates: config.seats.iter().map(drawn).collect(),
+        templates: config.seats.iter().filter(|seat| seat.enabled).map(drawn).collect(),
         full: seated.len() >= config::MAX_SEATS,
         dots: config.list_dots,
         last: config.list_last,
@@ -459,13 +459,9 @@ struct Applied {
     names: Vec<String>,
 }
 
-/// Put edited settings into effect and write them to `roundtable.toml`. Settings with nobody
-/// enabled are never applied.
+/// Put edited settings into effect and write them to `roundtable.toml`.
 #[tauri::command]
 fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Result<Applied, String> {
-    if config.enabled().is_empty() {
-        return Err("enable at least one model".into());
-    }
     config.zoom = config.zoom.clamp(*config::ZOOM.start(), *config::ZOOM.end());
     config.volume = config.volume.min(100);
     zoom(&app, config.zoom);

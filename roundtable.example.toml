@@ -21,7 +21,7 @@ instructions = ""            # your own words, added to what every model is told
 [[seat]]
 name = "Claude"              # what you and the other models call it; no two seats share a name
 agent = "claude"             # "claude", "gpt" (codex) or "grok": a CLI; "gemini" or "deepseek": providers.toml
-enabled = true               # false keeps this seat out of the call
+enabled = true               # false hides it from Add a seat
 model = ""                   # passed to `claude --model`; empty = the CLI's default
 engine = "kokoro"
 voice = "bf_emma"            # British female

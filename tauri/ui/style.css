@@ -542,10 +542,6 @@ button.plain {
   margin: 0 0 2px 8px;
 }
 
-#nav small:not(:first-child) {
-  margin-top: 10px;
-}
-
 #nav button {
   background: none;
   justify-content: flex-start;
@@ -559,8 +555,16 @@ button.plain {
   background: #2f4b6b;
 }
 
-#nav button.out {
+/* From an agent's page back to the list of them. */
+#page .back {
+  margin-bottom: 8px;
+  padding: 2px 6px;
+  background: none;
   color: var(--weak);
+}
+
+#page .back:hover {
+  color: var(--text);
 }
 
 .named {
@@ -1082,6 +1086,15 @@ details pre {
 
 #cast .bin:hover {
   color: var(--text);
+}
+
+/* Nobody in the conversation yet: the button says what it is for. */
+#cast .bin.empty {
+  gap: 5px;
+  padding: 3px 8px;
+  background: var(--button);
+  color: var(--text);
+  font-weight: 400;
 }
 
 #menu small {

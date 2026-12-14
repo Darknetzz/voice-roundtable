@@ -57,10 +57,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   test there.
 - A seat is its name (`turns::Who`), not its agent: two seats may run the same CLI. Rules
   know names only; `config::Agent` says which CLI or server a seat's replies come from.
-- A conversation owns its seats (`Engine::cast`, saved whole in its file): a seat is copied
-  from the settings when the conversation starts or by `Engine::add`, and nothing in the
-  settings changes it afterwards. The seats in the settings (`Config::seats`) are only what new
-  ones start as, and `enabled` only says whether one joins a new conversation. For anything
+- A conversation owns its seats (`Engine::cast`, saved whole in its file) and starts with
+  none: a seat is copied from the settings by `Engine::add`, and nothing in the settings
+  changes it afterwards. The seats in the settings (`Config::seats`) are only what new ones
+  start as, and `enabled` only says whether one is offered under Add a seat. For anything
   about the conversation on screen look a seat up with `Engine::seat_of`, not `Config::seat`.
 - Who is in a conversation now is `Turns::seats`; the cast also holds those who left. Coming
   and going goes through `Engine::join` / `Engine::leave`, which leave a `Joined` / `Left`
@@ -121,8 +121,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.
 - Conversation files from before they kept their seats are given them once, at start
   (`history::adopt`), from the settings as they are then. A file is never adopted twice.
-- Applying settings before anything is said sets the table anew only if the seats in the
-  settings changed: otherwise seats added or edited in the new conversation would be lost.
+- The settings window lists no seats in its sidebar: an agent's page opens from the Agents
+  list, a conversation seat's page (`cast-N`) only from the gear in the conversation's menu.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.

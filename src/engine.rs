@@ -159,11 +159,6 @@ fn voicing(config: &Config, cast: &[Seat], roster: &[Who]) -> Config {
     Config { seats, ..config.clone() }
 }
 
-/// The seats that are on in the settings, as a new conversation takes them.
-fn fresh(config: &Config) -> Vec<Seat> {
-    config.seats.iter().filter(|seat| seat.enabled).cloned().collect()
-}
-
 fn voiced(voicing: &Config) -> Voiced {
     let seat = |s: &Seat| (s.name.clone(), s.engine.clone(), s.voice.clone(), s.speed);
     (voicing.seats.iter().filter(|s| s.enabled).map(seat).collect(), voicing.kokoro.clone())
@@ -224,7 +219,8 @@ impl Engine {
             })
         });
 
-        let mut turns = Turns::new(config.reply_cap, config.enabled());
+        // A conversation starts with nobody in it: seats are added from the bar above it.
+        let mut turns = Turns::new(config.reply_cap, Vec::new());
         let connectors = Connectors::load(&config.base).unwrap_or_else(|e| {
             turns.note(&format!("Connectors are off: {e:#}"));
             Connectors::default()
@@ -235,7 +231,7 @@ impl Engine {
         });
         let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
         let tables = Tables { sources: &sources, connectors: &connectors, providers: &providers };
-        let cast = fresh(&config);
+        let cast: Vec<Seat> = Vec::new();
         let seated = seated(tables, &config, &cast, turns.seats());
         let folder = config.path("conversations".as_ref());
         history::adopt(&folder, &config.seats);
@@ -574,9 +570,10 @@ impl Engine {
     }
 
     /// Give the conversation on screen a seat of its own, copied from the one of this name in
-    /// the settings. If the name is taken here it gets a number: "Claude 2".
+    /// the settings, unless that one is hidden. If the name is taken here it gets a number:
+    /// "Claude 2".
     pub fn add(&mut self, name: &str) {
-        let Some(seat) = self.config.seat(Who::new(name)).cloned() else { return };
+        let Some(seat) = self.config.seat(Who::new(name)).filter(|seat| seat.enabled).cloned() else { return };
         let mut taken: Vec<String> = crate::turns::RESERVED.map(String::from).to_vec();
         taken.extend(self.cast.iter().map(|seat| seat.who().tag()));
         let name = config::free_name(&seat.name, &taken);
@@ -649,13 +646,13 @@ impl Engine {
         self.turns.set_brief(text);
     }
 
-    /// Start afresh, with the seats that are on in the settings. A call that is running
-    /// carries on in the new conversation.
+    /// Start afresh, with nobody in the conversation yet. A call that is running carries on in
+    /// the new one.
     pub fn new_conversation(&mut self) {
         let actions = self.turns.clear();
         self.act(actions);
-        self.cast = fresh(&self.config);
-        self.seat(self.config.enabled());
+        self.cast.clear();
+        self.seat(Vec::new());
         self.current = None;
         self.saved = written(&self.turns, &self.cast);
     }
@@ -669,9 +666,9 @@ impl Engine {
             Ok((lines, seats, cast)) => {
                 let actions = self.turns.load(lines);
                 self.act(actions);
-                // Its own seats. One with neither seats nor replies gets the ones that are on.
-                self.cast = if seats.is_none() && cast.is_empty() { fresh(&self.config) } else { cast };
-                let seats = seats.unwrap_or_else(|| self.config.enabled());
+                // Its own seats: one that has none opens with nobody in it.
+                self.cast = cast;
+                let seats = seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.current = Some(id);
             }
@@ -725,14 +722,8 @@ impl Engine {
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
         let was = self.turns.seats().to_vec();
-        // A conversation under way keeps its own seats, whatever the settings now say. With
-        // nothing said yet, seats changed in the settings set the table anew.
-        if !self.turns.said() && old.seats != self.config.seats {
-            self.cast = fresh(&self.config);
-            let actions = self.turns.set_seats(self.config.enabled());
-            self.act(actions);
-        }
-        // Also when nobody came or went: a model or a timeout may have changed.
+        // A conversation keeps its own seats, whatever the settings now say, but a timeout may
+        // have changed.
         self.reseat(&was);
         let new = &self.config;
         self.turns.cap = new.reply_cap;

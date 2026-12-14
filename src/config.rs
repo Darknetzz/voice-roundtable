@@ -112,7 +112,7 @@ pub struct Seat {
     /// share a name.
     pub name: String,
     pub agent: Agent,
-    /// Whether this seat takes part in the call.
+    /// Whether it is offered for a conversation. Off hides it without removing it.
     pub enabled: bool,
     /// Model passed to the CLI. Empty uses the CLI's own default.
     pub model: String,
@@ -480,7 +480,7 @@ impl Config {
             .join("\n")
     }
 
-    /// The seats taking part, in seating order.
+    /// The seats that are not hidden, in seating order.
     pub fn enabled(&self) -> Vec<Who> {
         self.seats.iter().filter(|seat| seat.enabled).map(Seat::who).collect()
     }

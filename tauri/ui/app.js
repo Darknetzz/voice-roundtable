@@ -527,6 +527,8 @@ function seatMenu() {
   };
   const add = document.createElement("small");
   add.textContent = view.full ? "Add a seat · the conversation is full" : "Add a seat";
+  const none = document.createElement("small");
+  none.textContent = "No agents to add: see the settings";
   // What a new seat starts as is in the settings.
   const manage = document.createElement("button");
   manage.className = "manage";
@@ -540,11 +542,11 @@ function seatMenu() {
     window.settingsOpen("agents");
   };
   box.append(
-    label,
+    ...(view.cast.length || view.absent.length ? [label] : []),
     ...view.cast.map((seat) => item(seat, true)),
     ...view.absent.map((seat) => item(seat, false)),
     add,
-    ...view.templates.map(copy),
+    ...(view.templates.length ? view.templates.map(copy) : [none]),
     manage,
   );
   document.body.append(box);
@@ -566,6 +568,10 @@ function cast() {
     document.querySelector("#menu.seats") ? unmenu() : seatMenu(),
   );
   open.id = "seats";
+  if (!view.cast.length) {
+    open.classList.add("empty");
+    open.append("Add someone");
+  }
   const instruct = rowButton("scroll-text", "Instructions for this conversation, given to everyone in it", () =>
     briefing ? unbrief() : editBrief(),
   );

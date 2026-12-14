@@ -24,7 +24,6 @@ const el = (tag, props = {}, ...children) => {
 };
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const anyone = () => draft.seat.some((seat) => seat.enabled);
 /// A seat's page is called by its place at the table: "seat-0". One of the conversation's own
 /// seats is "cast-0".
 const seatKey = (i) => `seat-${i}`;
@@ -74,7 +73,6 @@ function edited() {
   if (castAt(page) >= 0) castEdited = true;
   else draftEdited = true;
   nav();
-  footer();
   clearTimeout(settling);
   settling = setTimeout(settle, SETTLE);
 }
@@ -106,10 +104,10 @@ async function applyCast() {
   showSaved();
 }
 
-/// Put the draft into effect. Settings with nobody enabled are never applied.
+/// Put the draft into effect.
 async function apply() {
   if (castEdited) await applyCast();
-  if (!draftEdited || !anyone()) return;
+  if (!draftEdited) return;
   draftEdited = false;
   const sent = draft;
   const applied = await invoke("apply_settings", { config: sent }).catch(() => null);
@@ -135,17 +133,6 @@ function showSaved() {
   saved.style.opacity = 1;
   clearTimeout(fading);
   fading = setTimeout(() => (saved.style.opacity = 0), SAVED_SHOWN);
-}
-
-function footer() {
-  if (anyone()) {
-    if ($("saved").className === "bad") $("saved").replaceChildren();
-    return;
-  }
-  clearTimeout(fading);
-  $("saved").replaceChildren("Enable at least one model");
-  $("saved").className = "bad";
-  $("saved").style.opacity = 1;
 }
 
 // The controls. Each reads and writes one value of the draft.
@@ -358,7 +345,7 @@ const pages = {
         edited();
         show();
       });
-      const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in new conversations");
+      const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Hidden");
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
       else voice.classList.add("weak");
       rows.append(
@@ -387,7 +374,7 @@ const pages = {
       el(
         "p",
         { className: "weak" },
-        `${on} of ${draft.seat.length} join new conversations. Who is in the one on screen is set with the button in the bar above it.`,
+        `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
       rows,
       el("div", { className: "pick add" }, el("span", { className: "weak" }, full ? `The table is full (${meta.max_seats}): remove a seat to add one` : "Add a seat"), ...add),
@@ -514,7 +501,8 @@ function seatPage(i, own = -1) {
   );
   if (mine) {
     const note = "Only in this conversation. What a new seat starts as is set under Agents.";
-    return [el("h2", {}, heading), el("p", { className: "weak" }, note), rows];
+    const where = el("span", { className: "weak" }, " · in this conversation");
+    return [el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows];
   }
 
   // What the model is told is asked for when the box is opened: it follows the draft.
@@ -530,12 +518,16 @@ function seatPage(i, own = -1) {
     if (box.open) told.textContent = await invoke("told", { seat: i, config: draft }).catch(String);
   };
 
+  const back = el("button", { className: "back" }, "‹ Agents");
+  back.onclick = () => ((page = "agents"), show());
+
   return [
+    back,
     el(
       "h2",
       {},
       check(() => seat.enabled, (v) => (seat.enabled = v), heading),
-      state(seat.enabled, "Off · not in new conversations"),
+      state(seat.enabled, "Off · hidden from Add a seat"),
     ),
     rows,
     box,
@@ -544,11 +536,11 @@ function seatPage(i, own = -1) {
 }
 
 function nav() {
-  // An agent's entry has its own icon, in its colour, or weak while it is off.
-  const item = (key, label, name, colour) => {
-    const button = el("button", { className: page === key ? "on" : "" }, symbol(name), label);
-    if (colour) button.style.color = rgb(colour);
-    else if (colour === null) button.classList.add("out");
+  // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
+  // opened from the conversation.
+  const at = seatAt(page) >= 0 ? "agents" : page;
+  const item = (key, label, name) => {
+    const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
     button.onclick = () => ((page = key), show());
     return button;
   };
@@ -558,16 +550,7 @@ function nav() {
     item("appearance", "Appearance", "palette"),
     item("call", "Call", "phone"),
     item("listening", "Listening", "mic"),
-    el("small", {}, "Agents"),
-    item("agents", "Overview", "users"),
-    ...draft.seat.map((seat, i) =>
-      seat.enabled
-        ? item(seatKey(i), seat.name, seat.agent, seat.colour)
-        : item(seatKey(i), `${seat.name} · off`, seat.agent, null),
-    ),
-    // The conversation's own seats: copies, changed here without touching the ones above.
-    ...(cast.length ? [el("small", {}, "This conversation")] : []),
-    ...cast.map((seat, i) => item(castKey(i), seat.name, seat.agent, seat.colour)),
+    item("agents", "Agents", "users"),
   );
 }
 
@@ -602,7 +585,6 @@ async function open() {
   $("saved").replaceChildren();
   $("settings").hidden = false;
   show();
-  footer();
 }
 
 /// Close the window, applying a change that was still settling. False if it was not open.
