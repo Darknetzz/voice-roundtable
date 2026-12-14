@@ -339,6 +339,12 @@ const pages = {
       else label.classList.add("weak");
       const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = seatKey(i)), show());
+      const drop = confirming(`Remove ${seat.name} from the table`, () => {
+        invoke("hush");
+        draft.seat.splice(i, 1);
+        edited();
+        show();
+      });
       const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Not in new conversations");
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
       else voice.classList.add("weak");
@@ -347,6 +353,7 @@ const pages = {
         state(seat.enabled),
         voice,
         more,
+        drop,
       );
     });
     // The same agent can sit more than once: each seat has its own name, voice and model.
@@ -374,6 +381,31 @@ const pages = {
     ];
   },
 };
+
+/// A trash button that asks first: the first click turns it into "Remove?", a second one
+/// within a few seconds does it. Moving away or waiting puts it back.
+function confirming(title, act) {
+  const button = el("button", { className: "drop", title }, symbol("trash-2"));
+  let timer = 0;
+  const reset = () => {
+    clearTimeout(timer);
+    timer = 0;
+    button.classList.remove("asking");
+    button.replaceChildren(symbol("trash-2"));
+  };
+  button.onclick = () => {
+    if (timer) {
+      reset();
+      act();
+      return;
+    }
+    button.classList.add("asking");
+    button.replaceChildren(symbol("trash-2"), "Remove?");
+    timer = setTimeout(reset, 4000);
+  };
+  button.onblur = reset;
+  return button;
+}
 
 /// The name itself, or with the first number that makes it one no seat has: "Claude 2".
 function freeName(name) {

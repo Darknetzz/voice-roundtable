@@ -611,7 +611,15 @@ button.plain {
 }
 
 .grid.agents {
-  grid-template-columns: max-content max-content 1fr max-content;
+  grid-template-columns: max-content max-content 1fr max-content max-content;
+}
+
+.grid.agents .drop {
+  color: var(--weak);
+}
+
+.grid.agents .drop.asking {
+  color: var(--muted);
 }
 
 .pick.add {
