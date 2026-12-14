@@ -615,11 +615,12 @@ button.plain {
 }
 
 .grid.agents .drop {
-  color: var(--weak);
+  color: var(--muted);
 }
 
 .grid.agents .drop.asking {
-  color: var(--muted);
+  background: var(--muted);
+  color: #fff;
 }
 
 .pick.add {
