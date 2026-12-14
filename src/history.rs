@@ -1,6 +1,7 @@
 //! Saved conversations: one JSON file each in the `conversations` folder.
 
 use crate::config::Seat;
+use crate::markdown;
 use crate::turns::{KRISS, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,10 @@ struct Conversation {
     /// voice, colour and instructions. Not in files from before a conversation kept its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cast: Option<Vec<Seat>>,
+    /// When its last message was said, in milliseconds since 1970. Files from before it was
+    /// kept take the time the conversation started.
+    #[serde(default)]
+    changed: u64,
     lines: Vec<Line>,
 }
 
@@ -37,6 +42,8 @@ impl Conversation {
             named: self.named,
             who: participants(&self.lines),
             cast: self.cast.clone().unwrap_or_default(),
+            changed: self.changed,
+            last: last(&self.lines).map(|line| (line.speaker, cut(&markdown::spoken(&line.text)))),
         }
     }
 }
@@ -55,6 +62,29 @@ pub struct Summary {
     pub who: Vec<Who>,
     /// The conversation's own seats, for their colours and icons.
     pub cast: Vec<Seat>,
+    /// When its last message was said.
+    pub changed: u64,
+    /// Who said the last message and its start, without markdown.
+    pub last: Option<(Speaker, String)>,
+}
+
+/// The last thing Kriss or a model said, privately to each other too: not notes, briefs,
+/// comings and goings or what a model noted for itself or another model.
+fn last(lines: &[Line]) -> Option<&Line> {
+    lines.iter().rev().find(|line| match line.speaker {
+        Speaker::Kriss | Speaker::Model(_) => true,
+        Speaker::Aside { from, to } => from != to && (from == KRISS || to == KRISS),
+        Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief => false,
+    })
+}
+
+/// Text on one line, cut short with "…".
+fn cut(text: &str) -> String {
+    let mut short: String = text.replace('\n', " ").chars().take(TITLE_CHARS).collect();
+    if text.chars().count() > TITLE_CHARS {
+        short.push('…');
+    }
+    short
 }
 
 /// The models that said something in these lines, in the order they first did.
@@ -72,7 +102,12 @@ pub fn participants(lines: &[Line]) -> Vec<Who> {
 
 fn read(path: &Path) -> Result<Conversation> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("in {}", path.display()))
+    let mut conversation: Conversation =
+        serde_json::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+    if conversation.changed == 0 {
+        conversation.changed = conversation.id;
+    }
+    Ok(conversation)
 }
 
 fn write(path: &Path, conversation: &Conversation) -> Result<()> {
@@ -153,11 +188,7 @@ fn titled(lines: &[Line]) -> Option<String> {
     let briefed = |l: &&Line| l.speaker == Speaker::Brief && !l.text.is_empty();
     let said = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.iter().find(spoken));
     let first = said.or(lines.iter().find(told)).or(lines.iter().find(briefed))?;
-    let mut title: String = first.text.replace('\n', " ").chars().take(TITLE_CHARS).collect();
-    if first.text.chars().count() > TITLE_CHARS {
-        title.push('…');
-    }
-    Some(title)
+    Some(cut(&first.text))
 }
 
 /// Writes the conversation, who is in it (`seats`) and what they are there (`cast`), without
@@ -178,9 +209,14 @@ pub fn save(
         return Ok(None);
     };
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = file(dir, id);
+    // A change of seats or title is not a message: the time of the last one stays.
+    let said = |lines: &[Line]| last(lines).map(|line| (line.speaker, line.text.clone()));
+    let before = read(&path).ok().filter(|before| said(&before.lines) == said(&lines));
+    let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(seats.to_vec()), Some(cast.to_vec()));
-    let conversation = Conversation { id, title, archived, named: name.is_some(), seats, cast, lines };
-    write(&file(dir, id), &conversation)?;
+    let conversation = Conversation { id, title, archived, named: name.is_some(), seats, cast, changed, lines };
+    write(&path, &conversation)?;
     Ok(Some(conversation.summary()))
 }
 
@@ -332,6 +368,16 @@ pub fn age(id: u64, now: u64) -> String {
     }
 }
 
+/// How long ago, for a narrow list: "now", "5m", "2h", "3d".
+pub fn short_age(at: u64, now: u64) -> String {
+    match now.saturating_sub(at) / 60_000 {
+        0 => "now".into(),
+        minutes @ 1..60 => format!("{minutes}m"),
+        minutes @ 60..1440 => format!("{}h", minutes / 60),
+        minutes => format!("{}d", minutes / 1440),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +463,49 @@ mod tests {
         delete(&dir, 1).unwrap();
         assert_eq!(list(&dir).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_list_shows_the_last_message_and_when_it_was_said() {
+        let dir = std::env::temp_dir().join(format!("roundtable-last-{}", now()));
+        let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
+        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
+        let mut said = vec![line(Speaker::Kriss, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nKriss.")];
+        // Notes, briefs, comings and goings and a model's own notes are not messages.
+        said.extend([
+            line(Speaker::Note, "oops"),
+            line(Speaker::Brief, "Be brief."),
+            line(Speaker::Left(gpt), ""),
+            line(Speaker::Aside { from: claude, to: gpt }, "psst"),
+        ]);
+        let summary = save(&dir, 1, &said, &[], &[], false, None).unwrap().unwrap();
+        assert_eq!(summary.last, Some((Speaker::Model(gpt), "Hi there, Kriss.".into())));
+        assert_eq!(list(&dir), [summary]);
+
+        // A change that is not a message keeps the time; a new one moves it.
+        let mut old = read(&file(&dir, 1)).unwrap();
+        old.changed = 5;
+        write(&file(&dir, 1), &old).unwrap();
+        assert_eq!(save(&dir, 1, &said, &[gpt], &[], false, None).unwrap().unwrap().changed, 5);
+        said.push(line(Speaker::Aside { from: claude, to: KRISS }, &"long ".repeat(30)));
+        let moved = save(&dir, 1, &said, &[gpt], &[], false, None).unwrap().unwrap();
+        assert!(moved.changed > 5);
+        let (speaker, text) = moved.last.unwrap();
+        assert_eq!((speaker, text.chars().count()), (Speaker::Aside { from: claude, to: KRISS }, TITLE_CHARS + 1));
+
+        // A file from before the time was kept takes the time it started.
+        std::fs::write(file(&dir, 2), r#"{"id":2,"title":"old","lines":[]}"#).unwrap();
+        assert_eq!(read(&file(&dir, 2)).unwrap().changed, 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ages_are_short() {
+        let minute = 60_000;
+        let ages: Vec<_> = [0, minute, 59 * minute, 60 * minute, 1439 * minute, 1440 * minute]
+            .map(|ago| short_age(10_000 * minute - ago, 10_000 * minute))
+            .into();
+        assert_eq!(ages, ["now", "1m", "59m", "1h", "23h", "1d"]);
     }
 
     #[test]

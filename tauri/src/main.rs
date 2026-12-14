@@ -76,6 +76,8 @@ struct View {
     full: bool,
     /// Dots in the conversation list for who took part.
     dots: bool,
+    /// The conversation list shows the last message and who said it.
+    last: bool,
     /// The conversation on screen, once it has been given a file.
     current: Option<u64>,
     /// The instructions for it, which every seat in it is given.
@@ -91,6 +93,12 @@ struct Listed {
     archived: bool,
     /// The models that spoke in it, and their colours.
     cast: Vec<Cast>,
+    /// The title was typed in.
+    named: bool,
+    /// How long ago its last message was said, short.
+    ago: String,
+    /// Who said its last message, and the start of it.
+    last: Option<(Cast, String)>,
 }
 
 /// A model by name, its colour, and its agent for the icon: none for one nobody knows.
@@ -148,12 +156,19 @@ fn view(engine: &Engine) -> View {
     let listed = |s: &history::Summary| {
         let one = |who: &Who| s.cast.iter().find(|seat| seat.who() == *who).or(config.seat(*who));
         let one = |who: &Who| one(who).map_or((who.name(), [200, 200, 200], None), drawn);
+        let sender = |speaker| match speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != KRISS => one(&who),
+            _ => ("You", config.colour, None),
+        };
         Listed {
             id: s.id,
             title: s.title.clone(),
             age: history::age(s.id, now),
             archived: s.archived,
             cast: s.who.iter().map(one).collect(),
+            named: s.named,
+            ago: history::short_age(s.changed, now),
+            last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
         }
     };
     let seated = engine.turns.seats();
@@ -183,6 +198,7 @@ fn view(engine: &Engine) -> View {
         templates: config.seats.iter().map(drawn).collect(),
         full: seated.len() >= config::MAX_SEATS,
         dots: config.list_dots,
+        last: config.list_last,
         current: engine.current,
         brief: engine.turns.brief().to_string(),
     }

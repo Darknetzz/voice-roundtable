@@ -275,6 +275,11 @@ const pages = {
         check(() => draft.list_dots, (v) => (draft.list_dots = v), "Dots for who took part"),
         "In the list on the left.",
       ],
+      [
+        "",
+        check(() => draft.list_last, (v) => (draft.list_last = v), "Last message and who sent it"),
+        "Off shows the first words instead.",
+      ],
     ),
   ],
 

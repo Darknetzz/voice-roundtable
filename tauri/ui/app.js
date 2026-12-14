@@ -250,14 +250,40 @@ function dots(cast) {
   return span;
 }
 
-function row({ id, title, age, archived, cast }) {
+/// A conversation as a chat app lists it: who said the last message (or the title it was
+/// given) and how long ago, and below, the start of that message.
+function lastMessage(open, { title, named, ago, last, cast }) {
+  open.classList.add("two");
+  const top = document.createElement("span");
+  top.className = "top";
+  const who = named ? document.createElement("span") : seatName(last[0]);
+  if (named) who.textContent = title;
+  who.classList.add("who");
+  const when = document.createElement("span");
+  when.className = "ago";
+  when.textContent = ago;
+  if (view.dots) top.append(dots(cast));
+  top.append(who, when);
+  const snippet = document.createElement("span");
+  snippet.className = "snippet";
+  snippet.textContent = last[1];
+  open.append(top, snippet);
+}
+
+function row(conversation) {
+  const { id, title, age, archived, cast, last } = conversation;
   const el = document.createElement("div");
   el.className = "kept";
   el.classList.toggle("on", id === view.current);
   const open = document.createElement("button");
   open.className = "title";
-  if (view.dots) open.append(dots(cast));
-  open.append(title);
+  const two = view.last && !!last;
+  el.classList.toggle("two", two);
+  if (two) lastMessage(open, conversation);
+  else {
+    if (view.dots) open.append(dots(cast));
+    open.append(title);
+  }
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
   open.onclick = () => id !== view.current && invoke("open_conversation", { id });
   el.oncontextmenu = (e) => {
@@ -369,7 +395,7 @@ function unmenu() {
 }
 
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, view.dots, deleting, renaming, showArchived]);
+  const key = JSON.stringify([view.history, view.current, view.dots, view.last, deleting, renaming, showArchived]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;

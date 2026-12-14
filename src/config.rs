@@ -26,6 +26,8 @@ pub struct Config {
     pub colour_messages: bool,
     /// Coloured dots in the conversation list for the models that took part.
     pub list_dots: bool,
+    /// The conversation list shows who said the last message and its start, not the first words.
+    pub list_last: bool,
     /// Kriss's own colour in the window, as red, green, blue.
     pub colour: [u8; 3],
     /// Kriss's own words, added to what every model is told.
@@ -270,6 +272,7 @@ impl Default for Config {
             zoom: 100,
             colour_messages: false,
             list_dots: true,
+            list_last: true,
             colour: [255, 255, 255],
             instructions: String::new(),
             stt: Stt::default(),
@@ -509,6 +512,7 @@ mod tests {
         config.seats[1].colour = [4, 5, 6];
         config.colour_messages = true;
         config.list_dots = false;
+        config.list_last = false;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.seats[2].instructions = "Be the sceptic.".into();

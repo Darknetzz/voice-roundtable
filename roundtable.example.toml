@@ -10,6 +10,7 @@ sound = true                 # false starts with replies as text only
 zoom = 100                   # size of text and controls, percent (75-200)
 colour_messages = false      # true colours a whole message, not only the name
 list_dots = true             # coloured dots in the conversation list for who took part
+list_last = true             # the list shows the last message and its sender; false, the first words
 colour = [255, 255, 255]     # your own colour: red, green, blue
 instructions = ""            # your own words, added to what every model is told
 
