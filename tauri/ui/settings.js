@@ -217,6 +217,14 @@ function dotsCheck() {
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
+/// Export all: a button per format, off while there is nothing to export.
+function exportAll() {
+  const none = !view?.history?.length;
+  const button = (label, format) =>
+    el("button", { disabled: none, onclick: () => invoke("export_all", { format }) }, symbol("download"), label);
+  return el("div", { className: "buttons" }, button("Export all as Markdown", "markdown"), button("As JSON", "json"));
+}
+
 // The pages.
 
 const pages = {
@@ -243,6 +251,7 @@ const pages = {
         area(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
+      ["Conversations", exportAll(), "Saves every conversation into a folder you pick."],
     ),
   ],
 

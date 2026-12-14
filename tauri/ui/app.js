@@ -462,7 +462,6 @@ function conversations() {
     if (showArchived) rows.push(...archived.map(row));
   }
   $("kept").replaceChildren(...rows);
-  $("export-all").hidden = !view.history.length;
   const box = document.querySelector(".naming");
   if (box) {
     box.focus();
@@ -678,10 +677,49 @@ document.addEventListener("click", () => {
   conversations();
 });
 $("new").onclick = () => interrupting("A new conversation", () => invoke("new_conversation"));
-$("export-all").onclick = (e) => {
-  e.stopPropagation();
-  exporting(e, (format) => invoke("export_all", { format }));
+
+// The list of conversations: folded to a strip of buttons, or as wide as it was dragged.
+// Both are kept in the page's own storage.
+const LIST_WIDTH = [170, 480];
+const FOLD_BELOW = 110; // dragged narrower than this, the list folds
+function listShape() {
+  const folded = localStorage.getItem("list-folded") === "1";
+  $("history").classList.toggle("folded", folded);
+  const width = Number(localStorage.getItem("list-width")) || 230;
+  $("history").style.width = folded ? "" : `${width}px`;
+  const fold = $("fold");
+  icon(fold.querySelector(".icon"), folded ? "panel-left-open" : "panel-left-close");
+  fold.title = folded ? "Show the conversations" : "Hide the conversations";
+}
+$("fold").onclick = () => {
+  localStorage.setItem("list-folded", $("history").classList.contains("folded") ? "0" : "1");
+  listShape();
 };
+$("grip").onpointerdown = (e) => {
+  const grip = e.currentTarget;
+  grip.setPointerCapture(e.pointerId);
+  const left = $("history").getBoundingClientRect().left;
+  const was = localStorage.getItem("list-width");
+  grip.onpointermove = (m) => {
+    const want = m.clientX - left;
+    if (want < FOLD_BELOW) {
+      // Folded, it opens again as wide as it was before the drag.
+      if (was) localStorage.setItem("list-width", was);
+      else localStorage.removeItem("list-width");
+      localStorage.setItem("list-folded", "1");
+      grip.onpointermove = null;
+    } else {
+      localStorage.setItem("list-width", Math.round(Math.min(Math.max(want, LIST_WIDTH[0]), LIST_WIDTH[1])));
+    }
+    listShape();
+  };
+  grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
+};
+$("grip").ondblclick = () => {
+  localStorage.removeItem("list-width");
+  listShape();
+};
+listShape();
 
 // The activity bars: a row as wide as the window, lit from the middle outwards. The engine
 // sends how far to reach (0 to 1); the wobble is made here.

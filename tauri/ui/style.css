@@ -65,18 +65,10 @@ button.off {
   mask: center / contain no-repeat;
 }
 
-#bar,
 #entry {
   flex: none;
   background: var(--panel);
   padding: 8px 12px;
-}
-
-#bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--edge);
 }
 
 #transcript {
@@ -499,8 +491,11 @@ button.square {
 
 /* The settings window. */
 
-.gap {
-  flex: 1;
+/* Buttons side by side on a settings page. */
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 #settings {
@@ -851,7 +846,9 @@ details pre {
 
 #history {
   flex: none;
+  position: relative;
   width: 230px;
+  max-width: 45vw;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -860,22 +857,70 @@ details pre {
   border-right: 1px solid var(--edge);
 }
 
+#list-top {
+  display: flex;
+  gap: 4px;
+}
+
 #new {
+  flex: 1;
+  min-width: 0;
   justify-content: center;
 }
 
-#export-all {
+#fold {
+  color: var(--weak);
+}
+
+#fold:hover,
+#open-settings:hover {
+  color: var(--text);
+}
+
+#open-settings {
   justify-content: center;
   background: none;
   color: var(--weak);
 }
 
-#export-all[hidden] {
+/* Dragged to resize the list; a double click puts it back to its width. */
+#grip {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 1;
+}
+
+#grip:hover {
+  background: var(--edge);
+}
+
+/* Folded: a strip of buttons, icons only. */
+#history.folded {
+  width: auto;
+}
+
+#history.folded #list-top {
+  flex-direction: column;
+}
+
+#history.folded #new {
+  flex: none;
+  padding: 7px;
+}
+
+#history.folded #kept,
+#history.folded #grip,
+#history.folded #new span,
+#history.folded #open-settings span {
   display: none;
 }
 
-#export-all:hover {
-  color: var(--text);
+#history.folded #kept + #open-settings {
+  margin-top: auto;
 }
 
 #kept {
@@ -1253,6 +1298,6 @@ details pre {
 
 @media (max-width: 700px) {
   #history {
-    width: 170px;
+    max-width: 170px;
   }
 }

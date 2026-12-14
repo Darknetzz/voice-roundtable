@@ -6,18 +6,15 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <header id="bar">
-      <span class="gap"></span>
-      <button id="open-settings"><i class="icon" data-icon="settings"></i><span>Settings</span></button>
-    </header>
-
     <div id="middle">
       <aside id="history">
-        <button id="new"><i class="icon" data-icon="plus"></i><span>New conversation</span></button>
+        <div id="list-top">
+          <button id="new" title="New conversation"><i class="icon" data-icon="plus"></i><span>New conversation</span></button>
+          <button id="fold" class="square plain"><i class="icon"></i></button>
+        </div>
         <div id="kept"></div>
-        <button id="export-all" title="Save every conversation into a folder" hidden>
-          <i class="icon" data-icon="download"></i><span>Export all</span>
-        </button>
+        <button id="open-settings" title="Settings"><i class="icon" data-icon="settings"></i><span>Settings</span></button>
+        <div id="grip" title="Drag to resize the list"></div>
       </aside>
       <main id="transcript">
         <div id="cast"></div>
