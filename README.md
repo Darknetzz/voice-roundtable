@@ -69,6 +69,7 @@ a table for each agent you want:
 | `url` | The server's address up to, but not including, `/chat/completions`: the provider's own, or a gateway in front of it such as APISIX |
 | `key` | Sent as `Authorization: Bearer`; leave it out for a server that asks for none |
 | `model` | The model of a seat whose own Model box is empty |
+| `tools` | `false` for a server that cannot take tools: its seats get no connectors, whatever `connectors.toml` says |
 | `[name.headers]` | Extra headers on every request, such as a gateway's own key |
 
 A seat uses the table named after it (its name in lower case without spaces: `[local]` for a

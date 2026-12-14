@@ -6,6 +6,8 @@
 #   url      the address up to, but not including, /chat/completions
 #   key      sent as "Authorization: Bearer <key>"; leave it out if the server asks for none
 #   model    the model of a seat whose own Model box in Settings is empty
+#   tools    false for a server that cannot take tools: its seats then get no connectors,
+#            whatever connectors.toml says. Some servers fail on a request that offers any.
 #   [table.headers]   extra headers on every request, such as a gateway's own key
 #
 # A seat uses the table named after it, its name in lower case without spaces ("Gemini 2" is

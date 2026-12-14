@@ -228,6 +228,14 @@ pub struct Provider {
     /// Sent with every request, such as a gateway's own key.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    /// False for a server that cannot take tools: its seats get no connectors, whatever
+    /// `connectors.toml` says, since some servers fail on a request that offers any.
+    #[serde(default = "yes")]
+    pub tools: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Providers {

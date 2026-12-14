@@ -29,6 +29,8 @@ impl Api {
         let model = if model.trim().is_empty() { provider.model.trim() } else { model.trim() }.to_string();
         anyhow::ensure!(!model.is_empty(), "no model: set one for the seat or in providers.toml");
         anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
+        // A server that cannot take tools is never offered any.
+        let connectors = if provider.tools { connectors } else { Vec::new() };
         Ok(Api { provider, model, timeout: Duration::from_secs(timeout_secs.max(5)), connectors })
     }
 
@@ -223,6 +225,20 @@ mod tests {
         assert_eq!(told(401, r#"{"error":{"message":"Bad key"}}"#), "the server said 401: Bad key");
         assert_eq!(told(400, r#"[{"error":{"message":"No such model"}}]"#), "the server said 400: No such model");
         assert_eq!(told(502, "<html>Bad gateway</html>"), "the server said 502");
+    }
+
+    #[test]
+    fn a_server_that_cannot_take_tools_is_offered_none() {
+        let mcp = || Mcp {
+            name: "chess".into(),
+            url: "https://x.example/mcp".into(),
+            tools: vec![],
+            headers: Default::default(),
+        };
+        let able: Provider = toml::from_str("url = \"https://x.example/v1\"\nmodel = \"m\"").unwrap();
+        assert_eq!(Api::new(able.clone(), "", 60, vec![mcp()]).unwrap().connectors(), ["chess"]);
+        let unable = Provider { tools: false, ..able };
+        assert!(Api::new(unable, "", 60, vec![mcp()]).unwrap().connectors().is_empty());
     }
 
     #[test]
