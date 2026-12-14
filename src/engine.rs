@@ -36,6 +36,8 @@ enum Event {
     },
     /// The voices finished loading; `Some` carries why they could not.
     Voices(Option<String>),
+    /// A call's chime finished playing, or could not be played.
+    Chimed,
 }
 
 /// Work for the voice thread.
@@ -54,6 +56,8 @@ enum Voicing {
     },
     /// Settings changed: load the voices again.
     Reload(Box<Config>),
+    /// The chime of a call starting or ending.
+    Chime(tts::Audio),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -133,6 +137,8 @@ pub struct Engine {
     /// stays shut until it ends.
     pub previewing: Option<(u64, String)>,
     previews: u64,
+    /// Chimes sent to the voice thread and not yet played; the mic stays shut until they are.
+    chiming: usize,
     /// Set to stop the preview; replaced for each one.
     preview_cancel: Arc<AtomicBool>,
     /// The saved conversations, newest first.
@@ -252,6 +258,7 @@ impl Engine {
             cast,
             previewing: None,
             previews: 0,
+            chiming: 0,
             preview_cancel: Arc::new(AtomicBool::new(false)),
             live,
             turns,
@@ -361,6 +368,10 @@ impl Engine {
                     self.turns.note(&format!("Voice preview failed: {why}"));
                 }
             }
+            Event::Chimed => {
+                self.chiming = self.chiming.saturating_sub(1);
+                self.quiet_until = Instant::now() + Duration::from_millis(400);
+            }
             Event::Voices(problem) => {
                 self.voices_ready = true;
                 if let Some(why) = problem {
@@ -382,6 +393,7 @@ impl Engine {
                 Heard::Failed(why) => {
                     self.mic = Mic::Broken;
                     self.mic_on = false;
+                    self.end_call();
                     self.turns.note(&format!("Microphone unavailable, typing still works: {why}"));
                 }
             },
@@ -403,7 +415,7 @@ impl Engine {
         let now = Instant::now();
         let speaking = matches!(self.turns.phase(), Phase::Speaking(_));
         let live = self.live.load(Ordering::Relaxed);
-        let clear = !speaking && self.previewing.is_none() && now >= self.quiet_until;
+        let clear = !speaking && self.previewing.is_none() && self.chiming == 0 && now >= self.quiet_until;
         self.mic_open.store(live && self.mic_on && clear, Ordering::Relaxed);
         (now < self.quiet_until).then(|| self.quiet_until - now)
     }
@@ -443,13 +455,31 @@ impl Engine {
         self.live.load(Ordering::Relaxed)
     }
 
+    /// Start a call, with the rising chime before the mic opens. Refused with nobody at the
+    /// table or no microphone.
     pub fn start_call(&mut self) {
+        if self.live() || self.turns.seats().is_empty() || self.mic == Mic::Broken {
+            return;
+        }
+        self.chime(true);
         self.live.store(true, Ordering::Relaxed);
     }
 
-    /// Close the mic and the sound. A reply in progress carries on, as text.
+    /// Close the mic and the sound, then play the falling chime. A reply in progress carries
+    /// on, as text.
     pub fn end_call(&mut self) {
-        self.live.store(false, Ordering::Relaxed);
+        if !self.live.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        self.mic_open.store(false, Ordering::Relaxed);
+        self.chime(false);
+    }
+
+    /// Play a call's chime through the voices' speaker, unless sound is muted.
+    fn chime(&mut self, rising: bool) {
+        if self.sound() && self.voicing.send(Voicing::Chime(audio::chime(rising))).is_ok() {
+            self.chiming += 1;
+        }
     }
 
     pub fn sound(&self) -> bool {
@@ -655,6 +685,10 @@ impl Engine {
             // Nothing said yet: it was never here.
             self.cast.retain(|seat| seat.who() != who);
             self.seat(was.into_iter().filter(|seat| *seat != who).collect());
+        }
+        // No call with nobody at the table.
+        if self.turns.seats().is_empty() {
+            self.end_call();
         }
     }
 
@@ -887,6 +921,15 @@ fn speak(
                 }
                 config = *new;
                 voices = load(&mut engines, &config);
+            }
+            Voicing::Chime(audio) => {
+                if let Ok(player) = &player {
+                    player.play(&audio);
+                    while !player.idle() {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                }
+                report(Event::Chimed);
             }
             Voicing::Preview { id, seat, cancel } => {
                 let text = format!("Hello Kriss, this is {}. This is how I sound.", seat.name);

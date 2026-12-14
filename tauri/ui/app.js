@@ -153,13 +153,12 @@ function draw(next) {
 
   const call = $("call");
   icon(call.querySelector(".icon"), view.live ? "phone-off" : "phone");
-  // Start call is written out; in a call the button is the red phone alone.
-  call.querySelector("span").hidden = view.live;
-  call.classList.toggle("square", view.live);
-  call.title = view.live ? "End call" : "Start call";
-  call.ariaLabel = call.title;
+  // An icon alone: the phone, red while in a call. No call with nobody at the table.
+  const empty = !view.cast.length;
+  call.title = view.live ? "End call" : empty ? "Add someone first" : "Start call";
+  call.ariaLabel = view.live ? "End call" : "Start call";
   call.classList.toggle("off", view.live);
-  call.disabled = !view.live && view.mic_broken;
+  call.disabled = !view.live && (view.mic_broken || empty);
 
   // Mic and sound belong to a call: shown only while one is on. Outside one, replies are text.
   $("mic").hidden = !view.live;

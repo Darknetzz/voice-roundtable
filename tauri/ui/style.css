@@ -405,23 +405,23 @@ button.off {
   gap: 8px;
 }
 
+/* Four square buttons (call, mic, sound, cut off) of 30px and their gaps: always this wide,
+   so the box beside it never moves. */
 #controls {
+  flex: none;
   display: flex;
   gap: 4px;
+  width: 132px;
 }
 
+/* A button in this row that is not there now keeps its place, so the box does not jump. */
 #typing button[hidden] {
-  display: none;
-}
-
-#call span[hidden] {
-  display: none;
-}
-
-/* Cut off comes and goes with every reply: it keeps its place, so the box does not jump. */
-#typing #cut[hidden] {
   display: inline-flex;
   visibility: hidden;
+}
+
+#typing #to[hidden] {
+  display: inline-block;
 }
 
 /* An icon alone: square. */
@@ -473,6 +473,7 @@ button.square {
 
 /* A fixed width: the box is the same width whoever it is for. */
 #to {
+  flex: none;
   display: inline-block;
   width: 110px;
   overflow: hidden;

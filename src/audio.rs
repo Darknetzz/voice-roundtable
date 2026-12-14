@@ -109,6 +109,28 @@ impl Player {
     }
 }
 
+/// The chime when a call starts (`rising`) or ends (falling): two short notes, 250 ms in all.
+pub fn chime(rising: bool) -> Audio {
+    const RATE: u32 = 24_000;
+    const NOTE: usize = RATE as usize / 8; // 125 ms
+    const FADE: usize = RATE as usize / 100; // 10 ms at each end, so it does not click
+    let mut notes = [659.25, 987.77]; // E5, B5
+    if !rising {
+        notes.reverse();
+    }
+    let samples = notes
+        .into_iter()
+        .flat_map(|pitch: f32| {
+            (0..NOTE).map(move |i| {
+                let t = i as f32 / RATE as f32;
+                let edges = (i.min(NOTE - 1 - i) as f32 / FADE as f32).min(1.0);
+                0.3 * edges * (-t * 12.0).exp() * (std::f32::consts::TAU * pitch * t).sin()
+            })
+        })
+        .collect();
+    Audio { samples, rate: RATE }
+}
+
 pub const MIC_RATE: u32 = 16_000;
 
 /// Opens the default microphone and sends mono 16 kHz samples until the stream is dropped.
@@ -190,6 +212,18 @@ mod tests {
         assert_eq!(reach(0.05, 0.2), 0.5);
         assert_eq!(reach(0.2, 0.2), 1.0);
         assert_eq!(reach(3.0, 0.2), 1.0);
+    }
+
+    #[test]
+    fn the_end_chime_is_the_start_chime_with_its_notes_swapped() {
+        let (start, end) = (chime(true), chime(false));
+        let seconds = start.samples.len() as f32 / start.rate as f32;
+        assert!((0.2..=0.3).contains(&seconds), "{seconds} s");
+        let half = start.samples.len() / 2;
+        assert_eq!(start.samples[..half], end.samples[half..]);
+        assert_eq!(start.samples[half..], end.samples[..half]);
+        assert!(start.samples.iter().all(|s| s.abs() <= 0.3));
+        assert_eq!((start.samples[0], *start.samples.last().unwrap()), (0.0, 0.0));
     }
 
     #[test]
