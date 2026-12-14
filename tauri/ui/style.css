@@ -341,68 +341,17 @@ button.off {
   margin: 10px 0 4px;
 }
 
-#empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-#empty[hidden] {
-  display: none;
-}
-
-#start {
-  font-size: 22px;
-  padding: 10px 22px;
-}
-
-#start .icon {
-  width: 22px;
-  height: 22px;
-}
-
 #entry {
   border-top: 1px solid var(--edge);
 }
 
-/* The call's buttons on the left, cut off on the right, status and bars between them. */
+/* Status and bars across the top of the footer; every button is in the row below. */
 #now {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-
-#now .side {
-  flex: 1 1 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-#now .side.end {
-  justify-content: flex-end;
-}
-
-#now button[hidden] {
-  display: none;
-}
-
-/* An icon alone: square. */
-#mic,
-#sound {
-  padding: 5px 8px;
-}
-
-#meter {
-  flex: 2 1 0;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  margin-bottom: 6px;
 }
 
 /* Who has the floor, as their icon, and what is going on. */
@@ -449,39 +398,91 @@ button.off {
   box-shadow: 0 0 6px currentColor;
 }
 
+/* Call controls, who it is for, then the box with Send in its corner. */
 #typing {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
+}
+
+#controls {
+  display: flex;
+  gap: 4px;
+}
+
+#typing button[hidden] {
+  display: none;
+}
+
+#call span[hidden] {
+  display: none;
+}
+
+/* Cut off comes and goes with every reply: it keeps its place, so the box does not jump. */
+#typing #cut[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+/* An icon alone: square. */
+button.square {
+  padding: 7px;
+}
+
+/* Amber, so it is not taken for hanging up. */
+#cut {
+  color: var(--warn);
+}
+
+/* The box is the field: the text and, beside it, Send. */
+#field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+}
+
+#field:focus-within {
+  border-color: var(--voice);
 }
 
 #typed {
   flex: 1;
+  min-width: 0;
   resize: none;
   padding: 6px 9px;
-  border: 1px solid var(--edge);
-  border-radius: 5px;
-  background: var(--back);
+  border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
   outline: none;
 }
 
-#typed:focus {
-  border-color: var(--voice);
+#send {
+  margin: 4px;
+  background: transparent;
+  color: var(--voice);
 }
 
+#send:hover:not(:disabled) {
+  background: var(--button);
+}
+
+/* A fixed width: the box is the same width whoever it is for. */
 #to {
+  display: inline-block;
+  width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-#to[hidden],
-#tell[hidden] {
-  display: none;
+  text-align: center;
 }
 
 /* Writing to one model alone. */
-#typing.private #typed {
+#typing.private #field {
   border-style: dashed;
 }
 

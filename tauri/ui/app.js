@@ -153,8 +153,11 @@ function draw(next) {
 
   const call = $("call");
   icon(call.querySelector(".icon"), view.live ? "phone-off" : "phone");
-  call.querySelector("span").textContent = view.live ? "End call" : "Start call";
-  call.title = view.live ? "Stop listening" : "Open the microphone";
+  // Start call is written out; in a call the button is the red phone alone.
+  call.querySelector("span").hidden = view.live;
+  call.classList.toggle("square", view.live);
+  call.title = view.live ? "End call" : "Start call";
+  call.ariaLabel = call.title;
   call.classList.toggle("off", view.live);
   call.disabled = !view.live && view.mic_broken;
 
@@ -169,12 +172,8 @@ function draw(next) {
     ["volume-2", "Mute the sound: replies appear as text only, and the microphone is muted too"],
     ["volume-x", "Sound muted: unmute"],
   );
-  $("cut").disabled = !view.busy;
-
-  // Instructions alone are not a conversation yet: Start call stays.
-  const begun = view.lines.some((shown) => shown.kind !== "brief");
-  $("empty").hidden = begun || view.live || view.mic_broken;
-  $("start").disabled = view.mic_loading;
+  // Cut off is there only while a model has the floor.
+  $("cut").hidden = !view.busy;
   window.settingsSeen?.(view);
   conversations();
   cast();
@@ -771,11 +770,13 @@ function addressing() {
   if (dm && !view.cast.some(([name]) => name === dm)) dm = null;
   $("typing").classList.toggle("private", !!dm);
   $("to").textContent = dm ? `🔒 ${dm}` : "Everyone";
+  // A long name is cut short on the button: the tooltip has it whole.
+  $("to").title = dm ? `Only ${dm} · who this message is for` : "Who this message is for";
   $("to").hidden = !view.cast.length;
   $("tell").hidden = !dm;
   $("tell").title = dm ? `Only ${dm} sees it, and is not asked to answer · Ctrl+Enter` : "";
-  $("send").querySelector("span").textContent = dm ? "Ask" : "Send";
-  $("send").title = dm ? `Only ${dm} sees it, and answers you privately · Enter` : "";
+  $("send").title = dm ? `Ask ${dm} alone: answers you privately · Enter` : "Send · Enter";
+  $("send").ariaLabel = dm ? "Ask" : "Send";
   $("typed").placeholder = dm ? `Private message to ${dm} · Enter asks for an answer, Ctrl+Enter only tells` : ALOUD;
 }
 
@@ -797,11 +798,17 @@ function send(answer) {
   if (dm) invoke("tell", { name: dm, text: typed.value, answer });
   else invoke("say", { text: typed.value });
   typed.value = "";
+  sendable();
   typed.focus();
 }
 
+/// Send is dimmed while there is nothing to send.
+function sendable() {
+  $("send").disabled = !$("typed").value.trim();
+}
+$("typed").addEventListener("input", sendable);
+
 $("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");
-$("start").onclick = () => invoke("start_call");
 $("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
 $("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
 $("cut").onclick = () => invoke("cut");

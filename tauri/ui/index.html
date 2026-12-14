@@ -24,36 +24,33 @@
         <div id="brief" hidden></div>
         <div id="lines"></div>
         <div id="queued"></div>
-        <div id="empty" hidden>
-          <button id="start"><i class="icon" data-icon="phone"></i><span>Start call</span></button>
-        </div>
       </main>
     </div>
 
     <footer id="entry">
       <div id="now">
-        <div class="side">
-          <button id="call" title="Open the microphone"><i class="icon"></i><span></span></button>
-          <button id="mic"><i class="icon"></i></button>
-          <button id="sound"><i class="icon"></i></button>
-        </div>
-        <div id="meter">
-          <div id="who"><i id="floor" class="icon" hidden></i><strong id="status"></strong></div>
-          <div id="bars"></div>
-        </div>
-        <div class="side end">
-          <button id="cut" title="Esc"><i class="icon" data-icon="octagon-x"></i><span>Cut off</span></button>
-        </div>
+        <div id="who"><i id="floor" class="icon" hidden></i><strong id="status"></strong></div>
+        <div id="bars"></div>
       </div>
       <div id="typing">
+        <div id="controls">
+          <button id="call"><i class="icon"></i><span>Start call</span></button>
+          <button id="mic" class="square"><i class="icon"></i></button>
+          <button id="sound" class="square"><i class="icon"></i></button>
+          <button id="cut" class="square" title="Cut off whoever is speaking · Esc" aria-label="Cut off" hidden>
+            <i class="icon" data-icon="octagon-x"></i>
+          </button>
+        </div>
         <button id="to" title="Who this message is for"></button>
-        <textarea
-          id="typed"
-          rows="2"
-          placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
-        ></textarea>
+        <div id="field">
+          <textarea
+            id="typed"
+            rows="2"
+            placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
+          ></textarea>
+          <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
+        </div>
         <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
-        <button id="send"><i class="icon" data-icon="send-horizontal"></i><span>Send</span></button>
       </div>
     </footer>
 
