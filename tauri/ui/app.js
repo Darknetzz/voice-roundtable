@@ -158,9 +158,9 @@ function draw(next) {
   call.classList.toggle("off", view.live);
   call.disabled = !view.live && view.mic_broken;
 
-  // Mic and sound belong to a call: shown only while one is on, and sound also while muted.
+  // Mic and sound belong to a call: shown only while one is on. Outside one, replies are text.
   $("mic").hidden = !view.live;
-  $("sound").hidden = !view.live && view.sound_on;
+  $("sound").hidden = !view.live;
   toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
   $("mic").disabled = view.mic_broken;
   toggle(
@@ -328,7 +328,8 @@ function row(conversation) {
     open.append(title);
   }
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
-  open.onclick = () => id !== view.current && invoke("open_conversation", { id });
+  open.onclick = () =>
+    id !== view.current && interrupting("Opening another conversation", () => invoke("open_conversation", { id }));
   el.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -506,7 +507,9 @@ function seatMenu() {
     button.disabled = !here && view.full;
     button.onclick = (e) => {
       e.stopPropagation();
-      invoke(here ? "leave_conversation" : "join_conversation", { name: seat[0] });
+      if (!here) invoke("join_conversation", { name: seat[0] });
+      else if (view.holder !== seat[0]) invoke("leave_conversation", { name: seat[0] });
+      else interrupting(`Removing ${seat[0]}`, () => invoke("leave_conversation", { name: seat[0] }));
     };
     // Its voice, model and instructions in this conversation.
     const more = document.createElement("button");
@@ -676,7 +679,7 @@ document.addEventListener("click", () => {
   deleting = null;
   conversations();
 });
-$("new").onclick = () => invoke("new_conversation");
+$("new").onclick = () => interrupting("A new conversation", () => invoke("new_conversation"));
 $("export-all").onclick = (e) => {
   e.stopPropagation();
   exporting(e, (format) => invoke("export_all", { format }));
@@ -721,6 +724,44 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 
+// Doing something that would stop a reply in progress asks first. `what` names the doing,
+// as in "Ending the call".
+function interrupting(what, run) {
+  if (!view?.busy) return run();
+  unask();
+  const box = document.createElement("div");
+  box.id = "ask";
+  const panel = document.createElement("section");
+  const text = document.createElement("p");
+  text.textContent = `${view.holder ?? "A model"} is still answering. ${what} stops that.`;
+  const yes = document.createElement("button");
+  yes.className = "danger";
+  yes.textContent = "Stop it";
+  yes.onclick = () => {
+    unask();
+    run();
+  };
+  const no = document.createElement("button");
+  no.textContent = "Keep going";
+  no.onclick = unask;
+  const buttons = document.createElement("div");
+  buttons.className = "buttons";
+  buttons.append(yes, no);
+  panel.append(text, buttons);
+  box.append(panel);
+  box.onpointerdown = (e) => e.target === box && unask();
+  box.onclick = (e) => e.stopPropagation();
+  document.body.append(box);
+  no.focus();
+}
+
+/// Put the question away. True if one was open.
+function unask() {
+  const box = $("ask");
+  box?.remove();
+  return !!box;
+}
+
 // Who the message box writes to: everyone, aloud, or one seat alone, by name. It stays on
 // that seat until changed, so nothing meant for one is sent to all.
 let dm = null;
@@ -759,7 +800,8 @@ function send(answer) {
   typed.focus();
 }
 
-$("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");
+$("call").onclick = () =>
+  view?.live ? interrupting("Ending the call", () => invoke("end_call")) : invoke("start_call");
 $("start").onclick = () => invoke("start_call");
 $("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
 $("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
@@ -848,8 +890,8 @@ $("typed").addEventListener("keydown", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  // Esc closes the menu or the settings if one is open, and cuts a model off otherwise.
-  if (!unmenu() && !window.settingsClose?.()) invoke("cut");
+  // Esc closes the question, the menu or the settings if one is open, and cuts a model off otherwise.
+  if (!unask() && !unmenu() && !window.settingsClose?.()) invoke("cut");
 });
 window.addEventListener("blur", unmenu);
 window.addEventListener("resize", unmenu);

@@ -212,10 +212,13 @@ impl Engine {
         });
 
         let (voicing, jobs) = mpsc::channel();
-        let (notify, woken, settings, sound, loudness, played) =
-            (send.clone(), wake.clone(), config.clone(), sound_on.clone(), volume.clone(), out_level.clone());
+        let (notify, woken, settings, loudness, played) =
+            (send.clone(), wake.clone(), config.clone(), volume.clone(), out_level.clone());
+        let (sound, calling) = (sound_on.clone(), live.clone());
+        // Replies are heard only in a call with sound on; otherwise they are text alone.
+        let audible = move || sound.load(Ordering::Relaxed) && calling.load(Ordering::Relaxed);
         std::thread::spawn(move || {
-            speak(settings, jobs, &sound, loudness, played, |event| {
+            speak(settings, jobs, &audible, loudness, played, |event| {
                 let _ = notify.send(event);
                 woken();
             })
@@ -451,6 +454,11 @@ impl Engine {
 
     pub fn sound(&self) -> bool {
         self.sound_on.load(Ordering::Relaxed)
+    }
+
+    /// Replies are heard: in a call, with sound on. Outside a call they are text only.
+    pub fn audible(&self) -> bool {
+        self.live() && self.sound()
     }
 
     /// Mute or unmute the microphone by hand.
@@ -788,7 +796,7 @@ impl Engine {
             Phase::Idle if !self.live() => match self.mic {
                 Mic::Loading => "Not in a call · loading speech recognition…".into(),
                 Mic::Broken => "Not in a call · mic unavailable, type below".into(),
-                _ => "Not in a call · Start call to talk, or type below".into(),
+                _ => "Not in a call · replies as text, Start call to talk".into(),
             },
             Phase::Idle => {
                 let turn = self.ended().unwrap_or_else(|| "Your turn".into());
@@ -818,7 +826,7 @@ impl Engine {
             // Full at eight times the level that counts as sound.
             let loudness = f32::from_bits(self.mic_level.load(Ordering::Relaxed));
             audio::reach(loudness, self.config.stt.threshold * 8.0)
-        } else if matches!(self.turns.phase(), Phase::Speaking(_)) && self.sound() {
+        } else if matches!(self.turns.phase(), Phase::Speaking(_)) && self.audible() {
             audio::reach(f32::from_bits(self.out_level.load(Ordering::Relaxed)), SPEAKER_FULL)
         } else {
             return 0.0;
@@ -832,7 +840,7 @@ impl Engine {
     pub fn activity(&self, meter: f32) -> Activity {
         let seat = |who| Tone::Seat(self.colour_of(who));
         let (tone, moving, height) = match self.turns.phase() {
-            Phase::Speaking(who) if self.sound() => (seat(who), true, meter.max(0.15)),
+            Phase::Speaking(who) if self.audible() => (seat(who), true, meter.max(0.15)),
             Phase::Speaking(who) | Phase::Thinking(who) => (seat(who), true, 0.05),
             Phase::Idle if !self.mic_open() => (if self.mic_on { Tone::Idle } else { Tone::Muted }, false, 0.0),
             Phase::Idle => match self.mic {
@@ -852,12 +860,12 @@ fn written(turns: &Turns, cast: &[Seat]) -> Written {
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
-/// the whole reply is ready and can be dropped between sentences. With sound muted a reply
-/// counts as spoken at once.
+/// the whole reply is ready and can be dropped between sentences. When not `audible` (sound
+/// muted, or no call) a reply counts as spoken at once.
 fn speak(
     mut config: Config,
     jobs: Receiver<Voicing>,
-    sound_on: &AtomicBool,
+    audible: &dyn Fn() -> bool,
     volume: Arc<AtomicU32>,
     level: Arc<AtomicU32>,
     report: impl Fn(Event),
@@ -891,7 +899,7 @@ fn speak(
                 report(Event::Previewed { id, problem });
             }
             Voicing::Say { id, who, text, cancel } => {
-                let stop = || cancel.load(Ordering::Relaxed) || !sound_on.load(Ordering::Relaxed);
+                let stop = || cancel.load(Ordering::Relaxed) || !audible();
                 let mut failure = None;
                 if !stop() {
                     let voice =

@@ -53,6 +53,8 @@ struct View {
     mic_loading: bool,
     /// A model is thinking or speaking.
     busy: bool,
+    /// The seat that is, by name.
+    holder: Option<&'static str>,
     /// The model that is, as its icon and colour.
     floor: Option<(Option<&'static str>, [u8; 3])>,
     /// Colour the whole message, not only the name.
@@ -184,6 +186,10 @@ fn view(engine: &Engine) -> View {
         mic_broken: engine.mic == Mic::Broken,
         mic_loading: engine.mic == Mic::Loading,
         busy: engine.turns.phase() != Phase::Idle,
+        holder: match engine.turns.phase() {
+            Phase::Thinking(who) | Phase::Speaking(who) => Some(who.name()),
+            Phase::Idle => None,
+        },
         floor: match engine.turns.phase() {
             Phase::Thinking(who) | Phase::Speaking(who) => Some((agent(who), colour_of(who))),
             Phase::Idle => None,
