@@ -684,6 +684,33 @@ button.plain {
   grid-template-columns: max-content max-content 1fr max-content max-content;
 }
 
+/* The conversation's people: who, whether in it, their page, and taking out or back. */
+.grid.people {
+  grid-template-columns: repeat(4, max-content);
+}
+
+.grid.people .out {
+  color: var(--muted);
+}
+
+#defaults[hidden] {
+  display: none;
+}
+
+button.accent:not(:disabled) {
+  background: var(--voice);
+  color: #0b1724;
+}
+
+button.accent:hover:not(:disabled) {
+  background: #7dbcff;
+}
+
+button.link {
+  display: inline-flex;
+  color: var(--voice);
+}
+
 .grid.agents .drop {
   color: var(--muted);
 }
@@ -866,6 +893,12 @@ details pre {
   flex: 1;
   min-width: 0;
   justify-content: center;
+}
+
+#new span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #fold {
@@ -1178,7 +1211,7 @@ details pre {
   top: 0;
   z-index: 1;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
   padding: 8px 16px;
   background: var(--back);
@@ -1189,64 +1222,30 @@ details pre {
 }
 
 #cast .named {
-  align-self: center;
   gap: 5px;
 }
 
-/* The button that opens this conversation's settings. */
-#cast .bin {
-  align-self: center;
-  padding: 3px 5px;
-  color: var(--weak);
-}
-
-#cast .bin:hover {
-  color: var(--text);
-}
-
-/* Nobody in the conversation yet: the button says what it is for. */
-#cast .bin.empty {
-  gap: 5px;
-  padding: 3px 8px;
-  background: var(--button);
-  color: var(--text);
+/* The button that opens this conversation's settings: blue, and filled while nobody is in it. */
+#seats {
+  gap: 6px;
+  padding: 3px 10px;
+  background: rgb(90 170 255 / 0.14);
+  color: var(--voice);
   font-weight: 400;
 }
 
-#menu small {
-  padding: 4px 8px;
-  color: var(--weak);
+#seats:hover {
+  background: rgb(90 170 255 / 0.26);
 }
 
-#menu .manage {
-  margin-top: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--edge);
-  border-radius: 0 0 5px 5px;
-  color: var(--weak);
+#seats.first {
+  background: var(--voice);
+  color: #0b1724;
+  font-weight: 600;
 }
 
-#menu.seats button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* A seat in the menu, and the button that opens its page. */
-#menu .seat {
-  display: flex;
-}
-
-#menu .seat > button:first-child {
-  flex: 1;
-}
-
-#menu .seat .more {
-  color: var(--weak);
-}
-
-#cast #instruct.set {
-  color: var(--voice);
+#seats.first:hover {
+  background: #7dbcff;
 }
 
 /* The instructions for the conversation, under who is in it. */
@@ -1266,22 +1265,6 @@ details pre {
 #brief .said {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-#brief textarea {
-  padding: 6px 8px;
-  border: 1px solid var(--voice);
-  border-radius: 4px;
-  outline: 0;
-  background: var(--back);
-  color: var(--text);
-  font: inherit;
-  resize: vertical;
-}
-
-#brief .buttons {
-  display: flex;
-  gap: 8px;
 }
 
 .line.brief {

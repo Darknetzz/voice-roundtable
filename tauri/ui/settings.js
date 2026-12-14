@@ -13,6 +13,12 @@ let cast = null; // the seats of the conversation on screen, edited in the same 
 let castEdited = false; // they were edited and have not been applied yet
 let draftEdited = false; // so were the settings
 let page = "general";
+/// "app" for the settings of the app, "conversation" for those of the conversation on screen.
+let scope = "app";
+let openedFor = null; // the conversation whose settings are open
+let seen = ""; // who was in it when its pages were drawn
+let brief = ""; // its instructions, as typed
+let briefEdited = false;
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
@@ -227,7 +233,89 @@ function exportAll() {
 
 // The pages.
 
+/// A seat of the conversation by name, with its agent's icon, in its colour.
+function seatLabel([name, colour, agent], here = true) {
+  const label = el("span", { className: "named" }, ...(agent ? [symbol(agent)] : []), name);
+  if (here) label.style.color = rgb(colour);
+  else label.classList.add("weak");
+  return label;
+}
+
+/// Save the conversation's instructions if they were changed. Each change is a line in it.
+function saveBrief() {
+  if (!briefEdited) return;
+  briefEdited = false;
+  invoke("set_brief", { text: brief });
+  showSaved();
+}
+
 const pages = {
+  people: () => {
+    const rows = el("div", { className: "grid people" });
+    const here = new Set(view.cast.map(([name]) => name));
+    for (const seat of [...view.cast, ...view.absent]) {
+      const [name] = seat;
+      const present = here.has(name);
+      const at = cast.findIndex((own) => own.name === name);
+      const more = el("button", { title: `Voice, model and instructions for ${name} here`, disabled: at < 0 }, symbol("settings"), "Settings");
+      more.onclick = () => ((page = castKey(at)), show());
+      const toggle = present
+        ? el("button", { className: "out", title: `Take ${name} out of this conversation` }, symbol("x"), "Take out")
+        : el("button", { title: `Bring ${name} back`, disabled: view.full }, symbol("plus"), "Bring back");
+      toggle.onclick = () => {
+        if (!present) invoke("join_conversation", { name });
+        else if (view.holder !== name) invoke("leave_conversation", { name });
+        else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
+      };
+      rows.append(seatLabel(seat, present), el("span", { className: present ? "state good" : "weak" }, present ? "In" : "Left"), more, toggle);
+    }
+    // A copy of a seat in the settings: from then on it is this conversation's own.
+    const add = view.templates.map((seat) => {
+      const button = el("button", { disabled: view.full }, symbol("plus"), seatLabel(seat));
+      button.title = view.full ? "This conversation is full" : `Add a ${seat[0]} to this conversation`;
+      button.onclick = () => invoke("add_seat", { name: seat[0] });
+      return button;
+    });
+    const agents = el("button", { className: "plain link" }, symbol("users"), "Agents in the app settings…");
+    agents.onclick = () => window.settingsOpen("agents");
+    const nobody = !view.cast.length && !view.absent.length;
+    return [
+      el("h2", {}, "People"),
+      nobody ? el("p", { className: "weak" }, "Nobody is in this conversation yet. Add a seat below.") : rows,
+      el(
+        "div",
+        { className: "pick add" },
+        el("span", { className: "weak" }, view.full ? `The conversation is full (${meta.max_seats})` : add.length ? "Add a seat" : "No agents to add"),
+        ...add,
+      ),
+      el("p", { className: "weak" }, "A seat added here is a copy of one in the app settings: changing it changes this conversation only. ", agents),
+    ];
+  },
+
+  brief: () => {
+    const box = el("textarea", { rows: 6, maxLength: 2000 });
+    box.placeholder = "Such as: this is a debate, Claude argues for and Grok against";
+    box.value = brief;
+    const save = el("button", { className: "accent", title: "Ctrl+Enter", disabled: !briefEdited }, symbol("check"), "Save");
+    box.oninput = () => {
+      brief = box.value;
+      briefEdited = true;
+      save.disabled = false;
+    };
+    box.onkeydown = (e) => e.key === "Enter" && e.ctrlKey && save.onclick();
+    save.onclick = () => {
+      saveBrief();
+      save.disabled = true;
+    };
+    setTimeout(() => box.focus());
+    return [
+      el("h2", {}, "Instructions"),
+      el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
+      box,
+      el("div", { className: "buttons" }, save),
+    ];
+  },
+
   general: () => [
     el("h2", {}, "General"),
     grid(
@@ -545,6 +633,7 @@ function seatPage(i, own = -1) {
 }
 
 function nav() {
+  if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
   const at = seatAt(page) >= 0 ? "agents" : page;
@@ -563,10 +652,34 @@ function nav() {
   );
 }
 
+/// The conversation's own pages, and a page for each seat that is in it.
+function conversationNav() {
+  const item = (key, label, name) => {
+    const button = el("button", { className: page === key ? "on" : "" }, typeof name === "string" ? symbol(name) : name, label);
+    button.onclick = () => ((page = key), show());
+    return button;
+  };
+  const here = new Set(view.cast.map(([name]) => name));
+  const seats = cast
+    .map((seat, i) => [seat, i])
+    .filter(([seat]) => here.has(seat.name))
+    .map(([seat, i]) => {
+      const button = item(castKey(i), seat.name, seat.agent);
+      button.style.color = rgb(seat.colour);
+      return button;
+    });
+  $("nav").replaceChildren(
+    el("small", {}, "Conversation"),
+    item("people", "People", "users"),
+    item("brief", "Instructions", "scroll-text"),
+    ...(seats.length ? [el("small", {}, "Seats"), ...seats] : []),
+  );
+}
+
 /// Draw the page on show.
 function show() {
   // A seat that has been removed leaves its page.
-  if (!pages[page] && !draft.seat[seatAt(page)] && !cast[castAt(page)]) page = "agents";
+  if (!pages[page] && !draft.seat[seatAt(page)] && !cast[castAt(page)]) page = scope === "app" ? "agents" : "people";
   nav();
   const own = castAt(page);
   $("page").replaceChildren(...(pages[page] ? pages[page]() : own >= 0 ? seatPage(-1, own) : seatPage(seatAt(page))));
@@ -576,6 +689,7 @@ function show() {
 /// The preview button follows the call: it stops the preview that is playing, and a new one
 /// is only offered while nobody has the floor, since it would wait behind a reply.
 function settingsSeen(view) {
+  if (draft && scope === "conversation") follow(view);
   const play = $("preview");
   if (!play || !view) return;
   const playing = view.previewing === page;
@@ -584,8 +698,38 @@ function settingsSeen(view) {
   play.disabled = !playing && view.busy;
 }
 
-async function open() {
-  if (draft) return;
+/// The conversation's settings follow it: who came, went or was added is shown, and opening
+/// another conversation closes them.
+async function follow(view) {
+  // A new conversation gets its number when it is first saved.
+  if (openedFor !== null && view.current !== openedFor) return settingsClose();
+  openedFor = view.current;
+  const key = JSON.stringify([view.cast, view.absent, view.templates, view.full]);
+  if (key === seen) return;
+  seen = key;
+  if (castEdited) await applyCast();
+  const fresh = await invoke("settings");
+  if (!draft) return;
+  cast = fresh.cast;
+  meta.fixed = fresh.fixed;
+  show();
+}
+
+/// Open the window: `where` is "app" or "conversation". Open on the other one, it is closed
+/// first, so what was edited there is applied.
+async function open(where = "app") {
+  if (draft && scope === where) return;
+  settingsClose();
+  scope = where;
+  openedFor = view?.current ?? null;
+  seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full]);
+  brief = view?.brief ?? "";
+  briefEdited = false;
+  $("title").textContent = scope === "app" ? "Settings" : "This conversation";
+  $("defaults").hidden = scope !== "app";
+  // The app settings open where they were left; the conversation's on who is in it.
+  const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0;
+  page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = await invoke("settings");
   draft = meta.config;
   cast = meta.cast;
@@ -605,13 +749,14 @@ function settingsClose() {
   const last = pending ? apply() : Promise.resolve();
   // A volume that was tried out but never saved goes back to what it was.
   last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
+  saveBrief();
   invoke("hush");
   $("settings").hidden = true;
   draft = null;
   return true;
 }
 
-$("open-settings").onclick = open;
+$("open-settings").onclick = () => open("app");
 $("close").onclick = settingsClose;
 $("close-x").onclick = settingsClose;
 $("defaults").onclick = async () => {
@@ -631,10 +776,14 @@ document.addEventListener("pointerup", () => (held = false));
 window.settingsSeen = settingsSeen;
 /// Open the settings on a page of them, such as "agents".
 /// "seat:Name" opens the page of that seat of the conversation on screen.
+/// "conversation" opens the conversation's own settings, "conversation:brief" one page of them.
 window.settingsOpen = async (to) => {
-  await open();
+  const mine = to.startsWith("seat:") || to.startsWith("conversation");
+  await open(mine ? "conversation" : "app");
   const own = to.startsWith("seat:") ? cast.findIndex((seat) => seat.name === to.slice(5)) : -1;
-  page = own >= 0 ? castKey(own) : to.startsWith("seat:") ? "agents" : to;
+  if (own >= 0) page = castKey(own);
+  else if (mine) page = to.split(":")[1] ?? "people";
+  else page = to;
   show();
 };
 window.settingsClose = settingsClose;

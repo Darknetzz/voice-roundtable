@@ -125,8 +125,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.
 - Conversation files from before they kept their seats are given them once, at start
   (`history::adopt`), from the settings as they are then. A file is never adopted twice.
-- The settings window lists no seats in its sidebar: an agent's page opens from the Agents
-  list, a conversation seat's page (`cast-N`) only from the gear in the conversation's menu.
+- The settings window opens for the app or for the conversation on screen (`scope` in
+  `settings.js`). The app's lists no seats in its sidebar: an agent's page opens from the Agents
+  list. The conversation's lists People, Instructions and a page (`cast-N`) per seat in it, and
+  closes when another conversation is opened. Saving its instructions adds a line, so they are
+  saved with a button or on close, never while typed.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.

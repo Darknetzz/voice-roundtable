@@ -174,6 +174,10 @@ function draw(next) {
   // Cut off is there only while a model has the floor.
   $("cut").hidden = !view.busy;
   window.settingsSeen?.(view);
+  if (settingsFor !== null && settingsFor === view.current) {
+    settingsFor = null;
+    window.settingsOpen("conversation");
+  }
   conversations();
   cast();
   brief();
@@ -423,10 +427,22 @@ function menu(at, { id, archived }) {
         renaming = id;
       },
     ],
+    ["Settings", () => conversationSettings(id)],
     ...formats((format) => invoke("export_conversation", { id, format })),
     [archived ? "Back to the list" : "Archive", () => invoke("archive_conversation", { id, archived: !archived })],
     ["Delete", () => (deleting = id), true],
   ]);
+}
+
+/// Open a conversation's settings. Another conversation is opened first, and its settings
+/// once the engine has it on screen.
+let settingsFor = null;
+function conversationSettings(id) {
+  if (id === view.current) return window.settingsOpen("conversation");
+  interrupting("Opening another conversation", () => {
+    settingsFor = id;
+    invoke("open_conversation", { id });
+  });
 }
 
 /// Close the menu. True if it was open.
@@ -485,130 +501,40 @@ function seatName([name, colour, agent]) {
   return span;
 }
 
-/// This conversation's seats: those in it are ticked, and a click takes one out or brings one
-/// back. Below them, a seat from the settings can be copied in as one of the conversation's
-/// own. The menu stays open for the next click.
-function seatMenu() {
-  unmenu();
-  const box = document.createElement("div");
-  box.id = "menu";
-  box.className = "seats";
-  const item = (seat, here) => {
-    const button = document.createElement("button");
-    const tick = document.createElement("i");
-    tick.className = "icon";
-    icon(tick, "check");
-    if (!here) tick.style.visibility = "hidden";
-    button.append(tick, seatName(seat));
-    button.title = here ? `Take ${seat[0]} out of this conversation` : `Bring ${seat[0]} back`;
-    button.disabled = !here && view.full;
-    button.onclick = (e) => {
-      e.stopPropagation();
-      if (!here) invoke("join_conversation", { name: seat[0] });
-      else if (view.holder !== seat[0]) invoke("leave_conversation", { name: seat[0] });
-      else interrupting(`Removing ${seat[0]}`, () => invoke("leave_conversation", { name: seat[0] }));
-    };
-    // Its voice, model and instructions in this conversation.
-    const more = document.createElement("button");
-    more.className = "more";
-    const gear = document.createElement("i");
-    gear.className = "icon";
-    icon(gear, "settings");
-    more.append(gear);
-    more.title = `Voice, model and instructions for ${seat[0]} in this conversation`;
-    more.onclick = (e) => {
-      e.stopPropagation();
-      unmenu();
-      window.settingsOpen(`seat:${seat[0]}`);
-    };
-    const row = document.createElement("div");
-    row.className = "seat";
-    row.append(button, more);
-    return row;
-  };
-  const label = document.createElement("small");
-  label.textContent = "In this conversation";
-  // A copy of a seat in the settings: from then on it is this conversation's own.
-  const copy = (seat) => {
-    const button = document.createElement("button");
-    const plus = document.createElement("i");
-    plus.className = "icon";
-    icon(plus, "plus");
-    button.append(plus, seatName(seat));
-    button.disabled = view.full;
-    button.title = view.full ? "This conversation is full" : `Add a ${seat[0]} to this conversation`;
-    button.onclick = (e) => {
-      e.stopPropagation();
-      invoke("add_seat", { name: seat[0] });
-    };
-    return button;
-  };
-  const add = document.createElement("small");
-  add.textContent = view.full ? "Add a seat · the conversation is full" : "Add a seat";
-  const none = document.createElement("small");
-  none.textContent = "No agents to add: see the settings";
-  // What a new seat starts as is in the settings.
-  const manage = document.createElement("button");
-  manage.className = "manage";
-  const users = document.createElement("i");
-  users.className = "icon";
-  icon(users, "users");
-  manage.append(users, "Agents in the settings…");
-  manage.onclick = (e) => {
-    e.stopPropagation();
-    unmenu();
-    window.settingsOpen("agents");
-  };
-  box.append(
-    ...(view.cast.length || view.absent.length ? [label] : []),
-    ...view.cast.map((seat) => item(seat, true)),
-    ...view.absent.map((seat) => item(seat, false)),
-    add,
-    ...(view.templates.length ? view.templates.map(copy) : [none]),
-    manage,
-  );
-  document.body.append(box);
-  const at = $("seats").getBoundingClientRect();
-  box.style.left = `${Math.min(at.left, innerWidth - box.offsetWidth - 4)}px`;
-  box.style.top = `${at.bottom + 4}px`;
-}
-
-/// Who is in the conversation on screen, across its top, and the button that opens its
-/// settings, where seats are added and taken out.
+/// Who is in the conversation on screen, across its top, and the button that opens its own
+/// settings: who is in it, its instructions and each seat's voice and model.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.absent, view.templates, view.brief]);
+  const key = JSON.stringify([view.cast, view.brief]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
   label.textContent = view.cast.length ? "In this conversation" : "Nobody in this conversation";
-  const open = rowButton("settings", "Who is in this conversation", () =>
-    document.querySelector("#menu.seats") ? unmenu() : seatMenu(),
-  );
+  const open = document.createElement("button");
   open.id = "seats";
-  if (!view.cast.length) {
-    open.classList.add("empty");
+  const symbol = document.createElement("i");
+  symbol.className = "icon";
+  open.append(symbol);
+  if (view.cast.length) {
+    icon(symbol, "settings");
+    open.append("Conversation");
+    open.title = "Who is in this conversation, its instructions, and each seat's voice and model";
+    open.onclick = () => window.settingsOpen("conversation");
+  } else {
+    icon(symbol, "plus");
     open.append("Add someone");
+    open.className = "first";
+    open.title = "Add a seat to this conversation";
+    open.onclick = () => window.settingsOpen("conversation");
   }
-  const instruct = rowButton("scroll-text", "Instructions for this conversation, given to everyone in it", () =>
-    briefing ? unbrief() : editBrief(),
-  );
-  instruct.id = "instruct";
-  instruct.classList.toggle("set", !!view.brief);
-  $("cast").replaceChildren(label, ...view.cast.map(seatName), open, instruct);
-  // The menu follows who came or went while it is open.
-  if (document.querySelector("#menu.seats")) seatMenu();
+  $("cast").replaceChildren(label, ...view.cast.map(seatName), open);
 }
 
-/// The instructions for the conversation on screen, under who is in it: shown while they are
-/// set, and typed in here. Every seat in the conversation is given them.
-let briefing = false;
+/// The instructions for the conversation on screen, under who is in it while they are set.
+/// A click opens them in the conversation's settings.
 let briefed = null;
-let briefingFor = null;
 function brief() {
-  // Another conversation was opened: what was being typed was for the one before.
-  if (briefing && briefingFor !== view.current) briefing = false;
-  if (briefing || briefed === view.brief) return;
+  if (briefed === view.brief) return;
   briefed = view.brief;
   const box = $("brief");
   box.hidden = !view.brief;
@@ -620,54 +546,7 @@ function brief() {
   text.textContent = view.brief;
   box.replaceChildren(label, text);
   box.title = "Click to change";
-  box.onclick = editBrief;
-}
-
-function editBrief() {
-  briefing = true;
-  briefingFor = view.current;
-  const box = $("brief");
-  box.hidden = false;
-  box.onclick = null;
-  box.title = "";
-  const area = document.createElement("textarea");
-  area.value = view.brief;
-  area.rows = 3;
-  area.maxLength = 2000;
-  area.placeholder = "Such as: this is a debate, Claude argues for and Grok against";
-  const save = document.createElement("button");
-  save.textContent = "Save";
-  save.title = "Ctrl+Enter";
-  // The click must not reach the box, which opens this again once it is shown.
-  save.onclick = (e) => {
-    e?.stopPropagation();
-    invoke("set_brief", { text: area.value });
-    unbrief();
-  };
-  const cancel = document.createElement("button");
-  cancel.textContent = "Cancel";
-  cancel.onclick = (e) => {
-    e.stopPropagation();
-    unbrief();
-  };
-  area.onkeydown = (e) => {
-    e.stopPropagation();
-    if (e.key === "Escape") unbrief();
-    if (e.key === "Enter" && e.ctrlKey) save.onclick();
-  };
-  const label = document.createElement("small");
-  label.textContent = "Instructions for everyone in this conversation";
-  const buttons = document.createElement("div");
-  buttons.className = "buttons";
-  buttons.append(save, cancel);
-  box.replaceChildren(label, area, buttons);
-  area.focus();
-}
-
-function unbrief() {
-  briefing = false;
-  briefed = null;
-  brief();
+  box.onclick = () => window.settingsOpen("conversation:brief");
 }
 
 document.addEventListener("click", () => {
@@ -790,6 +669,8 @@ function interrupting(what, run) {
   document.body.append(box);
   no.focus();
 }
+
+window.interrupting = interrupting;
 
 /// Put the question away. True if one was open.
 function unask() {
