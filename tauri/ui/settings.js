@@ -55,6 +55,21 @@ function randomColour() {
   return [channel(0), channel(8), channel(4)];
 }
 
+/// Names to pick from at random, to match a female or a male voice.
+const NAMES = {
+  f: ["Ada", "Alice", "Clara", "Eva", "Freya", "Grace", "Hazel", "Iris", "Ivy", "June", "Lena", "Mara", "Nora", "Olive", "Ruby", "Stella", "Vera", "Zoe"],
+  m: ["Arthur", "Felix", "Finn", "Hugo", "Isaac", "Jasper", "Leo", "Milo", "Max", "Oscar", "Otto", "Rufus", "Silas", "Theo", "Victor", "Walter"],
+};
+
+/// A name picked at random for the voice's gender, one that none of `taken` has.
+function randomName(voice, taken) {
+  const pool = NAMES[voice.split("_")[0]?.[1]] ?? [...NAMES.f, ...NAMES.m];
+  const used = new Set(taken.map((name) => name.toLowerCase()));
+  const free = pool.filter((name) => !used.has(name.toLowerCase()));
+  const from = free.length ? free : pool;
+  return from[Math.floor(Math.random() * from.length)];
+}
+
 /// The Kokoro voices its makers grade best, best first; the select lists them above the rest.
 const BEST_VOICES = [
   "af_heart", "af_bella", "af_nicole", "bf_emma", "af_aoede", "af_kore", "af_sarah",
@@ -537,6 +552,16 @@ function seatPage(i, own = -1) {
   };
   name.onblur = () => (name.value = seat.name);
   name.disabled = fixed;
+  // In a conversation, a button beside it picks a name that no other seat there has.
+  let named = name;
+  if (mine && !fixed) {
+    const random = el("button", { title: "Pick a name at random" }, symbol("dices"));
+    random.onclick = () => {
+      name.value = randomName(seat.voice, cast.filter((other) => other !== seat).map((other) => other.name));
+      name.oninput(true);
+    };
+    named = el("div", { className: "pick" }, name, random);
+  }
 
   const agents = el("select");
   for (const fresh of meta.agents) {
@@ -577,7 +602,7 @@ function seatPage(i, own = -1) {
   const rows = grid(
     [
       "Name",
-      name,
+      named,
       fixed
         ? "It is named in this conversation, so its name stays."
         : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",

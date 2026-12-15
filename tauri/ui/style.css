@@ -759,7 +759,8 @@ button.link {
   color: var(--weak);
 }
 
-.pick select {
+.pick select,
+.pick input[type="text"] {
   flex: 1;
 }
 
