@@ -16,40 +16,41 @@
         <button id="open-settings" title="Settings"><i class="icon" data-icon="settings"></i><span>Settings</span></button>
         <div id="grip" title="Drag to resize the list"></div>
       </aside>
-      <main id="transcript">
-        <div id="cast"></div>
-        <div id="brief" hidden></div>
-        <div id="lines"></div>
-        <div id="queued"></div>
-      </main>
+      <div id="talk">
+        <main id="transcript">
+          <div id="cast"></div>
+          <div id="brief" hidden></div>
+          <div id="lines"></div>
+          <div id="queued"></div>
+        </main>
+        <footer id="entry">
+          <div id="now">
+            <div id="who"><i id="floor" class="icon" hidden></i><strong id="status"></strong></div>
+            <div id="bars"></div>
+          </div>
+          <div id="typing">
+            <div id="controls">
+              <button id="call" class="square"><i class="icon"></i></button>
+              <button id="mic" class="square"><i class="icon"></i></button>
+              <button id="sound" class="square"><i class="icon"></i></button>
+              <button id="cut" class="square" title="Cut off whoever is speaking · Esc" aria-label="Cut off" hidden>
+                <i class="icon" data-icon="octagon-x"></i>
+              </button>
+            </div>
+            <button id="to" title="Who this message is for"></button>
+            <div id="field">
+              <textarea
+                id="typed"
+                rows="2"
+                placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
+              ></textarea>
+              <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
+            </div>
+            <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
+          </div>
+        </footer>
+      </div>
     </div>
-
-    <footer id="entry">
-      <div id="now">
-        <div id="who"><i id="floor" class="icon" hidden></i><strong id="status"></strong></div>
-        <div id="bars"></div>
-      </div>
-      <div id="typing">
-        <div id="controls">
-          <button id="call" class="square"><i class="icon"></i></button>
-          <button id="mic" class="square"><i class="icon"></i></button>
-          <button id="sound" class="square"><i class="icon"></i></button>
-          <button id="cut" class="square" title="Cut off whoever is speaking · Esc" aria-label="Cut off" hidden>
-            <i class="icon" data-icon="octagon-x"></i>
-          </button>
-        </div>
-        <button id="to" title="Who this message is for"></button>
-        <div id="field">
-          <textarea
-            id="typed"
-            rows="2"
-            placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
-          ></textarea>
-          <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
-        </div>
-        <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
-      </div>
-    </footer>
 
     <div id="settings" hidden>
       <section id="window">
