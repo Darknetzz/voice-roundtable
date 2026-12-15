@@ -250,18 +250,65 @@ function exportAll() {
 // The pages.
 
 /// A seat of the conversation by name, with its agent's icon, in its colour.
-/// Add a seat: a select whose first option is the prompt. Picking one adds it, and the select
-/// goes back to the prompt.
+/// Add a seat: a button that opens a list of what can be added, each with its agent's icon.
+/// A native select draws no pictures. Options are [value, text, icon, colour?].
 function adder(options, pick, full, title) {
-  const select = el("select", { className: "adder", disabled: full, title });
-  select.append(el("option", { value: "", selected: true }, options.length ? "Choose…" : "Nothing to add"));
-  options.forEach(([value, text]) => select.append(el("option", { value }, text)));
-  select.onchange = () => {
-    const value = select.value;
-    select.value = "";
-    if (value !== "") pick(value);
+  const empty = !options.length;
+  const button = el("button", { className: "adder", disabled: full || empty, title });
+  button.append(symbol("plus"), el("span", {}, empty ? "Nothing to add" : "Choose…"), symbol("chevron-down"));
+  button.setAttribute("aria-haspopup", "listbox");
+  let menu = null;
+  const close = () => {
+    menu?.remove();
+    menu = null;
+    button.setAttribute("aria-expanded", "false");
+    removeEventListener("pointerdown", outside, true);
+    removeEventListener("blur", close);
   };
-  return select;
+  const outside = (e) => menu && !menu.contains(e.target) && !button.contains(e.target) && close();
+  const choose = (value) => (close(), pick(value));
+  button.onclick = () => {
+    if (menu) return close();
+    menu = el("div", { className: "adder-menu", role: "listbox", tabIndex: -1 });
+    for (const [value, text, agent, colour] of options) {
+      const item = el("div", { className: "adder-item", role: "option", tabIndex: -1 }, ...(agent ? [symbol(agent)] : []), text);
+      if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
+      item.onclick = () => choose(value);
+      item.onkeydown = (e) => e.key === "Enter" && choose(value);
+      menu.append(item);
+    }
+    menu.onkeydown = (e) => {
+      const items = [...menu.children];
+      const at = items.indexOf(document.activeElement);
+      if (e.key === "Escape") (close(), button.focus());
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        items[(at + step + items.length) % items.length].focus();
+      }
+    };
+    // Fixed to the window, so a scrolling page cannot cut it off; above the button if there is
+    // more room there.
+    const box = button.getBoundingClientRect();
+    const below = innerHeight - box.bottom - 8;
+    const above = box.top - 8;
+    Object.assign(menu.style, { left: `${box.left}px`, minWidth: `${box.width}px` });
+    if (below >= 240 || below >= above) {
+      Object.assign(menu.style, { top: `${box.bottom + 2}px`, maxHeight: `${below}px` });
+    } else {
+      Object.assign(menu.style, { bottom: `${innerHeight - box.top + 2}px`, maxHeight: `${above}px` });
+    }
+    document.body.append(menu);
+    button.setAttribute("aria-expanded", "true");
+    addEventListener("pointerdown", outside, true);
+    addEventListener("blur", close);
+    // The page is redrawn and the settings closed under it: the list goes with its button.
+    const watch = () => menu && (button.isConnected && button.offsetParent ? requestAnimationFrame(watch) : close());
+    requestAnimationFrame(watch);
+    menu.firstChild?.focus();
+  };
+  button.onkeydown = (e) => e.key === "ArrowDown" && !menu && (e.preventDefault(), button.onclick());
+  return button;
 }
 
 function seatLabel([name, colour, agent], here = true) {
@@ -302,7 +349,12 @@ const pages = {
     // A copy of a seat in the settings: from then on it is this conversation's own.
     const agentName = (agent) => meta.agents.find((fresh) => fresh.agent === agent)?.name;
     const add = adder(
-      view.templates.map(([name, , agent]) => [name, agentName(agent) && agentName(agent) !== name ? `${name} · ${agentName(agent)}` : name]),
+      view.templates.map(([name, colour, agent]) => [
+        name,
+        agentName(agent) && agentName(agent) !== name ? `${name} · ${agentName(agent)}` : name,
+        agent,
+        colour,
+      ]),
       (name) => invoke("add_seat", { name }),
       view.full || !view.templates.length,
       view.full ? "This conversation is full" : "Add a seat to this conversation",
@@ -504,7 +556,7 @@ const pages = {
     const full = draft.seat.length >= meta.max_seats;
     const add = adder(
       // Several entries may share an agent (each server in providers.toml), so they go by place.
-      meta.agents.map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name]),
+      meta.agents.map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent]),
       (at) => {
         const fresh = meta.agents[Number(at)];
         draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
