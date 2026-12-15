@@ -23,6 +23,7 @@ let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
 
+const PROJECT = "https://gitlab.roste.org/claude/voice-roundtable";
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -457,6 +458,22 @@ const pages = {
     ),
   ],
 
+  about: () => {
+    const project = el("button", { className: "plain link" }, "gitlab.roste.org/claude/voice-roundtable");
+    project.onclick = () => invoke("open_link", { url: PROJECT }).catch(() => {});
+    return [
+      el(
+        "div",
+        { className: "about" },
+        el("img", { src: "logo.svg", alt: "" }),
+        el("h2", {}, "Voice Roundtable"),
+        el("p", { className: "weak" }, "Version " + meta.build.replace(/^Voice Roundtable /, "")),
+        el("p", {}, "One spoken call with Claude, GPT, Grok, Gemini and DeepSeek."),
+        project,
+      ),
+    ];
+  },
+
   agents: () => {
     const on = draft.seat.filter((seat) => seat.enabled).length;
     const rows = el("div", { className: "grid agents" });
@@ -690,6 +707,7 @@ function nav() {
     item("call", "Call", "phone"),
     item("listening", "Listening", "mic"),
     item("agents", "Agents", "users"),
+    item("about", "About", "info"),
   );
 }
 
@@ -775,7 +793,6 @@ async function open(where = "app") {
   draft = meta.config;
   cast = meta.cast;
   castEdited = draftEdited = false;
-  $("build").textContent = meta.build;
   $("saved").replaceChildren();
   $("settings").hidden = false;
   show();

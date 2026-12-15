@@ -868,9 +868,28 @@ details pre {
   transition: opacity 0.6s;
 }
 
-#build {
-  margin-top: 8px;
-  color: var(--weak);
+/* The About page: the logo, the build and where the project lives. */
+#page .about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 24px;
+  text-align: center;
+}
+
+#page .about img {
+  width: 112px;
+  height: 112px;
+  margin-bottom: 8px;
+}
+
+#page .about h2 {
+  margin: 0;
+}
+
+#page .about p {
+  margin: 0;
 }
 
 /* The saved conversations down the left side. */
