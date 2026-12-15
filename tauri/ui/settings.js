@@ -249,6 +249,20 @@ function exportAll() {
 // The pages.
 
 /// A seat of the conversation by name, with its agent's icon, in its colour.
+/// Add a seat: a select whose first option is the prompt. Picking one adds it, and the select
+/// goes back to the prompt.
+function adder(options, pick, full, title) {
+  const select = el("select", { className: "adder", disabled: full, title });
+  select.append(el("option", { value: "", selected: true }, options.length ? "Choose…" : "Nothing to add"));
+  options.forEach(([value, text]) => select.append(el("option", { value }, text)));
+  select.onchange = () => {
+    const value = select.value;
+    select.value = "";
+    if (value !== "") pick(value);
+  };
+  return select;
+}
+
 function seatLabel([name, colour, agent], here = true) {
   const label = el("span", { className: "named" }, ...(agent ? [symbol(agent)] : []), name);
   if (here) label.style.color = rgb(colour);
@@ -285,12 +299,13 @@ const pages = {
       rows.append(seatLabel(seat, present), el("span", { className: present ? "state good" : "weak" }, present ? "In" : "Left"), more, toggle);
     }
     // A copy of a seat in the settings: from then on it is this conversation's own.
-    const add = view.templates.map((seat) => {
-      const button = el("button", { disabled: view.full }, symbol("plus"), seatLabel(seat));
-      button.title = view.full ? "This conversation is full" : `Add a ${seat[0]} to this conversation`;
-      button.onclick = () => invoke("add_seat", { name: seat[0] });
-      return button;
-    });
+    const agentName = (agent) => meta.agents.find((fresh) => fresh.agent === agent)?.name;
+    const add = adder(
+      view.templates.map(([name, , agent]) => [name, agentName(agent) && agentName(agent) !== name ? `${name} · ${agentName(agent)}` : name]),
+      (name) => invoke("add_seat", { name }),
+      view.full || !view.templates.length,
+      view.full ? "This conversation is full" : "Add a seat to this conversation",
+    );
     const agents = el("button", { className: "plain link" }, symbol("users"), "Agents in the app settings…");
     agents.onclick = () => window.settingsOpen("agents");
     const nobody = !view.cast.length && !view.absent.length;
@@ -300,8 +315,8 @@ const pages = {
       el(
         "div",
         { className: "pick add" },
-        el("span", { className: "weak" }, view.full ? `The conversation is full (${meta.max_seats})` : add.length ? "Add a seat" : "No agents to add"),
-        ...add,
+        el("span", { className: "weak" }, view.full ? `The conversation is full (${meta.max_seats})` : view.templates.length ? "Add a seat" : "No agents to add"),
+        add,
       ),
       el("p", { className: "weak" }, "A seat added here is a copy of one in the app settings: changing it changes this conversation only. ", agents),
     ];
@@ -470,17 +485,18 @@ const pages = {
     });
     // The same agent can sit more than once: each seat has its own name, voice and model.
     const full = draft.seat.length >= meta.max_seats;
-    const add = meta.agents.map((fresh) => {
-      const button = el("button", { disabled: full }, symbol("plus"), symbol(fresh.agent), fresh.name);
-      button.title = full ? `The table holds ${meta.max_seats}` : `Add another ${fresh.name} to the table`;
-      button.onclick = () => {
+    const add = adder(
+      meta.agents.map((fresh) => [fresh.agent, fresh.name]),
+      (agent) => {
+        const fresh = meta.agents.find((a) => a.agent === agent);
         draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
         page = seatKey(draft.seat.length - 1);
         edited();
         show();
-      };
-      return button;
-    });
+      },
+      full,
+      full ? `The table holds ${meta.max_seats}` : "Add a seat to the table",
+    );
     return [
       el("h2", {}, "Agents"),
       el(
@@ -489,7 +505,7 @@ const pages = {
         `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
       rows,
-      el("div", { className: "pick add" }, el("span", { className: "weak" }, full ? `The table is full (${meta.max_seats}): remove a seat to add one` : "Add a seat"), ...add),
+      el("div", { className: "pick add" }, el("span", { className: "weak" }, full ? `The table is full (${meta.max_seats}): remove a seat to add one` : "Add a seat"), add),
     ];
   },
 };

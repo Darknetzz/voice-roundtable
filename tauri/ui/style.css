@@ -725,6 +725,15 @@ button.link {
   flex-wrap: wrap;
 }
 
+#page .pick.add select {
+  flex: none;
+  width: 220px;
+}
+
+#page .pick.add select:disabled {
+  opacity: 0.45;
+}
+
 #page .remove {
   margin-top: 14px;
   color: var(--muted);
