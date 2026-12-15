@@ -337,6 +337,12 @@ fn new_conversation(call: State<Call>) {
     call.with(Engine::new_conversation)
 }
 
+/// Start afresh with the seats and instructions of conversation `id`.
+#[tauri::command]
+fn new_like(call: State<Call>, id: u64) {
+    call.with(|engine| engine.new_like(id))
+}
+
 /// Show a saved conversation. Any call ends: resuming it takes Start call.
 #[tauri::command]
 fn open_conversation(call: State<Call>, id: u64) {
@@ -568,6 +574,7 @@ fn main() -> anyhow::Result<()> {
             hush,
             told,
             new_conversation,
+            new_like,
             open_conversation,
             delete_conversation,
             archive_conversation,

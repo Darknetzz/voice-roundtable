@@ -709,6 +709,30 @@ impl Engine {
         self.saved = written(&self.turns, &self.cast);
     }
 
+    /// Start afresh with the seats that are in conversation `id` now and its instructions,
+    /// copied: nothing said in it comes along. A call that is running carries on.
+    pub fn new_like(&mut self, id: u64) {
+        let (cast, seats, brief) = if self.current == Some(id) {
+            let seats = self.turns.seats().to_vec();
+            (self.cast.clone(), seats, self.turns.brief().to_owned())
+        } else {
+            match history::load(&self.folder(), id) {
+                Ok((lines, seats, cast)) => {
+                    let mut turns = Turns::new(self.config.reply_cap, Vec::new());
+                    let _ = turns.load(lines);
+                    (cast, seats.unwrap_or_default(), turns.brief().to_owned())
+                }
+                Err(e) => return self.turns.note(&format!("{e:#}")),
+            }
+        };
+        self.keep();
+        self.new_conversation();
+        let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
+        self.cast = seats.iter().filter_map(find).take(config::MAX_SEATS).collect();
+        self.seat(self.cast.iter().map(Seat::who).collect());
+        self.turns.set_brief(&brief);
+    }
+
     /// Show a saved conversation. Any call ends: resuming it takes Start call.
     pub fn open(&mut self, id: u64) {
         self.end_call();

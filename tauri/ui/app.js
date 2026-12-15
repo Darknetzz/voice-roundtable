@@ -428,6 +428,7 @@ function menu(at, { id, archived }) {
       },
     ],
     ["Settings", () => conversationSettings(id)],
+    ["New conversation, same seats", () => interrupting("A new conversation", () => invoke("new_like", { id }))],
     ...formats((format) => invoke("export_conversation", { id, format })),
     [archived ? "Back to the list" : "Archive", () => invoke("archive_conversation", { id, archived: !archived })],
     ["Delete", () => (deleting = id), true],
