@@ -86,7 +86,13 @@ impl Api {
         for _ in 0..=ROUNDS {
             let message = self.ask(&agent, &messages, &sent)?;
             let names: Vec<&str> = offered.iter().map(|(name, ..)| name.as_str()).collect();
-            let calls = if text { written(message["content"].as_str().unwrap_or(""), &names) } else { calls(&message) };
+            let content = message["content"].as_str().unwrap_or("");
+            let mut calls = if text { written(content, &names) } else { calls(&message) };
+            // A call left in the text is run all the same, and answered in words like a written one.
+            let loose = text || calls.is_empty();
+            if !text && calls.is_empty() {
+                calls = leaked(content);
+            }
             if calls.is_empty() {
                 return said(&message);
             }
@@ -104,13 +110,13 @@ impl Api {
                 let failed = answer.as_ref().err().map(|e| format!("{e:#}"));
                 record(used, Used { server: server.to_string(), tool: tool.to_string(), failed });
                 let answer = answer.unwrap_or_else(|e| format!("Error: {e:#}"));
-                if text {
+                if loose {
                     results.push_str(&format!("Result of {name}:\n{answer}\n\n"));
                 } else {
                     messages.push(json!({ "role": "tool", "tool_call_id": id, "content": answer }));
                 }
             }
-            if text {
+            if loose {
                 results.push_str("Answer in words now, or use another tool.");
                 messages.push(json!({ "role": "user", "content": results }));
             }
@@ -229,6 +235,50 @@ fn written(text: &str, offered: &[&str]) -> Vec<Call> {
     calls
 }
 
+/// The uses of a tool in DeepSeek's own markup (`<｜DSML｜invoke name="…">` around
+/// `<｜DSML｜parameter name="…">` tags), which its server now and then leaves in the text
+/// instead of in `tool_calls`. Other tags are text; a call that is cut short is dropped.
+fn leaked(text: &str) -> Vec<Call> {
+    fn bare(tag: &str) -> &str {
+        tag.trim_start_matches(|c: char| c.is_whitespace() || "|｜".contains(c))
+    }
+    // Each tag of the markup: whether it closes, what it says, where it starts and ends.
+    let (mut tags, mut at) = (Vec::new(), 0);
+    while let Some(start) = text[at..].find('<').map(|i| at + i) {
+        at = start + 1;
+        let Some(end) = text[at..].find('>').map(|i| at + i) else { break };
+        let inner = bare(&text[at..end]);
+        let (closes, inner) = inner.strip_prefix('/').map_or((false, inner), |rest| (true, bare(rest)));
+        let Some(inner) = inner.strip_prefix("DSML") else { continue };
+        tags.push((closes, bare(inner), start, end + 1));
+        at = end + 1;
+    }
+    let attribute = |tag: &str, key: &str| {
+        let from = tag.find(&format!("{key}=\""))? + key.len() + 2;
+        tag[from..].split('"').next().map(str::to_string)
+    };
+    let (mut calls, mut open) = (Vec::new(), None::<(String, serde_json::Map<String, Value>)>);
+    for (n, &(closes, tag, _, end)) in tags.iter().enumerate() {
+        if tag.starts_with("invoke") && closes {
+            calls.extend(open.take().map(|(name, arguments)| (String::new(), name, Ok(Value::Object(arguments)))));
+        } else if tag.starts_with("invoke") {
+            open = attribute(tag, "name").map(|name| (name, serde_json::Map::new()));
+        } else if tag.starts_with("parameter") && !closes {
+            let (Some((_, arguments)), Some(key), Some(&(true, _, close, _))) =
+                (open.as_mut(), attribute(tag, "name"), tags.get(n + 1))
+            else {
+                continue;
+            };
+            // A value is text unless the tag says otherwise: then it is JSON.
+            let value = &text[end..close];
+            let json = attribute(tag, "string").as_deref() == Some("false");
+            let value = json.then(|| serde_json::from_str(value.trim()).ok()).flatten().unwrap_or_else(|| value.into());
+            arguments.insert(key, value);
+        }
+    }
+    calls
+}
+
 /// The tools a message asks for.
 fn calls(message: &Value) -> Vec<Call> {
     let calls = message["tool_calls"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -319,6 +369,27 @@ mod tests {
         assert!(found("<make_move>e2e4</make_move>")[0].1.is_err());
         // Anything else is just text.
         assert!(found("I think 2 < 3 and <b>bold</b>, <think>hm</think> or <make_move> unclosed").is_empty());
+    }
+
+    #[test]
+    fn calls_left_in_the_text_are_found() {
+        let text = "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"chess__make_move\">\n\
+                    <｜DSML｜parameter name=\"token\" string=\"true\">z0y_9</｜DSML｜parameter>\n\
+                    <｜DSML｜parameter name=\"ply\" string=\"false\">19</｜DSML｜parameter>\n\
+                    </｜DSML｜invoke>\n<｜DSML｜invoke name=\"chess__get_board\">\n</｜DSML｜invoke>\n\
+                    </｜DSML｜function_calls>";
+        let found = leaked(text);
+        assert_eq!(
+            found[0],
+            (String::new(), "chess__make_move".to_string(), Ok(json!({ "token": "z0y_9", "ply": 19 })))
+        );
+        assert_eq!(found[1], (String::new(), "chess__get_board".to_string(), Ok(json!({}))));
+        // Bars and spaces as some servers write them.
+        let spaced = "< | DSML | invoke name=\"a__b\"> < | DSML | parameter name=\"x\">1</ | DSML | parameter> </ | DSML | invoke>";
+        assert_eq!(leaked(spaced)[0].2, Ok(json!({ "x": "1" })));
+        // Other tags are text, and a call that is cut short is not run.
+        assert!(leaked("2 < 3, <invoke name=\"a__b\"></invoke> and <b>bold</b>").is_empty());
+        assert!(leaked("<｜DSML｜invoke name=\"a__b\"><｜DSML｜parameter name=\"x\">1").is_empty());
     }
 
     #[test]

@@ -120,6 +120,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A provider with `tools = "text"` is sent no `tools` field: `api::manual` describes them and
   `api::written` finds the calls in the model's text. Only a tag naming an offered tool is
   run, and through the same `Session::call`, so the listed-tools rule holds either way.
+- DeepSeek's server now and then leaves a tool call in the text, in its own `<｜DSML｜invoke>`
+  markup, with no `tool_calls`. `api::leaked` finds those; they are run through the same
+  `Session::call` and answered in a user message, since a `tool` message needs a call id.
 - The MCP client in `mcp.rs` only lists and calls tools: no resources, prompts, sampling or
   OAuth. A server that needs a sign-in in the browser works with the CLIs only.
 - The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.
