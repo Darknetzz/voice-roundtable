@@ -100,7 +100,7 @@ pub struct Engine {
     send: Sender<Event>,
     wake: Wake,
     /// Where each agent's replies come from, as found at startup, indexed like `Agent::ALL`.
-    sources: [Result<Source, String>; 5],
+    sources: [Result<Source, String>; Agent::ALL.len()],
     providers: Providers,
     /// Everyone who is or was in the conversation on screen, as they are in it: a seat is copied
     /// from the settings when it joins and is the conversation's own from then on.
@@ -182,7 +182,7 @@ struct Seated {
 
 /// What the seats' backends are made from.
 struct Tables<'a> {
-    sources: &'a [Result<Source, String>; 5],
+    sources: &'a [Result<Source, String>; Agent::ALL.len()],
     connectors: &'a Connectors,
     providers: &'a Providers,
 }
@@ -823,6 +823,18 @@ impl Engine {
             return Vec::new();
         }
         self.connectors.for_seat(seat).into_iter().map(|c| c.name).collect()
+    }
+
+    /// A new seat of each agent, then of each server in `providers.toml` not named after one.
+    pub fn fresh_seats(&self) -> Vec<Seat> {
+        let mut seats = Agent::ALL.map(Seat::of).to_vec();
+        seats.extend(self.providers.templates());
+        seats
+    }
+
+    /// The tables in `providers.toml` a seat may pick, by name only.
+    pub fn provider_names(&self) -> Vec<String> {
+        self.providers.keys()
     }
 
     /// Keep the mic and sound switches in `roundtable.toml` for next time.

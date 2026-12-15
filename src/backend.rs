@@ -172,7 +172,7 @@ impl Source {
             Agent::Claude => Source::Cli(Cli::claude()?),
             Agent::Gpt => Source::Cli(Cli::codex()?),
             Agent::Grok => Source::Cli(Cli::grok()?),
-            Agent::Gemini | Agent::Deepseek => Source::Api,
+            Agent::Gemini | Agent::Deepseek | Agent::Ollama | Agent::Custom => Source::Api,
         })
     }
 
@@ -187,7 +187,7 @@ impl Source {
         Ok(match self {
             Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors)),
             Source::Api => {
-                let key = seat.agent.key();
+                let key = if seat.provider.is_empty() { seat.agent.key() } else { &seat.provider };
                 let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
                 Arc::new(Api::new(provider, &seat.model, timeout_secs, connectors)?)
             }

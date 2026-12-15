@@ -3,7 +3,7 @@
 # Voice Roundtable
 
 A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
-other, and Gemini, DeepSeek or a model of your own can be given a seat too. Windows, Rust,
+other, and Gemini, DeepSeek, Ollama or any server of your own can be given a seat too. Windows, Rust,
 everything except the models runs locally.
 
 The window is a webview (Tauri).
@@ -11,7 +11,8 @@ The window is a webview (Tauri).
 ## The rules of the call
 
 - Settings, Agents holds the seats a conversation can start from: Claude, GPT and Grok to
-  begin with, and Gemini or DeepSeek once `providers.toml` says where they are (see Providers).
+  begin with, Gemini or DeepSeek once `providers.toml` says where they are (see Providers), and
+  Ollama on this computer.
   Each has a name, model, voice, colour and instructions, and the same agent can be there more
   than once (up to eight): two Claudes as "Opus" and "Haiku", say. A seat goes by its name, so
   pick one Whisper spells the way you say it.
@@ -59,8 +60,8 @@ The window is a webview (Tauri).
 
 ## Providers
 
-Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Gemini and DeepSeek
-have no CLI here: a seat of theirs (Settings, Agents, Add a seat) sends each reply's request to
+Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Gemini, DeepSeek,
+Ollama and Custom have no CLI here: a seat of theirs (Settings, Agents, Add a seat) sends each reply's request to
 a server that speaks OpenAI's chat completions, and `providers.toml` says which. Copy
 `providers.example.toml` to `providers.toml` (git ignores it because it holds keys) and fill in
 a table for each agent you want:
@@ -68,15 +69,18 @@ a table for each agent you want:
 | Key | What it is |
 |---|---|
 | `url` | The server's address up to, but not including, `/chat/completions`: the provider's own, or a gateway in front of it such as APISIX |
+| `name` | What a new seat of a server of your own is called; left out, the table's name |
 | `key` | Sent as `Authorization: Bearer`; leave it out for a server that asks for none |
 | `model` | The model of a seat whose own Model box is empty |
 | `tools` | How its seats get their connectors' tools. Left out: in the request, as OpenAI's servers take them. `"text"`: for a server that fails on such a request, the tools are described in what the model is told and the calls it writes out as `<name>{arguments}</name>` are run, so the request is plain conversation; less dependable, since a model can get the form wrong. `false`: no connectors at all, whatever `connectors.toml` says |
 | `[name.headers]` | Extra headers on every request, such as a gateway's own key |
 
-A seat uses the table named after it (its name in lower case without spaces: `[local]` for a
-seat "Local", `[gemini2]` for "Gemini 2"), or without one the table of its agent (`[gemini]`,
-`[deepseek]`). So one seat can be pointed at another server altogether, an Ollama on this
-machine for one, whichever of the two agents it is set to. A seat with no table, a wrong key or
+A seat uses the table picked under Server on its page, or without one the table named after it
+(its name in lower case without spaces: `[local]` for a seat "Local", `[gemini2]` for
+"Gemini 2"), or the table of its agent (`[gemini]`, `[deepseek]`, `[ollama]`). An Ollama seat
+with none of them talks to Ollama on this computer (`http://localhost:11434/v1`), and needs a
+model in its Model box. Every other table (`[local]`, `[openrouter]`, ...) is offered under Add
+a seat as an agent of its own, Custom, pointed at that table. A seat with no table, a wrong key or
 a model the server does not know says so in the conversation when it is asked. The file is read
 when the app starts.
 
@@ -86,12 +90,12 @@ By default the models only talk. `connectors.toml` (copy `connectors.example.tom
 the real one because it holds keys) lists the MCP servers they may use, the only tools of each
 they may call, and which seats get it. A seat gets a server only if there is a table for it:
 headers under `[name.claude]`, `[name.gpt]`, `[name.grok]`, `[name.gemini]` or
-`[name.deepseek]` are sent by the seats of that agent alone, and a table named after one seat
+`[name.deepseek]` (or `[name.ollama]`, `[name.custom]`) are sent by the seats of that agent alone, and a table named after one seat
 (`[name.haiku]`, or `[name.claude2]` for "Claude 2") by that seat alone in place of its
 agent's, so each can have its own account. An empty table lets a seat in with no key of its
 own. The file is read when the app starts.
 
-Claude, GPT and Grok reach the servers through their own CLIs; for Gemini and DeepSeek seats
+Claude, GPT and Grok reach the servers through their own CLIs; for the other seats
 the app is the MCP client, and lets a model go to its tools at most eight times in one reply.
 With connectors a Grok seat runs in a folder of its own that Grok is told to trust, so Grok
 keeps one entry for each set of servers in `~/.grok/trusted_folders.toml`. A model that tries a

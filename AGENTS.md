@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
-and Grok (through their CLIs) and Gemini and DeepSeek (through an API) answer out loud, each of them in one seat or several. The window is a Tauri 2 webview. `README.md` describes what the
+and Grok (through their CLIs) and Gemini, DeepSeek, Ollama and any other server (through an API) answer out loud, each of them in one seat or several. The window is a Tauri 2 webview. `README.md` describes what the
 app does and how to build it; this file is what to know before changing the code.
 
 ## Commands
@@ -111,6 +111,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - `Agent::ALL` is every agent and `Agent::SEATED` the three with a CLI: the default table and the
   example settings file hold only those, since a Gemini or DeepSeek seat needs `providers.toml`.
   Arrays indexed by agent (`Engine::sources`) follow the order of the enum.
+- A server of one's own is not an agent of its own: it is `Agent::Custom` with the seat's
+  `provider` naming its table. `Providers::for_seat` looks at `provider`, then the seat's name,
+  then its agent; an Ollama seat with none falls back to `localhost:11434`. Each table not named
+  after an agent is offered under Add a seat (`Providers::templates`). The page gets the tables'
+  names only, never their addresses or keys.
 - `connectors.toml` and `providers.toml` are read once, in `Engine::new`. The settings window
   neither shows nor writes them.
 - A model's name is never guessed in code: an API seat without a model in its seat or its

@@ -64,8 +64,8 @@ pub struct Kokoro {
     pub espeak: PathBuf,
 }
 
-/// Where a seat's replies come from: a CLI, or for Gemini and DeepSeek a server in
-/// `providers.toml`.
+/// Where a seat's replies come from: a CLI, or for the others a server in `providers.toml`
+/// (Ollama on this machine without one).
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
@@ -74,11 +74,15 @@ pub enum Agent {
     Grok,
     Gemini,
     Deepseek,
+    Ollama,
+    /// Any server in `providers.toml`, picked by the seat's `provider`.
+    Custom,
 }
 
 impl Agent {
     /// Every agent, in the order of the enum.
-    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Gpt, Agent::Grok, Agent::Gemini, Agent::Deepseek];
+    pub const ALL: [Agent; 7] =
+        [Agent::Claude, Agent::Gpt, Agent::Grok, Agent::Gemini, Agent::Deepseek, Agent::Ollama, Agent::Custom];
     /// The agents at the table as it comes: those that need no key.
     pub const SEATED: [Agent; 3] = [Agent::Claude, Agent::Gpt, Agent::Grok];
 
@@ -90,6 +94,8 @@ impl Agent {
             Agent::Grok => "Grok",
             Agent::Gemini => "Gemini",
             Agent::Deepseek => "DeepSeek",
+            Agent::Ollama => "Ollama",
+            Agent::Custom => "Custom",
         }
     }
 
@@ -101,6 +107,8 @@ impl Agent {
             Agent::Grok => "grok",
             Agent::Gemini => "gemini",
             Agent::Deepseek => "deepseek",
+            Agent::Ollama => "ollama",
+            Agent::Custom => "custom",
         }
     }
 }
@@ -116,6 +124,10 @@ pub struct Seat {
     pub enabled: bool,
     /// Model passed to the CLI. Empty uses the CLI's own default.
     pub model: String,
+    /// The table in `providers.toml` its replies come from. Empty: the one named after the seat,
+    /// then the one named after its agent.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
     /// Voice engine. Only "kokoro" exists so far.
     pub engine: String,
     pub voice: String,
@@ -220,6 +232,9 @@ pub struct Providers(BTreeMap<String, Provider>);
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Provider {
+    /// What a new seat of it is called. Empty: the table's own name.
+    #[serde(default)]
+    pub name: String,
     /// Up to but not including `/chat/completions`.
     pub url: String,
     #[serde(default)]
@@ -274,11 +289,52 @@ impl Providers {
         read.map_err(|e| anyhow::anyhow!("{}", e.message())).with_context(|| format!("in {}", file.display()))
     }
 
-    /// The server for this seat: the table named after the seat ("Gemini 2" is `gemini2`), or
-    /// without one, the table named after its agent.
+    /// The server for this seat: the table its `provider` names, or without one the table named
+    /// after the seat ("Gemini 2" is `gemini2`), then the one named after its agent. An Ollama
+    /// seat with none of them talks to Ollama on this machine.
     pub fn for_seat(&self, seat: &Seat) -> Option<Provider> {
-        let table = |named: &str| self.0.iter().find(|(key, _)| turns::tag(key) == named);
-        table(&seat.who().tag()).or_else(|| table(seat.agent.key())).map(|(_, provider)| provider.clone())
+        let table = |named: &str| self.0.iter().find(|(key, _)| turns::tag(key) == turns::tag(named));
+        if !seat.provider.is_empty() {
+            return table(&seat.provider).map(|(_, provider)| provider.clone());
+        }
+        let found = table(&seat.who().tag()).or_else(|| table(seat.agent.key())).map(|(_, provider)| provider.clone());
+        found.or_else(|| (seat.agent == Agent::Ollama).then(Provider::ollama))
+    }
+
+    /// The tables' names, for a seat to pick one. Never their addresses or keys.
+    pub fn keys(&self) -> Vec<String> {
+        self.0.keys().cloned().collect()
+    }
+
+    /// A new seat for each table not named after an agent: each server is offered as an agent.
+    pub fn templates(&self) -> Vec<Seat> {
+        let agent = |key: &str| Agent::ALL.iter().any(|agent| turns::tag(agent.key()) == turns::tag(key));
+        let fresh = |(key, provider): (&String, &Provider)| Seat {
+            name: if provider.name.trim().is_empty() { capital(key) } else { provider.name.trim().into() },
+            provider: key.clone(),
+            ..Seat::of(Agent::Custom)
+        };
+        self.0.iter().filter(|(key, _)| !agent(key)).map(fresh).collect()
+    }
+}
+
+/// "local" as "Local".
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+impl Provider {
+    /// Ollama on this machine, as it comes: no key. The model is the seat's.
+    fn ollama() -> Provider {
+        Provider {
+            name: String::new(),
+            url: "http://localhost:11434/v1".into(),
+            key: String::new(),
+            model: String::new(),
+            headers: BTreeMap::new(),
+            tools: Tools::default(),
+        }
     }
 }
 
@@ -343,12 +399,15 @@ impl Seat {
             Agent::Grok => ("af_bella", [155, 135, 245]),
             Agent::Gemini => ("am_michael", [92, 150, 245]),
             Agent::Deepseek => ("bm_george", [110, 125, 250]),
+            Agent::Ollama => ("am_puck", [190, 190, 200]),
+            Agent::Custom => ("af_kore", [230, 180, 80]),
         };
         Seat {
             name: agent.name().into(),
             agent,
             enabled: true,
             model: String::new(),
+            provider: String::new(),
             engine: "kokoro".into(),
             voice: voice.into(),
             speed: 1.0,
@@ -604,9 +663,41 @@ mod tests {
         let url = |seat: &Seat| providers.for_seat(seat).map(|provider| provider.url);
         assert_eq!(url(&Seat::of(Agent::Deepseek)).as_deref(), Some("https://api.deepseek.com"));
         assert_eq!(url(&seat("Flash", Agent::Gemini)), url(&Seat::of(Agent::Gemini)));
-        assert_eq!(url(&seat("Local", Agent::Deepseek)).as_deref(), Some("http://localhost:11434/v1"));
+        assert_eq!(url(&seat("Local", Agent::Deepseek)).as_deref(), Some("http://localhost:1234/v1"));
         assert_eq!(url(&Seat::of(Agent::Claude)), None);
         assert!(toml::from_str::<Providers>("[gemini]\nkey = \"k\"").is_err());
+        // The table a seat names counts before its name and its agent.
+        let picked = Seat { provider: "deepseek".into(), ..seat("Local", Agent::Gemini) };
+        assert_eq!(url(&picked).as_deref(), Some("https://api.deepseek.com"));
+        assert_eq!(url(&Seat { provider: "nowhere".into(), ..Seat::of(Agent::Gemini) }), None);
+        // Ollama needs no table; a custom seat needs one.
+        assert_eq!(url(&Seat::of(Agent::Ollama)).as_deref(), Some("http://localhost:11434/v1"));
+        assert_eq!(
+            Providers::default().for_seat(&Seat::of(Agent::Ollama)).map(|p| p.url),
+            url(&Seat::of(Agent::Ollama))
+        );
+        assert_eq!(url(&Seat::of(Agent::Custom)), None);
+    }
+
+    #[test]
+    fn each_server_is_offered_as_an_agent() {
+        let providers: Providers =
+            toml::from_str("[gemini]\nurl = \"g\"\n[ollama]\nurl = \"o\"\n[local]\nurl = \"l\"\n[box]\nurl = \"b\"\nname = \"The Box\"")
+                .unwrap();
+        let fresh = providers.templates();
+        let seen: Vec<(&str, &str, Agent)> =
+            fresh.iter().map(|seat| (seat.name.as_str(), seat.provider.as_str(), seat.agent)).collect();
+        assert_eq!(seen, [("The Box", "box", Agent::Custom), ("Local", "local", Agent::Custom)]);
+        assert_eq!(url_of(&providers, &fresh[1]).as_deref(), Some("l"));
+        assert_eq!(providers.keys(), ["box", "gemini", "local", "ollama"]);
+        // A seat without a provider writes none.
+        assert!(!toml::to_string(&Seat::of(Agent::Gemini)).unwrap().contains("provider"));
+        let back: Seat = toml::from_str(&toml::to_string(&fresh[0]).unwrap()).unwrap();
+        assert_eq!(back, fresh[0]);
+    }
+
+    fn url_of(providers: &Providers, seat: &Seat) -> Option<String> {
+        providers.for_seat(seat).map(|provider| provider.url)
     }
 
     #[test]

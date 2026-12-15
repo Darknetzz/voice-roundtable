@@ -20,7 +20,9 @@ instructions = ""            # your own words, added to what every model is told
 
 [[seat]]
 name = "Claude"              # what you and the other models call it; no two seats share a name
-agent = "claude"             # "claude", "gpt" (codex) or "grok": a CLI; "gemini" or "deepseek": providers.toml
+agent = "claude"             # "claude", "gpt" (codex) or "grok": a CLI; "gemini", "deepseek",
+                             # "ollama" or "custom": a server in providers.toml. Those may add
+                             # provider = "local" to pick the [local] table there
 enabled = true               # false hides it from Add a seat
 model = ""                   # passed to `claude --model`; empty = the CLI's default
 engine = "kokoro"

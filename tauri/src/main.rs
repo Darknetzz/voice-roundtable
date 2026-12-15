@@ -5,7 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use roundtable::config::{self, Agent, Config, Seat};
+use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
 use roundtable::turns::{KRISS, Phase, Speaker, Who};
@@ -221,8 +221,10 @@ struct Settings {
     fixed: Vec<String>,
     /// The voice files there are to choose from.
     voices: Vec<String>,
-    /// A new seat of each agent, as it comes.
+    /// A new seat of each agent, as it comes, and of each server in `providers.toml`.
     agents: Vec<Seat>,
+    /// The tables in `providers.toml`, by name: a seat may pick one.
+    providers: Vec<String>,
     max_seats: usize,
     max_name: usize,
     build: &'static str,
@@ -447,7 +449,8 @@ fn settings(call: State<Call>) -> Settings {
         cast: engine.cast.clone(),
         fixed: named.map(|seat| seat.name.clone()).collect(),
         voices: config.voices(),
-        agents: Agent::ALL.map(Seat::of).to_vec(),
+        agents: engine.fresh_seats(),
+        providers: engine.provider_names(),
         max_seats: config::MAX_SEATS,
         max_name: config::MAX_NAME_CHARS,
         build: roundtable::BUILD,

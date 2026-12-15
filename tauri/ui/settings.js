@@ -503,9 +503,10 @@ const pages = {
     // The same agent can sit more than once: each seat has its own name, voice and model.
     const full = draft.seat.length >= meta.max_seats;
     const add = adder(
-      meta.agents.map((fresh) => [fresh.agent, fresh.name]),
-      (agent) => {
-        const fresh = meta.agents.find((a) => a.agent === agent);
+      // Several entries may share an agent (each server in providers.toml), so they go by place.
+      meta.agents.map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name]),
+      (at) => {
+        const fresh = meta.agents[Number(at)];
         draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
         page = seatKey(draft.seat.length - 1);
         edited();
@@ -597,10 +598,25 @@ function seatPage(i, own = -1) {
   }
 
   const agents = el("select");
-  for (const fresh of meta.agents) {
+  // The agents themselves; a server's entry is a Custom seat with its table picked below.
+  for (const fresh of meta.agents.filter((each) => !each.provider)) {
     agents.append(el("option", { value: fresh.agent, selected: fresh.agent === seat.agent }, fresh.name));
   }
   agents.onchange = () => ((seat.agent = agents.value), edited(), show());
+
+  // The agents without a CLI are reached at a server in providers.toml.
+  const api = ["gemini", "deepseek", "ollama", "custom"].includes(seat.agent);
+  const servers = el("select");
+  const choices = [...new Set([...meta.providers, ...(seat.provider ? [seat.provider] : [])])];
+  servers.append(el("option", { value: "", selected: !seat.provider }, "By its name or agent"));
+  for (const table of choices) {
+    servers.append(el("option", { value: table, selected: table === seat.provider }, `[${table}]`));
+  }
+  servers.onchange = () => {
+    if (servers.value) seat.provider = servers.value;
+    else delete seat.provider;
+    edited();
+  };
 
   const remove = el("button", { className: "remove" }, symbol("trash-2"), "Remove from the table");
   remove.onclick = () => {
@@ -641,6 +657,15 @@ function seatPage(i, own = -1) {
         : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
     ],
     ["Agent", agents, "Where its replies come from."],
+    ...(api
+      ? [[
+          "Server",
+          servers,
+          seat.agent === "ollama"
+            ? "The table in providers.toml it talks to. Without one, Ollama on this computer."
+            : "The table in providers.toml it talks to.",
+        ]]
+      : []),
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
       "Speed",
