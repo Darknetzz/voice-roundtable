@@ -200,6 +200,7 @@ function draw(next) {
   while (lines.children.length > view.lines.length) lines.lastElementChild.remove();
   drawn.length = view.lines.length;
   queued();
+  $("empty").hidden = view.lines.length > 0 || view.queued.length > 0;
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
@@ -556,6 +557,8 @@ document.addEventListener("click", () => {
   deleting = null;
   conversations();
 });
+$("empty-add").onclick = () => window.settingsOpen("conversation:people");
+$("empty-settings").onclick = () => window.settingsOpen("conversation");
 $("new").onclick = () => interrupting("A new conversation", () => invoke("new_conversation"));
 
 // The list of conversations: folded to a strip of buttons, or as wide as it was dragged.

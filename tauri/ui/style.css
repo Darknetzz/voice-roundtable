@@ -1269,6 +1269,10 @@ details pre {
   cursor: pointer;
 }
 
+#brief[hidden] {
+  display: none;
+}
+
 #brief small {
   color: var(--weak);
 }
@@ -1276,6 +1280,46 @@ details pre {
 #brief .said {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A conversation with nothing said yet: big buttons in the middle. */
+#empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+  pointer-events: none;
+}
+
+#empty[hidden] {
+  display: none;
+}
+
+#empty button {
+  pointer-events: auto;
+  gap: 10px;
+  padding: 14px 26px;
+  border-radius: 8px;
+  font-size: 17px;
+}
+
+#empty .icon {
+  width: 20px;
+  height: 20px;
+}
+
+#empty-add {
+  background: var(--voice);
+  color: #0b1724;
+  font-weight: 600;
+}
+
+#empty-add:hover:not(:disabled) {
+  background: #7dbcff;
 }
 
 .line.brief {
