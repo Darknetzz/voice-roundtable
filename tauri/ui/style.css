@@ -914,15 +914,16 @@ details pre {
   color: var(--weak);
 }
 
-#fold:hover,
-#open-settings:hover {
+#fold:hover {
   color: var(--text);
 }
 
+/* A button like New conversation, set off from the list by a line. */
 #open-settings {
+  flex: none;
   justify-content: center;
-  background: none;
-  color: var(--weak);
+  padding: 7px 11px;
+  box-shadow: 0 -9px 0 -8px var(--edge);
 }
 
 /* Dragged to resize the list; a double click puts it back to its width. */
@@ -949,7 +950,8 @@ details pre {
   flex-direction: column;
 }
 
-#history.folded #new {
+#history.folded #new,
+#history.folded #open-settings {
   flex: none;
   padding: 7px;
 }
