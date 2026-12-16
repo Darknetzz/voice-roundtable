@@ -1390,6 +1390,63 @@ details pre {
   color: var(--muted);
 }
 
+#menu .icon {
+  flex: none;
+  opacity: 0.8;
+}
+
+#menu .icon.more {
+  margin-left: auto;
+}
+
+#menu .rule {
+  margin: 4px 2px;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+/* A submenu opens beside its entry while the pointer is on it. */
+#menu .sub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+#menu .submenu {
+  position: absolute;
+  top: -5px;
+  left: calc(100% + 4px);
+  display: none;
+  flex-direction: column;
+  min-width: 130px;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+}
+
+#menu .submenu.left {
+  left: auto;
+  right: calc(100% + 4px);
+}
+
+/* A bridge over the gap, so the pointer can cross it without the submenu closing. */
+#menu .submenu::before {
+  content: "";
+  position: absolute;
+  inset: 0 -9px;
+  z-index: -1;
+}
+
+#menu .sub:hover > .submenu {
+  display: flex;
+}
+
+#menu .sub:hover > button {
+  background: var(--button);
+}
+
 .kept .title .dots {
   display: inline-flex;
   gap: 3px;

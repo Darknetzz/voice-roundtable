@@ -385,15 +385,39 @@ function naming(id, title) {
   return box;
 }
 
-/// A menu at the pointer: each entry a label, what it does, and whether it is the dangerous one.
-function popup(at, entries) {
-  unmenu();
-  const box = document.createElement("div");
-  box.id = "menu";
-  for (const [label, act, danger] of entries) {
+/// The entries of a menu: each a label, what it does (or a list of entries, for a submenu
+/// opened from it), whether it is the dangerous one and an icon. `null` is a line between groups.
+function entries(box, list) {
+  for (const entry of list) {
+    if (!entry) {
+      box.append(Object.assign(document.createElement("hr"), { className: "rule" }));
+      continue;
+    }
+    const [label, act, danger, symbol] = entry;
     const button = document.createElement("button");
-    button.textContent = label;
+    if (symbol) {
+      const i = document.createElement("i");
+      i.className = "icon";
+      icon(i, symbol);
+      button.append(i);
+    }
+    button.append(label);
     button.classList.toggle("danger", !!danger);
+    if (Array.isArray(act)) {
+      const more = document.createElement("i");
+      more.className = "icon more";
+      icon(more, "chevron-right");
+      button.append(more);
+      const wrap = document.createElement("div");
+      wrap.className = "sub";
+      const inner = document.createElement("div");
+      inner.className = "submenu";
+      entries(inner, act);
+      button.onclick = (e) => e.stopPropagation();
+      wrap.append(button, inner);
+      box.append(wrap);
+      continue;
+    }
     button.onclick = (e) => {
       e.stopPropagation();
       unmenu();
@@ -402,15 +426,29 @@ function popup(at, entries) {
     };
     box.append(button);
   }
+}
+
+/// A menu at the pointer. Submenus open to the right, or to the left when there is no room.
+function popup(at, list) {
+  unmenu();
+  const box = document.createElement("div");
+  box.id = "menu";
+  entries(box, list);
   document.body.append(box);
   box.style.left = `${Math.min(at.clientX, innerWidth - box.offsetWidth - 4)}px`;
   box.style.top = `${Math.min(at.clientY, innerHeight - box.offsetHeight - 4)}px`;
+  const right = box.getBoundingClientRect().right;
+  for (const sub of box.querySelectorAll(".submenu")) {
+    sub.style.display = "flex";
+    if (right + sub.offsetWidth > innerWidth - 4) sub.classList.add("left");
+    sub.style.display = "";
+  }
 }
 
 /// What an export can be saved as, for a menu: `act` gets the one chosen.
 const formats = (act) => [
-  ["Export as Markdown", () => act("markdown")],
-  ["Export as JSON", () => act("json")],
+  ["Markdown", () => act("markdown"), false, "file-text"],
+  ["JSON", () => act("json"), false, "braces"],
 ];
 
 /// The menu a conversation's ⋮ button or a right click on it opens.
@@ -422,12 +460,26 @@ function menu(at, { id, archived }) {
         deleting = null;
         renaming = id;
       },
+      false,
+      "pencil",
     ],
-    ["Settings", () => conversationSettings(id)],
-    ["New conversation, same seats", () => interrupting("A new conversation", () => invoke("new_like", { id }))],
-    ...formats((format) => invoke("export_conversation", { id, format })),
-    [archived ? "Back to the list" : "Archive", () => invoke("archive_conversation", { id, archived: !archived })],
-    ["Delete", () => (deleting = id), true],
+    ["Settings", () => conversationSettings(id), false, "settings"],
+    null,
+    [
+      "New conversation, same seats",
+      () => interrupting("A new conversation", () => invoke("new_like", { id })),
+      false,
+      "copy-plus",
+    ],
+    ["Export", formats((format) => invoke("export_conversation", { id, format })), false, "download"],
+    null,
+    [
+      archived ? "Back to the list" : "Archive",
+      () => invoke("archive_conversation", { id, archived: !archived }),
+      false,
+      archived ? "archive-restore" : "archive",
+    ],
+    ["Delete", () => (deleting = id), true, "trash-2"],
   ]);
 }
 
