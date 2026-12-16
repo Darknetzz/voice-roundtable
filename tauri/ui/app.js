@@ -807,7 +807,7 @@ $("to").onclick = (e) => {
   e.stopPropagation();
   popup(e, [
     ["Everyone, aloud", () => choose(null), false, "users"],
-    ...view.cast.map(([name, colour]) => [`${name} alone`, () => choose(name), false, "lock", rgb(colour)]),
+    ...view.cast.map(([name, colour, agent]) => [`🔒 ${name} alone`, () => choose(name), false, agent, rgb(colour)]),
   ]);
 };
 
