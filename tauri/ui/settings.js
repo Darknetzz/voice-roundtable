@@ -1437,14 +1437,18 @@ async function probe(link) {
   return { tools: found.tools, said };
 }
 
-/// The icon of a connector's seat table: the seat named so, else one using that server, else
-/// the agent of that name, else a server's.
-function tableIcon(table) {
+/// A connector's seat table, with the icon and colour of the seat named so, else of one using
+/// that server, else of the agent of that name; else a server's icon in the text colour.
+function tableLabel(table) {
   const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const seats = [...(cast ?? []), ...(draft?.seat ?? [])];
-  const seat = seats.find((s) => tag(s.name) === tag(table)) ?? seats.find((s) => tag(s.provider) === tag(table));
-  if (seat) return iconOf(seat);
-  return meta.agents.some((fresh) => fresh.agent === tag(table)) ? tag(table) : "custom";
+  const seat =
+    seats.find((s) => tag(s.name) === tag(table)) ??
+    seats.find((s) => tag(s.provider) === tag(table)) ??
+    meta.agents.find((fresh) => fresh.agent === tag(table) || tag(fresh.provider) === tag(table));
+  const label = el("span", { className: "named" }, symbol(seat ? iconOf(seat) : "custom"), table);
+  if (seat?.colour) label.style.color = rgb(seat.colour);
+  return label;
 }
 
 function connectorsPage() {
@@ -1455,7 +1459,7 @@ function connectorsPage() {
     const count = `${link.tools.length} tool${link.tools.length === 1 ? "" : "s"}`;
     const tools = el("span", { title: link.tools.join(", ") }, link.default ? count : `${count} · off in new conversations`);
     const url = el("span", { className: "weak url", title: link.url }, link.url);
-    const who = link.seats.map((seat) => el("span", { className: "named" }, symbol(tableIcon(seat.table)), seat.table));
+    const who = link.seats.map((seat) => tableLabel(seat.table));
     const empty = [
       ...link.headers.filter((h) => !h.set).map((h) => h.name),
       ...link.seats.flatMap((seat) => seat.headers.filter((h) => !h.set).map((h) => `${h.name} (${seat.table})`)),
@@ -1463,7 +1467,7 @@ function connectorsPage() {
     const open = empty.length
       ? noValue(empty)
       : who.length
-        ? el("span", { className: "good who", title: "The seats and agents that may use it" }, ...who)
+        ? el("span", { className: "who", title: "The seats and agents that may use it" }, ...who)
         : el("span", { className: "weak" }, "Nobody");
     const more = el("button", { title: `Address, tools and headers of [${link.name}]` }, symbol("settings"), "Edit");
     more.onclick = () => editConnector(i);
