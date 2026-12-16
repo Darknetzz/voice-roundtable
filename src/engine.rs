@@ -187,10 +187,21 @@ struct Tables<'a> {
     providers: &'a Providers,
 }
 
+impl Tables<'_> {
+    /// Names of the MCP servers a seat may use, and is told of: none at a server that takes no tools.
+    fn allowed(&self, seat: &Seat) -> Vec<String> {
+        let api = matches!(self.sources[seat.agent as usize], Ok(Source::Api));
+        if api && self.providers.for_seat(seat).is_some_and(|provider| provider.tools == config::Tools::None) {
+            return Vec::new();
+        }
+        self.connectors.for_seat(seat).into_iter().map(|c| c.name).collect()
+    }
+}
+
 fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
         let mcp = tables.connectors.for_seat(seat);
-        let connectors = mcp.iter().map(|c| c.name.clone()).collect();
+        let connectors = tables.allowed(seat);
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
             let backend = source.for_seat(seat, config.request_timeout_secs, mcp, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
@@ -850,11 +861,7 @@ impl Engine {
 
     /// Names of the MCP servers a seat would be allowed, for showing what it is told.
     pub fn connectors_for(&self, seat: &Seat) -> Vec<String> {
-        let api = matches!(self.sources[seat.agent as usize], Ok(Source::Api));
-        if api && self.providers.for_seat(seat).is_some_and(|provider| provider.tools == config::Tools::None) {
-            return Vec::new();
-        }
-        self.connectors.for_seat(seat).into_iter().map(|c| c.name).collect()
+        Tables { sources: &self.sources, connectors: &self.connectors, providers: &self.providers }.allowed(seat)
     }
 
     /// A new seat of each agent, then of each server in `providers.toml` not named after one.
