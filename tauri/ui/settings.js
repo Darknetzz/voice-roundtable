@@ -828,7 +828,7 @@ function editServer(i, fresh) {
 
 /// Write the list to providers.toml and take back what it now holds. An error is returned.
 async function saveServers(list) {
-  const sent = list.map(({ table, was, name, url, model, tools, key, headers }) => ({ table, was, name, url, model, tools, key, headers }));
+  const sent = list.map(sendable);
   const problem = await invoke("save_servers", { servers: sent }).then(() => null, String);
   if (problem) return problem;
   const fresh = await invoke("settings");
@@ -838,6 +838,18 @@ async function saveServers(list) {
   showSaved();
   return null;
 }
+
+/// What of a server is sent: its key only when a new one was typed.
+const sendable = ({ table, was, name, url, model, tools, key, headers }) => ({ table, was, name, url, model, tools, key, headers });
+
+/// The models of a server as it stands, saved or not. Reaching it at all is the test of it.
+const serverModels = (server) => invoke("server_models", { server: sendable(server) });
+
+/// What a test of a server found, in a few words.
+const tested = (names) => (names.length ? `Reached it: ${names.length} model${names.length === 1 ? "" : "s"}.` : "Reached it, but it lists no models.");
+
+/// The models the server being edited offers, asked once per opening of its page.
+const serverListed = new WeakMap();
 
 /// The icon of a server: its agent's when it is named after one.
 const serverIcon = (table) => (["gemini", "deepseek", "ollama"].includes(table) ? table : "custom");
@@ -858,7 +870,19 @@ function serversPage() {
       if (problem) failed.textContent = problem;
       show();
     });
-    rows.append(label, named, url, key, more, drop);
+    const test = el("button", { title: `See whether [${server.table}] answers, with its key` }, symbol("plug"), "Test");
+    test.onclick = async () => {
+      test.disabled = true;
+      test.lastChild.textContent = "Testing…";
+      const [ok, said] = await serverModels(server).then((names) => [true, tested(names)], (error) => [false, String(error)]);
+      test.disabled = false;
+      test.lastChild.textContent = ok ? "Works" : "Failed";
+      test.className = ok ? "good" : "bad";
+      test.title = said;
+      failed.className = ok ? "good" : "bad";
+      failed.textContent = `[${server.table}] ${said}`;
+    };
+    rows.append(label, named, url, key, test, more, drop);
   });
   const failed = el("p", { className: "bad" });
   const taken = new Set(meta.servers.map((server) => server.table));
@@ -935,7 +959,52 @@ function serverPage(i) {
   more.onclick = () => (server.headers.push({ name: "" }), show());
   headers.append(el("div", {}, more));
 
+  // The Model box lists what the server offers once it is reached; until then it is typed in.
+  const typed = field(() => server.model, (v) => (server.model = v), "set in each seat");
+  const again = el("button", { title: "Ask the server again for its models" }, symbol("refresh-cw"));
+  const modelBox = el("div", { className: "pick" }, typed, again);
+  const modelHint = el("div", { className: "hint" });
   const failed = el("p", { className: "bad" });
+  const ask = (fresh) => {
+    if (fresh || !serverListed.has(server)) serverListed.set(server, serverModels(server));
+    modelHint.replaceChildren(el("span", { className: "weak" }, "Asking the server for its models…"));
+    return serverListed.get(server).then(
+      (names) => {
+        modelHint.replaceChildren();
+        if (!names.length) return (modelBox.replaceChildren(typed, again), names);
+        const pick = el("select");
+        pick.append(el("option", { value: "", selected: !server.model }, "None: set in each seat"));
+        for (const name of names) pick.append(el("option", { value: name, selected: name === server.model }, name));
+        if (server.model && !names.includes(server.model)) {
+          pick.append(el("option", { value: server.model, selected: true }, `${server.model} · not on the server`));
+        }
+        pick.onchange = () => (server.model = pick.value);
+        modelBox.replaceChildren(pick, again);
+        return names;
+      },
+      (error) => {
+        serverListed.delete(server);
+        modelBox.replaceChildren(typed, again);
+        modelHint.replaceChildren(el("span", { className: "bad" }, `No list of models: ${error}`));
+        throw error;
+      },
+    );
+  };
+  again.onclick = () => ask(true).catch(() => {});
+  if (server.url) ask(false).catch(() => {});
+
+  const test = el("button", { title: "See whether the server answers, with the address, key and headers above" }, symbol("plug"), "Test");
+  test.onclick = async () => {
+    test.disabled = true;
+    failed.className = "weak";
+    failed.textContent = "Testing…";
+    await ask(true).then(
+      (names) => ((failed.className = "good"), (failed.textContent = tested(names))),
+      (error) => ((failed.className = "bad"), (failed.textContent = String(error))),
+    );
+    test.disabled = false;
+  };
+
   const save = el("button", { className: "accent" }, symbol("check"), "Save");
   save.onclick = async () => {
     const list = meta.servers.map((each) => ({ ...each, key: undefined }));
@@ -962,11 +1031,11 @@ function serverPage(i) {
       ["Name", field(() => server.name, (v) => (server.name = v), "the table's name"), "What a new seat of it is called under Add a seat."],
       ["Address", field(() => server.url, (v) => (server.url = v), "https://api.example.com/v1"), "Up to, but not including, /chat/completions."],
       ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. ${NAME} reads it from that environment variable. Leave it empty for a server that asks for none."],
-      ["Model", field(() => server.model, (v) => (server.model = v), "set in each seat"), "For a seat whose own Model box is empty."],
+      ["Model", el("div", { className: "stack" }, modelBox, modelHint), "For a seat whose own Model box is empty."],
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
       ["Headers", headers, "Sent with every request, such as a gateway's own key."],
     ),
-    el("div", { className: "pick add" }, save, cancel),
+    el("div", { className: "pick add" }, save, test, cancel),
     failed,
   ];
 }
