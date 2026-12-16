@@ -8,6 +8,12 @@ everything except the models runs locally.
 
 The window is a webview (Tauri).
 
+![A conversation with Claude, GPT and Grok](assets/screenshots/conversation.png)
+
+| A seat in one conversation | The seats new ones start as |
+|---|---|
+| ![Claude's page in a conversation's settings](assets/screenshots/seat.png) | ![Settings, Agents](assets/screenshots/agents.png) |
+
 ## The rules of the call
 
 - Settings, Agents holds the seats a conversation can start from: Claude, GPT and Grok to
