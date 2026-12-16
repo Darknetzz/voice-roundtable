@@ -109,8 +109,9 @@ pub fn system_prompt(
     let notes = format!(
         "Every reply is a fresh start: you remember only this transcript and your notes. Put what you \
          must remember but must not say aloud, such as ids and secret tokens, inside <note>...</note>: \
-         notes are never read aloud and only you see them. Old notes fade, so repeat in each new note \
-         what you still need.{pass}"
+         notes are never read aloud and only you see them. Most replies need no note: write one only \
+         when there is such a thing to remember. Old notes fade, so while an id or secret still \
+         matters, write it again in a new note.{pass}"
     );
     // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
     let private = format!(
