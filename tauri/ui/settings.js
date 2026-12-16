@@ -1437,6 +1437,16 @@ async function probe(link) {
   return { tools: found.tools, said };
 }
 
+/// The icon of a connector's seat table: the seat named so, else one using that server, else
+/// the agent of that name, else a server's.
+function tableIcon(table) {
+  const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const seats = [...(cast ?? []), ...(draft?.seat ?? [])];
+  const seat = seats.find((s) => tag(s.name) === tag(table)) ?? seats.find((s) => tag(s.provider) === tag(table));
+  if (seat) return iconOf(seat);
+  return meta.agents.some((fresh) => fresh.agent === tag(table)) ? tag(table) : "custom";
+}
+
 function connectorsPage() {
   const rows = el("div", { className: "grid servers" });
   const failed = el("p", { className: "bad" });
@@ -1445,14 +1455,16 @@ function connectorsPage() {
     const count = `${link.tools.length} tool${link.tools.length === 1 ? "" : "s"}`;
     const tools = el("span", { title: link.tools.join(", ") }, link.default ? count : `${count} · off in new conversations`);
     const url = el("span", { className: "weak url", title: link.url }, link.url);
-    const who = link.seats.map((seat) => seat.table).join(", ");
+    const who = link.seats.map((seat) => el("span", { className: "named" }, symbol(tableIcon(seat.table)), seat.table));
     const empty = [
       ...link.headers.filter((h) => !h.set).map((h) => h.name),
       ...link.seats.flatMap((seat) => seat.headers.filter((h) => !h.set).map((h) => `${h.name} (${seat.table})`)),
     ];
     const open = empty.length
       ? noValue(empty)
-      : el("span", { className: who ? "good" : "weak", title: "The seats and agents that may use it" }, who || "Nobody");
+      : who.length
+        ? el("span", { className: "good who", title: "The seats and agents that may use it" }, ...who)
+        : el("span", { className: "weak" }, "Nobody");
     const more = el("button", { title: `Address, tools and headers of [${link.name}]` }, symbol("settings"), "Edit");
     more.onclick = () => editConnector(i);
     const drop = confirming(`Remove [${link.name}] from connectors.toml`, async () => {
