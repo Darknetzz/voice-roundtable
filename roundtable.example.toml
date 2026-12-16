@@ -69,3 +69,12 @@ model = "models/kokoro.onnx"
 tokenizer = "models/tokenizer.json"
 voices = "models/voices"
 espeak = "espeak-ng"
+
+# The name and voice of a seat when it is added to a conversation.
+[auto]
+when = "never"               # "never": its own, and a taken name gets a number ("Claude 2");
+                             # "clash": a new name if its own is taken, a new voice if its own
+                             # is in use there; "always": a new name and voice every time
+name = "voice"               # a new name is "voice" (Bella, for af_bella), "agent" (Claude Bella),
+                             # "random" (a name matching the voice) or "numbered" (Claude 2)
+excluded = []                # voices never picked, such as ["am_santa"]

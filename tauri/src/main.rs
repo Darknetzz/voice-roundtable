@@ -239,6 +239,8 @@ struct Settings {
     fixed: Vec<String>,
     /// The voice files there are to choose from.
     voices: Vec<String>,
+    /// Names to give a seat at random: for a female voice, then for a male one.
+    names: [&'static [&'static str]; 2],
     /// A new seat of each agent, as it comes, and of each server in `providers.toml`.
     agents: Vec<Seat>,
     /// The servers in `providers.toml`, without their keys: a seat may pick one.
@@ -542,6 +544,7 @@ fn settings(call: State<Call>) -> Settings {
         cast: engine.cast.clone(),
         fixed: named.map(|seat| seat.name.clone()).collect(),
         voices: config.voices(),
+        names: [&config::FEMALE_NAMES, &config::MALE_NAMES],
         agents: engine.fresh_seats(),
         servers: engine.servers(),
         max_seats: config::MAX_SEATS,

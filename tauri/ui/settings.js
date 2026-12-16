@@ -56,15 +56,11 @@ function randomColour() {
   return [channel(0), channel(8), channel(4)];
 }
 
-/// Names to pick from at random, to match a female or a male voice.
-const NAMES = {
-  f: ["Ada", "Alice", "Clara", "Eva", "Freya", "Grace", "Hazel", "Iris", "Ivy", "June", "Lena", "Mara", "Nora", "Olive", "Ruby", "Stella", "Vera", "Zoe"],
-  m: ["Arthur", "Felix", "Finn", "Hugo", "Isaac", "Jasper", "Leo", "Milo", "Max", "Oscar", "Otto", "Rufus", "Silas", "Theo", "Victor", "Walter"],
-};
-
-/// A name picked at random for the voice's gender, one that none of `taken` has.
+/// A name picked at random for the voice's gender, one that none of `taken` has. The names are
+/// the app's (`meta.names`): those for a female voice, then those for a male one.
 function randomName(voice, taken) {
-  const pool = NAMES[voice.split("_")[0]?.[1]] ?? [...NAMES.f, ...NAMES.m];
+  const [f, m] = meta.names;
+  const pool = { f, m }[voice.split("_")[0]?.[1]] ?? [...f, ...m];
   const used = new Set(taken.map((name) => name.toLowerCase()));
   const free = pool.filter((name) => !used.has(name.toLowerCase()));
   const from = free.length ? free : pool;
@@ -446,18 +442,6 @@ const pages = {
   general: () => [
     el("h2", {}, "General"),
     grid(
-      ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
-      ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
-      [
-        "Volume",
-        slider(() => draft.volume, (v) => (draft.volume = v), {
-          min: 0,
-          max: 100,
-          show: (v) => `${v}%`,
-          // Heard while the slider moves, before the change is saved.
-          onInput: (percent) => invoke("set_volume", { percent }),
-        }),
-      ],
       [
         "Reply language",
         text(() => draft.reply_language, (v) => (draft.reply_language = v)),
@@ -468,6 +452,15 @@ const pages = {
         area(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
+    ),
+  ],
+
+  you: () => [
+    el("h2", {}, "You"),
+    grid(
+      ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
+      ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
+      ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and your @tag in a message."],
     ),
   ],
 
@@ -506,7 +499,6 @@ const pages = {
         }),
         "Text and controls. Changes when you let go.",
       ],
-      ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and your @tag in a message."],
       [
         "Messages",
         check(() => draft.colour_messages, (v) => (draft.colour_messages = v), "Colour the whole message"),
@@ -527,6 +519,18 @@ const pages = {
 
   call: () => [
     el("h2", {}, "Call"),
+    el("h3", {}, "Sound"),
+    grid([
+      "Volume",
+      slider(() => draft.volume, (v) => (draft.volume = v), {
+        min: 0,
+        max: 100,
+        show: (v) => `${v}%`,
+        // Heard while the slider moves, before the change is saved.
+        onInput: (percent) => invoke("set_volume", { percent }),
+      }),
+    ]),
+    el("h3", {}, "Replies"),
     grid(
       [
         "Reply cap",
@@ -542,10 +546,7 @@ const pages = {
         }),
       ],
     ),
-  ],
-
-  listening: () => [
-    el("h2", {}, "Listening"),
+    el("h3", {}, "Listening"),
     grid(
       [
         "Languages you speak",
@@ -646,9 +647,69 @@ const pages = {
       ),
       rows,
       el("div", { className: "pick add" }, el("span", { className: "weak" }, full ? `The table is full (${meta.max_seats}): remove a seat to add one` : "Add a seat"), add),
+      ...autoSection(),
     ];
   },
 };
+
+/// A select of [value, text] options. What is chosen can change the page, so it is drawn again.
+function choice(get, set, options) {
+  const select = el("select", {}, ...options.map(([value, label]) => el("option", { value, selected: value === get() }, label)));
+  select.onchange = () => (set(select.value), edited(), show());
+  return select;
+}
+
+/// What a seat is given when it is added to a conversation: its own name and voice, or ones
+/// picked for it from the voices ticked here.
+function autoSection() {
+  const auto = draft.auto;
+  const off = auto.when === "never";
+  const out = new Set(auto.excluded);
+  const all = [...BEST_VOICES.filter((voice) => meta.voices.includes(voice)), ...meta.voices.filter((voice) => !BEST_VOICES.includes(voice))];
+  // The list keeps a voice whose file is gone for now, and is otherwise in the files' order.
+  const exclude = (voices, away) => {
+    for (const voice of voices) away ? out.add(voice) : out.delete(voice);
+    auto.excluded = [...out].sort();
+  };
+  const boxes = el("div", { className: "voices" });
+  for (const voice of all) {
+    const box = check(() => !out.has(voice), (on) => exclude([voice], !on), voiceLabel(voice));
+    box.style.color = voiceColour(voice);
+    boxes.append(box);
+  }
+  // A group is ticked while any of its voices is: unticking it takes them all out.
+  const group = (label, at, letter) => {
+    const voices = all.filter((voice) => voice.split("_")[0]?.[at] === letter);
+    const box = check(() => voices.some((voice) => !out.has(voice)), (on) => exclude(voices, !on), label);
+    box.querySelector("input").disabled = !voices.length;
+    return box;
+  };
+  const groups = el("div", { className: "pick" }, group("American", 0, "a"), group("British", 0, "b"), group("Female", 1, "f"), group("Male", 1, "m"));
+  const left = all.filter((voice) => !out.has(voice)).length;
+  const pool = el("div", { className: "pool" }, groups, boxes, el("span", { className: "weak" }, `${left} of ${all.length} voices`));
+  const names = choice(() => auto.name, (v) => (auto.name = v), [
+    ["voice", "The voice's name: Bella"],
+    ["agent", "The seat's and the voice's: Claude Bella"],
+    ["random", "A name at random, to match the voice"],
+    ["numbered", "The seat's with a number: Claude 2"],
+  ]);
+  const rest = grid(["New names", names, "A name somebody has still gets a number."], ["Voices to pick from", pool, "With all of them in use, two seats share one."]);
+  rest.classList.toggle("disabled", off);
+  rest.children[2].className = "top";
+  return [
+    el("h3", {}, "Added to a conversation"),
+    grid([
+      "Name and voice",
+      choice(() => auto.when, (v) => (auto.when = v), [
+        ["never", "Its own; a name that is taken gets a number"],
+        ["clash", "New ones when its own are taken"],
+        ["always", "Always new ones"],
+      ]),
+      "What a seat gets when it is added to a conversation. It can be changed there afterwards.",
+    ]),
+    rest,
+  ];
+}
 
 /// A trash button that asks first: the first click turns it into "Remove?", a second one
 /// within a few seconds does it. Moving away or waiting puts it back.
@@ -1037,9 +1098,9 @@ function nav() {
   $("nav").replaceChildren(
     el("small", {}, "App"),
     item("general", "General", "sliders-horizontal"),
+    item("you", "You", "user"),
     item("appearance", "Appearance", "palette"),
     item("call", "Call", "phone"),
-    item("listening", "Listening", "mic"),
     item("agents", "Agents", "users"),
     item("servers", "Servers", "custom"),
     item("transfer", "Import/Export", "arrow-down-up"),
@@ -1081,6 +1142,7 @@ function show() {
   nav();
   const own = castAt(page);
   const drawn = pages[page] ? pages[page]() : serverAt(page) >= 0 ? serverPage(serverAt(page)) : own >= 0 ? seatPage(-1, own) : seatPage(seatAt(page));
+  $("page").dataset.page = page;
   $("page").replaceChildren(...drawn);
   settingsSeen(view);
 }

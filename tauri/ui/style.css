@@ -844,6 +844,11 @@ button.plain {
   align-items: center;
 }
 
+/* The sections of Call line up: one width for their labels. */
+#page[data-page="call"] .grid {
+  grid-template-columns: 190px 1fr;
+}
+
 /* Servers: table, name, address, key, edit, remove. The address gives way when narrow. */
 .grid.servers {
   grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content;
@@ -1065,6 +1070,29 @@ label.check {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+/* The voices an added seat may be given: the groups, then a box for each. */
+.pool {
+  display: grid;
+  gap: 8px;
+}
+
+.pool .pick {
+  gap: 18px;
+}
+
+.voices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+
+#page h3 + .grid + .grid {
+  margin-top: 10px;
 }
 
 details {

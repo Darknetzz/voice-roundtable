@@ -620,14 +620,16 @@ impl Engine {
     }
 
     /// Give the conversation on screen a seat of its own, copied from the one of this name in
-    /// the settings, unless that one is hidden. If the name is taken here it gets a number:
-    /// "Claude 2".
+    /// the settings, unless that one is hidden. If the name is taken here it gets a number,
+    /// "Claude 2", or the name and voice the settings say (`config::recast`).
     pub fn add(&mut self, name: &str) {
         let Some(seat) = self.config.seat(Who::new(name)).filter(|seat| seat.enabled).cloned() else { return };
         let mut taken: Vec<String> = crate::turns::reserved(self.turns.me());
         taken.extend(self.cast.iter().map(|seat| seat.who().tag()));
-        let name = config::free_name(&seat.name, &taken);
-        self.cast.push(Seat { name: name.clone(), enabled: true, ..seat });
+        let here: Vec<&Seat> = self.turns.seats().iter().filter_map(|who| self.seat_of(*who)).collect();
+        let roll = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
+        let (name, voice) = config::recast(&seat, &here, &taken, &self.config.voices(), &self.config.auto, roll);
+        self.cast.push(Seat { name: name.clone(), voice, enabled: true, ..seat });
         self.join(&name);
     }
 

@@ -20,7 +20,9 @@ The window is a webview (Tauri).
   of every seat that is on in Settings. The Conversation button in the bar above the chat (or
   Settings in a conversation's right-click menu) opens its own settings. Under People a seat is
   taken out or brought back, and a copy of any seat in Settings is added (a second "Claude" comes
-  in as "Claude 2"); a conversation holds up to eight. The conversation says who joined or
+  in as "Claude 2", or with a name and a voice of its own: Settings, Agents, Added to a
+  conversation says when, what the name is made from and which voices may be picked); a
+  conversation holds up to eight. The conversation says who joined or
   left, to the models too.
 - Its Instructions are given to everyone in it, and each seat has a page there: its voice,
   model, colour and instructions in this conversation alone, and its name until a line names it. Nothing done
@@ -52,7 +54,7 @@ The window is a webview (Tauri).
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.
 - **Settings** edits the reply cap, voices, models, colours and listening options. Under
-  General you set your name (what the models call you, and your `@tag`; empty uses your
+  You you set your name (what the models call you, and your `@tag`; empty uses your
   Windows account name) and an emoji to show instead of your initials; both show on the
   Settings button. Changes
   apply and save by themselves half a second after the last edit, to `roundtable.toml`

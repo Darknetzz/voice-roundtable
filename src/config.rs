@@ -42,6 +42,8 @@ pub struct Config {
     pub export_zip: bool,
     pub stt: Stt,
     pub kokoro: Kokoro,
+    /// The name and voice a seat gets when it is added to a conversation.
+    pub auto: Auto,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
     pub seats: Vec<Seat>,
@@ -71,6 +73,51 @@ pub struct Kokoro {
     pub voices: PathBuf,
     pub espeak: PathBuf,
 }
+
+/// What a seat added to a conversation is given in place of its own name and voice.
+#[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Auto {
+    pub when: Recast,
+    pub name: Naming,
+    /// Voices that are never picked.
+    pub excluded: Vec<String>,
+}
+
+/// When an added seat gets a new name or voice.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Recast {
+    /// It keeps its own; a name that is taken gets a number.
+    Never,
+    /// A new name if its own is taken, a new voice if its own is in use in the conversation.
+    Clash,
+    Always,
+}
+
+/// What a new name is made from.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Naming {
+    /// The voice's name: "Bella" for `af_bella`.
+    Voice,
+    /// The seat's name and the voice's: "Claude Bella".
+    Agent,
+    /// One of `FEMALE_NAMES` or `MALE_NAMES`, to match the voice.
+    Random,
+    /// The seat's name with a number: "Claude 2".
+    Numbered,
+}
+
+/// Names to pick from at random, to match a female or a male voice.
+pub const FEMALE_NAMES: [&str; 18] = [
+    "Ada", "Alice", "Clara", "Eva", "Freya", "Grace", "Hazel", "Iris", "Ivy", "June", "Lena", "Mara", "Nora", "Olive",
+    "Ruby", "Stella", "Vera", "Zoe",
+];
+pub const MALE_NAMES: [&str; 16] = [
+    "Arthur", "Felix", "Finn", "Hugo", "Isaac", "Jasper", "Leo", "Milo", "Max", "Oscar", "Otto", "Rufus", "Silas",
+    "Theo", "Victor", "Walter",
+];
 
 /// Where a seat's replies come from: a CLI, or for the others a server in `providers.toml`
 /// (Ollama on this machine without one).
@@ -590,6 +637,7 @@ impl Default for Config {
             export_zip: false,
             stt: Stt::default(),
             kokoro: Kokoro::default(),
+            auto: Auto::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             base: PathBuf::new(),
         }
@@ -616,6 +664,12 @@ impl Default for Kokoro {
             voices: "models/voices".into(),
             espeak: "espeak-ng".into(),
         }
+    }
+}
+
+impl Default for Auto {
+    fn default() -> Self {
+        Auto { when: Recast::Never, name: Naming::Voice, excluded: Vec::new() }
     }
 }
 
@@ -809,6 +863,59 @@ pub fn free_name(base: &str, taken: &[String]) -> String {
     (1..).map(numbered).find(|name| !taken.contains(&turns::tag(name))).unwrap_or_else(|| base.to_string())
 }
 
+/// The name and voice a seat gets when it is added to a conversation: its own, or as `auto`
+/// says a name nobody with one of the `taken` tags has and a voice none of those `here` (who is
+/// in the conversation) speaks with. `voices` are the ones there are; `roll` is any number.
+pub fn recast(
+    seat: &Seat,
+    here: &[&Seat],
+    taken: &[String],
+    voices: &[String],
+    auto: &Auto,
+    roll: u64,
+) -> (String, String) {
+    let used = |voice: &str| here.iter().any(|other| other.voice == voice);
+    let (new_name, new_voice) = match auto.when {
+        Recast::Never => (false, false),
+        Recast::Clash => (taken.contains(&turns::tag(&seat.name)), used(&seat.voice)),
+        Recast::Always => (true, true),
+    };
+    let mut voice = seat.voice.clone();
+    if new_voice && seat.engine == "kokoro" {
+        let offered: Vec<&String> = voices.iter().filter(|voice| !auto.excluded.contains(voice)).collect();
+        let free: Vec<&String> = offered.iter().copied().filter(|voice| !used(voice)).collect();
+        // With every voice in use, two seats share one.
+        let pool = if free.is_empty() { offered } else { free };
+        if !pool.is_empty() {
+            voice = pool[roll as usize % pool.len()].clone();
+        }
+    }
+    if !new_name {
+        return (free_name(&seat.name, taken), voice);
+    }
+    // "af_bella" is American, female, Bella.
+    let (kind, spoken) = voice.split_once('_').unwrap_or(("", ""));
+    let mut letters = spoken.chars();
+    let spoken: String = letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect();
+    let name = match auto.name {
+        Naming::Voice => spoken,
+        Naming::Agent if !spoken.is_empty() => format!("{} {spoken}", seat.name),
+        Naming::Random => {
+            let pool: Vec<&str> = match kind.chars().nth(1) {
+                Some('f') => FEMALE_NAMES.to_vec(),
+                Some('m') => MALE_NAMES.to_vec(),
+                _ => FEMALE_NAMES.into_iter().chain(MALE_NAMES).collect(),
+            };
+            let free: Vec<&str> = pool.iter().copied().filter(|name| !taken.contains(&turns::tag(name))).collect();
+            let pool = if free.is_empty() { pool } else { free };
+            pool[(roll >> 32) as usize % pool.len()].to_string()
+        }
+        Naming::Agent | Naming::Numbered => String::new(),
+    };
+    let name = plain_name(&name);
+    (free_name(if name.is_empty() { &seat.name } else { &name }, taken), voice)
+}
+
 /// Puts every value of `from` into `onto`, table by table, leaving what `from` lacks.
 fn overlay(onto: &mut toml::Table, from: toml::Table) {
     for (key, value) in from {
@@ -848,6 +955,55 @@ mod tests {
         let loaded = Config::parse(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
         assert_eq!(loaded.enabled(), [who("Claude"), who("GPT"), who("Haiku")]);
+    }
+
+    #[test]
+    fn an_added_seat_gets_a_name_and_a_voice_of_its_own() {
+        let voices: Vec<String> = ["af_bella", "am_adam", "bf_emma", "bm_george"].map(String::from).to_vec();
+        let claude = Seat::of(Agent::Claude); // bf_emma
+        let grok = Seat::of(Agent::Grok); // af_bella
+        let taken = |seats: &[&Seat]| seats.iter().map(|seat| seat.who().tag()).collect::<Vec<_>>();
+        let auto = |when, name| Auto { when, name, excluded: vec!["am_adam".into()] };
+        let cast =
+            |seat: &Seat, here: &[&Seat], auto: &Auto, roll| recast(seat, here, &taken(here), &voices, auto, roll);
+
+        // Off, it is as it was: a number, the same voice.
+        let never = auto(Recast::Never, Naming::Voice);
+        assert_eq!(cast(&claude, &[&claude], &never, 0), ("Claude 2".into(), "bf_emma".into()));
+
+        // On a clash only what clashes changes, and never to an excluded or a used voice.
+        let clash = auto(Recast::Clash, Naming::Voice);
+        assert_eq!(cast(&claude, &[&grok], &clash, 0), ("Claude".into(), "bf_emma".into()));
+        for roll in 0..8 {
+            assert_eq!(cast(&claude, &[&claude, &grok], &clash, roll), ("George".into(), "bm_george".into()));
+        }
+        let borrowed = Seat { voice: "bf_emma".into(), ..grok.clone() };
+        assert_eq!(cast(&borrowed, &[&claude], &clash, 0), ("Grok".into(), "af_bella".into()));
+        let renamed = Seat { voice: "bm_george".into(), ..claude.clone() };
+        assert_eq!(cast(&claude, &[&renamed], &clash, 0), ("Emma".into(), "bf_emma".into()));
+
+        // Always, the first one too. The name follows the voice.
+        let always = auto(Recast::Always, Naming::Voice);
+        assert_eq!(cast(&claude, &[], &always, 0), ("Bella".into(), "af_bella".into()));
+        assert_eq!(cast(&claude, &[], &always, 1), ("Emma".into(), "bf_emma".into()));
+        assert_eq!(
+            cast(&claude, &[], &auto(Recast::Always, Naming::Agent), 2),
+            ("Claude George".into(), "bm_george".into())
+        );
+        assert_eq!(
+            cast(&claude, &[], &auto(Recast::Always, Naming::Numbered), 2),
+            ("Claude".into(), "bm_george".into())
+        );
+        let (name, voice) = cast(&claude, &[], &auto(Recast::Always, Naming::Random), 2 + (3 << 32));
+        assert_eq!((name.as_str(), voice.as_str()), (MALE_NAMES[3], "bm_george"));
+
+        // A name somebody has gets a number, and with every voice in use one is shared.
+        let bella = Seat { name: "Bella".into(), ..grok.clone() };
+        let one = Auto { excluded: vec!["am_adam".into(), "bf_emma".into(), "bm_george".into()], ..always.clone() };
+        assert_eq!(cast(&claude, &[&bella], &one, 5), ("Bella 2".into(), "af_bella".into()));
+        // With nothing to pick from the seat keeps its voice.
+        let none = Auto { excluded: voices.clone(), ..always };
+        assert_eq!(cast(&claude, &[], &none, 5), ("Emma".into(), "bf_emma".into()));
     }
 
     #[test]
