@@ -105,8 +105,9 @@ impl Api {
             let content = message["content"].as_str().unwrap_or("");
             let mut calls = if text { written(content, &names) } else { calls(&message) };
             // A call left in the text is run all the same, and answered in words like a written one.
+            // A server told of its tools in words may still answer in its own markup.
             let loose = text || calls.is_empty();
-            if !text && calls.is_empty() {
+            if calls.is_empty() {
                 calls = leaked(content);
             }
             if calls.is_empty() {
@@ -524,6 +525,9 @@ mod tests {
         assert_eq!(found[1], (String::new(), "chess__get_board".to_string(), Ok(json!({}))));
         // Bars and spaces as some servers write them.
         let spaced = "< | DSML | invoke name=\"a__b\"> < | DSML | parameter name=\"x\">1</ | DSML | parameter> </ | DSML | invoke>";
+        assert_eq!(leaked(spaced)[0].2, Ok(json!({ "x": "1" })));
+        let spaced = "<｜DSML｜ calls> <｜DSML｜ invoke name=\"a__b\"> <｜DSML｜ parameter name=\"x\" string=\"true\">1\
+                      </｜DSML｜ parameter> </｜DSML｜ invoke> </｜DSML｜ calls>";
         assert_eq!(leaked(spaced)[0].2, Ok(json!({ "x": "1" })));
         // Other tags are text, and a call that is cut short is not run.
         assert!(leaked("2 < 3, <invoke name=\"a__b\"></invoke> and <b>bold</b>").is_empty());
