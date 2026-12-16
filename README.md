@@ -52,8 +52,9 @@ The window is a webview (Tauri).
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.
 - **Settings** edits the reply cap, voices, models, colours and listening options. Under
-  Appearance you set your name (what the models call you, and your `@tag`; empty uses your
-  Windows account name) and an emoji to show instead of your initials. Changes
+  General you set your name (what the models call you, and your `@tag`; empty uses your
+  Windows account name) and an emoji to show instead of your initials; both show on the
+  Settings button. Changes
   apply and save by themselves half a second after the last edit, to `roundtable.toml`
   (git-ignored; `roundtable.example.toml` lists every setting with its default); a green
   "Saved" confirms it. The play

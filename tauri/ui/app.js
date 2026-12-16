@@ -63,6 +63,16 @@ function colourTags(root, tags) {
   }
 }
 
+/// Up to two capitals: "Ada Lovelace" is AL.
+function initials(name) {
+  return name
+    .split(/\s+/)
+    .map((word) => word[0] ?? "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
 function line(shown, tags, whole, picture) {
   const el = document.createElement("div");
   el.className = `line ${shown.kind}`;
@@ -114,13 +124,7 @@ function line(shown, tags, whole, picture) {
   } else {
     badge.className = "initials";
     // A private message is named "You → Claude": the sender comes first.
-    badge.textContent = shown.name
-      .split(" → ")[0]
-      .split(/\s+/)
-      .map((word) => word[0] ?? "")
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
+    badge.textContent = initials(shown.name.split(" → ")[0]);
   }
   name.append(badge, shown.locked ? `🔒 ${shown.name}` : shown.name);
   if (shown.colour) {
@@ -174,6 +178,13 @@ function draw(next) {
     ["volume-2", "Mute the sound: replies appear as text only, and the microphone is muted too"],
     ["volume-x", "Sound muted: unmute"],
   );
+  // You, by name and picture, on the settings button.
+  const [me, mine] = view.me;
+  $("me-name").textContent = me;
+  $("me-face").textContent = view.picture || initials(me);
+  $("me-face").className = view.picture ? "picture" : "initials";
+  $("me-face").style.background = view.picture ? "" : rgb(mine);
+
   // Cut off is there only while a model has the floor.
   $("cut").hidden = !view.busy;
   window.settingsSeen?.(view);

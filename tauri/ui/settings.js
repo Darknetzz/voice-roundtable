@@ -403,6 +403,8 @@ const pages = {
   general: () => [
     el("h2", {}, "General"),
     grid(
+      ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
+      ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
       [
         "Volume",
         slider(() => draft.volume, (v) => (draft.volume = v), {
@@ -440,8 +442,6 @@ const pages = {
         }),
         "Text and controls. Changes when you let go.",
       ],
-      ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
-      ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
       ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and your @tag in a message."],
       [
         "Messages",

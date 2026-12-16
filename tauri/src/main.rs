@@ -63,6 +63,8 @@ struct View {
     previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
+    /// What the models call you, and your colour.
+    me: (String, [u8; 3]),
     /// The emoji drawn for you, or nothing for your initials.
     picture: String,
     lines: Vec<Shown>,
@@ -206,6 +208,7 @@ fn view(engine: &Engine) -> View {
         whole: config.colour_messages,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
+        me: (engine.turns.me().to_owned(), config.colour),
         picture: config.picture.clone(),
         lines: lines.collect(),
         queued: engine.turns.held().to_vec(),

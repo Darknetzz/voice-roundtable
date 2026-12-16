@@ -1120,11 +1120,38 @@ details pre {
 }
 
 /* A button like New conversation, set off from the list by a line. */
+/* You, by picture and name, then the settings icon. */
 #open-settings {
   flex: none;
-  justify-content: center;
   padding: 7px 11px;
   box-shadow: 0 -9px 0 -8px var(--edge);
+}
+
+#me-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#me-face {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-style: normal;
+  text-align: center;
+}
+
+#me-face.initials {
+  color: var(--back);
+  font: 700 10px/22px "Segoe UI", system-ui, sans-serif;
+}
+
+#me-face.picture {
+  font: 17px/22px "Segoe UI Emoji", system-ui, sans-serif;
 }
 
 /* Dragged to resize the list; a double click puts it back to its width. */
@@ -1160,7 +1187,8 @@ details pre {
 #history.folded #kept,
 #history.folded #grip,
 #history.folded #new span,
-#history.folded #open-settings span {
+#history.folded #open-settings span,
+#history.folded #me-face {
   display: none;
 }
 
