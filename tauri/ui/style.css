@@ -745,7 +745,7 @@ button.plain {
 
 #nav {
   flex: none;
-  width: 140px;
+  width: 170px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -891,10 +891,6 @@ button.plain {
 
 .grid.people .out {
   color: var(--muted);
-}
-
-#defaults[hidden] {
-  display: none;
 }
 
 button.accent:not(:disabled) {

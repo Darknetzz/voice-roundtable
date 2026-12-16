@@ -265,6 +265,31 @@ function importButton() {
   return el("div", {}, el("div", { className: "buttons" }, button), imported ? el("p", { className: "weak" }, imported) : "");
 }
 
+/// Restore defaults: the first click asks, a second one within a few seconds does it.
+function defaultsButton() {
+  const button = el("button", { className: "danger" }, "Restore defaults");
+  let timer = 0;
+  const reset = () => {
+    clearTimeout(timer);
+    timer = 0;
+    button.textContent = "Restore defaults";
+  };
+  button.onclick = async () => {
+    if (!timer) {
+      button.textContent = "Restore all?";
+      timer = setTimeout(reset, 4000);
+      return;
+    }
+    reset();
+    draft = await invoke("default_settings");
+    invoke("set_volume", { percent: draft.volume });
+    edited();
+    show();
+  };
+  button.onblur = reset;
+  return el("div", { className: "buttons" }, button);
+}
+
 // The pages.
 
 /// A seat of the conversation by name, with its agent's icon, in its colour.
@@ -464,6 +489,8 @@ const pages = {
     ),
     el("h3", {}, "Import"),
     grid(["From files", importButton(), "JSON files or zip files of them, as exported here. Ones already here are skipped."]),
+    el("h3", {}, "Reset"),
+    grid(["Defaults", defaultsButton(), "Every setting and agent as it first was. Conversations and servers are kept."]),
   ],
 
   appearance: () => [
@@ -1098,7 +1125,6 @@ async function open(where = "app") {
   brief = view?.brief ?? "";
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
-  $("defaults").hidden = scope !== "app";
   // The app settings open where they were left; the conversation's on who is in it.
   const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0;
   page = scope === "app" ? (appPage ? page : "general") : "people";
@@ -1131,13 +1157,6 @@ function settingsClose() {
 $("open-settings").onclick = () => open("app");
 $("close").onclick = settingsClose;
 $("close-x").onclick = settingsClose;
-$("defaults").onclick = async () => {
-  if (castAt(page) >= 0) page = "agents";
-  draft = await invoke("default_settings");
-  invoke("set_volume", { percent: draft.volume });
-  edited();
-  show();
-};
 $("settings").addEventListener("pointerdown", (e) => {
   if (e.target === $("settings")) settingsClose();
   held = e.target.type === "range";
