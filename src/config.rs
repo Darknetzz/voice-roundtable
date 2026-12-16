@@ -220,6 +220,9 @@ pub struct Seat {
     pub instructions: String,
     /// This model's colour in the window, as red, green, blue.
     pub colour: [u8; 3],
+    /// The connectors this seat does not use, though there is a table for it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
 }
 
 /// Longest name a seat may have, in characters.
@@ -235,7 +238,8 @@ pub const MAX_REPLY_CAP: u32 = 300;
 pub const ZOOM: std::ops::RangeInclusive<u32> = 75..=200;
 
 /// The MCP servers models may use, from `connectors.toml`. That file holds keys, so it is not
-/// in git and the settings window never writes it. `connectors.example.toml` shows the format.
+/// in git; the Connectors page writes it but never reads a header's value back.
+/// `connectors.example.toml` shows the format.
 #[derive(Deserialize, Default)]
 #[serde(transparent)]
 pub struct Connectors(BTreeMap<String, Connector>);
@@ -245,6 +249,9 @@ struct Connector {
     url: String,
     /// The only tools of this server a model may call.
     tools: Vec<String>,
+    /// Whether it is on in a new conversation. Left out, it is.
+    #[serde(default = "yes")]
+    default: bool,
     /// Headers every model sends.
     #[serde(default)]
     headers: BTreeMap<String, String>,
@@ -254,6 +261,10 @@ struct Connector {
     seats: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// One connector as one model uses it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Mcp {
@@ -261,6 +272,63 @@ pub struct Mcp {
     pub url: String,
     pub tools: Vec<String>,
     pub headers: BTreeMap<String, String>,
+}
+
+/// A connector as the settings window sees and edits it. Header values never go to the page.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Link {
+    /// Its table in `connectors.toml`, which is also what the models call it.
+    pub name: String,
+    /// The table it was read as, empty for a new one. A different `name` renames it.
+    #[serde(default)]
+    pub was: String,
+    pub url: String,
+    /// The only tools of it a model may call.
+    pub tools: Vec<String>,
+    /// On in new conversations.
+    pub default: bool,
+    /// Sent by every seat.
+    #[serde(default)]
+    pub headers: Vec<Header>,
+    /// Who may use it, each with headers of its own.
+    #[serde(default)]
+    pub seats: Vec<Access>,
+}
+
+/// A seat's or an agent's table in a connector: it lets them in, and holds their own headers.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Access {
+    /// A seat's name in lower case without spaces, or an agent's.
+    pub table: String,
+    /// The table it was read as, empty for a new one.
+    #[serde(default)]
+    pub was: String,
+    #[serde(default)]
+    pub headers: Vec<Header>,
+}
+
+/// Letters, digits and `_`: names that end up in command lines and config keys.
+fn plain(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Headers for the page: their names, and the variable a value is when it is only that.
+fn shown(headers: &BTreeMap<String, String>) -> Vec<Header> {
+    let header = |(name, value): (&String, &String)| Header {
+        name: name.clone(),
+        from: variable(value).unwrap_or_default().into(),
+        value: None,
+    };
+    headers.iter().map(header).collect()
+}
+
+/// Headers as the page holds them, with the values it left out taken from `before`.
+fn kept(headers: &[Header], before: Option<&BTreeMap<String, String>>) -> BTreeMap<String, String> {
+    let value = |header: &Header| {
+        let old = || before.and_then(|b| b.get(header.name.trim())).cloned().unwrap_or_default();
+        (header.name.trim().to_string(), header.value.clone().unwrap_or_else(old))
+    };
+    headers.iter().filter(|header| !header.name.trim().is_empty()).map(value).collect()
 }
 
 impl Connectors {
@@ -274,9 +342,8 @@ impl Connectors {
     }
 
     fn parse(text: &str) -> Result<Connectors> {
-        let connectors: Connectors = toml::from_str(text)?;
-        // Names end up in command lines and config keys, so they stay plain.
-        let plain = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        // The parser's message would quote the line at fault, which may hold a key.
+        let connectors: Connectors = toml::from_str(text).map_err(|e| anyhow::anyhow!("{}", e.message()))?;
         for (name, connector) in &connectors.0 {
             anyhow::ensure!(plain(name), "connector name \"{name}\" may only have letters, digits and _");
             for tool in &connector.tools {
@@ -286,9 +353,20 @@ impl Connectors {
         Ok(connectors)
     }
 
-    /// The connectors this seat may use, with its own headers: those of the table named after
-    /// the seat ("Claude 2" is `claude2`), or without one, of the table named after its agent.
-    pub fn for_seat(&self, seat: &Seat) -> Vec<Mcp> {
+    /// Every connector's name.
+    pub fn names(&self) -> Vec<String> {
+        self.0.keys().cloned().collect()
+    }
+
+    /// The connectors a new conversation starts with.
+    pub fn defaults(&self) -> Vec<String> {
+        self.0.iter().filter(|(_, connector)| connector.default).map(|(name, _)| name.clone()).collect()
+    }
+
+    /// The connectors with a table for this seat, whether or not they are on: each as the seat
+    /// would use it, with the headers of the table named after the seat ("Claude 2" is
+    /// `claude2`), or without one, of the table named after its agent.
+    pub fn open_to(&self, seat: &Seat) -> Vec<Mcp> {
         let mut out = Vec::new();
         for (name, connector) in &self.0 {
             let table = |named: &str| connector.seats.iter().find(|(key, _)| turns::tag(key) == named);
@@ -306,6 +384,204 @@ impl Connectors {
         }
         out
     }
+
+    /// The connectors this seat may use in a conversation where those named in `on` are on:
+    /// the ones open to it, less those the seat itself goes without.
+    pub fn for_seat(&self, seat: &Seat, on: &[String]) -> Vec<Mcp> {
+        let used = |mcp: &Mcp| on.contains(&mcp.name) && !seat.without.contains(&mcp.name);
+        self.open_to(seat).into_iter().filter(used).collect()
+    }
+
+    /// The connectors for the settings window, without their headers' values.
+    pub fn links(&self) -> Vec<Link> {
+        let access = |(table, headers): (&String, &BTreeMap<String, String>)| Access {
+            table: table.clone(),
+            was: table.clone(),
+            headers: shown(headers),
+        };
+        let link = |(name, connector): (&String, &Connector)| Link {
+            name: name.clone(),
+            was: name.clone(),
+            url: connector.url.clone(),
+            tools: connector.tools.clone(),
+            default: connector.default,
+            headers: shown(&connector.headers),
+            seats: connector.seats.iter().map(access).collect(),
+        };
+        self.0.iter().map(link).collect()
+    }
+
+    /// A connector as the settings window holds it, unsaved, as each of its tables would use
+    /// it (as nobody in particular when it has none): the header values the page left out are
+    /// taken from the tables it was read as. For asking the server what tools it has.
+    pub fn draft(&self, link: &Link) -> Vec<(String, Mcp)> {
+        let before = self.0.get(&link.was);
+        let shared = kept(&link.headers, before.map(|b| &b.headers));
+        let mcp = |headers| Mcp {
+            name: link.name.trim().to_string(),
+            url: link.url.trim().to_string(),
+            tools: link.tools.clone(),
+            headers,
+        };
+        let seat = |access: &Access| {
+            let mut headers = shared.clone();
+            headers.extend(kept(&access.headers, before.and_then(|b| b.seats.get(&access.was))));
+            (access.table.trim().to_string(), mcp(headers))
+        };
+        if link.seats.is_empty() {
+            return vec![(String::new(), mcp(shared.clone()))];
+        }
+        link.seats.iter().map(seat).collect()
+    }
+
+    /// Write these connectors to `connectors.toml`, in place of the ones there: what they leave
+    /// out is removed, comments and the order of the rest stay. Returns the file as it now reads.
+    pub fn save(base: &Path, links: &[Link]) -> Result<Connectors> {
+        let file = base.join("connectors.toml");
+        let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
+        let written = Connectors::rewrite(&text, links)?;
+        let tmp = file.with_extension("toml.new");
+        std::fs::write(&tmp, &written)?;
+        std::fs::rename(&tmp, &file)?;
+        Connectors::load(base)
+    }
+
+    /// `text` with its connectors replaced by these. Pure, for the tests.
+    fn rewrite(text: &str, links: &[Link]) -> Result<String> {
+        use toml_edit::{DocumentMut, Item, Table};
+        // The parsers' messages quote the line at fault, which may hold a key.
+        let mut doc: DocumentMut = text.parse().map_err(|_| anyhow::anyhow!("connectors.toml cannot be read"))?;
+        let old = Connectors::parse(text)?;
+        let header =
+            |name: &str| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
+        let mut seen = Vec::new();
+        for link in links {
+            let name = link.name.trim();
+            anyhow::ensure!(plain(name), "a connector's name is letters, digits and _ only");
+            anyhow::ensure!(!seen.contains(&turns::tag(name)), "two connectors are called [{name}]");
+            seen.push(turns::tag(name));
+            let url = link.url.trim();
+            anyhow::ensure!(
+                url.starts_with("http://") || url.starts_with("https://"),
+                "[{name}] needs an address starting with http:// or https://"
+            );
+            for tool in &link.tools {
+                anyhow::ensure!(plain(tool), "a tool of [{name}] has a name that is not letters, digits and _");
+            }
+            let mut tables = Vec::new();
+            for access in &link.seats {
+                let table = access.table.trim();
+                anyhow::ensure!(header(table), "[{name}] lets in a seat or agent with no plain name");
+                anyhow::ensure!(!RESERVED.contains(&table), "[{name}.{table}] cannot be called that");
+                anyhow::ensure!(!tables.contains(&turns::tag(table)), "[{name}] has two tables for {table}");
+                tables.push(turns::tag(table));
+            }
+            let all = link.headers.iter().chain(link.seats.iter().flat_map(|access| &access.headers));
+            for each in all.filter(|each| !each.name.trim().is_empty()) {
+                anyhow::ensure!(header(each.name.trim()), "a header of [{name}] has no plain name");
+            }
+        }
+        // Gone: every table the list does not keep.
+        let stay: Vec<&str> = links.iter().map(|link| link.was.as_str()).filter(|was| !was.is_empty()).collect();
+        let gone: Vec<String> =
+            doc.iter().map(|(key, _)| key.to_string()).filter(|key| !stay.contains(&key.as_str())).collect();
+        for key in gone {
+            doc.remove(&key);
+        }
+        // Renamed tables are taken out first, so that a new name may be an old one.
+        let mut moving = BTreeMap::new();
+        for link in links.iter().filter(|link| !link.was.is_empty() && link.was != link.name.trim()) {
+            if let Some(Item::Table(found)) = doc.remove(&link.was) {
+                moving.insert(link.was.clone(), found);
+            }
+        }
+        for link in links {
+            let name = link.name.trim();
+            let here = link.was == name && doc.get(name).is_some_and(Item::is_table);
+            if !here {
+                // New, or renamed: a renamed table moves, with its comments, under its new name.
+                doc[name] = Item::Table(moving.remove(&link.was).unwrap_or_else(Table::new));
+            }
+            let Some(entry) = doc[name].as_table_mut() else { unreachable!("set just above") };
+            write_link(entry, link, old.0.get(&link.was))?;
+        }
+        let written = doc.to_string();
+        Connectors::parse(&written)?;
+        Ok(written)
+    }
+}
+
+/// What a connector's own table holds besides the tables of its seats.
+const RESERVED: [&str; 4] = ["url", "tools", "default", "headers"];
+
+/// Set one connector's table to what the settings window sent. Values left out stay as they are.
+fn write_link(entry: &mut toml_edit::Table, link: &Link, before: Option<&Connector>) -> Result<()> {
+    use toml_edit::{Array, Item, Table, value};
+    let name = link.name.trim();
+    if before.is_none_or(|b| b.url != link.url.trim()) {
+        entry["url"] = value(link.url.trim());
+    }
+    if before.is_none_or(|b| b.tools != link.tools) {
+        entry["tools"] = value(link.tools.iter().map(String::as_str).collect::<Array>());
+    }
+    if link.default {
+        entry.remove("default");
+    } else {
+        entry["default"] = value(false);
+    }
+    // A table of headers: values the page left out stay, headers it no longer lists go.
+    let fill = |table: &mut Table, headers: &[Header], whose: &str| -> Result<()> {
+        let listed: Vec<&str> = headers.iter().map(|h| h.name.trim()).filter(|n| !n.is_empty()).collect();
+        let gone: Vec<String> =
+            table.iter().map(|(key, _)| key.to_string()).filter(|key| !listed.contains(&key.as_str())).collect();
+        for key in gone {
+            table.remove(&key);
+        }
+        for header in headers.iter().filter(|header| !header.name.trim().is_empty()) {
+            let key = header.name.trim();
+            match &header.value {
+                Some(said) => table[key] = value(said.as_str()),
+                None => anyhow::ensure!(table.contains_key(key), "the header {key} of [{whose}] has no value"),
+            }
+        }
+        Ok(())
+    };
+    let named = |headers: &[Header]| headers.iter().any(|header| !header.name.trim().is_empty());
+    if named(&link.headers) {
+        if !entry.get("headers").is_some_and(Item::is_table) {
+            entry["headers"] = Item::Table(Table::new());
+        }
+        let Some(table) = entry["headers"].as_table_mut() else { unreachable!("set just above") };
+        fill(table, &link.headers, &format!("{name}.headers"))?;
+    } else {
+        entry.remove("headers");
+    }
+    // The seats' tables: those not kept go, renamed ones move, as the connectors themselves do.
+    let stay: Vec<&str> = link.seats.iter().map(|a| a.was.as_str()).filter(|was| !was.is_empty()).collect();
+    let gone: Vec<String> = entry
+        .iter()
+        .filter(|(key, item)| item.is_table() && !RESERVED.contains(key) && !stay.contains(key))
+        .map(|(key, _)| key.to_string())
+        .collect();
+    for key in gone {
+        entry.remove(&key);
+    }
+    let mut moving = BTreeMap::new();
+    for access in link.seats.iter().filter(|a| !a.was.is_empty() && a.was != a.table.trim()) {
+        if let Some(Item::Table(found)) = entry.remove(&access.was) {
+            moving.insert(access.was.clone(), found);
+        }
+    }
+    for access in &link.seats {
+        let key = access.table.trim();
+        let here = access.was == key && entry.get(key).is_some_and(Item::is_table);
+        if !here {
+            entry[key] = Item::Table(moving.remove(&access.was).unwrap_or_else(Table::new));
+        }
+        let Some(table) = entry[key].as_table_mut() else { unreachable!("set just above") };
+        fill(table, &access.headers, &format!("{name}.{key}"))?;
+    }
+    Ok(())
 }
 
 /// The servers that agents without a CLI are reached at, from `providers.toml`. That file holds
@@ -757,6 +1033,7 @@ impl Seat {
             speed: 1.0,
             instructions: String::new(),
             colour,
+            without: Vec::new(),
         }
     }
 
@@ -1329,8 +1606,10 @@ mod tests {
     fn each_model_gets_its_own_connector_headers() {
         let connectors = Connectors::parse(include_str!("../connectors.example.toml")).unwrap();
         let seats = Config::default().seats;
-        let claude = connectors.for_seat(&seats[0]);
-        let gpt = connectors.for_seat(&seats[1]);
+        let on = connectors.defaults();
+        assert_eq!(on, ["casino", "chess"]);
+        let claude = connectors.for_seat(&seats[0], &on);
+        let gpt = connectors.for_seat(&seats[1], &on);
         // Sorted by name: casino, then chess.
         assert_eq!(claude.len(), 2);
         assert_eq!((claude[1].name.as_str(), claude[1].url.as_str()), ("chess", "https://chess.example.com/mcp"));
@@ -1343,7 +1622,7 @@ mod tests {
         assert_eq!(claude[0].headers.keys().collect::<Vec<_>>(), ["Authorization"]);
         assert_eq!(gpt[0], claude[0]);
         // No table for a model means it does not get the connector.
-        assert!(connectors.for_seat(&seats[2]).is_empty());
+        assert!(connectors.for_seat(&seats[2], &on).is_empty());
         assert!(Connectors::parse("[\"bad name\"]\nurl = \"x\"\ntools = []").is_err());
     }
 
@@ -1354,7 +1633,7 @@ mod tests {
         )
         .unwrap();
         let key = |name: &str, agent| {
-            let found = connectors.for_seat(&Seat { name: name.into(), ..Seat::of(agent) });
+            let found = connectors.for_seat(&Seat { name: name.into(), ..Seat::of(agent) }, &connectors.names());
             found.first().map(|mcp| mcp.headers["Key"].clone())
         };
         assert_eq!(key("Claude", Agent::Claude).as_deref(), Some("shared"));
@@ -1363,6 +1642,119 @@ mod tests {
         // The name counts before the agent.
         assert_eq!(key("Claude 2", Agent::Gpt).as_deref(), Some("second"));
         assert_eq!(key("Mini", Agent::Gpt), None);
+    }
+
+    #[test]
+    fn a_seat_uses_the_connectors_that_are_on_unless_it_goes_without() {
+        let text = "[chess]\nurl = \"x\"\ntools = []\n[chess.claude]\n\
+                    [dice]\nurl = \"y\"\ntools = []\ndefault = false\n[dice.claude]\n[dice.gpt]\n";
+        let connectors = Connectors::parse(text).unwrap();
+        // One that is off by default is in no new conversation.
+        assert_eq!(
+            (connectors.names(), connectors.defaults()),
+            (vec!["chess".into(), "dice".into()], vec!["chess".to_string()])
+        );
+        let names = |seat: &Seat, on: &[&str]| {
+            let on: Vec<String> = on.iter().map(|name| name.to_string()).collect();
+            connectors.for_seat(seat, &on).into_iter().map(|mcp| mcp.name).collect::<Vec<_>>()
+        };
+        let claude = Seat::of(Agent::Claude);
+        assert_eq!(names(&claude, &["chess"]), ["chess"]);
+        assert_eq!(names(&claude, &["chess", "dice", "gone"]), ["chess", "dice"]);
+        assert!(names(&claude, &[]).is_empty());
+        // On for the conversation is not a table: GPT has none for chess.
+        assert_eq!(names(&Seat::of(Agent::Gpt), &["chess", "dice"]), ["dice"]);
+        let sober = Seat { without: vec!["dice".into()], ..claude.clone() };
+        assert_eq!(names(&sober, &["chess", "dice"]), ["chess"]);
+        assert_eq!(connectors.open_to(&sober).len(), 2);
+        // A seat that goes without nothing writes nothing of it.
+        assert!(!toml::to_string(&claude).unwrap().contains("without"));
+        let back: Seat = toml::from_str(&toml::to_string(&sober).unwrap()).unwrap();
+        assert_eq!(back, sober);
+    }
+
+    #[test]
+    fn connectors_are_written_back_with_their_secrets_and_comments() {
+        let text = include_str!("../connectors.example.toml");
+        let read = Connectors::parse(text).unwrap();
+        let mut links = read.links();
+        // Nothing secret goes to the page.
+        let page = serde_json::to_string(&links).unwrap();
+        assert!(!page.contains("THE_SERVERS_MCP_TOKEN") && !page.contains("ck_CLAUDES_BOT_KEY"));
+        assert!(page.contains("X-Api-Key") && page.contains("Authorization"));
+        // Untouched, the file stays as it was.
+        assert_eq!(Connectors::rewrite(text, &links).unwrap(), text);
+        // The page sends back what it got: `from` is never read.
+        let sent: Vec<Link> = serde_json::from_str(&page).unwrap();
+        assert_eq!(Connectors::rewrite(text, &sent).unwrap(), text);
+        let (casino, chess) = (0, 1);
+        assert_eq!((links[casino].name.as_str(), links[chess].name.as_str()), ("casino", "chess"));
+        // Rename chess and its GPT table, drop a tool and Claude's table, turn it off by default,
+        // give Grok a table with a key; drop casino; add a new one.
+        links[chess].name = "board".into();
+        links[chess].tools.retain(|tool| tool != "abort");
+        links[chess].default = false;
+        links[chess].seats.retain(|access| access.table != "claude");
+        links[chess].seats[0].table = "mini".into();
+        let key = Header { name: "X-Api-Key".into(), from: String::new(), value: Some("${GROK_KEY}".into()) };
+        links[chess].seats.push(Access { table: "grok".into(), was: String::new(), headers: vec![key] });
+        let drafted = read.draft(&links[chess]);
+        assert_eq!(drafted.iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), ["mini", "grok"]);
+        assert_eq!(drafted[0].1.headers["X-Api-Key"], "ck_GPTS_BOT_KEY");
+        assert_eq!(drafted[1].1.headers["Authorization"], "Bearer THE_SERVERS_MCP_TOKEN");
+        assert_eq!((drafted[1].1.name.as_str(), drafted[1].1.headers["X-Api-Key"].as_str()), ("board", "${GROK_KEY}"));
+        links.remove(casino);
+        links.push(Link {
+            name: "dice".into(),
+            was: String::new(),
+            url: "https://dice.example/mcp".into(),
+            tools: vec!["roll".into()],
+            default: true,
+            headers: vec![],
+            seats: vec![Access { table: "claude".into(), was: String::new(), headers: vec![] }],
+        });
+        let written = Connectors::rewrite(text, &links).unwrap();
+        assert!(written.contains("# Sent by every model: the server's MCP token.\n[board.headers]"));
+        assert!(written.contains("[board.mini]") && written.contains("# The only tools of this server"));
+        assert!(!written.contains("casino") && !written.contains("[chess") && !written.contains("ck_CLAUDES_BOT_KEY"));
+        let back = Connectors::parse(&written).unwrap();
+        assert_eq!((back.names(), back.defaults()), (vec!["board".into(), "dice".into()], vec!["dice".to_string()]));
+        let seat = |name: &str, agent| Seat { name: name.into(), ..Seat::of(agent) };
+        let of = |seat: &Seat| back.open_to(seat);
+        let mini = of(&seat("Mini", Agent::Gpt)).remove(0);
+        assert_eq!((mini.headers["X-Api-Key"].as_str(), mini.tools.len()), ("ck_GPTS_BOT_KEY", 10));
+        assert_eq!(mini.headers["Authorization"], "Bearer THE_SERVERS_MCP_TOKEN");
+        assert_eq!(of(&Seat::of(Agent::Grok))[0].headers["X-Api-Key"], "${GROK_KEY}");
+        // Claude lost chess and got dice, with no headers at all.
+        let claude = of(&Seat::of(Agent::Claude));
+        assert_eq!((claude.len(), claude[0].name.as_str(), claude[0].headers.len()), (1, "dice", 0));
+        assert!(of(&Seat::of(Agent::Gpt)).is_empty());
+        // The links of what was written say the same, and an unsaved one with no table is
+        // asked as nobody.
+        let again = back.links();
+        assert!(!again[0].default && again[0].seats.iter().map(|a| a.table.as_str()).eq(["grok", "mini"]));
+        let bare = Link { seats: vec![], ..again[1].clone() };
+        assert_eq!(back.draft(&bare).iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), [""]);
+        // Refused: a header with no value, a doubled name, a table named as a setting, a bad address.
+        let mut bad = read.links();
+        bad[chess].headers.push(Header { name: "X-New".into(), from: String::new(), value: None });
+        assert!(Connectors::rewrite(text, &bad).is_err());
+        let mut bad = read.links();
+        bad[chess].name = "Casino".into();
+        assert!(Connectors::rewrite(text, &bad).is_err());
+        let mut bad = read.links();
+        bad[chess].seats[0].table = "tools".into();
+        assert!(Connectors::rewrite(text, &bad).is_err());
+        let mut bad = read.links();
+        bad[chess].url = "chess.example".into();
+        assert!(Connectors::rewrite(text, &bad).is_err());
+        // A file that cannot be read is not quoted: the line may hold a key.
+        let broken =
+            format!("{:#}", Connectors::parse("[chess]\nurl = \"x\"\ntools = [\nsecret = \"hunter2\"").err().unwrap());
+        assert!(!broken.contains("hunter2"));
+        // From nothing: the first connector makes the file.
+        let first = Connectors::rewrite("", &links[1..]).unwrap();
+        assert_eq!(Connectors::parse(&first).unwrap().names(), ["dice"]);
     }
 
     #[test]

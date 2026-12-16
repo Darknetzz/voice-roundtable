@@ -590,7 +590,7 @@ function seatName([name, colour, agent]) {
 /// settings: who is in it, its instructions and each seat's voice and model.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.brief]);
+  const key = JSON.stringify([view.cast, view.brief, view.connectors]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
@@ -612,7 +612,25 @@ function cast() {
     open.title = "Add a seat to this conversation";
     open.onclick = () => window.settingsOpen("conversation");
   }
-  $("cast").replaceChildren(label, ...view.cast.map(seatName), open);
+  $("cast").replaceChildren(label, ...view.cast.map(seatName), ...plugs(), open);
+}
+
+/// The connectors somebody in the conversation uses, as one small button that opens their
+/// switches. Nothing while there are none.
+function plugs() {
+  const used = view.connectors
+    .map((plug) => [plug.name, plug.on ? plug.seats.filter(([, uses]) => uses).map(([name]) => name) : []])
+    .filter(([, seats]) => seats.length);
+  if (!used.length) return [];
+  const button = document.createElement("button");
+  button.id = "plugs";
+  const symbol = document.createElement("i");
+  symbol.className = "icon";
+  icon(symbol, "plug");
+  button.append(symbol, used.map(([name]) => name).join(", "));
+  button.title = `Connectors on in this conversation · ${used.map(([name, seats]) => `${name}: ${seats.join(", ")}`).join(" · ")}`;
+  button.onclick = () => window.settingsOpen("conversation:connectors");
+  return [button];
 }
 
 /// The instructions for the conversation on screen, under who is in it while they are set.

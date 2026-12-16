@@ -49,11 +49,22 @@ impl Session {
 
     /// The server's tools that `connectors.toml` lists for it, and no others.
     pub fn tools(&mut self) -> Result<Vec<Tool>> {
+        let allowed = self.server.tools.clone();
+        self.list(Some(&allowed))
+    }
+
+    /// Every tool the server has, listed for it or not: for picking in the settings which are.
+    /// None of them can be called unless it is listed.
+    pub fn offered(&mut self) -> Result<Vec<Tool>> {
+        self.list(None)
+    }
+
+    fn list(&mut self, allowed: Option<&[String]>) -> Result<Vec<Tool>> {
         let (mut tools, mut cursor) = (Vec::new(), None::<String>);
         // A server may hand its tools out a page at a time.
         for _ in 0..20 {
             let page = self.ask("tools/list", cursor.map_or(json!({}), |cursor| json!({ "cursor": cursor })))?;
-            tools.extend(listed(&page, &self.server.tools));
+            tools.extend(listed(&page, allowed));
             cursor = page["nextCursor"].as_str().map(String::from);
             if cursor.is_none() {
                 break;
@@ -134,8 +145,8 @@ fn answer(kind: &str, text: &str, id: u64) -> Result<Value> {
     Ok(message["result"].clone())
 }
 
-/// The tools of a `tools/list` result that are among `allowed`.
-fn listed(result: &Value, allowed: &[String]) -> Vec<Tool> {
+/// The tools of a `tools/list` result that are among `allowed`, or all of them without it.
+fn listed(result: &Value, allowed: Option<&[String]>) -> Vec<Tool> {
     let tools = result["tools"].as_array().map(Vec::as_slice).unwrap_or_default();
     let tool = |tool: &Value| {
         let name = tool["name"].as_str()?.to_string();
@@ -144,7 +155,7 @@ fn listed(result: &Value, allowed: &[String]) -> Vec<Tool> {
             _ => json!({ "type": "object", "properties": {} }),
         };
         let description = tool["description"].as_str().unwrap_or("").to_string();
-        allowed.contains(&name).then_some(Tool { name, description, schema })
+        allowed.is_none_or(|allowed| allowed.contains(&name)).then_some(Tool { name, description, schema })
     };
     tools.iter().filter_map(tool).collect()
 }
@@ -186,10 +197,13 @@ mod tests {
             { "name": "delete_everything" },
             { "name": "get_board" },
         ] });
-        let tools = listed(&result, &["get_board".to_string(), "make_move".to_string(), "absent".to_string()]);
+        let allowed = ["get_board".to_string(), "make_move".to_string(), "absent".to_string()];
+        let tools = listed(&result, Some(&allowed));
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
         assert_eq!(names, ["make_move", "get_board"]);
         assert_eq!(tools[1].schema, json!({ "type": "object", "properties": {} }));
+        // For the settings, where the listed ones are picked, all of them.
+        assert_eq!(listed(&result, None).len(), 3);
     }
 
     #[test]

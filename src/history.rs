@@ -26,6 +26,9 @@ struct Conversation {
     /// voice, colour and instructions. Not in files from before a conversation kept its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cast: Option<Vec<Seat>>,
+    /// The connectors that are on in it. Not in files from before a conversation chose its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    connectors: Option<Vec<String>>,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -150,11 +153,12 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let conversation = read(&file(dir, id))?;
     let spoke = || Some(participants(&conversation.lines)).filter(|who| !who.is_empty());
     let seats = conversation.seats.clone().or_else(spoke);
-    Ok((conversation.lines, seats, conversation.cast.unwrap_or_default()))
+    Ok((conversation.lines, seats, conversation.cast.unwrap_or_default(), conversation.connectors))
 }
 
-/// A conversation as it is opened: its lines, who is in it if it says, and its own seats.
-pub type Loaded = (Vec<Line>, Option<Vec<Who>>, Vec<Seat>);
+/// A conversation as it is opened: its lines, who is in it if it says, its own seats, and the
+/// connectors that are on in it if it says.
+pub type Loaded = (Vec<Line>, Option<Vec<Who>>, Vec<Seat>, Option<Vec<String>>);
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
 fn named(conversation: &Conversation) -> Vec<Who> {
@@ -170,17 +174,21 @@ fn named(conversation: &Conversation) -> Vec<Who> {
 }
 
 /// Give every conversation from before they kept their own seats a copy of the seats it names,
-/// as the settings have them now. Says how many were given one.
-pub fn adopt(dir: &Path, settings: &[Seat]) -> usize {
+/// as the settings have them now, and every one from before they chose their connectors the
+/// ones a new conversation starts with (`connectors`). Says how many were given either.
+pub fn adopt(dir: &Path, settings: &[Seat], connectors: &[String]) -> usize {
     let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
     let mut adopted = 0;
     for path in files.filter(|path| path.extension().is_some_and(|e| e == "json")) {
         let Ok(mut conversation) = read(&path) else { continue };
-        if conversation.cast.is_some() {
+        if conversation.cast.is_some() && conversation.connectors.is_some() {
             continue;
         }
-        let seat = |who: Who| settings.iter().find(|seat| seat.who() == who).cloned();
-        conversation.cast = Some(named(&conversation).into_iter().filter_map(seat).collect());
+        if conversation.cast.is_none() {
+            let seat = |who: Who| settings.iter().find(|seat| seat.who() == who).cloned();
+            conversation.cast = Some(named(&conversation).into_iter().filter_map(seat).collect());
+        }
+        conversation.connectors.get_or_insert_with(|| connectors.to_vec());
         adopted += usize::from(write(&path, &conversation).is_ok());
     }
     adopted
@@ -197,20 +205,20 @@ fn titled(lines: &[Line]) -> Option<String> {
     Some(cut(&first.text))
 }
 
-/// Writes the conversation, who is in it (`seats`) and what they are there (`cast`), without
-/// the app's own notes. Titled `name` if it was given one, and by the first thing the user said
-/// otherwise. Returns `None`, writing nothing, while nobody
+/// What a conversation's file is written from: what was said, who is in it (`seats`), what
+/// they are there (`cast`) and the connectors that are on in it.
+pub struct Kept<'a> {
+    pub lines: &'a [Line],
+    pub seats: &'a [Who],
+    pub cast: &'a [Seat],
+    pub connectors: &'a [String],
+}
+
+/// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
+/// by the first thing the user said otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything.
-pub fn save(
-    dir: &Path,
-    id: u64,
-    lines: &[Line],
-    seats: &[Who],
-    cast: &[Seat],
-    archived: bool,
-    name: Option<&str>,
-) -> Result<Option<Summary>> {
-    let lines: Vec<Line> = lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
+pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>) -> Result<Option<Summary>> {
+    let lines: Vec<Line> = kept.lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
     let Some(title) = name.map(str::to_string).or_else(|| titled(&lines)) else {
         return Ok(None);
     };
@@ -220,8 +228,10 @@ pub fn save(
     let said = |lines: &[Line]| last(lines).map(|line| (line.speaker, line.text.clone()));
     let before = read(&path).ok().filter(|before| said(&before.lines) == said(&lines));
     let changed = before.map_or_else(now, |before| before.changed);
-    let (seats, cast) = (Some(seats.to_vec()), Some(cast.to_vec()));
-    let conversation = Conversation { id, title, archived, named: name.is_some(), seats, cast, changed, lines };
+    let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
+    let connectors = Some(kept.connectors.to_vec());
+    let named = name.is_some();
+    let conversation = Conversation { id, title, archived, named, seats, cast, connectors, changed, lines };
     write(&path, &conversation)?;
     Ok(Some(conversation.summary()))
 }
@@ -517,6 +527,19 @@ mod tests {
     use super::*;
     use crate::turns::Who;
 
+    /// `save` with no connectors on.
+    fn save(
+        dir: &Path,
+        id: u64,
+        lines: &[Line],
+        seats: &[Who],
+        cast: &[Seat],
+        archived: bool,
+        name: Option<&str>,
+    ) -> Result<Option<Summary>> {
+        super::save(dir, id, Kept { lines, seats, cast, connectors: &[] }, archived, name)
+    }
+
     #[test]
     fn an_older_conversation_is_given_the_seats_it_names() {
         use crate::config::Agent;
@@ -528,14 +551,21 @@ mod tests {
         std::fs::write(file(&dir, 5), old).unwrap();
         let seat = |name: &str, agent| Seat { name: name.into(), model: "m".into(), ..Seat::of(agent) };
         let settings = [seat("Finch", Agent::Grok), seat("Other", Agent::Gpt), seat("Ash", Agent::Claude)];
-        assert_eq!(adopt(&dir, &settings), 1);
+        assert_eq!(adopt(&dir, &settings, &["chess".to_string()]), 1);
         // Who is in it, then who spoke; nobody for a name the settings do not know.
         let cast = load(&dir, 5).unwrap().2;
         assert_eq!(cast, [settings[2].clone(), settings[0].clone()]);
         assert_eq!(list(&dir)[0].cast, cast);
         // Its seats are its own from then on.
-        assert_eq!(adopt(&dir, &[seat("Ash", Agent::Gpt)]), 0);
+        assert_eq!(adopt(&dir, &[seat("Ash", Agent::Gpt)], &[]), 0);
         assert_eq!(load(&dir, 5).unwrap().2, cast);
+        assert_eq!(load(&dir, 5).unwrap().3.as_deref(), Some(&["chess".to_string()][..]));
+        // One that has its seats but not its connectors is given those alone.
+        let seated = r#"{"id":6,"title":"hi","seats":[],"cast":[],"lines":[{"speaker":"Human","text":"hi"}]}"#;
+        std::fs::write(file(&dir, 6), seated).unwrap();
+        assert_eq!(load(&dir, 6).unwrap().3, None);
+        assert_eq!(adopt(&dir, &settings, &[]), 1);
+        assert_eq!((load(&dir, 6).unwrap().2, load(&dir, 6).unwrap().3), (vec![], Some(vec![])));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -582,7 +612,7 @@ mod tests {
         assert_eq!(rename(&dir, 2, " ").unwrap(), second);
 
         // Renaming and archiving keep who is in it.
-        let (lines, kept, _) = load(&dir, 1).unwrap();
+        let (lines, kept, ..) = load(&dir, 1).unwrap();
         assert_eq!(kept.as_deref(), Some(&seats[..]));
         assert_eq!(lines.len(), 2);
         std::fs::write(file(&dir, 3), r#"{"id":3,"title":"old","lines":[]}"#).unwrap();

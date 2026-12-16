@@ -85,8 +85,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
   are git-ignored; never commit them and never print their values, in an error message either.
-  The page never gets a key or header value of `providers.toml` (`config::Server` holds only
-  whether one is set); it sends a new one to be written, and nothing sends it back.
+  The page never gets a key or header value of `providers.toml` or `connectors.toml`
+  (`config::Server` and `config::Link` hold only whether one is set); it sends a new one to be
+  written, and nothing sends it back.
 - Child processes are started with `backend::quiet` so no console window flashes.
 - Text shown in the window is plain and short. Doc comments say what and why in one or two
   lines; match the existing tone.
@@ -119,10 +120,19 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   then its agent; an Ollama seat with none falls back to `localhost:11434`. Each table not named
   after an agent is offered under Add a seat (`Providers::templates`). The page gets the tables'
   names only, never their addresses or keys.
-- `connectors.toml` is read once, in `Engine::new`, and the settings window neither shows nor
-  writes it. `providers.toml` is read there too and rewritten by the Servers page
-  (`Providers::save`, through `toml_edit` so comments stay), which reloads it and reseats the
-  conversation.
+- `connectors.toml` and `providers.toml` are read in `Engine::new` and rewritten by the
+  Connectors and Servers pages (`Connectors::save`, `Providers::save`, through `toml_edit` so
+  comments stay), which reload them and reseat the conversation. A header the page sends no
+  value for keeps the one in its table, so a table is edited in place, never rebuilt.
+- A conversation owns the list of connectors that are on in it (`Engine::on`, saved in its
+  file): a new one starts with `Connectors::defaults` (every connector without
+  `default = false`), and one added to the file later is off in saved conversations. A seat
+  uses a connector that is on, has a table for it and is not in its `Seat::without`:
+  `Connectors::for_seat(seat, on)` is the one place that decides. Turning one on or off leaves
+  no line; the next reply's system prompt says what there is. Files from before get the
+  defaults once, by `history::adopt`.
+- The Connectors page asks a server for all its tools (`mcp::Session::offered`) only to tick
+  the listed ones from; `tools` and `call` still go by the listed names alone.
 - A model's name is never guessed in code: an API seat without a model in its seat or its
   provider table is refused (`Api::new`). Check the provider's docs before naming one in
   `providers.example.toml`.
@@ -142,10 +152,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   (`[auto]` in the settings), and with `colour` on its colour by `config::random_colour`. Both are pure: the roll comes from the caller. The names for a random
   one live in `config.rs`, and the page gets them from there (`meta.names`).
 - Conversation files from before they kept their seats are given them once, at start
-  (`history::adopt`), from the settings as they are then. A file is never adopted twice.
+  (`history::adopt`), from the settings as they are then, and likewise their connectors. A file
+  is never adopted twice for either.
 - The settings window opens for the app or for the conversation on screen (`scope` in
   `settings.js`). The app's lists no seats in its sidebar: an agent's page opens from the Agents
-  list. The conversation's lists People, Instructions and a page (`cast-N`) per seat in it, and
+  list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens

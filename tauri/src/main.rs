@@ -89,6 +89,17 @@ struct View {
     current: Option<u64>,
     /// The instructions for it, which every seat in it is given.
     brief: String,
+    /// Every connector, and how it stands in the conversation on screen.
+    connectors: Vec<Plug>,
+}
+
+/// A connector in the conversation on screen: whether it is on, and each seat with a table for
+/// it by name, with whether that seat uses it.
+#[derive(Serialize, Clone, PartialEq)]
+struct Plug {
+    name: String,
+    on: bool,
+    seats: Vec<(&'static str, bool)>,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -226,6 +237,15 @@ fn view(engine: &Engine) -> View {
         last: config.list_last,
         current: engine.current,
         brief: engine.turns.brief().to_string(),
+        connectors: engine
+            .connected()
+            .into_iter()
+            .map(|c| Plug {
+                name: c.name,
+                on: c.on,
+                seats: c.seats.into_iter().map(|(who, uses)| (who.name(), uses)).collect(),
+            })
+            .collect(),
     }
 }
 
@@ -245,6 +265,8 @@ struct Settings {
     agents: Vec<Seat>,
     /// The servers in `providers.toml`, without their keys: a seat may pick one.
     servers: Vec<config::Server>,
+    /// The connectors in `connectors.toml`, without their headers' values.
+    connectors: Vec<config::Link>,
     max_seats_limit: usize,
     max_name: usize,
     /// What you are called while your name is left empty.
@@ -549,6 +571,7 @@ fn settings(call: State<Call>) -> Settings {
         names: [&config::FEMALE_NAMES, &config::MALE_NAMES],
         agents: engine.fresh_seats(),
         servers: engine.servers(),
+        connectors: engine.links(),
         max_seats_limit: config::MAX_SEATS_LIMIT,
         max_name: config::MAX_NAME_CHARS,
         account: Config { name: String::new(), ..config.clone() }.me(),
@@ -584,6 +607,56 @@ fn server_models(call: State<'_, Call>, server: config::Server) -> Result<Vec<St
 fn models_of(provider: config::Provider) -> Result<Vec<String>, String> {
     let provider = provider.expanded().map_err(|e| format!("{e:#}"))?;
     roundtable::api::models(&provider, std::time::Duration::from_secs(10)).map_err(|e| format!("{e:#}"))
+}
+
+/// Write the connectors to `connectors.toml`. Header values are sent only to be written, never
+/// back.
+#[tauri::command]
+fn save_connectors(call: State<Call>, connectors: Vec<config::Link>) -> Result<(), String> {
+    call.with(|engine| engine.save_connectors(&connectors))
+}
+
+/// Turn these connectors on in the conversation on screen, and the others off.
+#[tauri::command]
+fn set_connectors(call: State<Call>, on: Vec<String>) {
+    call.with(|engine| engine.set_connectors(&on))
+}
+
+/// What asking a connector's server for its tools found.
+#[derive(Serialize)]
+struct Probed {
+    /// Every tool the server has, with what it says of it. Empty if nobody reached it.
+    tools: Vec<(String, String)>,
+    /// Each seat's or agent's table (empty for a connector with none), and why the server
+    /// could not be asked with its headers, if it could not.
+    tables: Vec<(String, Option<String>)>,
+}
+
+/// The tools of a connector as it is on its page, saved or not, asked for with the headers of
+/// each of its tables: also how its connection is tested. The lock is not held meanwhile.
+#[tauri::command(async)]
+fn connector_tools(call: State<'_, Call>, connector: config::Link) -> Result<Probed, String> {
+    let url = connector.url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("it needs an address starting with http:// or https://".into());
+    }
+    let drafts = locked(&call.engine).link_draft(&connector);
+    let mut probed = Probed { tools: Vec::new(), tables: Vec::new() };
+    for (table, mcp) in drafts {
+        let asked = mcp
+            .expanded()
+            .and_then(|mcp| roundtable::mcp::Session::open(&mcp, std::time::Duration::from_secs(10))?.offered());
+        match asked {
+            Ok(tools) => {
+                if probed.tools.is_empty() {
+                    probed.tools = tools.into_iter().map(|tool| (tool.name, tool.description)).collect();
+                }
+                probed.tables.push((table, None));
+            }
+            Err(e) => probed.tables.push((table, Some(format!("{e:#}")))),
+        }
+    }
+    Ok(probed)
 }
 
 /// The settings as shipped, for the Defaults button. Nothing is applied.
@@ -648,7 +721,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         &others,
         false,
         &config.reply_language,
-        &engine.connectors_for(seat),
+        &engine.connectors_new(seat),
         "",
         &config.instructions_for(who),
     ))
@@ -709,6 +782,9 @@ fn main() -> anyhow::Result<()> {
             save_servers,
             list_models,
             server_models,
+            save_connectors,
+            set_connectors,
+            connector_tools,
             apply_settings,
             set_volume,
             preview,

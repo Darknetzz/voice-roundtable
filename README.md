@@ -115,7 +115,19 @@ headers under `[name.claude]`, `[name.gpt]`, `[name.grok]`, `[name.gemini]` or
 `[name.deepseek]` (or `[name.ollama]`, `[name.custom]`) are sent by the seats of that agent alone, and a table named after one seat
 (`[name.haiku]`, or `[name.claude2]` for "Claude 2") by that seat alone in place of its
 agent's, so each can have its own account. An empty table lets a seat in with no key of its
-own. The file is read when the app starts.
+own.
+
+Settings > Connectors edits the same file: add a server, change its address, headers and who is
+let in, or remove it. Fetch tools asks the server what it has, and the ticked ones are the only
+ones a model may call; Test shows whether it answers with each seat's headers. Saving rewrites
+`connectors.toml`, keeping its comments, and takes effect at once. A header's value is written
+there but never shown again.
+
+Each conversation chooses its connectors, under Connectors in its own settings: a switch for
+each, and under it a tick for every seat it lets in, to leave one seat out (only Claude and GPT
+play chess, say). A new conversation starts with every connector that is not `default = false`
+(New conversations, on the connector's page), and one added later is off in the conversations
+there already were. The ones in use are named beside the seats, above the conversation.
 
 Claude, GPT and Grok reach the servers through their own CLIs; for the other seats
 the app is the MCP client, and lets a model go to its tools at most eight times in one reply.
@@ -238,7 +250,8 @@ cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   
 
 - Each reply of Claude, GPT or Grok starts a CLI process: about 4-5 s before speech begins,
   15-25 s for Grok. Gemini and DeepSeek seats answer as fast as their server does.
-- `connectors.toml` and `providers.toml` are read at start: a change needs a restart.
+- `connectors.toml` and `providers.toml` edited by hand are read at start: such a change needs a
+  restart. Changes made in the settings window take effect at once.
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
 - The default microphone and speakers are picked at start; replugging needs a restart.

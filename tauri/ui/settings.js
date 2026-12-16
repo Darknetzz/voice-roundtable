@@ -240,7 +240,7 @@ function check(get, set, label) {
 function grid(...rows) {
   const out = el("div", { className: "grid" });
   for (const [label, control, hint] of rows) {
-    const top = control.tagName === "TEXTAREA" || control.classList.contains("instructions");
+    const top = control.tagName === "TEXTAREA" || ["instructions", "tall"].some((name) => control.classList.contains(name));
     out.append(el("label", { title: hint ?? "", className: top ? "top" : "" }, label), control);
   }
   return out;
@@ -389,6 +389,7 @@ function saveBrief() {
 
 const pages = {
   servers: () => serversPage(),
+  connectors: () => (scope === "app" ? connectorsPage() : plugsPage()),
   people: () => {
     const rows = el("div", { className: "grid people" });
     const here = new Set(view.cast.map(([name]) => name));
@@ -978,20 +979,22 @@ function serversPage() {
   ];
 }
 
+/// A box for a value that is written by a Save button, not as it is typed.
+const field = (get, set, placeholder = "", type = "text") => {
+  const input = el("input", { type, placeholder, spellcheck: false, autocomplete: "off" });
+  input.value = get();
+  input.oninput = () => set(input.value);
+  return input;
+};
+/// A box for a key or a header's value, which is never shown: only whether there is one.
+/// A value that is only ${NAME} comes from that environment variable: its name is no secret.
+const secret = (had, from, set, none = "None") =>
+  field(() => "", (v) => set(v || undefined), had ? `${from ? `From \${${from}}` : "Set"} · type a new one to replace it` : none, "password");
+
 /// One server's page. Nothing is written until Save.
 function serverPage(i) {
   const server = editing;
   const isNew = i >= meta.servers.length;
-  const field = (get, set, placeholder = "", type = "text") => {
-    const input = el("input", { type, placeholder, spellcheck: false, autocomplete: "off" });
-    input.value = get();
-    input.oninput = () => set(input.value);
-    return input;
-  };
-  // A value that is only ${NAME} comes from that environment variable: its name is no secret.
-  const secret = (had, from, set, none = "None") =>
-    field(() => "", (v) => set(v || undefined), had ? `${from ? `From \${${from}}` : "Set"} · type a new one to replace it` : none, "password");
-
   const key = secret(server.has_key && server.key === undefined, server.key_from, (v) => (server.key = v));
   const forget = el("button", { className: "danger", title: "Remove the key from providers.toml" }, symbol("x"), "Remove");
   forget.onclick = () => ((server.key = ""), (server.has_key = false), show());
@@ -1106,6 +1109,283 @@ function serverPage(i) {
   ];
 }
 
+/// A connector's page is called by its place in the list, "connector-0"; a new one is "connector-new".
+const connectorKey = (i) => `connector-${i}`;
+const connectorAt = (key) =>
+  key === "connector-new" ? meta.connectors.length : key.startsWith("connector-") ? Number(key.slice(10)) : -1;
+/// The connector being edited: a copy, written to connectors.toml only by its Save button.
+let linking = null;
+/// What the server of the connector being edited said when it was last asked for its tools.
+const probed = new WeakMap();
+
+/// A copy of a connector to edit. Each header it has is in the file, where its value stays
+/// unless a new one is typed.
+function editable(link) {
+  const copy = structuredClone(link);
+  for (const header of [...copy.headers, ...copy.seats.flatMap((seat) => seat.headers)]) header.kept = true;
+  return copy;
+}
+
+function editConnector(i, fresh) {
+  linking = fresh ?? editable(meta.connectors[i]);
+  page = fresh ? "connector-new" : connectorKey(i);
+  show();
+}
+
+/// What of a connector is sent: a header's value only when a new one was typed.
+const sendableHeader = ({ name, value }) => ({ name, value });
+const sendableLink = (link) => ({
+  name: link.name,
+  was: link.was,
+  url: link.url,
+  tools: link.tools,
+  default: link.default,
+  headers: link.headers.map(sendableHeader),
+  seats: link.seats.map(({ table, was, headers }) => ({ table, was, headers: headers.map(sendableHeader) })),
+});
+
+/// Write the list to connectors.toml and take back what it now holds. An error is returned.
+async function saveConnectors(list) {
+  const problem = await invoke("save_connectors", { connectors: list.map(sendableLink) }).then(() => null, String);
+  if (problem) return problem;
+  meta.connectors = (await invoke("settings")).connectors;
+  showSaved();
+  return null;
+}
+
+/// Ask a connector's server, as it stands here, for its tools: once with the headers of each
+/// seat or agent it lets in. Reaching it at all is the test of it. [whether all did, in words].
+async function probe(link) {
+  const found = await invoke("connector_tools", { connector: sendableLink(link) }).catch((error) => String(error));
+  if (typeof found === "string") return { tools: [], said: [false, found] };
+  const failed = found.tables.filter(([, why]) => why);
+  const n = found.tools.length;
+  // Tables that failed alike are named together.
+  const whys = new Map();
+  for (const [table, why] of failed) whys.set(why, [...(whys.get(why) ?? []), table].filter(Boolean));
+  const said = failed.length
+    ? [false, [...whys].map(([why, tables]) => (tables.length ? `${tables.join(", ")}: ${why}` : why)).join(" · ")]
+    : [true, n ? `Reached it: ${n} tool${n === 1 ? "" : "s"}.` : "Reached it, but it has no tools."];
+  return { tools: found.tools, said };
+}
+
+function connectorsPage() {
+  const rows = el("div", { className: "grid servers" });
+  const failed = el("p", { className: "bad" });
+  meta.connectors.forEach((link, i) => {
+    const label = el("span", { className: "named" }, symbol("plug"), `[${link.name}]`);
+    const count = `${link.tools.length} tool${link.tools.length === 1 ? "" : "s"}`;
+    const tools = el("span", { title: link.tools.join(", ") }, link.default ? count : `${count} · off in new conversations`);
+    const url = el("span", { className: "weak url", title: link.url }, link.url);
+    const who = link.seats.map((seat) => seat.table).join(", ");
+    const open = el("span", { className: who ? "good" : "weak", title: "The seats and agents that may use it" }, who || "Nobody");
+    const more = el("button", { title: `Address, tools and headers of [${link.name}]` }, symbol("settings"), "Edit");
+    more.onclick = () => editConnector(i);
+    const drop = confirming(`Remove [${link.name}] from connectors.toml`, async () => {
+      const problem = await saveConnectors(meta.connectors.filter((_, at) => at !== i));
+      if (problem) failed.textContent = problem;
+      show();
+    });
+    const test = el("button", { title: `See whether [${link.name}] answers, with each seat's headers` }, symbol("plug"), "Test");
+    test.onclick = async () => {
+      test.disabled = true;
+      test.lastChild.textContent = "Testing…";
+      const [ok, said] = (await probe(link)).said;
+      test.disabled = false;
+      test.lastChild.textContent = ok ? "Works" : "Failed";
+      test.className = ok ? "good" : "bad";
+      test.title = said;
+      failed.className = ok ? "good" : "bad";
+      failed.textContent = `[${link.name}] ${said}`;
+    };
+    rows.append(label, tools, url, open, test, more, drop);
+  });
+  const add = el("button", {}, symbol("plus"), "Add a connector");
+  add.onclick = () => editConnector(-1, { name: "", was: "", url: "", tools: [], default: true, headers: [], seats: [] });
+  return [
+    el("h2", {}, "Connectors"),
+    el(
+      "p",
+      { className: "weak" },
+      "MCP servers whose tools the seats may use, such as a chess board: only the tools ticked here, and only by the seats let in. " +
+        "Kept in connectors.toml. Header values are written there and never shown again. Each conversation chooses which are on.",
+    ),
+    meta.connectors.length ? rows : el("p", { className: "weak" }, "No connectors yet."),
+    el("div", { className: "pick add" }, add),
+    failed,
+  ];
+}
+
+/// One connector's page. Nothing is written until Save.
+function connectorPage(i) {
+  const link = linking;
+  const isNew = i >= meta.connectors.length;
+  const found = probed.get(link);
+  const failed = el("p", { className: found ? (found.said[0] ? "good" : "bad") : "bad" }, found?.said[1] ?? "");
+
+  const headerRows = (headers, more) => {
+    const list = el("div", { className: "stack tall" });
+    headers.forEach((header, at) => {
+      const drop = el("button", { className: "danger", title: "Remove this header" }, symbol("x"));
+      drop.onclick = () => (headers.splice(at, 1), show());
+      list.append(
+        el(
+          "div",
+          { className: "pick header" },
+          field(() => header.name, (v) => (header.name = v), "Name, such as X-Api-Key"),
+          secret(header.kept && header.value === undefined, header.from, (v) => (header.value = v), "Value, or ${NAME} for an environment variable"),
+          drop,
+        ),
+      );
+    });
+    const add = el("button", {}, symbol("plus"), more);
+    add.onclick = () => (headers.push({ name: "" }), show());
+    list.append(el("div", {}, add));
+    return list;
+  };
+
+  // Who may use it: a table each, named after a seat or an agent, with headers of its own.
+  const seats = el("div", { className: "stack tall" });
+  link.seats.forEach((seat, at) => {
+    const drop = el("button", { className: "danger", title: "Take its table out: it may no longer use this connector" }, symbol("x"), "Remove");
+    drop.onclick = () => (link.seats.splice(at, 1), show());
+    const table = field(() => seat.table, (v) => (seat.table = v), "a seat's name, or an agent");
+    seats.append(el("div", { className: "access" }, el("div", { className: "pick" }, table, drop), headerRows(seat.headers, "Add a header of its own")));
+  });
+  const taken = new Set(link.seats.map((seat) => seat.table));
+  const agents = meta.agents.filter((fresh) => !fresh.provider && !taken.has(fresh.agent));
+  const let_in = adder(
+    [...agents.map((fresh) => [fresh.agent, `Every ${fresh.name} seat`, fresh.agent]), ["", "One seat, by its name", "user"]],
+    (table) => (link.seats.push({ table, was: "", headers: [] }), show()),
+    false,
+    "Let an agent's seats, or one seat, use this connector",
+  );
+  seats.append(el("div", { className: "pick add" }, el("span", { className: "weak" }, "Let in"), let_in));
+
+  // The tools: those listed, and once the server was asked, all it has. Only ticked ones are kept.
+  const about = new Map(found?.tools ?? []);
+  const names = [...new Set([...link.tools, ...about.keys()])];
+  const tools = el("div", { className: "tools" });
+  for (const name of names) {
+    const box = el("input", { type: "checkbox", checked: link.tools.includes(name) });
+    box.onchange = () => (link.tools = names.filter((each) => (each === name ? box.checked : link.tools.includes(each))));
+    const gone = about.size && !about.has(name);
+    tools.append(el("label", { className: "check", title: about.get(name) ?? "" }, box, el("code", {}, name), ...(gone ? [el("span", { className: "weak" }, "not on the server")] : [])));
+  }
+  const fetch = el("button", { title: "Ask the server what tools it has, with the address and headers on this page" }, symbol("refresh-cw"), "Fetch tools");
+  const test = el("button", { title: "See whether the server answers, with each seat's headers" }, symbol("plug"), "Test");
+  const ask = (button) => async () => {
+    button.disabled = true;
+    failed.className = "weak";
+    failed.textContent = "Asking the server…";
+    probed.set(link, await probe(link));
+    if (linking === link) show();
+  };
+  fetch.onclick = ask(fetch);
+  test.onclick = ask(test);
+  const all = el("button", { disabled: !names.length }, "All");
+  all.onclick = () => ((link.tools = [...names]), show());
+  const none = el("button", { disabled: !link.tools.length }, "None");
+  none.onclick = () => ((link.tools = []), show());
+  let typed = "";
+  const byHand = field(() => "", (v) => (typed = v.trim()), "A tool's name");
+  const addTool = el("button", {}, symbol("plus"), "Add");
+  addTool.onclick = () => typed && !link.tools.includes(typed) && (link.tools.push(typed), show());
+  byHand.onkeydown = (e) => e.key === "Enter" && addTool.onclick();
+  const toolBox = el(
+    "div",
+    { className: "stack tall" },
+    el("div", { className: "pick" }, fetch, all, none),
+    names.length ? tools : el("span", { className: "weak" }, "None yet. Fetch them from the server, or add one by name."),
+    el("div", { className: "pick" }, byHand, addTool),
+  );
+
+  const byDefault = el("input", { type: "checkbox", checked: link.default });
+  byDefault.onchange = () => (link.default = byDefault.checked);
+
+  const save = el("button", { className: "accent" }, symbol("check"), "Save");
+  save.onclick = async () => {
+    const list = [...meta.connectors];
+    list[i] = link;
+    save.disabled = true;
+    const problem = await saveConnectors(list);
+    save.disabled = false;
+    if (problem) return ((failed.className = "bad"), (failed.textContent = problem));
+    linking = null;
+    page = "connectors";
+    show();
+  };
+  const leave = () => ((linking = null), (page = "connectors"), show());
+  const back = el("button", { className: "back" }, "‹ Connectors");
+  back.onclick = leave;
+  const cancel = el("button", {}, symbol("x"), "Cancel");
+  cancel.onclick = leave;
+
+  return [
+    back,
+    el("h2", {}, symbol("plug"), isNew ? "New connector" : `[${link.was}]`),
+    grid(
+      ["Name", field(() => link.name, (v) => (link.name = v), "such as chess"), "Its [name] in connectors.toml, and what the models call it. Letters, digits and _."],
+      ["Address", field(() => link.url, (v) => (link.url = v), "https://example.com/mcp"), "The MCP server, over HTTP."],
+      ["New conversations", el("label", { className: "check" }, byDefault, "On from the start"), "Each conversation can turn it on or off for itself."],
+      ["Headers", headerRows(link.headers, "Add a header"), "Sent by every seat, such as the server's own token."],
+      ["Seats", seats, "Who may use it. Each needs a table: an agent's (claude, gpt, grok…) for all its seats, or one seat's, its name in lower case without spaces (\"Claude 2\" is claude2). Headers in it are sent by those seats alone, such as a key of their own."],
+      ["Tools", toolBox, "The only tools of this server a model may call."],
+    ),
+    el("div", { className: "pick add" }, save, test, cancel),
+    failed,
+  ];
+}
+
+/// Put a connector on a seat's list of those it goes without, or take it off.
+function without(seat, name, off) {
+  const rest = (seat.without ?? []).filter((each) => each !== name);
+  seat.without = off ? [...rest, name] : rest;
+}
+
+/// The conversation's connectors: a switch for each, and under it the seats that may use it,
+/// each of which can be left out.
+function plugsPage() {
+  const list = el("div", { className: "stack plugs" });
+  for (const plug of view.connectors) {
+    const box = el("input", { type: "checkbox", checked: plug.on });
+    box.onchange = () => {
+      const on = view.connectors.filter((each) => (each.name === plug.name ? box.checked : each.on));
+      invoke("set_connectors", { on: on.map((each) => each.name) });
+      showSaved();
+    };
+    const seats = plug.seats.map(([name, uses]) => {
+      const at = cast.findIndex((seat) => seat.name === name);
+      const own = el("input", { type: "checkbox", checked: uses, disabled: at < 0 || !plug.on });
+      own.onchange = () => {
+        without(cast[at], plug.name, !own.checked);
+        castEdited = true;
+        clearTimeout(settling);
+        settling = setTimeout(settle, SETTLE);
+      };
+      const seat = view.cast.find(([each]) => each === name) ?? [name, [200, 200, 200], null];
+      return el("label", { className: "check", title: `Whether ${name} may use ${plug.name} here` }, own, seatLabel(seat, plug.on));
+    });
+    const nobody = el("span", { className: "weak" }, "Nobody here is let in: that is set under Connectors in the app settings.");
+    list.append(
+      el(
+        "div",
+        { className: "plug" },
+        el("label", { className: "check" }, box, symbol("plug"), el("strong", {}, plug.name)),
+        el("div", { className: "pick who" }, ...(seats.length ? seats : [nobody])),
+      ),
+    );
+  }
+  const app = el("button", { className: "plain link" }, symbol("plug"), "Connectors in the app settings…");
+  app.onclick = () => window.settingsOpen("connectors");
+  return [
+    el("h2", {}, "Connectors"),
+    el("p", { className: "weak" }, "What the seats may use in this conversation, such as a chess board. A connector that is on is used by every seat it lets in; untick a seat to leave it out here."),
+    view.connectors.length ? list : el("p", { className: "weak" }, "There are no connectors yet."),
+    el("p", { className: "weak" }, "Servers, tools and who is let in: ", app),
+  ];
+}
+
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
 /// no switch and is not removed here, and its name stays once a line names it.
@@ -1202,6 +1482,15 @@ function seatPage(i, own = -1) {
 
   const picked = colourPick(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
 
+  // The connectors that let this seat of the conversation in: each can be left out.
+  const open = mine ? view.connectors.filter((plug) => plug.seats.some(([name]) => name === seat.name)) : [];
+  const plugs = open.map((plug) => {
+    const box = el("input", { type: "checkbox", checked: !(seat.without ?? []).includes(plug.name) });
+    box.onchange = () => (without(seat, plug.name, !box.checked), edited());
+    const off = plug.on ? [] : [el("span", { className: "weak" }, "· off in this conversation")];
+    return el("label", { className: "check" }, box, plug.name, ...off);
+  });
+
   const rows = grid(
     [
       "Name",
@@ -1240,6 +1529,7 @@ function seatPage(i, own = -1) {
         ]]
       : []),
     ["Colour", picked, "Its name, and its tag in a message."],
+    ...(plugs.length ? [["Connectors", el("div", { className: "pick who" }, ...plugs), "What it may use in this conversation. Unticked, it goes without."]] : []),
     [
       "Instructions",
       instructions(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
@@ -1291,7 +1581,7 @@ function nav() {
   if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
-  const at = seatAt(page) >= 0 ? "agents" : serverAt(page) >= 0 ? "servers" : page;
+  const at = seatAt(page) >= 0 ? "agents" : serverAt(page) >= 0 ? "servers" : connectorAt(page) >= 0 ? "connectors" : page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
     button.onclick = () => ((page = key), show());
@@ -1306,6 +1596,7 @@ function nav() {
     item("call", "Call", "phone"),
     item("agents", "Agents", "users"),
     item("servers", "Servers", "custom"),
+    item("connectors", "Connectors", "plug"),
     item("transfer", "Import/Export", "arrow-down-up"),
     item("about", "About", "info"),
   );
@@ -1331,6 +1622,7 @@ function conversationNav() {
     el("small", {}, "Conversation"),
     item("people", "People", "users"),
     item("brief", "Instructions", "scroll-text"),
+    item("connectors", "Connectors", "plug"),
     ...(seats.length ? [el("small", {}, "Seats"), ...seats] : []),
   );
 }
@@ -1340,11 +1632,21 @@ function show() {
   // A seat that has been removed leaves its page.
   const server = serverAt(page);
   if (server >= 0 && !editing) editing = meta.servers[server] ? structuredClone(meta.servers[server]) : null;
-  const known = pages[page] || draft.seat[seatAt(page)] || cast[castAt(page)] || (server >= 0 && editing);
+  const link = connectorAt(page);
+  if (link >= 0 && !linking) linking = meta.connectors[link] ? editable(meta.connectors[link]) : null;
+  const known = pages[page] || draft.seat[seatAt(page)] || cast[castAt(page)] || (server >= 0 && editing) || (link >= 0 && linking);
   if (!known) page = scope === "app" ? "agents" : "people";
   nav();
   const own = castAt(page);
-  const drawn = pages[page] ? pages[page]() : serverAt(page) >= 0 ? serverPage(serverAt(page)) : own >= 0 ? seatPage(-1, own) : seatPage(seatAt(page));
+  const drawn = pages[page]
+    ? pages[page]()
+    : serverAt(page) >= 0
+      ? serverPage(serverAt(page))
+      : connectorAt(page) >= 0
+        ? connectorPage(connectorAt(page))
+        : own >= 0
+          ? seatPage(-1, own)
+          : seatPage(seatAt(page));
   $("page").dataset.page = page;
   $("page").replaceChildren(...drawn);
   settingsSeen(view);
@@ -1368,7 +1670,7 @@ async function follow(view) {
   // A new conversation gets its number when it is first saved.
   if (openedFor !== null && view.current !== openedFor) return settingsClose();
   openedFor = view.current;
-  const key = JSON.stringify([view.cast, view.absent, view.templates, view.full]);
+  const key = JSON.stringify([view.cast, view.absent, view.templates, view.full, view.connectors]);
   if (key === seen) return;
   seen = key;
   if (castEdited) await applyCast();
@@ -1386,7 +1688,7 @@ async function open(where = "app") {
   settingsClose();
   scope = where;
   openedFor = view?.current ?? null;
-  seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full]);
+  seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full, view?.connectors]);
   brief = view?.brief ?? "";
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
@@ -1395,6 +1697,7 @@ async function open(where = "app") {
   page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = await invoke("settings");
   editing = null;
+  linking = null;
   draft = meta.config;
   cast = meta.cast;
   castEdited = draftEdited = false;
@@ -1433,6 +1736,7 @@ window.settingsSeen = settingsSeen;
 /// Open the settings on a page of them, such as "agents".
 /// "seat:Name" opens the page of that seat of the conversation on screen.
 /// "conversation" opens the conversation's own settings, "conversation:brief" one page of them.
+/// "connectors" is the app's list of them, "conversation:connectors" the switches of this one.
 window.settingsOpen = async (to) => {
   const mine = to.startsWith("seat:") || to.startsWith("conversation");
   await open(mine ? "conversation" : "app");

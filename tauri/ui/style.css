@@ -870,6 +870,47 @@ button.plain {
   min-width: 0;
 }
 
+/* A connector's tools: a tick box each, in columns. */
+.tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 14px;
+}
+
+.tools code {
+  font-size: 13px;
+}
+
+/* A seat or agent a connector lets in: its table's name over the headers of its own. */
+.access {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+
+/* The conversation's connectors: each with the seats it lets in under it. */
+.stack.plugs {
+  gap: 16px;
+}
+
+.plug {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pick.who {
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.plug .pick.who {
+  padding-left: 24px;
+}
+
 /* A control with lines under it, such as a seat's server and where it goes. */
 .stack {
   display: flex;
@@ -1662,6 +1703,21 @@ details pre {
 
 #seats:hover {
   background: rgb(90 170 255 / 0.26);
+}
+
+/* The connectors in use in this conversation: quiet, beside the button for its settings. */
+#plugs {
+  gap: 5px;
+  padding: 3px 8px;
+  background: none;
+  color: var(--weak);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#plugs:hover {
+  color: var(--voice);
 }
 
 #seats.first {

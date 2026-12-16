@@ -140,8 +140,9 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     let connectors = Connectors::load(&config.base)?;
     let providers = Providers::load(&config.base)?;
     let mut backends = HashMap::new();
+    let on = connectors.defaults();
     for seat in config.seats.iter().filter(|seat| seat.enabled) {
-        let mcp = connectors.for_seat(seat);
+        let mcp = connectors.for_seat(seat, &on);
         let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
         let backend = Source::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, mcp, &providers)?;
         backends.insert(seat.who(), (backend, names));
