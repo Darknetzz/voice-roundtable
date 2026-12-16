@@ -133,7 +133,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   file): a new one starts with `Connectors::defaults` (every connector without
   `default = false`), and one added to the file later is off in saved conversations. A seat
   uses a connector that is on, has a table for it and is not in its `Seat::without`:
-  `Connectors::for_seat(seat, on)` is the one place that decides. Turning one on or off leaves
+  `Connectors::for_seat(seat, on)` is the one place that decides. A seat's table there is the one
+  named after the seat, else after its `provider`, else after its agent: custom servers are all
+  `custom`, and added seats get random names. Turning one on or off leaves
   no line; the next reply's system prompt says what there is. Files from before get the
   defaults once, by `history::adopt`.
 - A backup (`backup.rs`) holds `providers.toml` and `connectors.toml` with keys and header

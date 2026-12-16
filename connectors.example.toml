@@ -1,9 +1,10 @@
 # MCP servers the models may use. Copy to connectors.toml (which git ignores) and fill in.
 # Each [name] is one server. A seat gets it only if there is a table for it, and the headers
 # in that table are sent by that seat alone: that is where its own key goes. The table is
-# [name.<seat>], the seat's name in lower case without spaces ("Claude 2" is claude2), or
-# without one, [name.<agent>] (claude, gpt, grok, gemini, deepseek), which every seat of that
-# agent shares. In a header value, ${NAME} is the environment variable NAME.
+# [name.<seat>], the seat's name in lower case without spaces ("Claude 2" is claude2), else
+# [name.<server>], a table of providers.toml, for every seat that uses that server, else
+# [name.<agent>] (claude, gpt, grok, gemini, deepseek, ollama, custom), which every seat of
+# that agent shares. In a header value, ${NAME} is the environment variable NAME.
 # Settings > Connectors in the app edits this file too. Each conversation chooses which of
 # them are on: a new one starts with all but those that say default = false.
 

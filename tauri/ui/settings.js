@@ -1608,7 +1608,7 @@ function connectorPage(i) {
       ["Address", field(() => link.url, (v) => (link.url = v), "https://example.com/mcp"), "The MCP server, over HTTP."],
       ["New conversations", el("label", { className: "check" }, byDefault, "On from the start"), "Each conversation can turn it on or off for itself."],
       ["Headers", headerRows(link.headers, "Add a header"), "Sent by every seat, such as the server's own token."],
-      ["Seats", seats, "Who may use it. Each needs a table: an agent's (claude, gpt, grok…) for all its seats, or one seat's, its name in lower case without spaces (\"Claude 2\" is claude2). Headers in it are sent by those seats alone, such as a key of their own."],
+      ["Seats", seats, "Who may use it. Each needs a table: an agent's (claude, gpt, grok…) for all its seats, a server's (as named under Servers) for the seats that use it, or one seat's, its name in lower case without spaces (\"Claude 2\" is claude2). A seat's own comes first, then its server's, then its agent's. Headers in it are sent by those seats alone, such as a key of their own."],
       ["Tools", toolBox, "The only tools of this server a model may call."],
     ),
     el("div", { className: "pick add" }, save, test, cancel),

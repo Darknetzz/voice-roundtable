@@ -374,12 +374,15 @@ impl Connectors {
 
     /// The connectors with a table for this seat, whether or not they are on: each as the seat
     /// would use it, with the headers of the table named after the seat ("Claude 2" is
-    /// `claude2`), or without one, of the table named after its agent.
+    /// `claude2`), else after its server in `providers.toml`, else after its agent.
     pub fn open_to(&self, seat: &Seat) -> Vec<Mcp> {
         let mut out = Vec::new();
         for (name, connector) in &self.0 {
             let table = |named: &str| connector.seats.iter().find(|(key, _)| turns::tag(key) == named);
-            let own = table(&seat.who().tag()).or_else(|| table(seat.agent.key()));
+            let server = Some(turns::tag(&seat.provider)).filter(|tag| !tag.is_empty());
+            let own = table(&seat.who().tag())
+                .or_else(|| server.and_then(|tag| table(&tag)))
+                .or_else(|| table(seat.agent.key()));
             if let Some((_, own)) = own {
                 let mut headers = connector.headers.clone();
                 headers.extend(own.clone());
@@ -1817,6 +1820,24 @@ mod tests {
         // The name counts before the agent.
         assert_eq!(key("Claude 2", Agent::Gpt).as_deref(), Some("second"));
         assert_eq!(key("Mini", Agent::Gpt), None);
+    }
+
+    #[test]
+    fn a_seat_on_a_server_of_its_own_uses_that_servers_table() {
+        let connectors = Connectors::parse(
+            "[chess]\nurl = \"x\"\ntools = []\n[chess.custom]\nKey = \"any\"\n[chess.muse]\nKey = \"muse\"\n[chess.kore]\nKey = \"kore\"",
+        )
+        .unwrap();
+        let key = |name: &str, provider: &str| {
+            let seat = Seat { name: name.into(), provider: provider.into(), ..Seat::of(Agent::Custom) };
+            connectors.for_seat(&seat, &connectors.names()).first().map(|mcp| mcp.headers["Key"].clone())
+        };
+        // Whatever the seat is called, its server's table comes before its agent's.
+        assert_eq!(key("Ada", "muse").as_deref(), Some("muse"));
+        assert_eq!(key("Ada", "qwen").as_deref(), Some("any"));
+        assert_eq!(key("Ada", "").as_deref(), Some("any"));
+        // Its own name still counts first.
+        assert_eq!(key("Kore", "muse").as_deref(), Some("kore"));
     }
 
     #[test]
