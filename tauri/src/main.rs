@@ -563,6 +563,14 @@ fn save_servers(call: State<Call>, servers: Vec<config::Server>) -> Result<(), S
     call.with(|engine| engine.save_servers(&servers))
 }
 
+/// The models offered by the server a seat (as drafted on the page) talks to. The lock is not
+/// held while the server is asked.
+#[tauri::command(async)]
+fn list_models(call: State<'_, Call>, seat: Seat) -> Result<Vec<String>, String> {
+    let provider = locked(&call.engine).server_of(&seat).ok_or("no server for this seat in providers.toml")?;
+    roundtable::api::models(&provider, std::time::Duration::from_secs(10)).map_err(|e| format!("{e:#}"))
+}
+
 /// The settings as shipped, for the Defaults button. Nothing is applied.
 #[tauri::command]
 fn default_settings() -> Config {
@@ -676,6 +684,7 @@ fn main() -> anyhow::Result<()> {
             settings,
             default_settings,
             save_servers,
+            list_models,
             apply_settings,
             set_volume,
             preview,

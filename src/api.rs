@@ -152,6 +152,45 @@ impl Backend for Api {
     }
 }
 
+/// The models a server offers, from its OpenAI-style `models` list, sorted.
+pub fn models(provider: &Provider, limit: Duration) -> Result<Vec<String>> {
+    anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
+    let url = format!("{}/models", provider.url.trim_end_matches('/'));
+    let mut request = agent(limit).get(&url);
+    if !provider.key.is_empty() {
+        request = request.header("Authorization", format!("Bearer {}", provider.key));
+    }
+    for (name, value) in &provider.headers {
+        request = request.header(name, value);
+    }
+    let mut response = request.call().map_err(plain)?;
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().map_err(plain)?;
+    listed(status, &text)
+}
+
+/// The model names in a `models` answer. Gemini puts `models/` before each; chat takes them without.
+fn listed(status: u16, text: &str) -> Result<Vec<String>> {
+    let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    if let Some(why) = answer["error"]["message"].as_str().or(answer["error"].as_str()) {
+        let why: String = why.chars().take(300).collect();
+        bail!("the server said {status}: {why}");
+    }
+    if !(200..300).contains(&status) {
+        bail!("the server said {status}");
+    }
+    let data = answer["data"].as_array().ok_or_else(|| anyhow::anyhow!("the server sent no list of models"))?;
+    let mut names: Vec<String> = data
+        .iter()
+        .filter_map(|model| model["id"].as_str())
+        .map(|id| id.strip_prefix("models/").unwrap_or(id).to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
 /// A client that gives up after `limit` and hands back error pages to be read.
 pub(crate) fn agent(limit: Duration) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(limit)).http_status_as_error(false).build().into()
@@ -324,6 +363,17 @@ fn said(message: &Value) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_servers_models_are_listed() {
+        let ollama = r#"{"object":"list","data":[{"id":"qwen3:8b"},{"id":"llama3.2:latest"}]}"#;
+        assert_eq!(listed(200, ollama).unwrap(), ["llama3.2:latest", "qwen3:8b"]);
+        let gemini = r#"{"data":[{"id":"models/gemini-2.5-flash"}]}"#;
+        assert_eq!(listed(200, gemini).unwrap(), ["gemini-2.5-flash"]);
+        let refused = r#"{"error":{"message":"bad key"}}"#;
+        assert_eq!(listed(401, refused).unwrap_err().to_string(), "the server said 401: bad key");
+        assert!(listed(200, "{}").is_err());
+    }
 
     #[test]
     fn the_reply_is_the_first_choices_message() {

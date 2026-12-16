@@ -757,6 +757,50 @@ function serverOf(seat) {
   return seat.agent === "ollama" ? { local: true } : { missing: seat.agent };
 }
 
+/// The models each server offers, by table ("" for Ollama on this computer): asked once each.
+const listed = new Map();
+
+/// The Model box of a seat. For a seat with a server, a list of the models the server has, with
+/// a button to ask again; while that list cannot be had, a box to type one in.
+function modelPick(seat, api) {
+  const typed = text(() => seat.model, (v) => (seat.model = v), "the default");
+  const found = api ? serverOf(seat) : { missing: true };
+  if (found.missing) return typed;
+  const key = found.table ?? "";
+  const again = el("button", { title: "Ask the server again for its models" }, symbol("refresh-cw"));
+  const box = el("div", { className: "pick" }, typed, again);
+  const hint = el("div", { className: "hint" }, el("span", { className: "weak" }, "Asking the server for its models…"));
+  const fill = () => {
+    if (!listed.has(key)) listed.set(key, invoke("list_models", { seat }));
+    listed.get(key).then(
+      (names) => {
+        if (!names.length) return hint.replaceChildren(el("span", { className: "weak" }, "The server lists no models."));
+        const pick = el("select");
+        pick.append(el("option", { value: "", selected: !seat.model }, "The default"));
+        for (const name of names) pick.append(el("option", { value: name, selected: name === seat.model }, name));
+        if (seat.model && !names.includes(seat.model)) {
+          pick.append(el("option", { value: seat.model, selected: true }, `${seat.model} · not on the server`));
+        }
+        pick.onchange = () => ((seat.model = pick.value), edited());
+        box.replaceChildren(pick, again);
+        hint.replaceChildren();
+      },
+      (error) => {
+        listed.delete(key);
+        box.replaceChildren(typed, again);
+        hint.replaceChildren(el("span", { className: "bad" }, `No list of models: ${error}`));
+      },
+    );
+  };
+  again.onclick = () => {
+    listed.delete(key);
+    hint.replaceChildren(el("span", { className: "weak" }, "Asking the server for its models…"));
+    fill();
+  };
+  fill();
+  return el("div", { className: "stack" }, box, hint);
+}
+
 /// A server's page is called by its place in the list, "server-0"; a new one is "server-new".
 const serverKey = (i) => `server-${i}`;
 const serverAt = (key) => (key === "server-new" ? meta.servers.length : key.startsWith("server-") ? Number(key.slice(7)) : -1);
@@ -786,6 +830,7 @@ async function saveServers(list) {
   const fresh = await invoke("settings");
   meta.servers = fresh.servers;
   meta.agents = fresh.agents;
+  listed.clear();
   showSaved();
   return null;
 }
@@ -1041,7 +1086,7 @@ function seatPage(i, own = -1) {
       "Speed",
       slider(() => seat.speed, (v) => (seat.speed = v), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
-    ["Model", text(() => seat.model, (v) => (seat.model = v), "the default")],
+    ["Model", modelPick(seat, api)],
     ["Colour", picked, "Its name, and its tag in a message."],
     [
       "Instructions",

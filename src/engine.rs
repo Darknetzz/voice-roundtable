@@ -842,6 +842,11 @@ impl Engine {
         seats
     }
 
+    /// The server a seat's replies would go to, key and all: for asking it which models it has.
+    pub fn server_of(&self, seat: &Seat) -> Option<config::Provider> {
+        self.providers.for_seat(seat)
+    }
+
     /// The servers in `providers.toml`, without their keys.
     pub fn servers(&self) -> Vec<config::Server> {
         self.providers.servers()
