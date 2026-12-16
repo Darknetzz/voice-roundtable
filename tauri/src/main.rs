@@ -719,6 +719,12 @@ fn main() -> anyhow::Result<()> {
             leave_conversation,
             set_brief
         ])
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?
+        .run(|_, event| {
+            // Ollama would hold the models for minutes after the window is gone.
+            if let tauri::RunEvent::Exit = event {
+                roundtable::api::unload();
+            }
+        });
     Ok(())
 }

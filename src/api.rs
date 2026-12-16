@@ -8,7 +8,7 @@ use crate::turns::Used;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// The most times a model may go to its tools in one reply.
@@ -133,6 +133,7 @@ impl Backend for Api {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         std::thread::spawn(move || done.send(api.converse(&system, &transcript, &stopped, &used)));
+        asked(&self.provider, &self.model);
         let started = Instant::now();
         let result = loop {
             match result.recv_timeout(Duration::from_millis(20)) {
@@ -150,6 +151,66 @@ impl Backend for Api {
         stop.store(true, Ordering::Relaxed);
         result
     }
+}
+
+/// Models asked of servers without a key this run, which may be Ollama's: it keeps a model loaded
+/// for minutes after its last request. Paid services always take a key, so they are left out.
+static ASKED: Mutex<Vec<(Provider, String)>> = Mutex::new(Vec::new());
+
+fn asked(provider: &Provider, model: &str) {
+    if !provider.key.is_empty() || ollama_root(&provider.url).is_none() {
+        return;
+    }
+    let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !asked.iter().any(|(p, m)| p.url == provider.url && m == model) {
+        asked.push((provider.clone(), model.to_string()));
+    }
+}
+
+/// Ollama's own address from its OpenAI-style one: `http://host:11434/v1` is `http://host:11434`.
+fn ollama_root(url: &str) -> Option<&str> {
+    url.trim_end_matches('/').strip_suffix("/v1")
+}
+
+/// Unload the models asked this run that an Ollama server still holds, to free its memory now
+/// rather than minutes later. Others' models on it stay. A server that is not Ollama has no
+/// `api/ps` and is left alone.
+pub fn unload() {
+    let asked = std::mem::take(&mut *ASKED.lock().unwrap_or_else(PoisonError::into_inner));
+    let agent = agent(Duration::from_secs(2));
+    let mut done: Vec<&str> = Vec::new();
+    for (provider, _) in &asked {
+        let Some(root) = ollama_root(&provider.url) else { continue };
+        if done.contains(&root) {
+            continue;
+        }
+        done.push(root);
+        let Ok(mut response) = headed(agent.get(format!("{root}/api/ps")), provider).call() else { continue };
+        let Ok(text) = response.body_mut().read_to_string() else { continue };
+        let ours: Vec<&str> = asked.iter().filter(|(p, _)| p.url == provider.url).map(|(_, m)| m.as_str()).collect();
+        for name in loaded(&text, &ours) {
+            let request = headed(agent.post(format!("{root}/api/generate")), provider);
+            let _ = request.send_json(json!({ "model": name, "keep_alive": 0 }));
+        }
+    }
+}
+
+/// A request with the provider's own headers, such as a gateway's key.
+fn headed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::RequestBuilder<B> {
+    provider.headers.iter().fold(request, |request, (name, value)| request.header(name, value))
+}
+
+/// The models in an `api/ps` answer that are among `ours`. A name without a tag is `:latest`.
+fn loaded(text: &str, ours: &[&str]) -> Vec<String> {
+    let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let same = |held: &str, asked: &str| held == asked || held.strip_suffix(":latest") == Some(asked);
+    let models = answer["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+    models
+        .iter()
+        .filter_map(|model| model["name"].as_str())
+        .filter(|held| ours.iter().any(|asked| same(held, asked.trim())))
+        .map(String::from)
+        .collect()
 }
 
 /// The models a server offers, from its OpenAI-style `models` list, sorted.
@@ -480,5 +541,14 @@ mod tests {
         assert_eq!(Api::new(provider.clone(), "small", 60, vec![]).unwrap().model, "small");
         let none = Provider { model: String::new(), ..provider };
         assert!(Api::new(none, "", 60, vec![]).is_err());
+    }
+
+    #[test]
+    fn only_our_loaded_models_are_unloaded() {
+        let ps = r#"{"models":[{"name":"qwen3:8b"},{"name":"gemma3:latest"},{"name":"theirs:4b"}]}"#;
+        assert_eq!(loaded(ps, &["qwen3:8b", "gemma3"]), ["qwen3:8b", "gemma3:latest"]);
+        assert!(loaded("404 page not found", &["qwen3:8b"]).is_empty());
+        assert_eq!(ollama_root("http://localhost:11434/v1/"), Some("http://localhost:11434"));
+        assert_eq!(ollama_root("https://x.example/api"), None);
     }
 }
