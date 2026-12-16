@@ -181,8 +181,12 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     };
                     print!("[{:.1}s] ", started.elapsed().as_secs_f32());
                     if next.is_empty() {
-                        let note = turns.lines.iter().rev().find(|l| l.speaker == Speaker::Note);
-                        println!("{}", note.map_or("", |l| l.text.as_str()));
+                        let note = turns.lines.iter().rev().find_map(|l| match l.speaker {
+                            Speaker::Note => Some(l.text.clone()),
+                            Speaker::Failed(who) => Some(format!("{} failed: {}", who.name(), l.text)),
+                            _ => None,
+                        });
+                        println!("{}", note.unwrap_or_default());
                     }
                     actions.extend(next);
                 }

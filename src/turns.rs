@@ -91,6 +91,9 @@ pub enum Speaker {
     Model(Who),
     /// App messages such as errors. Shown in the window, never sent to the models.
     Note,
+    /// A model's turn failed, and why. Shown in the window and to the models, so nobody
+    /// waits on an answer that never came; never spoken.
+    Failed(Who),
     /// Something a model wrote down without saying it, for `to` alone to read later (itself,
     /// or another model). Never spoken and not part of the transcript. With `KRISS` at one end
     /// it is a private message between Kriss and one model, which no other model is shown.
@@ -236,7 +239,9 @@ impl Turns {
         self.lines.iter().any(|line| {
             line.to == Some(who)
                 || match line.speaker {
-                    Speaker::Model(named) | Speaker::Joined(named) | Speaker::Left(named) => named == who,
+                    Speaker::Model(named) | Speaker::Joined(named) | Speaker::Left(named) | Speaker::Failed(named) => {
+                        named == who
+                    }
                     Speaker::Aside { from, to } => from == who || to == who,
                     Speaker::Tool { by, .. } => by == who,
                     Speaker::Kriss | Speaker::Note | Speaker::Brief => false,
@@ -529,16 +534,18 @@ impl Turns {
         out
     }
 
-    /// The request or the voice failed. The models still queued get their turn.
+    /// The request or the voice failed. The models still queued get their turn. The others are
+    /// told, unless it was a private answer, which stays an app note.
     pub fn failed(&mut self, id: u64, why: &str) -> Vec<Action> {
         let Some(cur) = self.current.take_if(|c| c.id == id) else {
             return Vec::new();
         };
-        self.lines.push(Line {
-            speaker: Speaker::Note,
-            text: format!("{} failed: {}", cur.who.name(), squash(why)),
-            to: None,
-        });
+        let line = if cur.private {
+            Line { speaker: Speaker::Note, text: format!("{} failed: {}", cur.who.name(), squash(why)), to: None }
+        } else {
+            Line { speaker: Speaker::Failed(cur.who), text: squash(why), to: None }
+        };
+        self.lines.push(line);
         self.after()
     }
 
@@ -588,6 +595,7 @@ impl Turns {
                 Speaker::Model(who) => format!("{}: {}", who.name(), line.text),
                 Speaker::Joined(who) => format!("({} joined the call)", who.name()),
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
+                Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
                 Speaker::Brief if line.text.is_empty() => "(Kriss took away the instructions for this call)".into(),
                 Speaker::Brief => "(Kriss changed the instructions for this call)".into(),
                 Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
@@ -1062,8 +1070,8 @@ mod tests {
         t.heard("hello");
         assert_eq!(t.failed(1, "timed out"), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Hi."), vec![]);
-        assert!(t.lines.iter().any(|l| l.speaker == Speaker::Note && l.text == "Claude failed: timed out"));
-        assert!(!t.transcript().contains("failed"));
+        assert!(t.lines.iter().any(|l| l.speaker == Speaker::Failed(Claude) && l.text == "timed out"));
+        assert!(t.transcript().contains("(Claude did not answer: timed out)"));
         // An empty reply counts as a failure, not as a spoken turn.
         t.heard("GPT?");
         assert_eq!(t.replied(3, " @kriss "), vec![]);
@@ -1326,7 +1334,9 @@ mod tests {
         let mut t = two(4);
         t.tell(Claude, "psst", true);
         assert_eq!(t.replied(1, "<note>mine</note>"), vec![]);
+        // A failed private answer stays between the app and Kriss.
         assert!(t.lines.iter().any(|l| l.speaker == Speaker::Note && l.text == "Claude failed: empty reply"));
+        assert!(!t.transcript().contains("empty reply"));
         t.tell(Claude, "again", true);
         assert_eq!(t.cut(), vec![Action::Silence]);
         assert_eq!(t.replied(2, "late"), vec![]);
@@ -1557,7 +1567,10 @@ mod tests {
         t.heard("Claude, again");
         t.used(2, &[used(None)]);
         t.failed(2, "timed out");
-        assert!(t.transcript().ends_with("Kriss: Claude, again\n(Claude used chess make_move)"));
+        assert!(
+            t.transcript()
+                .ends_with("Kriss: Claude, again\n(Claude used chess make_move)\n(Claude did not answer: timed out)")
+        );
 
         // For a private answer they are shown in the window only.
         let mut t = two(4);

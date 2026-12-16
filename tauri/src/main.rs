@@ -130,7 +130,7 @@ fn view(engine: &Engine) -> View {
         let (kind, name, colour) = match line.speaker {
             Speaker::Kriss => ("kriss", "Kriss".to_string(), Some(config.colour)),
             Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
-            Speaker::Note => ("note", String::new(), None),
+            Speaker::Note | Speaker::Failed(_) => ("note", String::new(), None),
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
@@ -147,10 +147,19 @@ fn view(engine: &Engine) -> View {
         let to = line.to.map(|to| (to.tag(), colour_of(to)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
-            Speaker::Kriss | Speaker::Note | Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief => None,
+            Speaker::Kriss
+            | Speaker::Note
+            | Speaker::Failed(_)
+            | Speaker::Joined(_)
+            | Speaker::Left(_)
+            | Speaker::Brief => None,
         };
         let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == KRISS || to == KRISS);
-        Shown { kind, locked, name, icon, colour, text: line.text.clone(), to }
+        let text = match line.speaker {
+            Speaker::Failed(who) => format!("{} failed: {}", who.name(), line.text),
+            _ => line.text.clone(),
+        };
+        Shown { kind, locked, name, icon, colour, text, to }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.agent.key()));
