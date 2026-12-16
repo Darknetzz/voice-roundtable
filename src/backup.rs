@@ -1,0 +1,419 @@
+//! A backup: the parts of the app picked under Import/Export, in one zip file. Conversations go
+//! under `conversations/`, the settings picked in `roundtable.toml`, and the servers and
+//! connectors in their own files, without their keys unless those were asked for.
+
+use crate::config::{self, Config, Connectors, Providers};
+use crate::history::{self, Format, Imported};
+use crate::turns;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+/// What goes into a backup, or is taken from one.
+#[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Parts {
+    pub conversations: bool,
+    pub presets: bool,
+    /// The seats in the settings: what new seats start as.
+    pub agents: bool,
+    /// Every other setting.
+    pub settings: bool,
+    pub servers: bool,
+    pub connectors: bool,
+    /// Keys and header values of the servers and connectors.
+    pub keys: bool,
+}
+
+impl Parts {
+    /// Conversations alone: exported as they always were, not as a backup.
+    pub fn conversations_only(&self) -> bool {
+        !(self.presets || self.agents || self.settings || self.servers || self.connectors)
+    }
+}
+
+/// What picked files hold, for the page to offer.
+#[derive(Serialize, Default, Debug, PartialEq)]
+pub struct Held {
+    pub conversations: usize,
+    pub presets: usize,
+    pub agents: usize,
+    pub settings: bool,
+    pub servers: usize,
+    pub connectors: usize,
+}
+
+const SETTINGS: &str = "roundtable.toml";
+const SERVERS: &str = "providers.toml";
+const CONNECTORS: &str = "connectors.toml";
+
+/// Keys of `roundtable.toml` that are a part of their own. `mic` and `sound` are where the
+/// switches were left, not settings to carry over.
+fn part_of(key: &str, parts: Parts) -> bool {
+    match key {
+        "seat" => parts.agents,
+        "preset" => parts.presets,
+        "mic" | "sound" => false,
+        _ => parts.settings,
+    }
+}
+
+/// The settings picked, as a `roundtable.toml` of their own. None when none are.
+fn settings_text(config: &Config, parts: Parts) -> Result<Option<String>> {
+    let mut table = toml::Table::try_from(config)?;
+    table.retain(|key, _| part_of(key, parts));
+    Ok((!table.is_empty()).then(|| toml::to_string(&table)).transpose()?)
+}
+
+/// A file of the settings folder, without its keys unless `keys`. None if there is no file.
+fn secret_file(base: &Path, name: &str, keys: bool) -> Result<Option<String>> {
+    let file = base.join(name);
+    if !file.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&file).with_context(|| format!("reading {name}"))?;
+    Ok(Some(if keys { text } else { config::redact(&text).with_context(|| format!("in {name}"))? }))
+}
+
+/// Write the parts picked into one zip file. `dir` is the conversations folder, `me` what the
+/// user is called. Returns how many files it holds.
+pub fn write(config: &Config, dir: &Path, to: &Path, parts: Parts, format: Format, me: &str) -> Result<usize> {
+    let mut files: Vec<(String, String)> = Vec::new();
+    if parts.conversations {
+        let each = history::export_files(dir, format, me)?;
+        files.extend(each.into_iter().map(|(name, text)| (format!("conversations/{name}"), text)));
+    }
+    if let Some(text) = settings_text(config, parts)? {
+        files.push((SETTINGS.into(), text));
+    }
+    for (wanted, name) in [(parts.servers, SERVERS), (parts.connectors, CONNECTORS)] {
+        if let Some(text) = wanted.then(|| secret_file(&config.base, name, parts.keys)).transpose()?.flatten() {
+            files.push((name.into(), text));
+        }
+    }
+    let out = std::fs::File::create(to).with_context(|| format!("writing {}", to.display()))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(out));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, text) in &files {
+        zip.start_file(name.as_str(), options)?;
+        zip.write_all(text.as_bytes())?;
+    }
+    zip.finish().with_context(|| format!("writing {}", to.display()))?;
+    Ok(files.len())
+}
+
+/// The settings files of a backup, by name, from the zip files among `paths`. A second zip's
+/// file of the same name is taken too, after the first.
+fn settings_files(paths: &[PathBuf]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for path in paths.iter().filter(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))) {
+        let Ok(mut zip) =
+            std::fs::File::open(path).map_err(anyhow::Error::from).and_then(|f| Ok(zip::ZipArchive::new(f)?))
+        else {
+            continue;
+        };
+        for name in [SETTINGS, SERVERS, CONNECTORS] {
+            let Ok(mut entry) = zip.by_name(name) else { continue };
+            let mut text = String::new();
+            if entry.read_to_string(&mut text).is_ok() {
+                found.push((name.to_string(), text));
+            }
+        }
+    }
+    found
+}
+
+/// How many conversations the files hold: `.json` files, and those inside zip files.
+fn conversations_in(paths: &[PathBuf]) -> usize {
+    let json = |name: &str| name.to_lowercase().ends_with(".json");
+    let mut count = 0;
+    for path in paths {
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            count += usize::from(json(&path.to_string_lossy()));
+            continue;
+        }
+        let Ok(zip) = std::fs::File::open(path).map_err(anyhow::Error::from).and_then(|f| Ok(zip::ZipArchive::new(f)?))
+        else {
+            continue;
+        };
+        count += zip.file_names().filter(|name| name.as_ref().is_ok_and(|name| json(name))).count();
+    }
+    count
+}
+
+/// What the picked files hold.
+pub fn peek(paths: &[PathBuf]) -> Held {
+    let mut held = Held { conversations: conversations_in(paths), ..Held::default() };
+    for (name, text) in settings_files(paths) {
+        match name.as_str() {
+            SETTINGS => {
+                let Ok(table) = text.parse::<toml::Table>() else { continue };
+                let len = |key| table.get(key).and_then(toml::Value::as_array).map_or(0, Vec::len);
+                held.presets += len("preset");
+                held.agents += len("seat");
+                held.settings |= table.keys().any(|key| key != "preset" && key != "seat");
+            }
+            SERVERS => held.servers += config::tables_in(&text),
+            _ => held.connectors += config::tables_in(&text),
+        }
+    }
+    held
+}
+
+/// What an import did.
+#[derive(Default)]
+pub struct Taken {
+    pub conversations: Imported,
+    pub presets: usize,
+    pub agents: usize,
+    pub settings: bool,
+    pub servers: usize,
+    pub connectors: usize,
+    /// Presets, agents, servers and connectors that were here already, by name.
+    pub there: usize,
+    /// The settings as they now are, when they changed.
+    pub config: Option<Config>,
+}
+
+/// "1 preset", "2 presets".
+fn count(n: usize, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
+impl Taken {
+    /// One short line for the window: "Imported 3 conversations, 1 server. 2 were already here."
+    pub fn line(&self) -> String {
+        let mut got: Vec<String> = [
+            (self.conversations.added, "conversation"),
+            (self.presets, "preset"),
+            (self.agents, "agent"),
+            (self.servers, "server"),
+            (self.connectors, "connector"),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, one)| count(n, one))
+        .collect();
+        if self.settings {
+            got.push("the settings".into());
+        }
+        let mut line =
+            if got.is_empty() { "Nothing new imported.".to_string() } else { format!("Imported {}.", got.join(", ")) };
+        match self.there + self.conversations.skipped {
+            0 => {}
+            1 => line += " 1 was already here.",
+            n => line += &format!(" {n} were already here."),
+        }
+        match self.conversations.failed {
+            0 => {}
+            1 => line += " 1 file could not be read.",
+            n => line += &format!(" {n} files could not be read."),
+        }
+        line
+    }
+}
+
+/// `current` with the picked parts of a backup's `roundtable.toml` taken in: presets and
+/// agents whose name is not here yet, and with `settings` every other setting.
+fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Result<Config> {
+    let raw: toml::Table = text.parse().map_err(|_| anyhow::anyhow!("the settings in the backup cannot be read"))?;
+    let read = Config::parse(text).context("the settings in the backup")?;
+    let mut new = current.clone();
+    if parts.settings && raw.keys().any(|key| key != "preset" && key != "seat") {
+        new = Config {
+            seats: current.seats.clone(),
+            presets: current.presets.clone(),
+            mic: current.mic,
+            sound: current.sound,
+            base: current.base.clone(),
+            ..read.clone()
+        };
+        taken.settings = true;
+    }
+    if parts.presets && raw.contains_key("preset") {
+        let name = |preset: &config::Preset| preset.name.trim().to_lowercase();
+        for preset in read.presets {
+            if new.presets.iter().any(|here| name(here) == name(&preset)) {
+                taken.there += 1;
+            } else {
+                new.presets.push(preset);
+                taken.presets += 1;
+            }
+        }
+    }
+    if parts.agents && raw.contains_key("seat") {
+        for seat in read.seats {
+            if new.seats.iter().any(|here| turns::tag(&here.name) == turns::tag(&seat.name)) {
+                taken.there += 1;
+            } else {
+                new.seats.push(seat);
+                taken.agents += 1;
+            }
+        }
+    }
+    Ok(new)
+}
+
+/// Take the picked parts of the files into the app: conversations into `dir`, servers and
+/// connectors into their files beside the settings, and the settings into `Taken::config`,
+/// for the engine to put into effect. Nothing here is overwritten by a namesake.
+pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Result<Taken> {
+    let mut taken = Taken::default();
+    if parts.conversations {
+        taken.conversations = history::import(dir, paths)?;
+    }
+    let mut config = current.clone();
+    for (name, text) in settings_files(paths) {
+        match name.as_str() {
+            SETTINGS if parts.presets || parts.agents || parts.settings => {
+                config = merged(&config, &text, parts, &mut taken)?;
+            }
+            SERVERS if parts.servers => {
+                let (added, there) = Providers::add(&current.base, &text)?;
+                (taken.servers, taken.there) = (taken.servers + added, taken.there + there);
+            }
+            CONNECTORS if parts.connectors => {
+                let (added, there) = Connectors::add(&current.base, &text)?;
+                (taken.connectors, taken.there) = (taken.connectors + added, taken.there + there);
+            }
+            _ => {}
+        }
+    }
+    if config != *current {
+        taken.config = Some(config);
+    }
+    Ok(taken)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("roundtable-backup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const SERVERS_TEXT: &str = "# mine\n[local]\nurl = \"http://localhost:1234/v1\"\nkey = \"sk-secret\"\n\n\
+        [gemini]\nurl = \"https://example.com/v1\"\nkey = \"${GEMINI_KEY}\"\nheaders = { X-Org = \"org-secret\" }\n";
+    const LINKS_TEXT: &str = "[notes]\nurl = \"https://example.com/mcp\"\ntools = [\"search\"]\n\
+        headers = { Authorization = \"Bearer shared\" }\n\n[notes.claude]\nAuthorization = \"Bearer own\"\n\
+        X-From = \"${MY_TOKEN}\"\n";
+
+    #[test]
+    fn redacting_blanks_keys_and_headers_but_keeps_variables_and_comments() {
+        let servers = config::redact(SERVERS_TEXT).unwrap();
+        assert!(!servers.contains("sk-secret") && !servers.contains("org-secret"), "{servers}");
+        assert!(servers.contains("${GEMINI_KEY}") && servers.contains("# mine"), "{servers}");
+        assert!(servers.contains("http://localhost:1234/v1"));
+        let links = config::redact(LINKS_TEXT).unwrap();
+        assert!(!links.contains("shared") && !links.contains("own"), "{links}");
+        assert!(links.contains("${MY_TOKEN}") && links.contains("search"), "{links}");
+    }
+
+    #[test]
+    fn tables_are_added_by_name_and_namesakes_kept() {
+        let base = folder("tables");
+        std::fs::write(base.join(SERVERS), "[Local]\nurl = \"http://here/v1\"\n").unwrap();
+        let (added, there) = Providers::add(&base, SERVERS_TEXT).unwrap();
+        assert_eq!((added, there), (1, 1));
+        let now = std::fs::read_to_string(base.join(SERVERS)).unwrap();
+        assert!(now.contains("http://here/v1") && now.contains("[gemini]"), "{now}");
+        assert!(!now.contains("localhost:1234"), "{now}");
+        // Into no file at all, and a connector with a seat's table comes whole.
+        assert_eq!(Connectors::add(&base, LINKS_TEXT).unwrap(), (1, 0));
+        let links = Connectors::load(&base).unwrap().links();
+        assert_eq!(links[0].seats.len(), 1);
+        // A file that would not load is refused and nothing is written.
+        assert!(Providers::add(&base, "[bad]\nnope = 1\n").is_err());
+        assert!(!std::fs::read_to_string(base.join(SERVERS)).unwrap().contains("bad"));
+    }
+
+    #[test]
+    fn a_backup_holds_what_was_picked_and_brings_it_back() {
+        let from = folder("from");
+        let dir = from.join("conversations");
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = history::now();
+        let conversation = format!("{{\"id\":{id},\"title\":\"Hi\",\"lines\":[]}}");
+        assert_eq!(history::import(&dir, &[write_file(&from, "one.json", &conversation)]).unwrap().added, 1);
+        std::fs::write(from.join(SERVERS), SERVERS_TEXT).unwrap();
+        std::fs::write(from.join(CONNECTORS), LINKS_TEXT).unwrap();
+        let mut config = Config { base: from.clone(), reply_cap: 9, ..Config::default() };
+        config.presets.push(config::Preset { name: "Mine".into(), text: "Be kind.".into() });
+        config.seats[0].name = "Claudia".into();
+
+        let zip = from.join("backup.zip");
+        let all = Parts {
+            conversations: true,
+            presets: true,
+            agents: true,
+            servers: true,
+            connectors: true,
+            ..Parts::default()
+        };
+        assert_eq!(write(&config, &dir, &zip, all, Format::Json, "Ada").unwrap(), 4);
+        let held = peek(std::slice::from_ref(&zip));
+        assert_eq!(held, Held { conversations: 1, presets: 7, agents: 3, settings: false, servers: 2, connectors: 1 });
+
+        // Into a fresh app: what is new comes in, namesakes stay as they are.
+        let to = folder("to");
+        let here = Config { base: to.clone(), ..Config::default() };
+        let picked = Parts { conversations: true, presets: true, agents: true, servers: true, ..Parts::default() };
+        let taken = take(&here, &to.join("conversations"), std::slice::from_ref(&zip), picked).unwrap();
+        assert_eq!(taken.conversations.added, 1);
+        assert_eq!((taken.presets, taken.agents, taken.servers, taken.connectors), (1, 1, 2, 0));
+        assert!(!taken.settings);
+        let new = taken.config.as_ref().unwrap();
+        assert_eq!(new.reply_cap, here.reply_cap);
+        assert!(new.presets.iter().any(|p| p.name == "Mine"));
+        assert_eq!(new.seats.len(), 4);
+        assert!(!to.join(CONNECTORS).exists());
+        assert!(!std::fs::read_to_string(to.join(SERVERS)).unwrap().contains("sk-secret"));
+        assert_eq!(taken.line(), "Imported 1 conversation, 1 preset, 1 agent, 2 servers. 8 were already here.");
+    }
+
+    #[test]
+    fn other_settings_are_taken_whole_but_not_the_switches() {
+        let from = folder("settings");
+        let config = Config { base: from.clone(), reply_cap: 9, mic: false, ..Config::default() };
+        let zip = from.join("backup.zip");
+        let parts = Parts { settings: true, ..Parts::default() };
+        write(&config, &from, &zip, parts, Format::Json, "Ada").unwrap();
+        assert_eq!(peek(std::slice::from_ref(&zip)), Held { settings: true, ..Held::default() });
+        let mut here = Config { base: from.clone(), ..Config::default() };
+        here.seats.truncate(1);
+        let taken = take(&here, &from, std::slice::from_ref(&zip), parts).unwrap();
+        let new = taken.config.as_ref().unwrap();
+        assert_eq!((new.reply_cap, new.mic, new.seats.len()), (9, true, 1));
+        assert_eq!(taken.line(), "Imported the settings.");
+    }
+
+    #[test]
+    fn keys_go_in_only_when_asked() {
+        let from = folder("keys");
+        std::fs::write(from.join(SERVERS), SERVERS_TEXT).unwrap();
+        let config = Config { base: from.clone(), ..Config::default() };
+        let zip = from.join("backup.zip");
+        let read = |zip: &Path| {
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+            let mut text = String::new();
+            archive.by_name(SERVERS).unwrap().read_to_string(&mut text).unwrap();
+            text
+        };
+        write(&config, &from, &zip, Parts { servers: true, ..Parts::default() }, Format::Json, "Ada").unwrap();
+        assert!(!read(&zip).contains("sk-secret"));
+        write(&config, &from, &zip, Parts { servers: true, keys: true, ..Parts::default() }, Format::Json, "Ada")
+            .unwrap();
+        assert!(read(&zip).contains("sk-secret"));
+    }
+
+    fn write_file(dir: &Path, name: &str, text: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+}

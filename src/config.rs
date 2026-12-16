@@ -870,6 +870,95 @@ pub fn expand(text: &str) -> Result<String> {
     Ok(out + rest)
 }
 
+/// `providers.toml` or `connectors.toml` without its secrets, for a backup: a server's `key` and
+/// every value in a table of a table (headers, a seat's own headers) are blanked, unless the
+/// value is only `${NAME}`, which names a variable and holds no secret. Comments stay.
+pub fn redact(text: &str) -> Result<String> {
+    use toml_edit::{DocumentMut, Item, value};
+    let mut doc: DocumentMut = text.parse().map_err(|_| anyhow::anyhow!("the file cannot be read"))?;
+    let blank = |item: &mut Item| {
+        if item.as_str().is_some_and(|said| !said.is_empty() && variable(said).is_none()) {
+            *item = value("");
+        }
+    };
+    for (_, entry) in doc.iter_mut() {
+        let Some(entry) = entry.as_table_like_mut() else { continue };
+        for (key, item) in entry.iter_mut() {
+            match item.as_table_like_mut() {
+                Some(inner) => inner.iter_mut().for_each(|(_, item)| blank(item)),
+                None if key.get() == "key" => blank(item),
+                None => {}
+            }
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// `existing` with the tables of `imported` added that it has none of the same name for (as
+/// `turns::tag` compares them). Returns the text, how many were added and how many were there.
+fn add_tables(existing: &str, imported: &str, file: &str) -> Result<(String, usize, usize)> {
+    use toml_edit::DocumentMut;
+    // The parsers' messages quote the line at fault, which may hold a key.
+    let mut doc: DocumentMut = existing.parse().map_err(|_| anyhow::anyhow!("{file} cannot be read"))?;
+    let new: DocumentMut = imported.parse().map_err(|_| anyhow::anyhow!("the {file} in the backup cannot be read"))?;
+    let (mut added, mut there) = (0, 0);
+    for (key, item) in new.iter().filter(|(_, item)| item.is_table_like()) {
+        if doc.iter().any(|(old, _)| turns::tag(old) == turns::tag(key)) {
+            there += 1;
+            continue;
+        }
+        let mut item = item.clone();
+        if let Some(table) = item.as_table_mut() {
+            table.set_position(None);
+        }
+        doc.insert(key, item);
+        added += 1;
+    }
+    Ok((doc.to_string(), added, there))
+}
+
+/// How many tables a `providers.toml` or `connectors.toml` holds: its servers or connectors.
+pub fn tables_in(text: &str) -> usize {
+    text.parse::<toml_edit::DocumentMut>().map_or(0, |doc| doc.iter().filter(|(_, item)| item.is_table_like()).count())
+}
+
+/// Write `text` to `file` through a new file, so a failed write leaves the old one whole.
+fn replace_file(file: &Path, text: &str) -> Result<()> {
+    let tmp = file.with_extension("toml.new");
+    std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, file).with_context(|| format!("writing {}", file.display()))
+}
+
+impl Providers {
+    /// Add the servers of another `providers.toml` that this one has none of the same name for.
+    /// Returns how many were added and how many were already there.
+    pub fn add(base: &Path, imported: &str) -> Result<(usize, usize)> {
+        let file = base.join("providers.toml");
+        let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
+        let (written, added, there) = add_tables(&text, imported, "providers.toml")?;
+        toml::from_str::<Providers>(&written).map_err(|e| anyhow::anyhow!("servers: {}", e.message()))?;
+        if added > 0 {
+            replace_file(&file, &written)?;
+        }
+        Ok((added, there))
+    }
+}
+
+impl Connectors {
+    /// Add the connectors of another `connectors.toml` that this one has none of the same name
+    /// for. Returns how many were added and how many were already there.
+    pub fn add(base: &Path, imported: &str) -> Result<(usize, usize)> {
+        let file = base.join("connectors.toml");
+        let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
+        let (written, added, there) = add_tables(&text, imported, "connectors.toml")?;
+        Connectors::parse(&written).context("connectors")?;
+        if added > 0 {
+            replace_file(&file, &written)?;
+        }
+        Ok((added, there))
+    }
+}
+
 /// The variable's name, when the whole value is one `${NAME}`.
 fn variable(text: &str) -> Option<&str> {
     let name = text.trim().strip_prefix("${")?.strip_suffix('}')?;

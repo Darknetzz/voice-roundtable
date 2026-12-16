@@ -40,6 +40,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
+| `src/backup.rs` | Import/Export of the parts picked: conversations, presets, agents, settings, servers, connectors, in one zip |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
@@ -131,6 +132,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Connectors::for_seat(seat, on)` is the one place that decides. Turning one on or off leaves
   no line; the next reply's system prompt says what there is. Files from before get the
   defaults once, by `history::adopt`.
+- A backup (`backup.rs`) holds `providers.toml` and `connectors.toml` with keys and header
+  values blanked (`config::redact`; `${NAME}` stays) unless Include keys is ticked. Importing
+  adds presets, agents, servers and connectors by name only; one here with the name is kept.
+  The page never names a file to read: `import_pick` keeps the picked paths in `Call`.
 - The Connectors page asks a server for all its tools (`mcp::Session::offered`) only to tick
   the listed ones from; `tools` and `call` still go by the listed names alone.
 - A model's name is never guessed in code: an API seat without a model in its seat or its

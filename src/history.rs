@@ -369,7 +369,7 @@ pub fn export(dir: &Path, id: u64, to: &Path, format: Format, me: &str) -> Resul
 
 /// Every conversation as it is exported, with the file name it gets. Two with the same day
 /// and title get a number after the name.
-fn export_files(dir: &Path, format: Format, me: &str) -> Result<Vec<(String, String)>> {
+pub fn export_files(dir: &Path, format: Format, me: &str) -> Result<Vec<(String, String)>> {
     let mut taken = std::collections::BTreeSet::new();
     let mut files = Vec::new();
     for summary in &list(dir) {

@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use roundtable::backup::{self, Held, Parts};
 use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
@@ -28,6 +29,9 @@ struct Call {
     wake: Sender<()>,
     /// The page has just loaded: send it everything again.
     fresh: Arc<AtomicBool>,
+    /// Files picked to import from, kept here until the page says which parts to take: the
+    /// page never names a file for the app to read.
+    picked: Mutex<Vec<PathBuf>>,
 }
 
 impl Call {
@@ -480,16 +484,21 @@ fn export_text(call: State<Call>, id: u64, format: Format) -> Result<String, Str
 }
 
 /// Save every conversation into a folder or a zip file you pick, or into a new one in
-/// Downloads, one file each. `ask` and `zip` come from the settings window, which may not
-/// have saved them yet.
+/// Downloads, one file each. With more than conversations picked, everything goes into one
+/// backup zip. `ask` and `zip` come from the settings window, which may not have saved them yet.
 #[tauri::command(async)]
-fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool) {
+fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts) {
     let call = app.state::<Call>();
-    let (folder, me) = {
+    let (folder, me, config) = {
         let engine = locked(&call.engine);
-        (engine.folder(), engine.turns.me().to_owned())
+        (engine.folder(), engine.turns.me().to_owned(), engine.config.clone())
     };
-    let name = format!("Roundtable conversations {}", history::today());
+    let backup = !parts.conversations_only();
+    let zip = zip || backup;
+    let name = match backup {
+        true => format!("Roundtable backup {}", history::today()),
+        false => format!("Roundtable conversations {}", history::today()),
+    };
     let to = match (ask, zip) {
         (true, true) => dialog(&app).set_file_name(format!("{name}.zip")).add_filter("Zip", &["zip"]).save_file(),
         (true, false) => dialog(&app).set_title("Export all conversations to").pick_folder(),
@@ -508,25 +517,43 @@ fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool) {
         }
     };
     let Some(to) = to else { return };
-    let done = match zip {
-        true => history::export_zip(&folder, &to, format, &me),
-        false => history::export_all(&folder, &to, format, &me),
+    let done = match (backup, zip) {
+        (true, _) => backup::write(&config, &folder, &to, parts, format, &me),
+        (false, true) => history::export_zip(&folder, &to, format, &me),
+        (false, false) => history::export_all(&folder, &to, format, &me),
     };
     exported(&app, done.map(|_| to));
 }
 
-/// Add conversations from JSON or zip files you pick, and say in a line what was added.
-/// Empty when nothing was picked.
+/// Pick files to import from, and say what they hold. None when nothing was picked.
 #[tauri::command(async)]
-fn import_conversations(app: AppHandle) -> Result<String, String> {
-    let picked =
-        dialog(&app).set_title("Import conversations").add_filter("Conversations", &["json", "zip"]).pick_files();
-    let Some(paths) = picked else { return Ok(String::new()) };
+fn import_pick(app: AppHandle) -> Option<Held> {
+    let picked = dialog(&app).set_title("Import").add_filter("Exports", &["json", "zip"]).pick_files()?;
+    let held = backup::peek(&picked);
+    *app.state::<Call>().picked.lock().unwrap_or_else(PoisonError::into_inner) = picked;
+    Some(held)
+}
+
+/// Take the parts ticked from the files picked last, and say in a line what was added.
+#[tauri::command(async)]
+fn import_take(app: AppHandle, parts: Parts) -> Result<String, String> {
     let call = app.state::<Call>();
-    let folder = locked(&call.engine).folder();
-    let imported = history::import(&folder, &paths).map_err(|e| format!("{e:#}"))?;
-    call.with(Engine::reload_history);
-    Ok(imported.line())
+    let paths = std::mem::take(&mut *call.picked.lock().unwrap_or_else(PoisonError::into_inner));
+    if paths.is_empty() {
+        return Err("no files picked".into());
+    }
+    let (config, folder) = {
+        let engine = locked(&call.engine);
+        (engine.config.clone(), engine.folder())
+    };
+    // What was taken before a part failed is there all the same: look at it again either way.
+    let mut taken = backup::take(&config, &folder, &paths, parts).map_err(|e| {
+        call.with(|engine| engine.restored(None));
+        format!("{e:#}")
+    })?;
+    let changed = taken.config.take();
+    call.with(|engine| engine.restored(changed));
+    Ok(taken.line())
 }
 
 /// Give the conversation on screen a seat of its own, copied from one in the settings.
@@ -758,7 +785,7 @@ fn main() -> anyhow::Result<()> {
     let (pumped, again) = (engine.clone(), fresh.clone());
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Call { engine, wake, fresh })
+        .manage(Call { engine, wake, fresh, picked: Mutex::default() })
         .setup(move |app| {
             let app = app.handle().clone();
             zoom(&app, size);
@@ -800,7 +827,8 @@ fn main() -> anyhow::Result<()> {
             export_conversation,
             export_text,
             export_all,
-            import_conversations,
+            import_pick,
+            import_take,
             add_seat,
             edit_seats,
             join_conversation,

@@ -262,30 +262,102 @@ function dotsCheck() {
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
-/// Export all: a button per format, off while there is nothing to export. The draft's choices
-/// go along, since they may not be saved yet.
-function exportAll() {
-  const none = !view?.history?.length;
-  const send = (format) => invoke("export_all", { format, ask: draft.ask_where, zip: draft.export_zip });
-  const button = (label, format) => el("button", { disabled: none, onclick: () => send(format) }, symbol("download"), label);
-  return el("div", { className: "buttons" }, button("Export all as Markdown", "markdown"), button("As JSON", "json"));
+/// The parts of the app that can be exported and imported, with what the page calls them.
+const PARTS = [
+  ["conversations", "Conversations", "conversation"],
+  ["presets", "Instruction presets", "preset"],
+  ["agents", "Agents", "agent"],
+  ["servers", "Servers", "server"],
+  ["connectors", "Connectors", "connector"],
+  ["settings", "Other settings", ""],
+];
+
+/// What goes into an export. Not a setting: it lasts while the window is open.
+const outgoing = { conversations: true, presets: false, agents: false, settings: false, servers: false, connectors: false, keys: false };
+
+/// A tick box for the page's own state, not the settings: ticking it saves nothing.
+function tick(get, set, label, disabled = false) {
+  const input = el("input", { type: "checkbox", checked: get(), disabled });
+  input.onchange = () => (set(input.checked), show());
+  return el("label", { className: `check${disabled ? " weak" : ""}` }, input, label);
+}
+
+const backup = () => PARTS.some(([key]) => key !== "conversations" && outgoing[key]);
+
+/// Export: a button per format while conversations are in it, one otherwise; off while
+/// nothing is. The draft's choices go along, since they may not be saved yet.
+function exportButtons() {
+  const keyed = outgoing.servers || outgoing.connectors;
+  const parts = { ...outgoing, keys: keyed && outgoing.keys };
+  const send = (format) => invoke("export_all", { format, ask: draft.ask_where, zip: draft.export_zip, parts });
+  const nothing = !PARTS.some(([key]) => outgoing[key]) || (!backup() && !view?.history?.length);
+  const button = (label, format) => el("button", { disabled: nothing, onclick: () => send(format) }, symbol("download"), label);
+  if (!outgoing.conversations) return el("div", { className: "buttons" }, button("Export", "json"));
+  return el("div", { className: "buttons" }, button("Export as Markdown", "markdown"), button("As JSON", "json"));
 }
 
 /// What the last import did, shown under its button.
 let imported = "";
+/// What the picked files hold, while the parts to take are being ticked; and those ticks.
+let incoming = null;
+let taking = {};
 
-function importButton() {
-  const button = el("button", {}, symbol("upload"), "Import conversations");
-  button.onclick = async () => {
-    button.disabled = true;
+/// The parts the picked files hold, each with how many, to tick.
+function heldTicks() {
+  const ticks = [];
+  for (const [key, label, one] of PARTS) {
+    const n = incoming[key];
+    if (!n) continue;
+    const said = one ? `${label} (${n})` : label;
+    ticks.push(tick(() => taking[key], (v) => (taking[key] = v), said));
+  }
+  return ticks;
+}
+
+function importBox() {
+  const result = imported ? el("p", { className: "weak" }, imported) : "";
+  if (!incoming) {
+    const button = el("button", {}, symbol("upload"), "Choose files…");
+    button.onclick = async () => {
+      button.disabled = true;
+      imported = "";
+      try {
+        incoming = await invoke("import_pick");
+      } catch (e) {
+        imported = `Not imported: ${e}`;
+      }
+      if (incoming && !PARTS.some(([key]) => incoming[key])) {
+        imported = "Nothing in those files to import.";
+        incoming = null;
+      }
+      taking = Object.fromEntries(PARTS.map(([key]) => [key, Boolean(incoming?.[key])]));
+      show();
+    };
+    return el("div", {}, el("div", { className: "buttons" }, button), result);
+  }
+  const go = el("button", { disabled: !PARTS.some(([key]) => taking[key]) }, symbol("upload"), "Import");
+  const cancel = el("button", { onclick: () => ((incoming = null), show()) }, "Cancel");
+  go.onclick = async () => {
+    go.disabled = cancel.disabled = true;
+    // A change still settling goes in first, so the import is not undone by it.
+    if (settling !== null) {
+      clearTimeout(settling);
+      settling = null;
+      await apply();
+    }
     try {
-      imported = await invoke("import_conversations");
+      imported = await invoke("import_take", { parts: taking });
     } catch (e) {
       imported = `Not imported: ${e}`;
     }
+    incoming = null;
+    meta = await invoke("settings");
+    draft = meta.config;
+    draftEdited = false;
+    nav();
     show();
   };
-  return el("div", {}, el("div", { className: "buttons" }, button), imported ? el("p", { className: "weak" }, imported) : "");
+  return el("div", {}, el("div", { className: "buttons checks" }, ...heldTicks()), el("div", { className: "buttons" }, go, cancel), result);
 }
 
 /// Restore defaults: the first click asks, a second one within a few seconds does it.
@@ -526,27 +598,46 @@ const pages = {
     ),
   ],
 
-  transfer: () => [
-    el("h2", {}, "Import/Export"),
-    el("h3", {}, "Export"),
-    grid(
-      [
-        "Save to",
-        check(() => draft.ask_where, (v) => (draft.ask_where = v), "Ask where to save"),
-        "Off, exports go in your Downloads folder.",
-      ],
-      [
-        "Export all",
-        check(() => draft.export_zip, (v) => (draft.export_zip = v), "Put them in one zip file"),
-        "Off, they go into a folder, one file each.",
-      ],
-      ["", exportAll(), "Every conversation, one file each."],
-    ),
-    el("h3", {}, "Import"),
-    grid(["From files", importButton(), "JSON files or zip files of them, as exported here. Ones already here are skipped."]),
-    el("h3", {}, "Reset"),
-    grid(["Defaults", defaultsButton(), "Every setting and agent as it first was. Conversations and servers are kept."]),
-  ],
+  transfer: () => {
+    const keyed = outgoing.servers || outgoing.connectors;
+    const ticks = PARTS.map(([key, label]) => tick(() => outgoing[key], (v) => (outgoing[key] = v), label));
+    return [
+      el("h2", {}, "Import/Export"),
+      el("h3", {}, "Export"),
+      grid(
+        [
+          "Save to",
+          check(() => draft.ask_where, (v) => (draft.ask_where = v), "Ask where to save"),
+          "Off, exports go in your Downloads folder.",
+        ],
+        ["What", el("div", { className: "buttons checks" }, ...ticks), "What goes in the export."],
+        [
+          "Keys",
+          el(
+            "div",
+            {},
+            tick(() => outgoing.keys, (v) => (outgoing.keys = v), "Include keys", !keyed),
+            keyed && outgoing.keys ? el("p", { className: "weak" }, "The file will hold your keys. Keep it private.") : "",
+          ),
+          "Off, the keys and header values of servers and connectors are left out. Variables like ${NAME} stay.",
+        ],
+        [
+          "Conversations",
+          check(() => draft.export_zip, (v) => (draft.export_zip = v), "Put them in one zip file"),
+          "Off, conversations alone go into a folder, one file each. With anything else, it is all one zip file.",
+        ],
+        ["", exportButtons(), "Markdown is for reading: only JSON conversations can be imported again."],
+      ),
+      el("h3", {}, "Import"),
+      grid([
+        "From files",
+        importBox(),
+        "JSON or zip files exported here. Presets, agents, servers and connectors are added when none here has the name; other settings replace yours.",
+      ]),
+      el("h3", {}, "Reset"),
+      grid(["Defaults", defaultsButton(), "Every setting and agent as it first was. Conversations and servers are kept."]),
+    ];
+  },
 
   appearance: () => [
     el("h2", {}, "Appearance"),

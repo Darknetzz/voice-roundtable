@@ -998,6 +998,25 @@ impl Engine {
         Ok(())
     }
 
+    /// After an import: put the settings it changed into effect, read `providers.toml` and
+    /// `connectors.toml` again, and list the conversations again.
+    pub fn restored(&mut self, config: Option<Config>) {
+        if let Some(config) = config {
+            self.apply(config);
+        }
+        match Providers::load(&self.config.base) {
+            Ok(providers) => self.providers = providers,
+            Err(e) => self.turns.note(&format!("{e:#}")),
+        }
+        match Connectors::load(&self.config.base) {
+            Ok(connectors) => self.connectors = connectors,
+            Err(e) => self.turns.note(&format!("{e:#}")),
+        }
+        let was = self.turns.seats().to_vec();
+        self.reseat(&was);
+        self.reload_history();
+    }
+
     /// Keep the mic and sound switches in `roundtable.toml` for next time.
     fn remember_switches(&mut self) {
         self.config.mic = self.mic_on;
