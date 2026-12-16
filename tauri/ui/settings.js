@@ -254,11 +254,29 @@ function instructions(get, set, placeholder) {
 }
 
 /// Who you are, for every model: a taller box, as long as the models are given.
-function aboutYou() {
-  const box = area(() => draft.about, (v) => (draft.about = v), "Such as: what you do, what you know well, how you like answers");
+function aboutYou(changed) {
+  const box = area(() => draft.about, (v) => ((draft.about = v), changed()), "Such as: what you do, what you know well, how you like answers");
   box.rows = 5;
   box.maxLength = 2000;
   return box;
+}
+
+/// You as the others see you: your picture, or your initials on your colour, and your name.
+/// `redraw` brings it up to date as the fields below it are typed in.
+function profile() {
+  const face = el("i", { className: "face" });
+  const name = el("strong");
+  const about = el("small", { className: "weak" });
+  const redraw = () => {
+    const shown = draft.name.trim() || meta.account;
+    name.textContent = shown;
+    face.textContent = draft.picture || initials(shown);
+    face.className = `face ${draft.picture ? "picture" : "initials"}`;
+    face.style.background = draft.picture ? "" : rgb(draft.colour);
+    about.textContent = draft.about.trim() ? "Told to every model" : "Nothing about you yet";
+  };
+  redraw();
+  return { card: el("div", { className: "profile" }, face, el("div", { className: "stack" }, name, about)), redraw };
 }
 
 function colour(get, set) {
@@ -721,15 +739,19 @@ const pages = {
     ];
   },
 
-  you: () => [
-    el("h2", {}, "You"),
-    grid(
-      ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
-      ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
-      ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and your @tag in a message."],
-      ["About you", aboutYou(), "Told to every model in every conversation."],
-    ),
-  ],
+  you: () => {
+    const { card, redraw } = profile();
+    return [
+      el("h2", {}, "You"),
+      card,
+      grid(
+        ["Your name", text(() => draft.name, (v) => ((draft.name = v), redraw()), meta.account), "What the models call you. Empty uses your Windows name."],
+        ["Your picture", text(() => draft.picture, (v) => ((draft.picture = v), redraw()), "An emoji"), "Before your messages. Empty shows your initials."],
+        ["Your colour", colourPick(() => draft.colour, (v) => ((draft.colour = v), redraw())), "Your name, and your @tag in a message."],
+        ["About you", aboutYou(redraw), "Told to every model in every conversation."],
+      ),
+    ];
+  },
 
   transfer: () => {
     const keyed = outgoing.servers || outgoing.connectors;

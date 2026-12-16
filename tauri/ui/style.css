@@ -918,6 +918,48 @@ input.missing::placeholder {
   align-items: center;
 }
 
+/* You, at the top of the You page, as the others see you. */
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+.profile .stack {
+  min-width: 0;
+  gap: 2px;
+}
+
+.profile strong {
+  overflow: hidden;
+  font-size: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile .face {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  font-style: normal;
+  text-align: center;
+}
+
+.profile .face.initials {
+  color: var(--back);
+  font: 700 28px/72px "Segoe UI", system-ui, sans-serif;
+}
+
+.profile .face.picture {
+  background: var(--button);
+  font: 44px/72px "Segoe UI Emoji", system-ui, sans-serif;
+}
+
 /* The sections of Call line up: one width for their labels. */
 #page[data-page="call"] .grid {
   grid-template-columns: 190px 1fr;
