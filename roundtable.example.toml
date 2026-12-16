@@ -59,7 +59,7 @@ instructions = ""
 colour = [155, 135, 245]
 
 [stt]
-model = "models/ggml-large-v3-turbo.bin"
+model = "models/ggml-large-v3-turbo-q8_0.bin"
 languages = ["en", "no"]     # one entry forces that language
 silence_ms = 900             # pause that ends what you are saying
 threshold = 0.012            # raise if background noise keeps opening the mic

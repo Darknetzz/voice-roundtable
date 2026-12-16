@@ -673,7 +673,7 @@ impl Default for Config {
 impl Default for Stt {
     fn default() -> Self {
         Stt {
-            model: "models/ggml-large-v3-turbo.bin".into(),
+            model: "models/ggml-large-v3-turbo-q8_0.bin".into(),
             languages: vec!["en".into(), "no".into()],
             silence_ms: 900,
             threshold: 0.012,
