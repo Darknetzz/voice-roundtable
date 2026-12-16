@@ -408,7 +408,7 @@ const pages = {
       el(
         "div",
         { className: "pick add" },
-        el("span", { className: "weak" }, view.full ? `The conversation is full (${meta.max_seats})` : view.templates.length ? "Add a seat" : "No agents to add"),
+        el("span", { className: "weak" }, view.full ? `The conversation is full (${draft.max_seats})` : view.templates.length ? "Add a seat" : "No agents to add"),
         add,
       ),
       el("p", { className: "weak" }, "A seat added here is a copy of one in the app settings: changing it changes this conversation only. ", agents),
@@ -538,6 +538,11 @@ const pages = {
         "Most model replies after one thing you say.",
       ],
       [
+        "Seats in a conversation",
+        slider(() => draft.max_seats, (v) => (draft.max_seats = v), { min: 1, max: meta.max_seats_limit }),
+        "Most seats one conversation holds.",
+      ],
+      [
         "Give up on a reply after",
         slider(() => draft.request_timeout_secs, (v) => (draft.request_timeout_secs = v), {
           min: 10,
@@ -621,7 +626,6 @@ const pages = {
       );
     });
     // The same agent can sit more than once: each seat has its own name, voice and model.
-    const full = draft.seat.length >= meta.max_seats;
     const add = adder(
       // Several entries may share an agent (each server in providers.toml), so they go by place.
       // A bare Custom is left out: it needs a server, and each one is listed by its own name.
@@ -635,8 +639,8 @@ const pages = {
         edited();
         show();
       },
-      full,
-      full ? `The table holds ${meta.max_seats}` : "Add a seat to the table",
+      false,
+      "Add an agent",
     );
     return [
       el("h2", {}, "Agents"),
@@ -646,7 +650,7 @@ const pages = {
         `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
       rows,
-      el("div", { className: "pick add" }, el("span", { className: "weak" }, full ? `The table is full (${meta.max_seats}): remove a seat to add one` : "Add a seat"), add),
+      el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add an agent"), add),
       ...autoSection(),
     ];
   },

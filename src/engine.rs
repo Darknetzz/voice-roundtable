@@ -663,7 +663,7 @@ impl Engine {
     pub fn join(&mut self, name: &str) {
         let who = Who::new(name);
         let was = self.turns.seats().to_vec();
-        if self.seat_of(who).is_none() || was.contains(&who) || was.len() >= config::MAX_SEATS {
+        if self.seat_of(who).is_none() || was.contains(&who) || was.len() >= self.config.max_seats {
             return;
         }
         if self.turns.said() {
@@ -732,7 +732,7 @@ impl Engine {
         self.keep();
         self.new_conversation();
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
-        self.cast = seats.iter().filter_map(find).take(config::MAX_SEATS).collect();
+        self.cast = seats.iter().filter_map(find).take(self.config.max_seats).collect();
         self.seat(self.cast.iter().map(Seat::who).collect());
         self.turns.set_brief(&brief);
     }
@@ -845,6 +845,11 @@ impl Engine {
     /// The server a seat's replies would go to, key and all: for asking it which models it has.
     pub fn server_of(&self, seat: &Seat) -> Option<config::Provider> {
         self.providers.for_seat(seat)
+    }
+
+    /// A server being edited in the settings, as it would be saved: for testing it unsaved.
+    pub fn server_draft(&self, server: &config::Server) -> config::Provider {
+        self.providers.draft(server)
     }
 
     /// The servers in `providers.toml`, without their keys.

@@ -221,7 +221,7 @@ fn view(engine: &Engine) -> View {
         cast: cast(seated),
         absent: cast(&absent),
         templates: config.seats.iter().filter(|seat| seat.enabled).map(drawn).collect(),
-        full: seated.len() >= config::MAX_SEATS,
+        full: seated.len() >= config.max_seats,
         dots: config.list_dots,
         last: config.list_last,
         current: engine.current,
@@ -245,7 +245,7 @@ struct Settings {
     agents: Vec<Seat>,
     /// The servers in `providers.toml`, without their keys: a seat may pick one.
     servers: Vec<config::Server>,
-    max_seats: usize,
+    max_seats_limit: usize,
     max_name: usize,
     /// What you are called while your name is left empty.
     account: String,
@@ -547,7 +547,7 @@ fn settings(call: State<Call>) -> Settings {
         names: [&config::FEMALE_NAMES, &config::MALE_NAMES],
         agents: engine.fresh_seats(),
         servers: engine.servers(),
-        max_seats: config::MAX_SEATS,
+        max_seats_limit: config::MAX_SEATS_LIMIT,
         max_name: config::MAX_NAME_CHARS,
         account: Config { name: String::new(), ..config.clone() }.me(),
         build: roundtable::BUILD,
@@ -568,6 +568,18 @@ fn save_servers(call: State<Call>, servers: Vec<config::Server>) -> Result<(), S
 #[tauri::command(async)]
 fn list_models(call: State<'_, Call>, seat: Seat) -> Result<Vec<String>, String> {
     let provider = locked(&call.engine).server_of(&seat).ok_or("no server for this seat in providers.toml")?;
+    models_of(provider)
+}
+
+/// The models of a server as it is on its page, saved or not: also how its connection is tested.
+#[tauri::command(async)]
+fn server_models(call: State<'_, Call>, server: config::Server) -> Result<Vec<String>, String> {
+    let provider = locked(&call.engine).server_draft(&server);
+    models_of(provider)
+}
+
+fn models_of(provider: config::Provider) -> Result<Vec<String>, String> {
+    let provider = provider.expanded().map_err(|e| format!("{e:#}"))?;
     roundtable::api::models(&provider, std::time::Duration::from_secs(10)).map_err(|e| format!("{e:#}"))
 }
 
@@ -685,6 +697,7 @@ fn main() -> anyhow::Result<()> {
             default_settings,
             save_servers,
             list_models,
+            server_models,
             apply_settings,
             set_volume,
             preview,

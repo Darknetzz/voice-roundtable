@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     /// Most model replies after one thing you say, before control returns to you.
     pub reply_cap: u32,
+    /// Most seats in one conversation.
+    pub max_seats: usize,
     /// Language the models are told to answer in. Kokoro has no Norwegian voice.
     pub reply_language: String,
     /// Seconds before a model request is abandoned.
@@ -198,8 +200,8 @@ pub const MAX_NAME_CHARS: usize = 24;
 
 /// An emoji may take several characters: a flag, a skin tone, a family.
 const MAX_PICTURE_CHARS: usize = 8;
-/// Most seats at the table.
-pub const MAX_SEATS: usize = 8;
+/// Highest the seats-per-conversation setting goes.
+pub const MAX_SEATS_LIMIT: usize = 16;
 /// High enough for two models to play a whole board game, a move per reply.
 pub const MAX_REPLY_CAP: u32 = 300;
 /// The sizes the window can be drawn at, in percent.
@@ -461,6 +463,29 @@ impl Providers {
         self.0.iter().map(server).collect()
     }
 
+    /// A server as the settings window holds it, unsaved: what it leaves out (its key, a
+    /// header's value) is taken from the table it was read as.
+    pub fn draft(&self, server: &Server) -> Provider {
+        let before = self.0.get(&server.was);
+        let headers = server
+            .headers
+            .iter()
+            .filter(|header| !header.name.trim().is_empty())
+            .map(|header| {
+                let kept = || before.and_then(|b| b.headers.get(&header.name)).cloned().unwrap_or_default();
+                (header.name.trim().to_string(), header.value.clone().unwrap_or_else(kept))
+            })
+            .collect();
+        Provider {
+            name: server.name.clone(),
+            url: server.url.trim().to_string(),
+            key: server.key.clone().unwrap_or_else(|| before.map(|b| b.key.clone()).unwrap_or_default()),
+            model: server.model.clone(),
+            headers,
+            tools: Tools::parse(&server.tools).unwrap_or_default(),
+        }
+    }
+
     /// Write these servers to `providers.toml`, in place of the ones there: what they leave out
     /// is removed, comments and the order of the rest stay. Returns the file as it now reads.
     pub fn save(base: &Path, servers: &[Server]) -> Result<Providers> {
@@ -620,6 +645,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             reply_cap: 4,
+            max_seats: 8,
             reply_language: "English".into(),
             request_timeout_secs: 60,
             volume: 100,
@@ -775,9 +801,9 @@ impl Config {
     }
 
     /// Makes the seats fit to sit: names of letters, digits and spaces that no two share and
-    /// that are not yours (`turns::reserved`), and no more seats than the table holds.
+    /// that are not yours (`turns::reserved`), and a seat limit in range.
     pub fn tidy(&mut self) {
-        self.seats.truncate(MAX_SEATS);
+        self.max_seats = self.max_seats.clamp(1, MAX_SEATS_LIMIT);
         self.name = plain_name(&self.name);
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         let mut taken = turns::reserved(&self.me());
@@ -1056,8 +1082,13 @@ mod tests {
         config.tidy();
         assert_eq!(config.seats[7].name, "Moderator 2");
         config.seats.extend(vec![Seat::of(Agent::Gpt); 5]);
+        config.max_seats = 99;
         config.tidy();
-        assert_eq!(config.seats.len(), MAX_SEATS);
+        // The settings list any number of agents: only a conversation has a limit.
+        assert_eq!((config.seats.len(), config.max_seats), (13, MAX_SEATS_LIMIT));
+        config.max_seats = 0;
+        config.tidy();
+        assert_eq!(config.max_seats, 1);
     }
 
     #[test]
@@ -1081,6 +1112,27 @@ mod tests {
             url(&Seat::of(Agent::Ollama))
         );
         assert_eq!(url(&Seat::of(Agent::Custom)), None);
+    }
+
+    #[test]
+    fn an_unsaved_server_keeps_the_secrets_it_does_not_change() {
+        let providers: Providers =
+            toml::from_str("[box]\nurl = \"a\"\nkey = \"old\"\nheaders = { X-One = \"1\", X-Two = \"2\" }").unwrap();
+        let mut server = providers.servers().remove(0);
+        server.url = "b".into();
+        assert_eq!(providers.draft(&server).key, "old");
+        server.headers[1].value = Some("new".into());
+        server.headers.push(Header { name: "X-Three".into(), from: String::new(), value: Some("3".into()) });
+        let draft = providers.draft(&server);
+        assert_eq!(draft.url, "b");
+        let headers: Vec<(&str, &str)> = draft.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        assert_eq!(headers, [("X-One", "1"), ("X-Three", "3"), ("X-Two", "new")]);
+        server.key = Some(String::new());
+        assert_eq!(providers.draft(&server).key, "");
+        // A new server has nothing to keep.
+        server.was = String::new();
+        server.key = None;
+        assert_eq!(providers.draft(&server).key, "");
     }
 
     #[test]

@@ -135,7 +135,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Session::call` and answered in a user message, since a `tool` message needs a call id.
 - The MCP client in `mcp.rs` only lists and calls tools: no resources, prompts, sampling or
   OAuth. A server that needs a sign-in in the browser works with the CLIs only.
-- The Add a seat buttons are disabled at `MAX_SEATS` (8), and the page says so.
+- A conversation's Add a seat buttons are disabled at the `max_seats` setting (8, at most
+  `MAX_SEATS_LIMIT`, 16), and the page says so. The settings list any number of agents.
 - The name and voice of an added seat are picked once, in `Engine::add`, by `config::recast`
   (`[auto]` in the settings). It is pure: the roll comes from the caller. The names for a random
   one live in `config.rs`, and the page gets them from there (`meta.names`).

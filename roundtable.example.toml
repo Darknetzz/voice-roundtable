@@ -2,6 +2,7 @@
 # Every line is optional; these are the defaults.
 
 reply_cap = 4                # most model replies after one thing you say
+max_seats = 8                # most seats in one conversation (1-16)
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English
 request_timeout_secs = 60
 volume = 100                 # percent
