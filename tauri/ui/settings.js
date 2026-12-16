@@ -1082,8 +1082,16 @@ function serversPage() {
     const url = el("span", { className: "weak url", title: server.url }, server.url);
     // A gateway's key is often a header instead: "No key" alone would read as unset.
     const empty = server.headers.filter((h) => !h.set).map((h) => h.name);
-    const sent = server.has_key ? "Key set" : server.headers.length ? `Header ${server.headers.map((h) => h.name).join(", ")}` : "No key";
-    const key = empty.length ? noValue(empty) : el("span", { className: server.has_key || server.headers.length ? "good" : "weak" }, sent);
+    // A key or header that is ${NAME} says which variable, and whether the app has it.
+    const from = (name) => (name ? ` from \${${name}}` : "");
+    const listed = server.headers.map((h) => `${h.name}${from(h.from)}`).join(", ");
+    const sent = server.has_key ? `Key set${from(server.key_from)}` : server.headers.length ? `Header ${listed}` : "No key";
+    const unset = [...(server.key_unset ? [server.key_from] : []), ...server.headers.filter((h) => h.unset).map((h) => h.from)];
+    const key = empty.length
+      ? noValue(empty)
+      : unset.length
+        ? el("span", { className: "bad missing", title: `Not in the app's environment: ${unset.join(", ")}` }, `\${${unset.join("}, ${")}} not set`)
+        : el("span", { className: server.has_key || server.headers.length ? "good" : "weak", title: sent }, sent);
     const more = el("button", { title: `Address, key and model of [${server.table}]` }, symbol("settings"), "Edit");
     more.onclick = () => editServer(i);
     const drop = confirming(`Remove [${server.table}] from providers.toml`, async () => {
@@ -1161,14 +1169,17 @@ function missing(box, is) {
   return box;
 }
 
-const secret = (had, from, set, none = "None") =>
-  field(() => "", (v) => set(v || undefined), had ? `${from ? `From \${${from}}` : "Set"} · type a new one to replace it` : none, "password");
+const secret = (had, from, set, none = "None", unset = false) =>
+  missing(
+    field(() => "", (v) => set(v || undefined), had ? `${from ? `From \${${from}}${unset ? ", not set" : ""}` : "Set"} · type a new one to replace it` : none, "password"),
+    had && unset,
+  );
 
 /// One server's page. Nothing is written until Save.
 function serverPage(i) {
   const server = editing;
   const isNew = i >= meta.servers.length;
-  const key = secret(server.has_key && server.key === undefined, server.key_from, (v) => (server.key = v));
+  const key = secret(server.has_key && server.key === undefined, server.key_from, (v) => (server.key = v), "None", server.key_unset);
   const forget = el("button", { className: "danger", title: "Remove the key from providers.toml" }, symbol("x"), "Remove");
   forget.onclick = () => ((server.key = ""), (server.has_key = false), show());
 
@@ -1194,7 +1205,7 @@ function serverPage(i) {
         "div",
         { className: "pick header" },
         field(() => header.name, (v) => (header.name = v), "Name, such as apikey"),
-        missing(secret(kept, header.from, (v) => (header.value = v), hint), header.value === undefined && there && !there.set),
+        missing(secret(kept, header.from, (v) => (header.value = v), hint, header.unset), header.value === undefined && there && !there.set),
         drop,
       ),
     );

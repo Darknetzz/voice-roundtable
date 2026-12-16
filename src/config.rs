@@ -319,6 +319,7 @@ fn shown(headers: &BTreeMap<String, String>) -> Vec<Header> {
     let header = |(name, value): (&String, &String)| Header {
         name: name.clone(),
         from: variable(value).unwrap_or_default().into(),
+        unset: variable(value).is_some_and(unset),
         set: !value.trim().is_empty(),
         value: None,
     };
@@ -719,6 +720,9 @@ pub struct Server {
     /// The environment variable the key is, when it is only `${NAME}`: a name, not a secret.
     #[serde(default, skip_deserializing)]
     pub key_from: String,
+    /// Whether that variable is missing from the app's environment, so the key would fail.
+    #[serde(default, skip_deserializing)]
+    pub key_unset: bool,
     /// A new key: left out keeps the one there is, empty removes it.
     #[serde(default, skip_serializing)]
     pub key: Option<String>,
@@ -733,6 +737,9 @@ pub struct Header {
     /// The environment variable the value is, as `Server::key_from`.
     #[serde(default, skip_deserializing)]
     pub from: String,
+    /// Whether that variable is missing from the app's environment.
+    #[serde(default, skip_deserializing)]
+    pub unset: bool,
     /// Whether it has a value: one imported without its keys has none. Never the value.
     #[serde(default, skip_deserializing)]
     pub set: bool,
@@ -758,6 +765,7 @@ impl Providers {
             tools: tools(provider.tools).into(),
             has_key: !provider.key.is_empty(),
             key_from: variable(&provider.key).unwrap_or_default().into(),
+            key_unset: variable(&provider.key).is_some_and(unset),
             key: None,
             headers: provider
                 .headers
@@ -765,6 +773,7 @@ impl Providers {
                 .map(|(name, value)| Header {
                     name: name.clone(),
                     from: variable(value).unwrap_or_default().into(),
+                    unset: variable(value).is_some_and(unset),
                     set: !value.trim().is_empty(),
                     value: None,
                 })
@@ -964,6 +973,11 @@ impl Connectors {
         }
         Ok((added, there))
     }
+}
+
+/// Whether the environment variable `name` is missing, so a value naming it would fail.
+fn unset(name: &str) -> bool {
+    std::env::var_os(name).is_none()
 }
 
 /// The variable's name, when the whole value is one `${NAME}`.
@@ -1597,6 +1611,7 @@ mod tests {
         server.headers.push(Header {
             name: "X-Three".into(),
             from: String::new(),
+            unset: false,
             set: false,
             value: Some("3".into()),
         });
@@ -1654,6 +1669,7 @@ mod tests {
             tools: "none".into(),
             has_key: false,
             key_from: String::new(),
+            key_unset: false,
             key: Some("k2".into()),
             headers: vec![],
         });
@@ -1703,6 +1719,9 @@ mod tests {
         let providers: Providers = toml::from_str(text).unwrap();
         let server = &providers.servers()[0];
         assert_eq!((server.key_from.as_str(), server.headers[0].from.as_str()), ("BOX_KEY", "GATE"));
+        assert!(server.key_unset && server.headers[0].unset);
+        let set: Providers = toml::from_str("[box]\nurl = \"http://b\"\nkey = \"${PATH}\"\n").unwrap();
+        assert!(!set.servers()[0].key_unset);
     }
 
     #[test]
@@ -1799,8 +1818,13 @@ mod tests {
         links[chess].default = false;
         links[chess].seats.retain(|access| access.table != "claude");
         links[chess].seats[0].table = "mini".into();
-        let key =
-            Header { name: "X-Api-Key".into(), from: String::new(), set: false, value: Some("${GROK_KEY}".into()) };
+        let key = Header {
+            name: "X-Api-Key".into(),
+            from: String::new(),
+            unset: false,
+            set: false,
+            value: Some("${GROK_KEY}".into()),
+        };
         links[chess].seats.push(Access { table: "grok".into(), was: String::new(), headers: vec![key] });
         let drafted = read.draft(&links[chess]);
         assert_eq!(drafted.iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), ["mini", "grok"]);
@@ -1841,7 +1865,13 @@ mod tests {
         assert_eq!(back.draft(&bare).iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), [""]);
         // Refused: a header with no value, a doubled name, a table named as a setting, a bad address.
         let mut bad = read.links();
-        bad[chess].headers.push(Header { name: "X-New".into(), from: String::new(), set: false, value: None });
+        bad[chess].headers.push(Header {
+            name: "X-New".into(),
+            from: String::new(),
+            unset: false,
+            set: false,
+            value: None,
+        });
         assert!(Connectors::rewrite(text, &bad).is_err());
         let mut bad = read.links();
         bad[chess].name = "Casino".into();
