@@ -67,7 +67,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   about the conversation on screen look a seat up with `Engine::seat_of`, not `Config::seat`.
 - Who is in a conversation now is `Turns::seats`; the cast also holds those who left. Coming
   and going goes through `Engine::join` / `Engine::leave`, which leave a `Joined` / `Left`
-  line, and changes to a seat through `Engine::edit`. A seat that a line names
+  line, and changes to a seat through `Engine::edit`. Their order (who answers first when
+  nobody is named) changes through `Engine::order`, which leaves no line, cuts nobody off and
+  keeps `Engine::cast` in its order, since the settings know a seat's page by its place there. A seat that a line names
   (`Turns::names`) keeps its name, since lines know seats by name.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
   `Transcriber`, `Voice`), not into either `main.rs`.

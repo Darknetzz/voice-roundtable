@@ -568,6 +568,12 @@ fn edit_seats(call: State<Call>, seats: Vec<Seat>) -> Vec<String> {
     call.with(|engine| engine.edit(seats))
 }
 
+/// Seat those in the conversation on screen in this order.
+#[tauri::command]
+fn order_seats(call: State<Call>, names: Vec<String>) {
+    call.with(|engine| engine.order(&names))
+}
+
 /// Bring back somebody who left the conversation on screen.
 #[tauri::command]
 fn join_conversation(call: State<Call>, name: String) {
@@ -831,6 +837,7 @@ fn main() -> anyhow::Result<()> {
             import_take,
             add_seat,
             edit_seats,
+            order_seats,
             join_conversation,
             leave_conversation,
             set_brief

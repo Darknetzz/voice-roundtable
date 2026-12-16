@@ -28,7 +28,8 @@ The window is a webview (Tauri).
   taken out or brought back, and a copy of any seat in Settings is added (a second "Claude" comes
   in as "Claude 2", or with a name and a voice of its own: Settings, Agents, Added to a
   conversation says when, what the name is made from and which voices may be picked); a
-  conversation holds up to eight. The conversation says who joined or
+  conversation holds up to eight. Dragging a seat there or in the sidebar changes the order
+  they answer in when nobody is named. The conversation says who joined or
   left, to the models too.
 - Its Instructions are given to everyone in it, and each seat has a page there: its voice,
   model, colour and instructions in this conversation alone, and its name until a line names it. Nothing done

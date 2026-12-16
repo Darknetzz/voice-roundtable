@@ -967,7 +967,35 @@ input.missing::placeholder {
 
 /* The conversation's people: who, whether in it, their page, and taking out or back. */
 .grid.people {
-  grid-template-columns: repeat(4, max-content);
+  grid-template-columns: repeat(5, max-content);
+}
+
+.grid.people .row {
+  display: contents;
+}
+
+/* Seats in the conversation are dragged into the order they answer in. */
+.grid.people .grip {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  color: var(--muted);
+  cursor: grab;
+}
+
+.grid.people .row.dragged > *,
+#nav button.dragged {
+  opacity: 0.5;
+}
+
+.grid.people .row.before > *,
+#nav button.before {
+  box-shadow: 0 -2px 0 var(--voice);
+}
+
+.grid.people .row.after > *,
+#nav button.after {
+  box-shadow: 0 2px 0 var(--voice);
 }
 
 .grid.people .out {

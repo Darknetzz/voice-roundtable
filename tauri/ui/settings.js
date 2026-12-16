@@ -108,6 +108,42 @@ async function settle() {
   await apply();
 }
 
+/// Let the seats in the conversation be dragged into another order, which is who answers first.
+/// `items` are [row, name, handle]: the handle is grabbed, a row is dropped on.
+function sortable(items) {
+  const names = items.map(([, name]) => name);
+  let from = -1;
+  const clear = () => items.forEach(([row]) => row.classList.remove("dragged", "before", "after"));
+  items.forEach(([row, name, handle = row], at) => {
+    handle.draggable = true;
+    handle.title = "Drag to change who answers first";
+    handle.ondragstart = (e) => {
+      from = at;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", name);
+      row.classList.add("dragged");
+    };
+    handle.ondragend = () => ((from = -1), clear());
+    row.ondragover = (e) => {
+      if (from < 0) return;
+      e.preventDefault();
+      items.forEach(([other]) => other !== row && other.classList.remove("before", "after"));
+      if (from !== at) row.classList.add(from > at ? "before" : "after");
+    };
+    row.ondrop = async (e) => {
+      e.preventDefault();
+      const moved = from;
+      from = -1;
+      clear();
+      if (moved < 0 || moved === at) return;
+      const order = [...names];
+      order.splice(at, 0, ...order.splice(moved, 1));
+      if (castEdited) await applyCast();
+      invoke("order_seats", { names: order });
+    };
+  });
+}
+
 /// Put the edited seats of the conversation into effect. A name that could not be had comes
 /// back as it was.
 async function applyCast() {
@@ -470,9 +506,13 @@ const pages = {
   people: () => {
     const rows = el("div", { className: "grid people" });
     const here = new Set(view.cast.map(([name]) => name));
+    const moving = [];
     for (const seat of [...view.cast, ...view.absent]) {
       const [name] = seat;
       const present = here.has(name);
+      const row = el("div", { className: "row" });
+      const grip = el("span", { className: "grip" }, present && view.cast.length > 1 ? symbol("grip-vertical") : "");
+      if (present && view.cast.length > 1) moving.push([row, name, grip]);
       const at = cast.findIndex((own) => own.name === name);
       const more = el("button", { title: `Voice, model and instructions for ${name} here`, disabled: at < 0 }, symbol("settings"), "Settings");
       more.onclick = () => ((page = castKey(at)), show());
@@ -484,8 +524,10 @@ const pages = {
         else if (view.holder !== name) invoke("leave_conversation", { name });
         else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
       };
-      rows.append(seatLabel(seat, present), el("span", { className: present ? "state good" : "weak" }, present ? "In" : "Left"), more, toggle);
+      row.append(grip, seatLabel(seat, present), el("span", { className: present ? "state good" : "weak" }, present ? "In" : "Left"), more, toggle);
+      rows.append(row);
     }
+    sortable(moving);
     // A copy of a seat in the settings: from then on it is this conversation's own.
     const agentName = (agent) => meta.agents.find((fresh) => fresh.agent === agent)?.name;
     const add = adder(
@@ -1764,21 +1806,22 @@ function conversationNav() {
     button.onclick = () => ((page = key), show());
     return button;
   };
-  const here = new Set(view.cast.map(([name]) => name));
-  const seats = cast
-    .map((seat, i) => [seat, i])
-    .filter(([seat]) => here.has(seat.name))
-    .map(([seat, i]) => {
-      const button = item(castKey(i), seat.name, seat.agent);
-      button.style.color = rgb(seat.colour);
-      return button;
+  // In seating order, as they answer.
+  const seats = view.cast
+    .map(([name]) => cast.findIndex((seat) => seat.name === name))
+    .filter((i) => i >= 0)
+    .map((i) => {
+      const button = item(castKey(i), cast[i].name, cast[i].agent);
+      button.style.color = rgb(cast[i].colour);
+      return [button, cast[i].name];
     });
+  if (seats.length > 1) sortable(seats);
   $("nav").replaceChildren(
     el("small", {}, "Conversation"),
     item("people", "People", "users"),
     item("brief", "Instructions", "scroll-text"),
     item("connectors", "Connectors", "plug"),
-    ...(seats.length ? [el("small", {}, "Seats"), ...seats] : []),
+    ...(seats.length ? [el("small", {}, "Seats"), ...seats.map(([button]) => button)] : []),
   );
 }
 

@@ -727,6 +727,18 @@ impl Engine {
         self.cast.iter().map(|seat| seat.name.clone()).collect()
     }
 
+    /// Seat those in the conversation on screen in this order, which is who answers first when
+    /// nobody is named. A reply under way carries on, and nothing is loaded again.
+    pub fn order(&mut self, names: &[String]) {
+        let roster: Vec<Who> = names.iter().map(|name| Who::new(name)).collect();
+        if self.turns.reorder(roster) {
+            let at = |who: Who| self.turns.seats().iter().position(|seat| *seat == who);
+            let mut seated = std::mem::take(&mut self.seated);
+            seated.sort_by_key(|seat| at(seat.who));
+            self.seated = seated;
+        }
+    }
+
     /// Bring back somebody who left the conversation on screen. Once somebody has spoken, the
     /// conversation says so.
     pub fn join(&mut self, name: &str) {

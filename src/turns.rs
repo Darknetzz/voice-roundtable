@@ -252,6 +252,19 @@ impl Turns {
         self.cut()
     }
 
+    /// Seat the same models in another order. Nothing in flight is dropped: the order counts
+    /// from the next round. Anything but the same seats rearranged is refused.
+    pub fn reorder(&mut self, seats: Vec<Who>) -> bool {
+        let same = seats.len() == self.seats.len()
+            && self.seats.iter().all(|who| seats.contains(who))
+            && seats.iter().all(|who| self.seats.contains(who));
+        if !same || seats == self.seats {
+            return false;
+        }
+        self.seats = seats;
+        true
+    }
+
     /// Whether the conversation has a line by, to or about this model: its name is then part
     /// of what was said, and stays.
     pub fn names(&self, who: Who) -> bool {
@@ -946,6 +959,32 @@ mod tests {
         t.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to: grok }, text: "psst".into(), to: None });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
+    }
+
+    #[test]
+    fn a_reorder_keeps_the_reply_in_flight_and_sets_the_next_round() {
+        let mut t = three(4);
+        assert_eq!(t.typed("hello"), ask(1, Claude, false));
+        assert!(t.reorder(vec![Grok, Claude, Gpt]));
+        assert_eq!(t.seats(), [Grok, Claude, Gpt]);
+        // The round already queued goes on as it was.
+        assert_eq!(say(&mut t, 1, "Hi."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Hey."), ask(3, Grok, false));
+        assert_eq!(say(&mut t, 3, "Yo."), vec![]);
+        // The next one starts with who spoke last, then follows the new order.
+        assert_eq!(t.typed("again"), ask(4, Grok, false));
+        assert_eq!(say(&mut t, 4, "Yes."), ask(5, Claude, false));
+    }
+
+    #[test]
+    fn a_reorder_must_be_the_same_seats() {
+        let mut t = three(4);
+        assert!(!t.reorder(vec![Grok, Claude]));
+        assert!(!t.reorder(vec![Grok, Claude, Claude]));
+        assert!(!t.reorder(vec![Grok, Claude, Who::new("Haiku")]));
+        assert!(!t.reorder(ALL.to_vec()));
+        assert_eq!(t.seats(), ALL);
+        assert!(t.lines.is_empty());
     }
 
     #[test]
