@@ -587,7 +587,7 @@ const pages = {
 /// A trash button that asks first: the first click turns it into "Remove?", a second one
 /// within a few seconds does it. Moving away or waiting puts it back.
 function confirming(title, act) {
-  const button = el("button", { className: "drop", title }, symbol("trash-2"));
+  const button = el("button", { className: "drop danger", title }, symbol("trash-2"));
   let timer = 0;
   const reset = () => {
     clearTimeout(timer);
@@ -723,7 +723,7 @@ function serverPage(i) {
   const secret = (had, set, none = "None") => field(() => "", (v) => set(v || undefined), had ? "Set · type a new one to replace it" : none, "password");
 
   const key = secret(server.has_key && server.key === undefined, (v) => (server.key = v));
-  const forget = el("button", { title: "Remove the key from providers.toml" }, symbol("x"), "Remove");
+  const forget = el("button", { className: "danger", title: "Remove the key from providers.toml" }, symbol("x"), "Remove");
   forget.onclick = () => ((server.key = ""), (server.has_key = false), show());
 
   const tools = el("select");
@@ -739,7 +739,7 @@ function serverPage(i) {
   const headers = el("div", { className: "stack" });
   server.headers.forEach((header, at) => {
     const kept = header.value === undefined && !isNew && meta.servers[i]?.headers.some((h) => h.name === header.name);
-    const drop = el("button", { title: "Remove this header" }, symbol("x"));
+    const drop = el("button", { className: "danger", title: "Remove this header" }, symbol("x"));
     drop.onclick = () => (server.headers.splice(at, 1), show());
     headers.append(
       el(
@@ -854,7 +854,7 @@ function seatPage(i, own = -1) {
     edited();
   };
 
-  const remove = el("button", { className: "remove" }, symbol("trash-2"), "Remove from the table");
+  const remove = el("button", { className: "remove danger" }, symbol("trash-2"), "Remove from the table");
   remove.onclick = () => {
     invoke("hush");
     draft.seat.splice(i, 1);

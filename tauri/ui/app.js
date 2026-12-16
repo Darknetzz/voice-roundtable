@@ -225,6 +225,7 @@ function queued() {
       now.title = "Cut in with this message";
       now.onclick = () => invoke("send_now", { index });
       const drop = rowButton("x", "Remove", () => invoke("unqueue", { index }));
+      drop.classList.add("danger");
       name.append(label, now, drop);
       const text = document.createElement("div");
       text.className = "text";

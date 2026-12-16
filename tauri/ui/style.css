@@ -58,6 +58,16 @@ button.off {
   color: var(--muted);
 }
 
+/* Remove and delete, in Bootstrap's danger red. Icon-only buttons in rows keep no background. */
+button.danger {
+  background: #dc3545;
+  color: #fff;
+}
+
+button.danger:hover:not(:disabled) {
+  background: #bb2d3b;
+}
+
 .icon {
   width: 16px;
   height: 16px;
@@ -156,6 +166,12 @@ button.off {
 
 .line.queued button.bin:hover {
   color: var(--text);
+}
+
+.line.queued button.bin.danger,
+.line.queued button.bin.danger:hover {
+  background: none;
+  color: var(--muted);
 }
 
 .line.queued .text {
@@ -544,10 +560,6 @@ button.square {
   gap: 8px;
 }
 
-#ask button.danger {
-  color: var(--muted);
-}
-
 @keyframes fade {
   from {
     opacity: 0;
@@ -747,11 +759,6 @@ button.link {
   color: var(--voice);
 }
 
-.grid.agents .drop,
-.grid.servers .drop {
-  color: var(--muted);
-}
-
 /* The one asking takes more room; the others keep their size. */
 .grid.servers .drop {
   justify-self: end;
@@ -759,8 +766,7 @@ button.link {
 
 .grid.agents .drop.asking,
 .grid.servers .drop.asking {
-  background: var(--muted);
-  color: #fff;
+  background: #bb2d3b;
 }
 
 .pick.add {
@@ -819,7 +825,6 @@ button.link {
 
 #page .remove {
   margin-top: 14px;
-  color: var(--muted);
 }
 
 .grid > label.top {
@@ -1255,6 +1260,12 @@ details pre {
 
 .kept .bin.danger:hover {
   color: #ff7b7b;
+}
+
+/* Asking "Delete?": the one place a row's bin is filled. */
+.kept .bin.danger.off {
+  background: #dc3545;
+  color: #fff;
 }
 
 .kept .naming {
