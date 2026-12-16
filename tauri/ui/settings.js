@@ -980,6 +980,7 @@ const PRESETS = [
   ["deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com"],
   ["ollama", "Ollama", "ollama", "http://localhost:11434/v1"],
   ["lmstudio", "LM Studio", "custom", "http://localhost:1234/v1"],
+  ["openwebui", "Open WebUI", "custom", "http://localhost:3000/api"],
   ["", "Another server", "custom", ""],
 ];
 

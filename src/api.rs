@@ -249,8 +249,7 @@ pub fn models(provider: &Provider, limit: Duration) -> Result<Vec<String>> {
 /// The model names in a `models` answer. Gemini puts `models/` before each; chat takes them without.
 fn listed(status: u16, text: &str) -> Result<Vec<String>> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    if let Some(why) = answer["error"]["message"].as_str().or(answer["error"].as_str()) {
-        let why: String = why.chars().take(300).collect();
+    if let Some(why) = reason(&answer) {
         bail!("the server said {status}: {why}");
     }
     if !(200..300).contains(&status) {
@@ -415,14 +414,21 @@ fn calls(message: &Value) -> Vec<Call> {
     calls.iter().map(call).collect()
 }
 
+/// Why a server refused, from its answer: OpenAI's `error`, Gemini's wrapped in a list, or
+/// FastAPI's `detail` (Open WebUI). Cut short, since it is shown.
+fn reason(answer: &Value) -> Option<String> {
+    let error = [&answer["error"], &answer[0]["error"]].into_iter().find(|e| !e.is_null());
+    let why = match error {
+        Some(error) => error["message"].as_str().or(error.as_str()).unwrap_or("no reason given"),
+        None => answer["detail"].as_str()?,
+    };
+    Some(why.chars().take(300).collect())
+}
+
 /// The model's message in a server's answer, or what the server said was wrong.
 fn message(status: u16, text: &str) -> Result<Value> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    // Gemini wraps its errors in a list.
-    let error = [&answer["error"], &answer[0]["error"]].into_iter().find(|e| !e.is_null());
-    if let Some(error) = error {
-        let why = error["message"].as_str().or(error.as_str()).unwrap_or("no reason given");
-        let why: String = why.chars().take(300).collect();
+    if let Some(why) = reason(&answer) {
         bail!("the server said {status}: {why}");
     }
     if !(200..300).contains(&status) {
@@ -452,6 +458,8 @@ mod tests {
         assert_eq!(listed(200, gemini).unwrap(), ["gemini-2.5-flash"]);
         let refused = r#"{"error":{"message":"bad key"}}"#;
         assert_eq!(listed(401, refused).unwrap_err().to_string(), "the server said 401: bad key");
+        let fastapi = r#"{"detail":"Not authenticated"}"#;
+        assert_eq!(listed(401, fastapi).unwrap_err().to_string(), "the server said 401: Not authenticated");
         assert!(listed(200, "{}").is_err());
     }
 
@@ -536,6 +544,8 @@ mod tests {
         let told = |status, text| format!("{:#}", message(status, text).unwrap_err());
         assert_eq!(told(401, r#"{"error":{"message":"Bad key"}}"#), "the server said 401: Bad key");
         assert_eq!(told(400, r#"[{"error":{"message":"No such model"}}]"#), "the server said 400: No such model");
+        assert_eq!(told(400, r#"{"detail":"Model not found"}"#), "the server said 400: Model not found");
+        assert_eq!(told(422, r#"{"detail":[{"msg":"field required"}]}"#), "the server said 422");
         assert_eq!(told(502, "<html>Bad gateway</html>"), "the server said 502");
     }
 

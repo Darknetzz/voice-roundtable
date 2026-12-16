@@ -92,7 +92,9 @@ A seat uses the table picked under Server on its page, or without one the table 
 "Gemini 2"), or the table of its agent (`[gemini]`, `[deepseek]`, `[ollama]`). An Ollama seat
 with none of them talks to Ollama on this computer (`http://localhost:11434/v1`), and needs a
 model in its Model box. Every other table (`[local]`, `[openrouter]`, ...) is offered under Add
-a seat as an agent of its own, Custom, pointed at that table. A seat with no table, a wrong key or
+a seat as an agent of its own, Custom, pointed at that table. Open WebUI is such a table: its
+`url` ends in `/api` (`http://localhost:3000/api`), not `/v1`, its `key` is an API key from its
+Settings, Account, and a seat's model is any id it lists, its own or a connected server's. A seat with no table, a wrong key or
 a model the server does not know says so in the conversation when it is asked. The file is read
 when the app starts.
 
@@ -102,7 +104,7 @@ by default, such as Gemma 4 on Ollama, answers in a fraction of a second with No
 several seconds. The model's default sends nothing; not every server or model takes every value.
 
 Settings, Servers lists the tables and edits them in place: add one (Gemini, DeepSeek, Ollama,
-LM Studio or another server), change its address, key, model, tools and headers, or remove it.
+LM Studio, Open WebUI or another server), change its address, key, model, tools and headers, or remove it.
 Saving rewrites `providers.toml`, keeping its comments, and takes effect at once. A key or header
 value is written there but never shown again: the field only says whether one is set.
 

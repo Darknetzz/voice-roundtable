@@ -54,3 +54,11 @@ model = "deepseek-flash"
 [local]
 url = "http://localhost:1234/v1"
 # model: the name LM Studio shows for the model it has loaded, here or in the seat
+
+# Open WebUI: its address ends in /api, not /v1. The key is an API key from its Settings,
+# Account; the model any id it lists, its own or one of a server connected to it.
+# [openwebui]
+# name = "Open WebUI"
+# url = "http://localhost:3000/api"
+# key = "${OPENWEBUI_API_KEY}"
+# model = "llama3.2:latest"
