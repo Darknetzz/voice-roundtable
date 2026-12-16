@@ -766,7 +766,7 @@ button.link {
 }
 
 /* The one asking takes more room; the others keep their size. */
-.grid.servers .drop {
+.grid .drop {
   justify-self: end;
 }
 
