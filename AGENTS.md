@@ -49,7 +49,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
-| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files |
+| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
 | `benchmarks/` | Local models measured for Ollama seats: speed, graphics memory, a quick quality test (`quick.py`) |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
@@ -80,6 +80,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   and links only through the `open_link` command, which takes web addresses alone.
 - The page gets no more than `core:default` and the app's own commands. Do not add plugin
   permissions or loosen the content security policy to make something work.
+- A seat's `icon` reaches a CSS `url()`: `Seat::icon` (and `iconOf` in `settings.js`) let only
+  `lucide/<name>` or `brands/<name>` through, else the agent's logo.
 - Page libraries and icons are vendored files. Check the npm registry for the current
   version before adding or bumping one, and keep the versions in the table above right.
 - The models run as CLI processes with no tools, no project files and no user config, or

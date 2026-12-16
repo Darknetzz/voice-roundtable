@@ -222,6 +222,9 @@ pub struct Seat {
     pub instructions: String,
     /// This model's colour in the window, as red, green, blue.
     pub colour: [u8; 3],
+    /// Its icon in the window, `lucide/<name>` or `brands/<name>`. Empty: its agent's logo.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
     /// The connectors this seat does not use, though there is a table for it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
@@ -1165,12 +1168,25 @@ impl Seat {
             speed: 1.0,
             instructions: String::new(),
             colour,
+            icon: String::new(),
             without: Vec::new(),
         }
     }
 
     pub fn who(&self) -> Who {
         Who::new(&self.name)
+    }
+
+    /// The icon the window draws: the one picked if it names a vendored file, else the
+    /// agent's logo. It ends up in a CSS `url()`, so nothing else gets through.
+    pub fn icon(&self) -> &str {
+        let file = |name: &str| {
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
+        match self.icon.split_once('/') {
+            Some(("lucide" | "brands", name)) if file(name) => &self.icon,
+            _ => self.agent.key(),
+        }
     }
 }
 
@@ -1537,6 +1553,19 @@ mod tests {
         // With nothing to pick from the seat keeps its voice.
         let none = Auto { excluded: voices.clone(), ..always };
         assert_eq!(cast(&claude, &[], &none, 5), ("Emma".into(), "bf_emma".into()));
+    }
+
+    #[test]
+    fn a_seat_draws_a_vendored_icon_or_else_its_agents() {
+        let config = Config::parse("[[seat]]\nagent = \"grok\"\nicon = \"lucide/cat\"").unwrap();
+        assert_eq!(config.seats[0].icon(), "lucide/cat");
+        let with = |icon: &str| Seat { icon: icon.into(), ..Seat::of(Agent::Gpt) };
+        assert_eq!(with("brands/openai").icon(), "brands/openai");
+        for bad in ["", "cat", "lucide/", "lucide/../x", "lucide/Cat", "other/cat", "brands/a)b", "lucide/a/b"] {
+            assert_eq!(with(bad).icon(), "gpt", "{bad}");
+        }
+        // Left out, it is not written back.
+        assert!(!toml::to_string(&Seat::of(Agent::Gpt)).unwrap().contains("icon"));
     }
 
     #[test]

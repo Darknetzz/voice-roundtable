@@ -37,6 +37,8 @@ voice = "bf_emma"            # British female
 speed = 1.0
 instructions = ""            # your own words for this seat alone
 colour = [224, 138, 92]      # its name and tag in the window
+                             # icon = "lucide/cat" or "brands/openai" picks another icon
+                             # from tauri/ui/icons; left out, it is its agent's logo
 
 [[seat]]
 name = "GPT"

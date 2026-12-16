@@ -199,7 +199,8 @@ Needs, besides Rust and the MSVC build tools:
 - WebView2 for the Tauri window. Windows 11 has it.
 
 The page needs no Node or bundler: its two libraries (marked, DOMPurify), the Lucide
-icons and the agents' logos are files in `tauri/ui/`, built into the exe.
+icons and the agents' logos are files in `tauri/ui/`, built into the exe. A seat's icon can be
+any Lucide icon or LobeHub logo (`scripts/icons.py` vendors both sets).
 
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
 output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit

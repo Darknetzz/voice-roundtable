@@ -271,6 +271,79 @@ function colourPick(get, set) {
   return el("div", { className: "pick" }, picked, random);
 }
 
+/// A seat's icon: the one it picked, else its agent's logo, as `Seat::icon` decides.
+const iconOf = (seat) => (/^(lucide|brands)\/[a-z0-9-]+$/.test(seat.icon ?? "") ? seat.icon : seat.agent);
+
+/// Every icon a seat may pick, from `icons/index.js`, which is loaded when a picker first opens.
+let iconIndex = null;
+function iconList() {
+  iconIndex ??= new Promise((done, fail) =>
+    document.head.append(el("script", { src: "icons/index.js", onload: () => done(window.ICONS), onerror: fail })),
+  );
+  return iconIndex;
+}
+
+/// A seat's icon: a button that opens every icon to pick from, with a search box, and one that
+/// goes back to its agent's logo.
+function iconPick(seat) {
+  const shown = symbol(iconOf(seat));
+  const open = el("button", { title: "Pick an icon" }, shown, "Choose…");
+  const reset = el("button", { title: "Its agent's logo" }, "Default");
+  reset.disabled = !seat.icon;
+  const panel = el("div", { className: "icon-grid", hidden: true });
+  let cells = [];
+  const mark = () => cells.forEach((cell) => cell.classList.toggle("on", cell.dataset.name === seat.icon));
+  const set = (name) => {
+    if (name) seat.icon = name;
+    else delete seat.icon;
+    icon(shown, iconOf(seat));
+    reset.disabled = !seat.icon;
+    panel.hidden = true;
+    mark();
+    edited();
+  };
+  reset.onclick = () => set("");
+  open.onclick = async () => {
+    panel.hidden = !panel.hidden;
+    if (panel.hidden || panel.childElementCount) return;
+    panel.append(el("span", { className: "weak" }, "Loading…"));
+    const list = await iconList().catch(() => null);
+    if (!list) return panel.replaceChildren(el("span", { className: "bad" }, "The icons could not be loaded."));
+    const search = el("input", { type: "text", placeholder: "Search icons", spellcheck: false });
+    const sections = [
+      ["AI brands", "brands"],
+      ["Lucide", "lucide"],
+    ].map(([label, set_]) => {
+      const own = list[set_].map(([file, words]) => {
+        const name = `${set_}/${file}`;
+        const cell = el("button", { className: "cell", title: words && words !== file ? `${file}: ${words}` : file });
+        cell.append(symbol(name));
+        cell.dataset.name = name;
+        cell.dataset.find = ` ${file} ${words}`.toLowerCase().replace(/[-_.]/g, " ");
+        cell.onclick = () => set(name);
+        return cell;
+      });
+      cells.push(...own);
+      return [el("small", {}, label), el("div", { className: "cells" }, ...own), own];
+    });
+    search.oninput = () => {
+      const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      for (const [head, grid, own] of sections) {
+        let any = false;
+        for (const cell of own) {
+          cell.hidden = !words.every((word) => cell.dataset.find.includes(` ${word}`));
+          any ||= !cell.hidden;
+        }
+        head.hidden = grid.hidden = !any;
+      }
+    };
+    mark();
+    panel.replaceChildren(search, ...sections.flatMap(([head, grid]) => [head, grid]));
+    search.focus();
+  };
+  return el("div", { className: "stack icon-pick" }, el("div", { className: "pick" }, open, reset), panel);
+}
+
 /// A tick box. Ticking one can change what else is on the page, so the page is drawn again.
 function check(get, set, label) {
   const input = el("input", { type: "checkbox", checked: get() });
@@ -810,7 +883,7 @@ const pages = {
     const on = draft.seat.filter((seat) => seat.enabled).length;
     const rows = el("div", { className: "grid agents" });
     draft.seat.forEach((seat, i) => {
-      const label = el("span", { className: "named" }, symbol(seat.agent), seat.name);
+      const label = el("span", { className: "named" }, symbol(iconOf(seat)), seat.name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
       const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
@@ -1677,7 +1750,12 @@ function seatPage(i, own = -1) {
   play.onclick = () =>
     view.previewing === key ? invoke("hush") : invoke("preview", { key, voice: seat });
 
-  const picked = colourPick(() => seat.colour, (v) => ((seat.colour = v), (heading.style.color = rgb(v))));
+  const glyph = iconPick(seat);
+  glyph.style.setProperty("--seat", rgb(seat.colour));
+  const picked = colourPick(
+    () => seat.colour,
+    (v) => ((seat.colour = v), (heading.style.color = rgb(v)), glyph.style.setProperty("--seat", rgb(v))),
+  );
 
   // The connectors that let this seat of the conversation in: each can be left out.
   const open = mine ? view.connectors.filter((plug) => plug.seats.some(([name]) => name === seat.name)) : [];
@@ -1726,6 +1804,7 @@ function seatPage(i, own = -1) {
         ]]
       : []),
     ["Colour", picked, "Its name, and its tag in a message."],
+    ["Icon", glyph, "Before its name. Default is its agent's logo."],
     ...(plugs.length ? [["Connectors", el("div", { className: "pick who" }, ...plugs), "What it may use in this conversation. Unticked, it goes without."]] : []),
     [
       "Instructions",
@@ -1838,7 +1917,7 @@ function conversationNav() {
     .map(([name]) => cast.findIndex((seat) => seat.name === name))
     .filter((i) => i >= 0)
     .map((i) => {
-      const button = item(castKey(i), cast[i].name, cast[i].agent);
+      const button = item(castKey(i), cast[i].name, iconOf(cast[i]));
       button.style.color = rgb(cast[i].colour);
       return [button, cast[i].name];
     });

@@ -61,7 +61,7 @@ struct View {
     /// The seat that is, by name.
     holder: Option<&'static str>,
     /// The model that is, as its icon and colour.
-    floor: Option<(Option<&'static str>, [u8; 3])>,
+    floor: Option<(Option<String>, [u8; 3])>,
     /// Colour the whole message, not only the name.
     whole: bool,
     /// Reply buttons quote the message.
@@ -125,8 +125,8 @@ struct Listed {
     last: Option<(Cast, String)>,
 }
 
-/// A model by name, its colour, and its agent for the icon: none for one nobody knows.
-type Cast = (&'static str, [u8; 3], Option<&'static str>);
+/// A model by name, its colour, and its icon: none for one nobody knows.
+type Cast = (&'static str, [u8; 3], Option<String>);
 
 #[derive(Serialize, Clone, PartialEq)]
 struct Shown {
@@ -136,8 +136,8 @@ struct Shown {
     /// A private message between you and one model.
     locked: bool,
     name: String,
-    /// The agent whose icon goes before the name.
-    icon: Option<&'static str>,
+    /// The icon that goes before the name.
+    icon: Option<String>,
     colour: Option<[u8; 3]>,
     text: String,
     /// The tag the reply ended on, and its colour.
@@ -150,7 +150,7 @@ struct Shown {
 
 fn view(engine: &Engine) -> View {
     let config = &engine.config;
-    let agent = |who| engine.seat_of(who).map(|seat| seat.agent.key());
+    let agent = |who| engine.seat_of(who).map(|seat| seat.icon().to_owned());
     let colour_of = |who| engine.colour_of(who);
     let lines = engine.turns.lines.iter().map(|line| {
         let (kind, name, colour) = match line.speaker {
@@ -195,7 +195,7 @@ fn view(engine: &Engine) -> View {
         Shown { kind, locked, name, icon, colour, text, to, at: line.at, who }
     });
     let now = history::now();
-    let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.agent.key()));
+    let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
     let cast = |who: &[Who]| who.iter().map(|w| (w.name(), colour_of(*w), agent(*w))).collect::<Vec<_>>();
     // Each conversation in the list is drawn with its own seats.
     let listed = |s: &history::Summary| {
