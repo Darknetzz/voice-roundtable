@@ -56,6 +56,9 @@ pub struct Config {
     /// Instructions kept to be picked again, under a name. The built-in ones are only defaults.
     #[serde(rename = "preset")]
     pub presets: Vec<Preset>,
+    /// Messages kept to be put in the message box again, under a name: experiments, games.
+    #[serde(rename = "snippet")]
+    pub snippets: Vec<Snippet>,
     /// Folder that relative paths are resolved against. Not read from the file.
     #[serde(skip)]
     pub base: PathBuf,
@@ -99,6 +102,38 @@ pub const PRESETS: [(&str, &str); 6] = [
     ("Teacher", "Explain simply, as to a beginner, with one example."),
     ("Brainstorm", "Offer new ideas and build on the others' ideas. No judging yet."),
     ("Interview me", "Ask me one question at a time and follow up on my answers."),
+];
+
+/// A message kept under a name, put in the message box to be sent.
+#[derive(Deserialize, Serialize, Clone, PartialEq, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Snippet {
+    pub name: String,
+    pub text: String,
+}
+
+/// The snippets the settings start with: small experiments to run with the seats.
+pub const SNIPPETS: [(&str, &str); 5] = [
+    (
+        "Pick a number",
+        "Each of you, pick a number from 1 to 100 without looking at the others' answers. Say only the number, then one line on why.",
+    ),
+    (
+        "Word chain",
+        "Let's play a word chain: one word each, starting with the last letter of the word before. No repeats.",
+    ),
+    (
+        "Twenty questions",
+        "I'm thinking of something. Take turns asking me yes or no questions, one each, and guess it within twenty.",
+    ),
+    (
+        "One sentence story",
+        "Let's tell a story together, one sentence each, picking up where the last speaker left off.",
+    ),
+    (
+        "Who said it",
+        "I'll quote a line from this conversation. Each of you guess who said it and how sure you are, in one sentence.",
+    ),
 ];
 
 /// What a seat added to a conversation is given in place of its own name and voice.
@@ -1110,6 +1145,7 @@ impl Default for Config {
             auto: Auto::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
+            snippets: SNIPPETS.map(|(name, text)| Snippet { name: name.into(), text: text.into() }).to_vec(),
             base: PathBuf::new(),
         }
     }
@@ -1267,6 +1303,7 @@ impl Config {
         self.name = plain_name(&self.name);
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());
+        self.snippets.retain(|snippet| !snippet.name.trim().is_empty() || !snippet.text.trim().is_empty());
         let mut taken = turns::reserved(&self.me());
         for seat in &mut self.seats {
             let plain = plain_name(&seat.name);
@@ -1972,6 +2009,14 @@ mod tests {
         let own =
             Config::parse("[[preset]]\nname = \"Mine\"\ntext = \"Be kind.\"\n\n[[preset]]\nname = \" \"").unwrap();
         assert_eq!(own.presets, vec![Preset { name: "Mine".into(), text: "Be kind.".into() }]);
+    }
+
+    #[test]
+    fn snippets_left_out_are_the_defaults_and_none_stay_none() {
+        assert_eq!(Config::parse("").unwrap().snippets.len(), SNIPPETS.len());
+        assert!(Config::parse("snippet = []").unwrap().snippets.is_empty());
+        let own = Config::parse("[[snippet]]\nname = \"Hi\"\ntext = \"Say hi.\"\n\n[[snippet]]\ntext = \" \"").unwrap();
+        assert_eq!(own.snippets, vec![Snippet { name: "Hi".into(), text: "Say hi.".into() }]);
     }
 
     #[test]

@@ -610,6 +610,12 @@ fn set_brief(call: State<Call>, text: String) {
     call.with(|engine| engine.brief(&text))
 }
 
+/// The snippets, for the message box's menu.
+#[tauri::command]
+fn snippets(call: State<Call>) -> Vec<config::Snippet> {
+    locked(&call.engine).config.snippets.clone()
+}
+
 #[tauri::command]
 fn settings(call: State<Call>) -> Settings {
     let engine = locked(&call.engine);
@@ -859,7 +865,8 @@ fn main() -> anyhow::Result<()> {
             order_seats,
             join_conversation,
             leave_conversation,
-            set_brief
+            set_brief,
+            snippets
         ])
         .build(tauri::generate_context!())?
         .run(|_, event| {

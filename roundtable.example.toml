@@ -90,6 +90,29 @@ text = "Offer new ideas and build on the others' ideas. No judging yet."
 name = "Interview me"
 text = "Ask me one question at a time and follow up on my answers."
 
+# Messages kept under a name, put in the message box with the button beside it. With no
+# [[snippet]] at all, these are the ones.
+
+[[snippet]]
+name = "Pick a number"
+text = "Each of you, pick a number from 1 to 100 without looking at the others' answers. Say only the number, then one line on why."
+
+[[snippet]]
+name = "Word chain"
+text = "Let's play a word chain: one word each, starting with the last letter of the word before. No repeats."
+
+[[snippet]]
+name = "Twenty questions"
+text = "I'm thinking of something. Take turns asking me yes or no questions, one each, and guess it within twenty."
+
+[[snippet]]
+name = "One sentence story"
+text = "Let's tell a story together, one sentence each, picking up where the last speaker left off."
+
+[[snippet]]
+name = "Who said it"
+text = "I'll quote a line from this conversation. Each of you guess who said it and how sure you are, in one sentence."
+
 [stt]
 model = "models/ggml-large-v3-turbo-q8_0.bin"
 languages = ["en", "no"]     # one entry forces that language

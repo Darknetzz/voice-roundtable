@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 pub struct Parts {
     pub conversations: bool,
     pub presets: bool,
+    pub snippets: bool,
     /// The seats in the settings: what new seats start as.
     pub agents: bool,
     /// Every other setting.
@@ -29,7 +30,7 @@ pub struct Parts {
 impl Parts {
     /// Conversations alone: exported as they always were, not as a backup.
     pub fn conversations_only(&self) -> bool {
-        !(self.presets || self.agents || self.settings || self.servers || self.connectors)
+        !(self.presets || self.snippets || self.agents || self.settings || self.servers || self.connectors)
     }
 }
 
@@ -38,6 +39,7 @@ impl Parts {
 pub struct Held {
     pub conversations: usize,
     pub presets: usize,
+    pub snippets: usize,
     pub agents: usize,
     pub settings: bool,
     pub servers: usize,
@@ -54,6 +56,7 @@ fn part_of(key: &str, parts: Parts) -> bool {
     match key {
         "seat" => parts.agents,
         "preset" => parts.presets,
+        "snippet" => parts.snippets,
         "mic" | "sound" => false,
         _ => parts.settings,
     }
@@ -151,8 +154,9 @@ pub fn peek(paths: &[PathBuf]) -> Held {
                 let Ok(table) = text.parse::<toml::Table>() else { continue };
                 let len = |key| table.get(key).and_then(toml::Value::as_array).map_or(0, Vec::len);
                 held.presets += len("preset");
+                held.snippets += len("snippet");
                 held.agents += len("seat");
-                held.settings |= table.keys().any(|key| key != "preset" && key != "seat");
+                held.settings |= table.keys().any(|key| !own_part(key));
             }
             SERVERS => held.servers += config::tables_in(&text),
             _ => held.connectors += config::tables_in(&text),
@@ -166,11 +170,12 @@ pub fn peek(paths: &[PathBuf]) -> Held {
 pub struct Taken {
     pub conversations: Imported,
     pub presets: usize,
+    pub snippets: usize,
     pub agents: usize,
     pub settings: bool,
     pub servers: usize,
     pub connectors: usize,
-    /// Presets, agents, servers and connectors that were here already, by name.
+    /// Presets, snippets, agents, servers and connectors that were here already, by name.
     pub there: usize,
     /// The settings as they now are, when they changed.
     pub config: Option<Config>,
@@ -187,6 +192,7 @@ impl Taken {
         let mut got: Vec<String> = [
             (self.conversations.added, "conversation"),
             (self.presets, "preset"),
+            (self.snippets, "snippet"),
             (self.agents, "agent"),
             (self.servers, "server"),
             (self.connectors, "connector"),
@@ -214,16 +220,34 @@ impl Taken {
     }
 }
 
-/// `current` with the picked parts of a backup's `roundtable.toml` taken in: presets and
+/// Keys of `roundtable.toml` that are lists of their own, not "other settings".
+fn own_part(key: &str) -> bool {
+    matches!(key, "preset" | "snippet" | "seat")
+}
+
+/// Add to `here` those of `read` whose name it does not have yet; counts what came and what was there.
+fn add_named<T>(here: &mut Vec<T>, read: Vec<T>, name: impl Fn(&T) -> String, taken: &mut usize, there: &mut usize) {
+    for item in read {
+        if here.iter().any(|old| name(old) == name(&item)) {
+            *there += 1;
+        } else {
+            here.push(item);
+            *taken += 1;
+        }
+    }
+}
+
+/// `current` with the picked parts of a backup's `roundtable.toml` taken in: presets, snippets and
 /// agents whose name is not here yet, and with `settings` every other setting.
 fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Result<Config> {
     let raw: toml::Table = text.parse().map_err(|_| anyhow::anyhow!("the settings in the backup cannot be read"))?;
     let read = Config::parse(text).context("the settings in the backup")?;
     let mut new = current.clone();
-    if parts.settings && raw.keys().any(|key| key != "preset" && key != "seat") {
+    if parts.settings && raw.keys().any(|key| !own_part(key)) {
         new = Config {
             seats: current.seats.clone(),
             presets: current.presets.clone(),
+            snippets: current.snippets.clone(),
             mic: current.mic,
             sound: current.sound,
             base: current.base.clone(),
@@ -233,24 +257,15 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
     }
     if parts.presets && raw.contains_key("preset") {
         let name = |preset: &config::Preset| preset.name.trim().to_lowercase();
-        for preset in read.presets {
-            if new.presets.iter().any(|here| name(here) == name(&preset)) {
-                taken.there += 1;
-            } else {
-                new.presets.push(preset);
-                taken.presets += 1;
-            }
-        }
+        add_named(&mut new.presets, read.presets, name, &mut taken.presets, &mut taken.there);
+    }
+    if parts.snippets && raw.contains_key("snippet") {
+        let name = |snippet: &config::Snippet| snippet.name.trim().to_lowercase();
+        add_named(&mut new.snippets, read.snippets, name, &mut taken.snippets, &mut taken.there);
     }
     if parts.agents && raw.contains_key("seat") {
-        for seat in read.seats {
-            if new.seats.iter().any(|here| turns::tag(&here.name) == turns::tag(&seat.name)) {
-                taken.there += 1;
-            } else {
-                new.seats.push(seat);
-                taken.agents += 1;
-            }
-        }
+        let name = |seat: &config::Seat| turns::tag(&seat.name);
+        add_named(&mut new.seats, read.seats, name, &mut taken.agents, &mut taken.there);
     }
     Ok(new)
 }
@@ -266,7 +281,7 @@ pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Re
     let mut config = current.clone();
     for (name, text) in settings_files(paths) {
         match name.as_str() {
-            SETTINGS if parts.presets || parts.agents || parts.settings => {
+            SETTINGS if parts.presets || parts.snippets || parts.agents || parts.settings => {
                 config = merged(&config, &text, parts, &mut taken)?;
             }
             SERVERS if parts.servers => {
@@ -357,12 +372,14 @@ mod tests {
         std::fs::write(from.join(CONNECTORS), LINKS_TEXT).unwrap();
         let mut config = Config { base: from.clone(), reply_cap: 9, ..Config::default() };
         config.presets.push(config::Preset { name: "Mine".into(), text: "Be kind.".into() });
+        config.snippets.push(config::Snippet { name: "Hi".into(), text: "Say hi.".into() });
         config.seats[0].name = "Claudia".into();
 
         let zip = from.join("backup.zip");
         let all = Parts {
             conversations: true,
             presets: true,
+            snippets: true,
             agents: true,
             servers: true,
             connectors: true,
@@ -370,12 +387,22 @@ mod tests {
         };
         assert_eq!(write(&config, &dir, &zip, all, Format::Json, "Ada").unwrap(), 4);
         let held = peek(std::slice::from_ref(&zip));
-        assert_eq!(held, Held { conversations: 1, presets: 7, agents: 3, settings: false, servers: 2, connectors: 1 });
+        assert_eq!(
+            held,
+            Held { conversations: 1, presets: 7, snippets: 6, agents: 3, settings: false, servers: 2, connectors: 1 }
+        );
 
         // Into a fresh app: what is new comes in, namesakes stay as they are.
         let to = folder("to");
         let here = Config { base: to.clone(), ..Config::default() };
-        let picked = Parts { conversations: true, presets: true, agents: true, servers: true, ..Parts::default() };
+        let picked = Parts {
+            conversations: true,
+            presets: true,
+            snippets: true,
+            agents: true,
+            servers: true,
+            ..Parts::default()
+        };
         let taken = take(&here, &to.join("conversations"), std::slice::from_ref(&zip), picked).unwrap();
         assert_eq!(taken.conversations.added, 1);
         assert_eq!((taken.presets, taken.agents, taken.servers, taken.connectors), (1, 1, 2, 0));
@@ -383,10 +410,14 @@ mod tests {
         let new = taken.config.as_ref().unwrap();
         assert_eq!(new.reply_cap, here.reply_cap);
         assert!(new.presets.iter().any(|p| p.name == "Mine"));
+        assert!(new.snippets.iter().any(|s| s.name == "Hi"));
         assert_eq!(new.seats.len(), 4);
         assert!(!to.join(CONNECTORS).exists());
         assert!(!std::fs::read_to_string(to.join(SERVERS)).unwrap().contains("sk-secret"));
-        assert_eq!(taken.line(), "Imported 1 conversation, 1 preset, 1 agent, 2 servers. 8 were already here.");
+        assert_eq!(
+            taken.line(),
+            "Imported 1 conversation, 1 preset, 1 snippet, 1 agent, 2 servers. 13 were already here."
+        );
     }
 
     #[test]

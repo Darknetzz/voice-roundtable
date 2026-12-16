@@ -150,6 +150,9 @@ is never cut short and does not fade. **Ask** (Enter) has the seat answer at onc
 without a word spoken; **Tell** (Ctrl+Enter) only delivers it. A seat writes to you privately
 with `<note to="yourname">` (or `to="moderator"`).
 
+The quote button beside the message box puts a snippet there: a message kept under a name in
+Settings → Snippets, such as a small experiment to run with the seats, to change and send.
+
 Settings has an Instructions box: what you write there is added to what every model is told.
 A conversation can have instructions of its own too (the scroll button beside who is in it):
 every seat in that conversation is given them, knows the others were too, and they are saved

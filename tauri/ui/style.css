@@ -627,6 +627,17 @@ button.square {
   margin: 4px 0;
 }
 
+#snippets {
+  margin: 4px 0 4px 4px;
+  background: transparent;
+  color: var(--weak);
+}
+
+#snippets:hover:not(:disabled) {
+  background: var(--button);
+  color: var(--text);
+}
+
 /* Who the message is for: a quiet chip in the box's corner, part of the box rather than a
    button beside it. A fixed width: the text starts at the same place whoever it is for. */
 #to {

@@ -36,11 +36,35 @@ const seatKey = (i) => `seat-${i}`;
 const seatAt = (key) => (key.startsWith("seat-") ? Number(key.slice(5)) : -1);
 const castKey = (i) => `cast-${i}`;
 const castAt = (key) => (key.startsWith("cast-") ? Number(key.slice(5)) : -1);
-/// A preset's page: "preset-0".
-const presetKey = (i) => `preset-${i}`;
-const presetAt = (key) => (key.startsWith("preset-") ? Number(key.slice(7)) : -1);
-/// What a preset is listed as: its name, or its first words when it has none.
-const presetName = (preset) => preset.name.trim() || preset.text.trim().slice(0, 40) || "Unnamed";
+/// Text kept under a name: presets go into an instructions box, snippets into the message box.
+const KEPT = {
+  preset: {
+    list: "presets",
+    title: "Presets",
+    about: "Instructions kept under a name. Pick one under any instructions box to add its text there. Click one to edit it.",
+    field: "Instructions",
+    placeholder: "What the models are told",
+    hint: "Added where the preset is picked.",
+  },
+  snippet: {
+    list: "snippets",
+    title: "Snippets",
+    about: "Messages kept under a name, such as experiments to run. Pick one with the button beside the message box to put it there. Click one to edit it.",
+    field: "Message",
+    placeholder: "What you would type",
+    hint: "Put in the message box, to change and send.",
+  },
+};
+/// A preset's or snippet's page: "preset-0", "snippet-2".
+const keptKey = (kind, i) => `${kind}-${i}`;
+const keptAt = (kind, key) => (key.startsWith(`${kind}-`) ? Number(key.slice(kind.length + 1)) : -1);
+/// The kind and place of the preset or snippet whose page `key` is, or null.
+const keptOf = (key) => {
+  for (const kind of Object.keys(KEPT)) if (keptAt(kind, key) >= 0) return [kind, keptAt(kind, key)];
+  return null;
+};
+/// What a preset or snippet is listed as: its name, or its first words when it has none.
+const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
 const symbol = (name) => {
   const i = el("i", { className: "icon" });
   icon(i, name);
@@ -233,7 +257,7 @@ function area(get, set, placeholder) {
 /// The presets as a menu: picking one adds its text to what `get` gives, on a line of its own,
 /// and `done` is told. Beside it, a link to the page where presets are made.
 function presetPicker(get, set, done) {
-  const options = draft.preset.map((preset, i) => [i, presetName(preset)]);
+  const options = draft.preset.map((preset, i) => [i, keptName(preset)]);
   const pick = adder(options, (i) => {
     const text = draft.preset[i].text.trim();
     const now = get().trimEnd();
@@ -401,6 +425,7 @@ const state = (on, off = "Off") =>
 const PARTS = [
   ["conversations", "Conversations", "conversation"],
   ["presets", "Instruction presets", "preset"],
+  ["snippets", "Message snippets", "snippet"],
   ["agents", "Agents", "agent"],
   ["servers", "Servers", "server"],
   ["connectors", "Connectors", "connector"],
@@ -408,7 +433,7 @@ const PARTS = [
 ];
 
 /// What goes into an export. Not a setting: it lasts while the window is open.
-const outgoing = { conversations: true, presets: false, agents: false, settings: false, servers: false, connectors: false, keys: false };
+const outgoing = { conversations: true, presets: false, snippets: false, agents: false, settings: false, servers: false, connectors: false, keys: false };
 
 /// A tick box for the page's own state, not the settings: ticking it saves nothing.
 function tick(get, set, label, disabled = false) {
@@ -711,33 +736,9 @@ const pages = {
     ),
   ],
 
-  presets: () => {
-    const list = el("div", { className: "grid presets" });
-    draft.preset.forEach((preset, i) => {
-      const open = el("button", { className: "plain", title: `Edit ${presetName(preset)}` }, presetName(preset));
-      open.onclick = () => ((page = presetKey(i)), show());
-      const drop = confirming(`Remove the preset ${presetName(preset)}`, () => {
-        draft.preset.splice(i, 1);
-        edited();
-        show();
-      });
-      list.append(open, drop);
-    });
-    const add = el("button", {}, symbol("plus"), "Add a preset");
-    add.onclick = () => {
-      draft.preset.push({ name: "New preset", text: "" });
-      page = presetKey(draft.preset.length - 1);
-      edited();
-      show();
-      $("page").querySelector("input")?.select();
-    };
-    return [
-      el("h2", {}, "Presets"),
-      el("p", { className: "weak" }, "Instructions kept under a name. Pick one under any instructions box to add its text there. Click one to edit it."),
-      draft.preset.length ? list : el("p", { className: "weak" }, "No presets."),
-      el("div", { className: "buttons ender" }, add),
-    ];
-  },
+  presets: () => keptList("preset"),
+
+  snippets: () => keptList("snippet"),
 
   you: () => {
     const { card, redraw } = profile();
@@ -787,7 +788,7 @@ const pages = {
       grid([
         "From files",
         importBox(),
-        "JSON or zip files exported here. Presets, agents, servers and connectors are added when none here has the name; other settings replace yours.",
+        "JSON or zip files exported here. Presets, snippets, agents, servers and connectors are added when none here has the name; other settings replace yours.",
       ]),
       el("h3", {}, "Reset"),
       grid(["Defaults", defaultsButton(), "Every setting and agent as it first was. Conversations and servers are kept."]),
@@ -1915,23 +1916,55 @@ function seatPage(i, own = -1) {
   ];
 }
 
-/// One preset: its name and its text, opened from the Presets list.
-function presetPage(i) {
-  const preset = draft.preset[i];
-  const heading = el("span", {}, presetName(preset));
-  const name = text(() => preset.name, (v) => ((preset.name = v), (heading.textContent = presetName(preset))), "Name");
-  const words = area(() => preset.text, (v) => (preset.text = v), "What the models are told");
+/// The presets or the snippets, each opening its own page.
+function keptList(kind) {
+  const { list: key, title } = KEPT[kind];
+  const items = draft[kind];
+  const list = el("div", { className: "grid presets" });
+  items.forEach((item, i) => {
+    const open = el("button", { className: "plain", title: `Edit ${keptName(item)}` }, keptName(item));
+    open.onclick = () => ((page = keptKey(kind, i)), show());
+    const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => {
+      items.splice(i, 1);
+      edited();
+      show();
+    });
+    list.append(open, drop);
+  });
+  const add = el("button", {}, symbol("plus"), `Add a ${kind}`);
+  add.onclick = () => {
+    items.push({ name: `New ${kind}`, text: "" });
+    page = keptKey(kind, items.length - 1);
+    edited();
+    show();
+    $("page").querySelector("input")?.select();
+  };
+  return [
+    el("h2", {}, title),
+    el("p", { className: "weak" }, KEPT[kind].about),
+    items.length ? list : el("p", { className: "weak" }, `No ${key}.`),
+    el("div", { className: "buttons ender" }, add),
+  ];
+}
+
+/// One preset or snippet: its name and its text, opened from its list.
+function keptPage(kind, i) {
+  const { list, title, field, placeholder, hint } = KEPT[kind];
+  const item = draft[kind][i];
+  const heading = el("span", {}, keptName(item));
+  const name = text(() => item.name, (v) => ((item.name = v), (heading.textContent = keptName(item))), "Name");
+  const words = area(() => item.text, (v) => (item.text = v), placeholder);
   words.rows = 10;
-  const back = el("button", { className: "back" }, "‹ Presets");
-  back.onclick = () => ((page = "presets"), show());
-  const remove = el("button", { className: "remove danger" }, symbol("trash"), "Remove preset");
+  const back = el("button", { className: "back" }, `‹ ${title}`);
+  back.onclick = () => ((page = list), show());
+  const remove = el("button", { className: "remove danger" }, symbol("trash"), `Remove ${kind}`);
   remove.onclick = () => {
-    draft.preset.splice(i, 1);
-    page = "presets";
+    draft[kind].splice(i, 1);
+    page = list;
     edited();
     show();
   };
-  return [back, el("h2", {}, heading), grid(["Name", name], ["Instructions", words, "Added where the preset is picked."]), remove];
+  return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint]), remove];
 }
 
 function nav() {
@@ -1944,8 +1977,8 @@ function nav() {
       ? "servers"
       : connectorAt(page) >= 0
         ? "connectors"
-        : presetAt(page) >= 0
-          ? "presets"
+        : keptOf(page)
+          ? KEPT[keptOf(page)[0]].list
           : page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
@@ -1956,6 +1989,7 @@ function nav() {
     el("small", {}, "App"),
     item("general", "General", "sliders-horizontal"),
     item("presets", "Presets", "scroll-text"),
+    item("snippets", "Snippets", "text-quote"),
     item("you", "You", "user"),
     item("appearance", "Appearance", "palette"),
     item("call", "Call", "phone"),
@@ -2003,7 +2037,7 @@ function show() {
   const known = pages[page] ||
     draft.seat[seatAt(page)] ||
     cast[castAt(page)] ||
-    (scope === "app" && draft.preset[presetAt(page)]) ||
+    (scope === "app" && keptOf(page) && draft[keptOf(page)[0]][keptOf(page)[1]]) ||
     (server >= 0 && editing) ||
     (link >= 0 && linking);
   if (!known) page = scope === "app" ? "agents" : "people";
@@ -2015,8 +2049,8 @@ function show() {
       ? serverPage(serverAt(page))
       : connectorAt(page) >= 0
         ? connectorPage(connectorAt(page))
-        : presetAt(page) >= 0
-          ? presetPage(presetAt(page))
+        : keptOf(page)
+          ? keptPage(...keptOf(page))
           : own >= 0
           ? seatPage(-1, own)
           : seatPage(seatAt(page));
@@ -2066,7 +2100,7 @@ async function open(where = "app") {
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
   // The app settings open where they were left; the conversation's on who is in it.
-  const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0 || presetAt(page) >= 0;
+  const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0 || !!keptOf(page);
   page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = await invoke("settings");
   editing = null;

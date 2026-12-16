@@ -892,6 +892,7 @@ function addressing() {
   // Nobody to answer: nothing can be sent until someone is added.
   const empty = !view.cast.length;
   $("typed").disabled = empty;
+  $("snippets").disabled = empty;
   $("typed").placeholder = empty
     ? "Add someone to this conversation to start"
     : dm
@@ -924,6 +925,25 @@ function send(answer) {
   sendable();
   typed.focus();
 }
+
+// Snippets: messages kept under a name in the settings. Picking one puts it in the box, after
+// what is there, to be changed and sent.
+$("snippets").onclick = async (e) => {
+  e.stopPropagation();
+  const kept = await invoke("snippets");
+  const put = (text) => {
+    const typed = $("typed");
+    const now = typed.value.trimEnd();
+    typed.value = now ? `${now}\n${text.trim()}` : text.trim();
+    sendable();
+    typed.focus();
+    typed.setSelectionRange(typed.value.length, typed.value.length);
+  };
+  const named = (snippet) => snippet.name.trim() || snippet.text.trim().slice(0, 40) || "Unnamed";
+  const shown = kept.filter((snippet) => snippet.text.trim()).map((snippet) => [named(snippet), () => put(snippet.text)]);
+  const manage = ["Snippets…", () => window.settingsOpen("snippets"), false, "settings"];
+  popup(e, shown.length ? [...shown, null, manage] : [manage]);
+};
 
 /// Send is dimmed while there is nothing to send, or nobody to send it to.
 function sendable() {
