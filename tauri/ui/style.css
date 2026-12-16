@@ -183,9 +183,27 @@ button.danger:hover:not(:disabled) {
   background: none;
 }
 
-/* A private message between you and one model: where it would be if said aloud, dashed. */
+/* A private message between you and one model: where it would be if said aloud, but dashed
+   and unfilled like a note, with a Private pill after the name. */
 .line.locked {
-  border-style: dashed;
+  border: 1px dashed color-mix(in srgb, var(--tint) 70%, transparent);
+  background: none;
+}
+
+.name .private {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tint) 22%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.name .private .icon {
+  width: 11px;
+  height: 11px;
 }
 
 .line.note {

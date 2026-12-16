@@ -126,7 +126,17 @@ function line(shown, tags, whole, picture) {
     // A private message is named "You → Claude": the sender comes first.
     badge.textContent = initials(shown.name.split(" → ")[0]);
   }
-  name.append(badge, shown.locked ? `🔒 ${shown.name}` : shown.name);
+  name.append(badge, shown.name);
+  // Only you and that one model see a private message: said with a pill after the name.
+  if (shown.locked) {
+    const pill = document.createElement("span");
+    pill.className = "private";
+    const lock = document.createElement("i");
+    lock.className = "icon";
+    icon(lock, "lock");
+    pill.append(lock, "Private");
+    name.append(pill);
+  }
   if (shown.colour) {
     name.style.color = rgb(shown.colour);
     // The bubble is tinted with the speaker's colour.
@@ -136,7 +146,8 @@ function line(shown, tags, whole, picture) {
   const text = document.createElement("div");
   text.className = "text";
   text.innerHTML = markdown(shown.text);
-  if (whole && shown.colour) text.style.color = rgb(shown.colour);
+  // Notes keep their grey text; only the name is in the speaker's colour.
+  if (whole && shown.colour && shown.kind !== "aside") text.style.color = rgb(shown.colour);
   colourTags(text, tags);
   // The tag a reply ended on was taken out of its text: shown here instead.
   if (shown.to) {

@@ -144,8 +144,12 @@ fn view(engine: &Engine) -> View {
             Speaker::Aside { from, to } if to == HUMAN => {
                 ("model", format!("{} → You", from.name()), Some(colour_of(from)))
             }
-            Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
-            Speaker::Aside { from, to } => ("aside", format!("{} notes for {}", from.name(), to.name()), None),
+            Speaker::Aside { from, to } if from == to => {
+                ("aside", format!("{} notes", from.name()), Some(colour_of(from)))
+            }
+            Speaker::Aside { from, to } => {
+                ("aside", format!("{} notes for {}", from.name(), to.name()), Some(colour_of(from)))
+            }
         };
         let to = line.to.map(|to| (to.tag(), colour_of(to)));
         let icon = match line.speaker {
