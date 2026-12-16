@@ -36,6 +36,8 @@ pub struct Config {
     pub colour: [u8; 3],
     /// Your own words, added to what every model is told.
     pub instructions: String,
+    /// Exports ask where to save; off, they go in the Downloads folder.
+    pub ask_where: bool,
     pub stt: Stt,
     pub kokoro: Kokoro,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
@@ -582,6 +584,7 @@ impl Default for Config {
             picture: String::new(),
             colour: [255, 255, 255],
             instructions: String::new(),
+            ask_where: true,
             stt: Stt::default(),
             kokoro: Kokoro::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),

@@ -465,6 +465,15 @@ const formats = (act) => [
   ["JSON", () => act("json"), false, "braces"],
 ];
 
+/// Put a conversation on the clipboard as it would be exported.
+async function copy(id, format) {
+  try {
+    await navigator.clipboard.writeText(await invoke("export_text", { id, format }));
+  } catch (e) {
+    console.error("Not copied:", e);
+  }
+}
+
 /// The menu a conversation's ⋮ button or a right click on it opens.
 function menu(at, { id, archived }) {
   popup(at, [
@@ -486,6 +495,7 @@ function menu(at, { id, archived }) {
       "copy-plus",
     ],
     ["Export", formats((format) => invoke("export_conversation", { id, format })), false, "download"],
+    ["Copy", formats((format) => copy(id, format)), false, "clipboard-copy"],
     null,
     [
       archived ? "Back to the list" : "Archive",

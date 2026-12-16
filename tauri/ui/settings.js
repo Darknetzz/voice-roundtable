@@ -425,7 +425,12 @@ const pages = {
         area(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
-      ["Conversations", exportAll(), "Saves every conversation into a folder you pick."],
+      [
+        "Exports",
+        check(() => draft.ask_where, (v) => (draft.ask_where = v), "Ask where to save"),
+        "Off, exports go in your Downloads folder.",
+      ],
+      ["Conversations", exportAll(), "Saves every conversation into one folder, one file each."],
     ),
   ],
 

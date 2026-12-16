@@ -15,6 +15,7 @@ name = ""                    # what the models call you; empty is your Windows a
 picture = ""                 # an emoji for you in the window; empty shows your initials
 colour = [255, 255, 255]     # your own colour: red, green, blue
 instructions = ""            # your own words, added to what every model is told
+ask_where = true             # exports ask where to save; false puts them in Downloads
 
 # Who sits at the table, in seating order: one [[seat]] each. The same agent may sit more than
 # once, under different names: add a seat with agent = "claude", name = "Haiku", model = "haiku".

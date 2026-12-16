@@ -11,6 +11,7 @@ use roundtable::history::Format;
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::{backend, history};
 use serde::Serialize;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -393,40 +394,85 @@ fn dialog(app: &AppHandle) -> rfd::FileDialog {
 }
 
 /// Show what was exported in Explorer, or say in the window why it was not.
-fn exported(app: &AppHandle, done: anyhow::Result<std::path::PathBuf>) {
+fn exported(app: &AppHandle, done: anyhow::Result<PathBuf>) {
     match done {
         Ok(path) => drop(app.opener().reveal_item_in_dir(path)),
         Err(e) => app.state::<Call>().with(|engine| engine.turns.note(&format!("Not exported: {e:#}"))),
     }
 }
 
-/// Save a conversation to a file you pick. Not on the main thread: the dialog waits.
+/// A path in `dir` like `name` that is not taken yet: `name (2).ext` and on if it is.
+fn untaken(dir: &Path, name: &str) -> PathBuf {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem, format!(".{ext}")),
+        None => (name, String::new()),
+    };
+    let mut path = dir.join(name);
+    let mut n = 1;
+    while path.exists() {
+        n += 1;
+        path = dir.join(format!("{stem} ({n}){ext}"));
+    }
+    path
+}
+
+/// The Downloads folder, where exports go when they do not ask.
+fn downloads(app: &AppHandle) -> anyhow::Result<PathBuf> {
+    app.path().download_dir().map_err(|_| anyhow::anyhow!("no Downloads folder"))
+}
+
+/// Save a conversation to a file you pick, or to Downloads. Not on the main thread: the dialog waits.
 #[tauri::command(async)]
 fn export_conversation(app: AppHandle, id: u64, format: Format) {
     let call = app.state::<Call>();
-    let (folder, name, me) = {
+    let (folder, name, me, ask) = {
         let engine = locked(&call.engine);
         let listed = engine.history.iter().find(|s| s.id == id);
-        (engine.folder(), listed.map(|s| history::export_name(s, format)), engine.turns.me().to_owned())
+        let name = listed.map(|s| history::export_name(s, format));
+        (engine.folder(), name, engine.turns.me().to_owned(), engine.config.ask_where)
     };
     let Some(name) = name else { return };
+    if !ask {
+        let to = downloads(&app).map(|dir| untaken(&dir, &name));
+        return exported(&app, to.and_then(|to| history::export(&folder, id, &to, format, &me).map(|()| to)));
+    }
     let picked = dialog(&app).set_file_name(name).add_filter(format.label(), &[format.ext()]).save_file();
     if let Some(to) = picked {
         exported(&app, history::export(&folder, id, &to, format, &me).map(|()| to));
     }
 }
 
-/// Save every conversation into a folder you pick, one file each.
+/// A conversation as it is exported, for the page to put on the clipboard.
+#[tauri::command]
+fn export_text(call: State<Call>, id: u64, format: Format) -> Result<String, String> {
+    let engine = locked(&call.engine);
+    history::export_text(&engine.folder(), id, format, engine.turns.me()).map_err(|e| format!("{e:#}"))
+}
+
+/// Save every conversation into a folder you pick, or a new one in Downloads, one file each.
 #[tauri::command(async)]
 fn export_all(app: AppHandle, format: Format) {
     let call = app.state::<Call>();
-    let (folder, me) = {
+    let (folder, me, ask) = {
         let engine = locked(&call.engine);
-        (engine.folder(), engine.turns.me().to_owned())
+        (engine.folder(), engine.turns.me().to_owned(), engine.config.ask_where)
     };
-    if let Some(into) = dialog(&app).set_title("Export all conversations to").pick_folder() {
-        exported(&app, history::export_all(&folder, &into, format, &me).map(|_| into));
-    }
+    let into = if ask {
+        match dialog(&app).set_title("Export all conversations to").pick_folder() {
+            Some(into) => into,
+            None => return,
+        }
+    } else {
+        let made = downloads(&app).and_then(|dir| {
+            let into = untaken(&dir, "Roundtable conversations");
+            std::fs::create_dir(&into).map(|()| into).map_err(Into::into)
+        });
+        match made {
+            Ok(into) => into,
+            Err(e) => return exported(&app, Err(e)),
+        }
+    };
+    exported(&app, history::export_all(&folder, &into, format, &me).map(|_| into));
 }
 
 /// Give the conversation on screen a seat of its own, copied from one in the settings.
@@ -611,6 +657,7 @@ fn main() -> anyhow::Result<()> {
             archive_conversation,
             rename_conversation,
             export_conversation,
+            export_text,
             export_all,
             add_seat,
             edit_seats,

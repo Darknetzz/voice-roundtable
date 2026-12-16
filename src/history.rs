@@ -341,9 +341,14 @@ fn exported(conversation: &Conversation, format: Format, me: &str) -> Result<Str
     })
 }
 
+/// A conversation as it is exported, for the clipboard. `me` is what the user is called.
+pub fn export_text(dir: &Path, id: u64, format: Format, me: &str) -> Result<String> {
+    exported(&read(&file(dir, id))?, format, me)
+}
+
 /// Write a conversation to a file of its own, somewhere else. `me` is what the user is called.
 pub fn export(dir: &Path, id: u64, to: &Path, format: Format, me: &str) -> Result<()> {
-    let text = exported(&read(&file(dir, id))?, format, me)?;
+    let text = export_text(dir, id, format, me)?;
     std::fs::write(to, text).with_context(|| format!("writing {}", to.display()))
 }
 
