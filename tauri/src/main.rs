@@ -449,30 +449,54 @@ fn export_text(call: State<Call>, id: u64, format: Format) -> Result<String, Str
     history::export_text(&engine.folder(), id, format, engine.turns.me()).map_err(|e| format!("{e:#}"))
 }
 
-/// Save every conversation into a folder you pick, or a new one in Downloads, one file each.
+/// Save every conversation into a folder or a zip file you pick, or into a new one in
+/// Downloads, one file each. `ask` and `zip` come from the settings window, which may not
+/// have saved them yet.
 #[tauri::command(async)]
-fn export_all(app: AppHandle, format: Format) {
+fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool) {
     let call = app.state::<Call>();
-    let (folder, me, ask) = {
+    let (folder, me) = {
         let engine = locked(&call.engine);
-        (engine.folder(), engine.turns.me().to_owned(), engine.config.ask_where)
+        (engine.folder(), engine.turns.me().to_owned())
     };
-    let into = if ask {
-        match dialog(&app).set_title("Export all conversations to").pick_folder() {
-            Some(into) => into,
-            None => return,
-        }
-    } else {
-        let made = downloads(&app).and_then(|dir| {
-            let into = untaken(&dir, "Roundtable conversations");
-            std::fs::create_dir(&into).map(|()| into).map_err(Into::into)
-        });
-        match made {
-            Ok(into) => into,
-            Err(e) => return exported(&app, Err(e)),
+    let name = format!("Roundtable conversations {}", history::today());
+    let to = match (ask, zip) {
+        (true, true) => dialog(&app).set_file_name(format!("{name}.zip")).add_filter("Zip", &["zip"]).save_file(),
+        (true, false) => dialog(&app).set_title("Export all conversations to").pick_folder(),
+        (false, _) => {
+            let made = downloads(&app).and_then(|dir| match zip {
+                true => Ok(untaken(&dir, &format!("{name}.zip"))),
+                false => {
+                    let into = untaken(&dir, &name);
+                    std::fs::create_dir(&into).map(|()| into).map_err(Into::into)
+                }
+            });
+            match made {
+                Ok(to) => Some(to),
+                Err(e) => return exported(&app, Err(e)),
+            }
         }
     };
-    exported(&app, history::export_all(&folder, &into, format, &me).map(|_| into));
+    let Some(to) = to else { return };
+    let done = match zip {
+        true => history::export_zip(&folder, &to, format, &me),
+        false => history::export_all(&folder, &to, format, &me),
+    };
+    exported(&app, done.map(|_| to));
+}
+
+/// Add conversations from JSON or zip files you pick, and say in a line what was added.
+/// Empty when nothing was picked.
+#[tauri::command(async)]
+fn import_conversations(app: AppHandle) -> Result<String, String> {
+    let picked =
+        dialog(&app).set_title("Import conversations").add_filter("Conversations", &["json", "zip"]).pick_files();
+    let Some(paths) = picked else { return Ok(String::new()) };
+    let call = app.state::<Call>();
+    let folder = locked(&call.engine).folder();
+    let imported = history::import(&folder, &paths).map_err(|e| format!("{e:#}"))?;
+    call.with(Engine::reload_history);
+    Ok(imported.line())
 }
 
 /// Give the conversation on screen a seat of its own, copied from one in the settings.
@@ -659,6 +683,7 @@ fn main() -> anyhow::Result<()> {
             export_conversation,
             export_text,
             export_all,
+            import_conversations,
             add_seat,
             edit_seats,
             join_conversation,

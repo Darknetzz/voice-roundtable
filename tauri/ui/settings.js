@@ -239,12 +239,30 @@ function dotsCheck() {
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
-/// Export all: a button per format, off while there is nothing to export.
+/// Export all: a button per format, off while there is nothing to export. The draft's choices
+/// go along, since they may not be saved yet.
 function exportAll() {
   const none = !view?.history?.length;
-  const button = (label, format) =>
-    el("button", { disabled: none, onclick: () => invoke("export_all", { format }) }, symbol("download"), label);
+  const send = (format) => invoke("export_all", { format, ask: draft.ask_where, zip: draft.export_zip });
+  const button = (label, format) => el("button", { disabled: none, onclick: () => send(format) }, symbol("download"), label);
   return el("div", { className: "buttons" }, button("Export all as Markdown", "markdown"), button("As JSON", "json"));
+}
+
+/// What the last import did, shown under its button.
+let imported = "";
+
+function importButton() {
+  const button = el("button", {}, symbol("arrow-down-up"), "Import conversations");
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      imported = await invoke("import_conversations");
+    } catch (e) {
+      imported = `Not imported: ${e}`;
+    }
+    show();
+  };
+  return el("div", {}, el("div", { className: "buttons" }, button), imported ? el("p", { className: "weak" }, imported) : "");
 }
 
 // The pages.
@@ -425,12 +443,24 @@ const pages = {
         area(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
+    ),
+  ],
+
+  transfer: () => [
+    el("h2", {}, "Import/Export"),
+    grid(
       [
-        "Exports",
+        "Save to",
         check(() => draft.ask_where, (v) => (draft.ask_where = v), "Ask where to save"),
         "Off, exports go in your Downloads folder.",
       ],
-      ["Conversations", exportAll(), "Saves every conversation into one folder, one file each."],
+      [
+        "Export all",
+        check(() => draft.export_zip, (v) => (draft.export_zip = v), "Put them in one zip file"),
+        "Off, they go into a folder, one file each.",
+      ],
+      ["", exportAll(), "Every conversation, one file each."],
+      ["Import", importButton(), "JSON files or zip files of them, as exported here. Ones already here are skipped."],
     ),
   ],
 
@@ -983,6 +1013,7 @@ function nav() {
     item("listening", "Listening", "mic"),
     item("agents", "Agents", "users"),
     item("servers", "Servers", "custom"),
+    item("transfer", "Import/Export", "arrow-down-up"),
     item("about", "About", "info"),
   );
 }

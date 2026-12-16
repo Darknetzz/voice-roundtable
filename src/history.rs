@@ -288,6 +288,11 @@ fn day(id: u64) -> String {
     format!("{year:04}-{month:02}-{:02}", doy - (153 * mp + 2) / 5 + 1)
 }
 
+/// Today, in UTC: `2026-12-16`.
+pub fn today() -> String {
+    day(now())
+}
+
 /// The file name an exported conversation gets: the day it started and its title, without
 /// what Windows does not take in a name.
 pub fn export_name(summary: &Summary, format: Format) -> String {
@@ -352,12 +357,12 @@ pub fn export(dir: &Path, id: u64, to: &Path, format: Format, me: &str) -> Resul
     std::fs::write(to, text).with_context(|| format!("writing {}", to.display()))
 }
 
-/// Write every conversation into a folder, one file each, and say how many. Two with the
-/// same day and title get a number after the name.
-pub fn export_all(dir: &Path, into: &Path, format: Format, me: &str) -> Result<usize> {
-    let all = list(dir);
+/// Every conversation as it is exported, with the file name it gets. Two with the same day
+/// and title get a number after the name.
+fn export_files(dir: &Path, format: Format, me: &str) -> Result<Vec<(String, String)>> {
     let mut taken = std::collections::BTreeSet::new();
-    for summary in &all {
+    let mut files = Vec::new();
+    for summary in &list(dir) {
         let name = export_name(summary, format);
         let stem = name.strip_suffix(&format!(".{}", format.ext())).unwrap_or(&name);
         let mut name = name.clone();
@@ -366,9 +371,125 @@ pub fn export_all(dir: &Path, into: &Path, format: Format, me: &str) -> Result<u
             n += 1;
             name = format!("{stem} ({n}).{}", format.ext());
         }
-        export(dir, summary.id, &into.join(name), format, me)?;
+        files.push((name, export_text(dir, summary.id, format, me)?));
     }
-    Ok(all.len())
+    Ok(files)
+}
+
+/// Write every conversation into a folder, one file each, and say how many.
+pub fn export_all(dir: &Path, into: &Path, format: Format, me: &str) -> Result<usize> {
+    let files = export_files(dir, format, me)?;
+    for (name, text) in &files {
+        let to = into.join(name);
+        std::fs::write(&to, text).with_context(|| format!("writing {}", to.display()))?;
+    }
+    Ok(files.len())
+}
+
+/// Write every conversation into one zip file, one file each inside, and say how many.
+pub fn export_zip(dir: &Path, to: &Path, format: Format, me: &str) -> Result<usize> {
+    let files = export_files(dir, format, me)?;
+    let out = std::fs::File::create(to).with_context(|| format!("writing {}", to.display()))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(out));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, text) in &files {
+        zip.start_file(name.as_str(), options)?;
+        std::io::Write::write_all(&mut zip, text.as_bytes())?;
+    }
+    zip.finish().with_context(|| format!("writing {}", to.display()))?;
+    Ok(files.len())
+}
+
+/// What an import did: conversations added, ones already there, and files that were not one.
+#[derive(Default, Debug, PartialEq)]
+pub struct Imported {
+    pub added: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
+impl Imported {
+    /// One short line for the window: "Imported 3. 1 was already there."
+    pub fn line(&self) -> String {
+        let mut line = format!("Imported {}.", self.added);
+        match self.skipped {
+            0 => {}
+            1 => line += " 1 was already there.",
+            n => line += &format!(" {n} were already there."),
+        }
+        match self.failed {
+            0 => {}
+            1 => line += " 1 file was not a conversation.",
+            n => line += &format!(" {n} files were not conversations."),
+        }
+        line
+    }
+
+    /// Put one exported conversation among the others. The same one already there is left
+    /// alone; another with its id is added under a free one.
+    fn take(&mut self, dir: &Path, text: &str) {
+        let Ok(mut conversation) = serde_json::from_str::<Conversation>(text) else {
+            self.failed += 1;
+            return;
+        };
+        if conversation.changed == 0 {
+            conversation.changed = conversation.id;
+        }
+        let same = |id| read(&file(dir, id)).ok().map(|there| serde_json::to_value(there).ok());
+        let mine = serde_json::to_value(&conversation).ok();
+        while let Some(there) = same(conversation.id) {
+            if there == mine {
+                self.skipped += 1;
+                return;
+            }
+            conversation.id += 1;
+        }
+        // A file there that cannot be read is not overwritten either.
+        while file(dir, conversation.id).exists() {
+            conversation.id += 1;
+        }
+        match write(&file(dir, conversation.id), &conversation) {
+            Ok(()) => self.added += 1,
+            Err(_) => self.failed += 1,
+        }
+    }
+}
+
+/// Add conversations exported as JSON: `.json` files, or `.zip` files with them inside.
+pub fn import(dir: &Path, paths: &[PathBuf]) -> Result<Imported> {
+    std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    let mut imported = Imported::default();
+    for path in paths {
+        let zipped = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+        if !zipped {
+            match std::fs::read_to_string(path) {
+                Ok(text) => imported.take(dir, &text),
+                Err(_) => imported.failed += 1,
+            }
+            continue;
+        }
+        let Ok(mut zip) =
+            std::fs::File::open(path).map_err(anyhow::Error::from).and_then(|f| Ok(zip::ZipArchive::new(f)?))
+        else {
+            imported.failed += 1;
+            continue;
+        };
+        for i in 0..zip.len() {
+            let Ok(mut entry) = zip.by_index(i) else {
+                imported.failed += 1;
+                continue;
+            };
+            if !entry.is_file() || !entry.name().is_ok_and(|n| n.to_lowercase().ends_with(".json")) {
+                continue;
+            }
+            let mut text = String::new();
+            match std::io::Read::read_to_string(&mut entry, &mut text) {
+                Ok(_) => imported.take(dir, &text),
+                Err(_) => imported.failed += 1,
+            }
+        }
+    }
+    Ok(imported)
 }
 
 /// How long ago a conversation started: "just now", "5 min ago", "3 h ago", "12 d ago".
@@ -559,6 +680,35 @@ mod tests {
         let again = read(&out.join("2025-12-13 What is this (2).json")).unwrap();
         assert_eq!((copy.id.min(again.id), copy.id.max(again.id)), (id, id + 1));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn conversations_are_imported() {
+        let base = std::env::temp_dir().join(format!("roundtable-import-{}", now()));
+        let (from, into) = (base.join("from"), base.join("into"));
+        let said = [Line { speaker: Speaker::Human, text: "Hello there".into(), to: None }];
+        let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
+        save(&from, a, &said, &[], &[], false, None).unwrap();
+        save(&from, b, &said[..], &[], &[], true, Some("Kept")).unwrap();
+        let zip = base.join("all.zip");
+        assert_eq!(export_zip(&from, &zip, Format::Json, "Ada").unwrap(), 2);
+
+        let broken = base.join("broken.json");
+        std::fs::write(&broken, "not a conversation").unwrap();
+        let done = import(&into, &[zip.clone(), broken]).unwrap();
+        assert_eq!(done, Imported { added: 2, skipped: 0, failed: 1 });
+        let ids = |dir| list(dir).into_iter().map(|s| (s.id, s.title)).collect::<Vec<_>>();
+        assert_eq!(ids(&into), ids(&from));
+
+        // The same again is left alone; one with the same id that differs is added as a copy.
+        assert_eq!(import(&into, std::slice::from_ref(&zip)).unwrap(), Imported { skipped: 2, ..Default::default() });
+        rename(&from, a, "Changed").unwrap();
+        let one = base.join("one.json");
+        export(&from, a, &one, Format::Json, "Ada").unwrap();
+        assert_eq!(import(&into, &[one]).unwrap(), Imported { added: 1, ..Default::default() });
+        assert_eq!(read(&file(&into, a + 1)).unwrap().title, "Changed");
+        assert_eq!(read(&file(&into, a)).unwrap().title, "Hello there");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

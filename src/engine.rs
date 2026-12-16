@@ -756,6 +756,11 @@ impl Engine {
         self.saved = written(&self.turns, &self.cast);
     }
 
+    /// Read the conversation list again, after conversations were added to the folder.
+    pub fn reload_history(&mut self) {
+        self.history = history::list(&self.folder());
+    }
+
     pub fn delete(&mut self, id: u64) {
         if let Err(e) = history::delete(&self.folder(), id) {
             self.turns.note(&format!("{e:#}"));
