@@ -490,10 +490,34 @@ button.square {
   pointer-events: none;
 }
 
+/* Markdown in the message box: marks dimmed, what they hold set off without changing any glyph's width. */
+#shade .mark {
+  color: var(--weak);
+}
+
+#shade .bold {
+  -webkit-text-stroke: 0.5px currentColor;
+}
+
+#shade .italic {
+  color: color-mix(in srgb, var(--voice) 70%, var(--text));
+}
+
+#shade .strike {
+  text-decoration: line-through;
+}
+
+#shade .code {
+  border-radius: 3px;
+  background: var(--button);
+  font: inherit;
+}
+
 #typed {
   position: relative;
   flex: 1;
   min-width: 0;
+  max-height: 50vh;
   resize: none;
   border: 0;
   background: transparent;

@@ -800,28 +800,94 @@ function sendable() {
 }
 
 // The message box's text is see-through: the same text is drawn behind it, with each @tag of
-// someone in the conversation in their colour. Same font and weight, so the caret stays in place.
+// someone in the conversation in their colour and the markdown a message accepts set off. Same
+// font and width for every glyph, so the caret stays in place: no bold or italic face.
 function shade() {
   const typed = $("typed");
   const back = $("shade");
-  const tags = new Map(view?.tags ?? []);
-  const parts = typed.value.split(/@([\p{L}\p{N}]+)/u);
   back.replaceChildren(
-    ...parts.map((part, i) => {
-      if (i % 2 === 0) return document.createTextNode(part);
-      const colour = tags.get(part.toLowerCase());
-      if (!colour) return document.createTextNode(`@${part}`);
-      const span = document.createElement("span");
-      span.textContent = `@${part}`;
-      span.style.color = rgb(colour);
-      return span;
-    }),
+    ...inline(typed.value, new Map(view?.tags ?? [])),
     // A last empty line still takes its height.
     document.createTextNode("\u200b"),
   );
+  grow();
   // Not under the box's scrollbar, so the lines wrap alike.
   back.style.right = `${typed.offsetWidth - typed.clientWidth}px`;
   back.scrollTop = typed.scrollTop;
+}
+
+/// The message box is as tall as its text, up to half the window; the transcript keeps its end in view.
+function grow() {
+  const typed = $("typed");
+  const transcript = $("transcript");
+  const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
+  typed.style.height = "auto";
+  typed.style.height = `${typed.scrollHeight + typed.offsetHeight - typed.clientHeight}px`;
+  if (atBottom) transcript.scrollTop = transcript.scrollHeight;
+}
+
+// Inline markdown as `markdown()` reads it: code, bold, strike, italic; and @tags.
+const INLINE = new RegExp(
+  [
+    /(`+)([^`\n]+?)\1/,
+    /(\*\*|__)(?=\S)([^\n]+?)(?<=\S)\3/,
+    /(~~)(?=\S)([^\n]+?)(?<=\S)\5/,
+    /(\*)(?=[^\s*])([^*\n]+?)(?<=\S)\*/,
+    /(?<![\p{L}\p{N}_])(_)(?=\S)([^_\n]+?)(?<=\S)_(?![\p{L}\p{N}_])/,
+    /@([\p{L}\p{N}]+)/,
+  ]
+    .map((r) => r.source)
+    .join("|"),
+  "gu",
+);
+// A heading, list or quote mark at the start of a line.
+const LEAD = /^( {0,3}(?:#{1,6}|[-*+]|\d+[.)]|>)(?= ))/gm;
+
+/// The nodes `shade` draws for `text`: the marks dimmed, what they hold styled.
+function inline(text, tags) {
+  const out = [];
+  const plain = (part) => {
+    let at = 0;
+    for (const m of part.matchAll(LEAD)) {
+      if (m.index > at) out.push(document.createTextNode(part.slice(at, m.index)));
+      out.push(span("mark", m[0]));
+      at = m.index + m[0].length;
+    }
+    if (at < part.length) out.push(document.createTextNode(part.slice(at)));
+  };
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    plain(text.slice(at, m.index));
+    at = m.index + m[0].length;
+    const [mark, inner, kind] =
+      m[1] !== undefined ? [m[1], m[2], "code"]
+      : m[3] !== undefined ? [m[3], m[4], "bold"]
+      : m[5] !== undefined ? [m[5], m[6], "strike"]
+      : m[7] !== undefined ? [m[7], m[8], "italic"]
+      : m[9] !== undefined ? [m[9], m[10], "italic"]
+      : [null, m[11], "tag"];
+    if (kind === "tag") {
+      const colour = tags.get(inner.toLowerCase());
+      const el = span(colour ? "" : null, m[0]);
+      if (colour) el.style.color = rgb(colour);
+      out.push(el);
+      continue;
+    }
+    const held = span(kind);
+    if (kind === "code") held.textContent = inner;
+    else held.append(...inline(inner, tags));
+    out.push(span("mark", mark), held, span("mark", mark));
+  }
+  plain(text.slice(at));
+  return out;
+}
+
+function span(kind, text) {
+  if (kind === null) return document.createTextNode(text);
+  const el = document.createElement("span");
+  if (kind) el.className = kind;
+  if (text !== undefined) el.textContent = text;
+  return el;
 }
 $("typed").addEventListener("scroll", () => ($("shade").scrollTop = $("typed").scrollTop));
 addEventListener("resize", shade);
