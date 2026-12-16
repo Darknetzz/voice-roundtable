@@ -705,6 +705,14 @@ button.square {
   gap: 6px;
 }
 
+/* The add button under a list, set apart from it by a line. */
+.buttons.ender {
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+
 #settings {
   position: fixed;
   inset: 0;

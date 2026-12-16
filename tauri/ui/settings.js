@@ -717,7 +717,7 @@ const pages = {
       el("h2", {}, "Presets"),
       el("p", { className: "weak" }, "Instructions kept under a name. Pick one under any instructions box to add its text there. Click one to edit it."),
       draft.preset.length ? list : el("p", { className: "weak" }, "No presets."),
-      el("div", { className: "buttons" }, add),
+      el("div", { className: "buttons ender" }, add),
     ];
   },
 
@@ -1485,7 +1485,7 @@ function connectorsPage() {
         "Kept in connectors.toml. Header values are written there and never shown again. Each conversation chooses which are on.",
     ),
     meta.connectors.length ? rows : el("p", { className: "weak" }, "No connectors yet."),
-    el("div", { className: "pick add" }, add),
+    el("div", { className: "buttons ender" }, add),
     failed,
   ];
 }
