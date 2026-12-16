@@ -27,12 +27,15 @@ pub fn record(used: &Uses, one: Used) {
     used.lock().unwrap_or_else(|e| e.into_inner()).push(one);
 }
 
-/// The instructions each model gets. `others` are the other models in the call; `solo`
-/// means Kriss addressed only this model; `connectors` names the MCP servers it may use;
-/// `brief` is what Kriss set for this conversation, which every model in it is given; `extra` is
-/// what Kriss wrote under Instructions in the settings, for everyone and for this model.
+/// The instructions each model gets. `human` is what the user is called; `others` are the
+/// other models in the call; `solo` means the user addressed only this model; `connectors`
+/// names the MCP servers it may use; `brief` is what the user set for this conversation, which
+/// every model in it is given; `extra` is what the user wrote under Instructions in the
+/// settings, for everyone and for this model.
+#[allow(clippy::too_many_arguments)]
 pub fn system_prompt(
     who: Who,
+    human: &str,
     others: &[Who],
     solo: bool,
     language: &str,
@@ -41,32 +44,33 @@ pub fn system_prompt(
     extra: &str,
 ) -> String {
     let me = who.name();
+    let (h, back) = (human, crate::turns::tag(human));
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
     let (call, manners) = if names.is_empty() {
         (
-            format!("You are {me}, an AI assistant in a live spoken call with Kriss, a human."),
-            "Speak only as yourself and never write lines for Kriss.".to_string(),
+            format!("You are {me}, an AI assistant in a live spoken call with {h}, a human."),
+            format!("Speak only as yourself and never write lines for {h}."),
         )
     } else {
         let them = names.join(" and ");
         (
             format!(
-                "You are {me}, one of {} AI assistants in a live spoken group call with Kriss, the human \
+                "You are {me}, one of {} AI assistants in a live spoken group call with {h}, the human \
                  moderator, and {them}.",
                 names.len() + 1
             ),
             format!(
-                "Speak only as yourself and never write lines for Kriss or {them}. You may agree with, \
+                "Speak only as yourself and never write lines for {h} or {them}. You may agree with, \
                  disagree with or build on what the others said."
             ),
         )
     };
     let handoff = if others.is_empty() {
-        "Kriss addressed only you, so end your reply with the tag @kriss.".to_string()
+        format!("{h} addressed only you, so end your reply with the tag @{back}.")
     } else if solo {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
-            "Kriss addressed only you, so end your reply with the tag @kriss. The one exception: if \
+            "{h} addressed only you, so end your reply with the tag @{back}. The one exception: if \
              you just made your move in a game against another assistant, end with {} to give it \
              the turn.",
             tags.join(" or ")
@@ -75,7 +79,7 @@ pub fn system_prompt(
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
             "End your reply with exactly one tag: {} if you are asking that assistant something it \
-             should answer now or giving it the turn, such as its move in a game, otherwise @kriss.",
+             should answer now or giving it the turn, such as its move in a game, otherwise @{back}.",
             tags.join(" or ")
         )
     };
@@ -109,23 +113,25 @@ pub fn system_prompt(
          what you still need.{pass}"
     );
     // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
-    let private = "Kriss may write to you privately: those messages are listed apart from the conversation \
-                   and no other assistant sees them. To tell Kriss something nobody else may know, write \
-                   <note to=\"kriss\">...</note>: it is shown to Kriss alone and never read aloud. Never \
-                   say aloud what was written privately unless Kriss says you may.";
+    let private = format!(
+        "{h} may write to you privately: those messages are listed apart from the conversation and no \
+         other assistant sees them. To tell {h} something nobody else may know, write \
+         <note to=\"{back}\">...</note>: it is shown to {h} alone and never read aloud. Never say aloud \
+         what was written privately unless {h} says you may."
+    );
     let brief = brief.trim();
     let brief = if brief.is_empty() {
         String::new()
     } else {
         let all = if others.is_empty() { "" } else { ", which every assistant in it is given too" };
-        format!(" Kriss's instructions for this conversation{all}: {brief}")
+        format!(" {h}'s instructions for this conversation{all}: {brief}")
     };
     let extra: String = extra.trim().chars().take(MAX_INSTRUCTIONS_CHARS).collect();
-    let extra = if extra.is_empty() { extra } else { format!(" Kriss's own instructions for you: {extra}") };
+    let extra = if extra.is_empty() { extra } else { format!(" {h}'s own instructions for you: {extra}") };
     format!(
-        "{call} Your reply is read aloud by a text-to-speech voice. Kriss may speak English or \
-         Norwegian; always reply in {language}. Use one to three short spoken sentences: no lists, \
-         headings, emojis or stage directions. Kriss also sees your reply as text: give a link as \
+        "{call} Your reply is read aloud by a text-to-speech voice. {h} may speak in another \
+         language; always reply in {language}. Use one to three short spoken sentences: no lists, \
+         headings, emojis or stage directions. {h} also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, never spell an \
          address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools} {notes}{brief}{extra}"
     )
@@ -396,7 +402,7 @@ impl Cli {
     /// command line. Returns the folder to run in: the reply's own, but for Grok with tools.
     fn connect(&self, command: &mut Command, dir: &Path) -> Result<PathBuf> {
         if self.kind == Kind::Grok {
-            // Kriss's Claude and Cursor servers are none of a seat's business.
+            // The user's own Claude and Cursor servers are none of a seat's business.
             command.env("GROK_CLAUDE_MCPS_ENABLED", "false").env("GROK_CURSOR_MCPS_ENABLED", "false");
             command.args(["--tools", if self.connectors.is_empty() { "" } else { "search_tool,use_tool" }]);
         }
@@ -622,12 +628,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_model_is_told_how_to_answer_kriss_privately() {
+    fn every_model_is_told_how_to_answer_the_user_privately() {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
         for connectors in [vec![], vec!["chess".to_string()]] {
             for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
-                let told = system_prompt(claude, &others, false, "English", &connectors, "", "");
-                assert!(told.contains(r#"<note to="kriss">"#), "{told}");
+                let told = system_prompt(claude, "Ada Lovelace", &others, false, "English", &connectors, "", "");
+                assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
                 assert!(told.contains("inside <note>...</note>"), "{told}");
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
                 assert_eq!(told.contains("its name, gpt or grok2:"), !others.is_empty(), "{told}");

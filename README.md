@@ -2,7 +2,7 @@
 
 # Voice Roundtable
 
-A spoken group chat: Kriss talks; Claude, GPT and Grok answer out loud and can talk to each
+A spoken group chat: you talk; Claude, GPT and Grok answer out loud and can talk to each
 other, and Gemini, DeepSeek, Ollama or any server of your own can be given a seat too. Windows, Rust,
 everything except the models runs locally.
 
@@ -51,7 +51,9 @@ The window is a webview (Tauri).
 - Messages may hold markdown: links, bare addresses, `**bold**`, `*italic*`, `` `code` ``,
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.
-- **Settings** edits the reply cap, voices, models, colours and listening options. Changes
+- **Settings** edits the reply cap, voices, models, colours and listening options. Under
+  Appearance you set your name (what the models call you, and your `@tag`; empty uses your
+  Windows account name) and an emoji to show instead of your initials. Changes
   apply and save by themselves half a second after the last edit, to `roundtable.toml`
   (git-ignored; `roundtable.example.toml` lists every setting with its default); a green
   "Saved" confirms it. The play
@@ -116,7 +118,7 @@ The button left of the message box chooses who a typed message is for: everyone,
 seat alone. A private message is shown with a 🔒, to you and that seat only, and unlike notes it
 is never cut short and does not fade. **Ask** (Enter) has the seat answer at once, privately and
 without a word spoken; **Tell** (Ctrl+Enter) only delivers it. A seat writes to you privately
-with `<note to="kriss">` (or `to="moderator"`).
+with `<note to="yourname">` (or `to="moderator"`).
 
 Settings has an Instructions box: what you write there is added to what every model is told.
 A conversation can have instructions of its own too (the scroll button beside who is in it):

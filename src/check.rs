@@ -3,7 +3,7 @@
 //! `--selftest` speaks a line with each voice and has Whisper transcribe it back.
 //! `--say "..."` plays the line in every voice and saves it as WAV files, for trying voices out.
 //! `--hear file.wav` transcribes recordings.
-//! `--live "..."` runs what Kriss says through the real turn rules and the real models, as text.
+//! `--live "..."` runs what you say through the real turn rules and the real models, as text.
 
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
@@ -26,7 +26,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--say" if !args.is_empty() => say(config, &args.join(" ")),
         "--hear" if !args.is_empty() => hear(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live \"what Kriss says\" ...]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live \"what you say\" ...]"
         ),
     }
 }
@@ -46,7 +46,7 @@ fn selftest(config: &Config) -> Result<()> {
         let line = match config.seat(who).map(|seat| seat.agent) {
             Some(Agent::Gpt) => "And this is GPT speaking. The quick brown fox jumps over the lazy dog.",
             Some(Agent::Grok) => "Grok here as well. Every good conversation needs a third opinion.",
-            _ => "Hello Kriss, this is Claude. Can you hear the difference between our voices?",
+            _ => "Hello, this is Claude. Can you hear the difference between our voices?",
         };
         let started = Instant::now();
         let audio = voice.say(line)?;
@@ -147,10 +147,11 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
         backends.insert(seat.who(), (backend, names));
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
+    turns.set_me(&config.me());
     let never = AtomicBool::new(false);
     let mut tools = 0;
     for line in said {
-        println!("Kriss: {line}");
+        println!("{}: {line}", turns.me());
         let mut actions = VecDeque::from(turns.heard(line));
         while let Some(action) = actions.pop_front() {
             match action {
@@ -160,6 +161,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
                     let system = backend::system_prompt(
                         who,
+                        turns.me(),
                         &others,
                         solo,
                         &config.reply_language,

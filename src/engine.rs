@@ -75,7 +75,7 @@ pub enum Mic {
 pub enum Tone {
     /// The assistant that has the floor, in its colour.
     Seat([u8; 3]),
-    /// Kriss, heard at the microphone.
+    /// You, heard at the microphone.
     Voice,
     Idle,
     Muted,
@@ -232,6 +232,7 @@ impl Engine {
 
         // A conversation starts with nobody in it: seats are added from the bar above it.
         let mut turns = Turns::new(config.reply_cap, Vec::new());
+        turns.set_me(&config.me());
         let connectors = Connectors::load(&config.base).unwrap_or_else(|e| {
             turns.note(&format!("Connectors are off: {e:#}"));
             Connectors::default()
@@ -319,6 +320,7 @@ impl Engine {
         let others: Vec<Who> = self.turns.seats().iter().copied().filter(|w| *w != who).collect();
         let system = backend::system_prompt(
             who,
+            self.turns.me(),
             &others,
             solo,
             &self.config.reply_language,
@@ -410,7 +412,7 @@ impl Engine {
     /// Open or shut the microphone, and say how long until it may open again after speech.
     ///
     /// The mic is shut while an assistant speaks and for a moment after, so they never hear
-    /// themselves. It stays open while one is thinking so Kriss can keep talking.
+    /// themselves. It stays open while one is thinking so you can keep talking.
     pub fn gate(&mut self) -> Option<Duration> {
         let now = Instant::now();
         let speaking = matches!(self.turns.phase(), Phase::Speaking(_));
@@ -427,13 +429,13 @@ impl Engine {
         self.gate()
     }
 
-    /// Kriss said or typed something.
+    /// You said or typed something.
     pub fn say(&mut self, text: &str) {
         let actions = self.turns.typed(text);
         self.act(actions);
     }
 
-    /// Kriss wrote to one seat alone. With `answer` it is asked to answer, privately.
+    /// You wrote to one seat alone. With `answer` it is asked to answer, privately.
     pub fn tell(&mut self, name: &str, text: &str, answer: bool) {
         let actions = self.turns.tell(Who::new(name), text, answer);
         self.act(actions);
@@ -607,7 +609,7 @@ impl Engine {
         self.seat_of(who).map_or([200, 200, 200], |seat| seat.colour)
     }
 
-    /// What Kriss wrote for every model, then what he wrote for this seat in this conversation.
+    /// What You wrote for every model, then what you wrote for this seat in this conversation.
     fn instructions_for(&self, who: Who) -> String {
         [self.config.instructions.as_str(), self.seat_of(who).map_or("", |seat| &seat.instructions)]
             .map(|text| text.trim())
@@ -622,7 +624,7 @@ impl Engine {
     /// "Claude 2".
     pub fn add(&mut self, name: &str) {
         let Some(seat) = self.config.seat(Who::new(name)).filter(|seat| seat.enabled).cloned() else { return };
-        let mut taken: Vec<String> = crate::turns::RESERVED.map(String::from).to_vec();
+        let mut taken: Vec<String> = crate::turns::reserved(self.turns.me());
         taken.extend(self.cast.iter().map(|seat| seat.who().tag()));
         let name = config::free_name(&seat.name, &taken);
         self.cast.push(Seat { name: name.clone(), enabled: true, ..seat });
@@ -637,7 +639,7 @@ impl Engine {
         if seats.len() == self.cast.len() {
             for (i, new) in seats.into_iter().enumerate() {
                 let old = self.cast[i].who();
-                let mut taken: Vec<String> = crate::turns::RESERVED.map(String::from).to_vec();
+                let mut taken: Vec<String> = crate::turns::reserved(self.turns.me());
                 taken.extend(self.cast.iter().filter(|seat| seat.who() != old).map(|seat| seat.who().tag()));
                 let name = config::plain_name(&new.name);
                 let free = !name.is_empty() && !taken.contains(&crate::turns::tag(&name));
@@ -804,6 +806,7 @@ impl Engine {
         self.reseat(&was);
         let new = &self.config;
         self.turns.cap = new.reply_cap;
+        self.turns.set_me(&new.me());
         if new.stt != old.stt {
             let _ = self.listening.send(new.stt.clone());
         }
@@ -855,7 +858,7 @@ impl Engine {
         }
     }
 
-    /// Why the models stopped talking, if they did since Kriss last spoke.
+    /// Why the models stopped talking, if they did since you last spoke.
     fn ended(&self) -> Option<String> {
         if self.turns.capped() {
             Some("Reply cap reached · your turn".into())
@@ -914,7 +917,7 @@ impl Engine {
         level.max(last * 0.85)
     }
 
-    /// The bars that move with whoever is talking: Kriss's voice at the microphone, or the
+    /// The bars that move with whoever is talking: your voice at the microphone, or the
     /// assistant that has the floor, as loud as they are. `meter` is the eased loudness from
     /// `meter`.
     pub fn activity(&self, meter: f32) -> Activity {
@@ -977,7 +980,7 @@ fn speak(
                 report(Event::Chimed);
             }
             Voicing::Preview { id, seat, cancel } => {
-                let text = format!("Hello Kriss, this is {}. This is how I sound.", seat.name);
+                let text = format!("Hello {}, this is {}. This is how I sound.", config.me(), seat.name);
                 let stop = || cancel.load(Ordering::Relaxed);
                 let problem = match (engines.voice(&config, &seat), &player) {
                     _ if stop() => None,

@@ -15,7 +15,7 @@
   <text x="310" y="150" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="64" font-weight="700" fill="#E8ECF3">Voice Roundtable</text>
   <text x="312" y="196" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="25" fill="#8A96AB">One spoken call with Claude and GPT</text>
   <g font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#8A96AB">
-    <circle cx="320" cy="243" r="8" fill="#E8ECF3"/><text x="336" y="250">Kriss</text>
+    <circle cx="320" cy="243" r="8" fill="#E8ECF3"/><text x="336" y="250">You</text>
     <circle cx="418" cy="243" r="8" fill="#E08A5C"/><text x="434" y="250">Claude</text>
     <circle cx="530" cy="243" r="8" fill="#40B08C"/><text x="546" y="250">GPT</text>
   </g>

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// Most model replies after one thing Kriss says, before control returns to Kriss.
+    /// Most model replies after one thing you say, before control returns to you.
     pub reply_cap: u32,
     /// Language the models are told to answer in. Kokoro has no Norwegian voice.
     pub reply_language: String,
@@ -28,9 +28,13 @@ pub struct Config {
     pub list_dots: bool,
     /// The conversation list shows who said the last message and its start, not the first words.
     pub list_last: bool,
-    /// Kriss's own colour in the window, as red, green, blue.
+    /// What the models call you. Empty is your Windows account name.
+    pub name: String,
+    /// An emoji drawn for you in the window. Empty draws your initials.
+    pub picture: String,
+    /// Your own colour in the window, as red, green, blue.
     pub colour: [u8; 3],
-    /// Kriss's own words, added to what every model is told.
+    /// Your own words, added to what every model is told.
     pub instructions: String,
     pub stt: Stt,
     pub kokoro: Kokoro,
@@ -46,7 +50,7 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Stt {
     pub model: PathBuf,
-    /// Languages Kriss speaks. One entry forces it; several lets Whisper pick among them.
+    /// Languages you speak. One entry forces it; several lets Whisper pick among them.
     pub languages: Vec<String>,
     /// Silence that ends an utterance.
     pub silence_ms: u32,
@@ -116,7 +120,7 @@ impl Agent {
 #[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Seat {
-    /// What it is called: by Kriss, by the other models and in the window. No two seats
+    /// What it is called: by you, by the other models and in the window. No two seats
     /// share a name.
     pub name: String,
     pub agent: Agent,
@@ -132,7 +136,7 @@ pub struct Seat {
     pub engine: String,
     pub voice: String,
     pub speed: f32,
-    /// Kriss's own words for this model alone, on top of the ones for everyone.
+    /// Your own words for this model alone, on top of the ones for everyone.
     pub instructions: String,
     /// This model's colour in the window, as red, green, blue.
     pub colour: [u8; 3],
@@ -140,6 +144,9 @@ pub struct Seat {
 
 /// Longest name a seat may have, in characters.
 pub const MAX_NAME_CHARS: usize = 24;
+
+/// An emoji may take several characters: a flag, a skin tone, a family.
+const MAX_PICTURE_CHARS: usize = 8;
 /// Most seats at the table.
 pub const MAX_SEATS: usize = 8;
 /// High enough for two models to play a whole board game, a move per reply.
@@ -571,6 +578,8 @@ impl Default for Config {
             colour_messages: false,
             list_dots: true,
             list_last: true,
+            name: String::new(),
+            picture: String::new(),
             colour: [255, 255, 255],
             instructions: String::new(),
             stt: Stt::default(),
@@ -706,10 +715,12 @@ impl Config {
     }
 
     /// Makes the seats fit to sit: names of letters, digits and spaces that no two share and
-    /// that are not Kriss's (`turns::RESERVED`), and no more seats than the table holds.
+    /// that are not yours (`turns::reserved`), and no more seats than the table holds.
     pub fn tidy(&mut self) {
         self.seats.truncate(MAX_SEATS);
-        let mut taken: Vec<String> = turns::RESERVED.map(String::from).to_vec();
+        self.name = plain_name(&self.name);
+        self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
+        let mut taken = turns::reserved(&self.me());
         for seat in &mut self.seats {
             let plain = plain_name(&seat.name);
             let base = if plain.is_empty() { seat.agent.name().to_string() } else { plain };
@@ -749,7 +760,16 @@ impl Config {
         self.seat(who).map_or([200, 200, 200], |seat| seat.colour)
     }
 
-    /// What Kriss wrote for every model, then what he wrote for this one.
+    /// What the models call you: the name you set, else your Windows account name, else "Me".
+    pub fn me(&self) -> String {
+        let account = std::env::var("USERNAME").map(|name| plain_name(&name)).unwrap_or_default();
+        [plain_name(&self.name), account]
+            .into_iter()
+            .find(|name| !turns::tag(name).is_empty())
+            .unwrap_or_else(|| "Me".into())
+    }
+
+    /// What you wrote for every model, then what you wrote for this one.
     pub fn instructions_for(&self, who: Who) -> String {
         [self.instructions.as_str(), self.seat(who).map_or("", |seat| &seat.instructions)]
             .map(|text| text.trim())
@@ -858,16 +878,18 @@ mod tests {
 
     #[test]
     fn no_two_seats_share_a_name() {
-        let mut config = Config::default();
+        let mut config = Config { name: " Ada! ".into(), ..Config::default() };
         config.seats.push(Seat::of(Agent::Claude));
         config.seats.push(Seat { name: " claude  2 ".into(), ..Seat::of(Agent::Gpt) });
-        config.seats.push(Seat { name: "Kriss".into(), ..Seat::of(Agent::Grok) });
+        config.seats.push(Seat { name: "Ada".into(), ..Seat::of(Agent::Grok) });
         config.seats.push(Seat { name: "@!".into(), ..Seat::of(Agent::Grok) });
         config.seats.push(Seat { name: "Dr. Opus-4".into(), ..Seat::of(Agent::Claude) });
         config.tidy();
         let names: Vec<&str> = config.seats.iter().map(|seat| seat.name.as_str()).collect();
-        assert_eq!(names, ["Claude", "GPT", "Grok", "Claude 2", "claude 2 2", "Kriss 2", "Grok 2", "Dr Opus4"]);
-        // A model's note to the moderator is Kriss's, so no seat is called that either.
+        assert_eq!(names, ["Claude", "GPT", "Grok", "Claude 2", "claude 2 2", "Ada 2", "Grok 2", "Dr Opus4"]);
+        // Your name is yours, and a model's note to the moderator is for you, so no seat is
+        // called either.
+        assert_eq!((config.name.as_str(), config.me()), ("Ada", "Ada".to_string()));
         config.seats[7].name = "Moderator".into();
         config.tidy();
         assert_eq!(config.seats[7].name, "Moderator 2");

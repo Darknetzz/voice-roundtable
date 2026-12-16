@@ -2,7 +2,7 @@
 
 use crate::config::Seat;
 use crate::markdown;
-use crate::turns::{KRISS, Line, Speaker, Who};
+use crate::turns::{HUMAN, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -69,12 +69,12 @@ pub struct Summary {
     pub last: Option<(Speaker, String)>,
 }
 
-/// The last thing Kriss or a model said, privately to each other too: not notes, briefs,
+/// The last thing the user or a model said, privately to each other too: not notes, briefs,
 /// comings and goings or what a model noted for itself or another model.
 fn last(lines: &[Line]) -> Option<&Line> {
     lines.iter().rev().find(|line| match line.speaker {
-        Speaker::Kriss | Speaker::Model(_) => true,
-        Speaker::Aside { from, to } => from != to && (from == KRISS || to == KRISS),
+        Speaker::Human | Speaker::Model(_) => true,
+        Speaker::Aside { from, to } => from != to && (from == HUMAN || to == HUMAN),
         Speaker::Note
         | Speaker::Failed(_)
         | Speaker::Joined(_)
@@ -186,19 +186,19 @@ pub fn adopt(dir: &Path, settings: &[Seat]) -> usize {
     adopted
 }
 
-/// The title a conversation gets by itself: the first thing Kriss said, cut short. One with
+/// The title a conversation gets by itself: the first thing the user said, cut short. One with
 /// private messages or instructions alone is kept too, under the first of them.
 fn titled(lines: &[Line]) -> Option<String> {
     let spoken = |l: &&Line| matches!(l.speaker, Speaker::Model(_));
-    let told = |l: &&Line| matches!(l.speaker, Speaker::Aside { from, .. } if from == KRISS);
+    let told = |l: &&Line| matches!(l.speaker, Speaker::Aside { from, .. } if from == HUMAN);
     let briefed = |l: &&Line| l.speaker == Speaker::Brief && !l.text.is_empty();
-    let said = lines.iter().find(|l| l.speaker == Speaker::Kriss).or(lines.iter().find(spoken));
+    let said = lines.iter().find(|l| l.speaker == Speaker::Human).or(lines.iter().find(spoken));
     let first = said.or(lines.iter().find(told)).or(lines.iter().find(briefed))?;
     Some(cut(&first.text))
 }
 
 /// Writes the conversation, who is in it (`seats`) and what they are there (`cast`), without
-/// the app's own notes. Titled `name` if it was given one, and by the first thing Kriss said
+/// the app's own notes. Titled `name` if it was given one, and by the first thing the user said
 /// otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything.
 pub fn save(
@@ -297,7 +297,7 @@ pub fn export_name(summary: &Summary, format: Format) -> String {
     format!("{} {title}", day(summary.id)).trim_end_matches(['.', ' ']).to_string() + "." + format.ext()
 }
 
-fn markdown(conversation: &Conversation) -> String {
+fn markdown(conversation: &Conversation, me: &str) -> String {
     let who = conversation.seats.clone().unwrap_or_else(|| participants(&conversation.lines));
     let names: Vec<&str> = who.iter().map(|w| w.name()).collect();
     let mut text = format!("# {}\n\n{}", conversation.title, day(conversation.id));
@@ -307,14 +307,14 @@ fn markdown(conversation: &Conversation) -> String {
     text.push('\n');
     for line in &conversation.lines {
         let said = match line.speaker {
-            Speaker::Kriss => format!("**Kriss:** {}", line.text),
+            Speaker::Human => format!("**{me}:** {}", line.text),
             Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
             Speaker::Note => continue,
-            Speaker::Aside { from, to } if from == KRISS => {
-                format!("*🔒 Kriss to {}, private:* {}", to.name(), line.text)
+            Speaker::Aside { from, to } if from == HUMAN => {
+                format!("*🔒 {me} to {}, private:* {}", to.name(), line.text)
             }
-            Speaker::Aside { from, to } if to == KRISS => {
-                format!("*🔒 {} to Kriss, private:* {}", from.name(), line.text)
+            Speaker::Aside { from, to } if to == HUMAN => {
+                format!("*🔒 {} to {me}, private:* {}", from.name(), line.text)
             }
             Speaker::Aside { from, to } if from == to => format!("*{} notes:* {}", from.name(), line.text),
             Speaker::Aside { from, to } => format!("*{} notes for {}:* {}", from.name(), to.name(), line.text),
@@ -334,22 +334,22 @@ fn markdown(conversation: &Conversation) -> String {
     text
 }
 
-fn exported(conversation: &Conversation, format: Format) -> Result<String> {
+fn exported(conversation: &Conversation, format: Format, me: &str) -> Result<String> {
     Ok(match format {
-        Format::Markdown => markdown(conversation),
+        Format::Markdown => markdown(conversation, me),
         Format::Json => serde_json::to_string_pretty(conversation)?,
     })
 }
 
-/// Write a conversation to a file of its own, somewhere else.
-pub fn export(dir: &Path, id: u64, to: &Path, format: Format) -> Result<()> {
-    let text = exported(&read(&file(dir, id))?, format)?;
+/// Write a conversation to a file of its own, somewhere else. `me` is what the user is called.
+pub fn export(dir: &Path, id: u64, to: &Path, format: Format, me: &str) -> Result<()> {
+    let text = exported(&read(&file(dir, id))?, format, me)?;
     std::fs::write(to, text).with_context(|| format!("writing {}", to.display()))
 }
 
 /// Write every conversation into a folder, one file each, and say how many. Two with the
 /// same day and title get a number after the name.
-pub fn export_all(dir: &Path, into: &Path, format: Format) -> Result<usize> {
+pub fn export_all(dir: &Path, into: &Path, format: Format, me: &str) -> Result<usize> {
     let all = list(dir);
     let mut taken = std::collections::BTreeSet::new();
     for summary in &all {
@@ -361,7 +361,7 @@ pub fn export_all(dir: &Path, into: &Path, format: Format) -> Result<usize> {
             n += 1;
             name = format!("{stem} ({n}).{}", format.ext());
         }
-        export(dir, summary.id, &into.join(name), format)?;
+        export(dir, summary.id, &into.join(name), format, me)?;
     }
     Ok(all.len())
 }
@@ -397,7 +397,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("roundtable-adopt-{}", now()));
         std::fs::create_dir_all(&dir).unwrap();
         let old = r#"{"id":5,"title":"hello","seats":["Ash"],"lines":[
-            {"speaker":"Kriss","text":"hello"},{"speaker":{"Model":"Finch"},"text":"Hi."},
+            {"speaker":"Human","text":"hello"},{"speaker":{"Model":"Finch"},"text":"Hi."},
             {"speaker":{"Model":"Gone"},"text":"Bye."}]}"#;
         std::fs::write(file(&dir, 5), old).unwrap();
         let seat = |name: &str, agent| Seat { name: name.into(), model: "m".into(), ..Seat::of(agent) };
@@ -420,7 +420,7 @@ mod tests {
         let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
         let long = "word ".repeat(40);
         let said =
-            [line(Speaker::Note, "Grok cannot join"), line(Speaker::Kriss, &long), line(Speaker::Model(gpt), "Hi.")];
+            [line(Speaker::Note, "Grok cannot join"), line(Speaker::Human, &long), line(Speaker::Model(gpt), "Hi.")];
 
         let seats = [gpt, Who::new("Haiku")];
         let joined = [line(Speaker::Joined(gpt), "")];
@@ -431,9 +431,9 @@ mod tests {
         let mut first = save(&dir, 1, &said, &seats, &[], false, None).unwrap().unwrap();
         assert_eq!(first.title.chars().count(), TITLE_CHARS + 1);
         assert_eq!(first.who, seats);
-        let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], &[], false, None).unwrap().unwrap();
+        let second = save(&dir, 2, &[line(Speaker::Human, "hello")], &[], &[], false, None).unwrap().unwrap();
         assert_eq!(second.title, "hello");
-        let private = [line(Speaker::Aside { from: KRISS, to: gpt }, "psst")];
+        let private = [line(Speaker::Aside { from: HUMAN, to: gpt }, "psst")];
         assert_eq!(save(&dir, 4, &private, &seats, &[], false, None).unwrap().unwrap().title, "psst");
         delete(&dir, 4).unwrap();
         let briefed = [line(Speaker::Brief, ""), line(Speaker::Brief, "Speak as pirates.")];
@@ -450,7 +450,7 @@ mod tests {
         let named = rename(&dir, 2, "  Greetings ").unwrap();
         assert_eq!((named.title.as_str(), named.named), ("Greetings", true));
         let kept =
-            save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], &[], false, Some("Greetings")).unwrap().unwrap();
+            save(&dir, 2, &[line(Speaker::Human, "hello")], &[], &[], false, Some("Greetings")).unwrap().unwrap();
         assert_eq!(kept, named);
         assert_eq!(list(&dir), [named, first]);
         assert_eq!(rename(&dir, 2, " ").unwrap(), second);
@@ -478,7 +478,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("roundtable-last-{}", now()));
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
         let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
-        let mut said = vec![line(Speaker::Kriss, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nKriss.")];
+        let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
         said.extend([
             line(Speaker::Note, "oops"),
@@ -487,7 +487,7 @@ mod tests {
             line(Speaker::Aside { from: claude, to: gpt }, "psst"),
         ]);
         let summary = save(&dir, 1, &said, &[], &[], false, None).unwrap().unwrap();
-        assert_eq!(summary.last, Some((Speaker::Model(gpt), "Hi there, Kriss.".into())));
+        assert_eq!(summary.last, Some((Speaker::Model(gpt), "Hi there, Ada.".into())));
         assert_eq!(list(&dir), [summary]);
 
         // A change that is not a message keeps the time; a new one moves it.
@@ -495,11 +495,11 @@ mod tests {
         old.changed = 5;
         write(&file(&dir, 1), &old).unwrap();
         assert_eq!(save(&dir, 1, &said, &[gpt], &[], false, None).unwrap().unwrap().changed, 5);
-        said.push(line(Speaker::Aside { from: claude, to: KRISS }, &"long ".repeat(30)));
+        said.push(line(Speaker::Aside { from: claude, to: HUMAN }, &"long ".repeat(30)));
         let moved = save(&dir, 1, &said, &[gpt], &[], false, None).unwrap().unwrap();
         assert!(moved.changed > 5);
         let (speaker, text) = moved.last.unwrap();
-        assert_eq!((speaker, text.chars().count()), (Speaker::Aside { from: claude, to: KRISS }, TITLE_CHARS + 1));
+        assert_eq!((speaker, text.chars().count()), (Speaker::Aside { from: claude, to: HUMAN }, TITLE_CHARS + 1));
 
         // A file from before the time was kept takes the time it started.
         std::fs::write(file(&dir, 2), r#"{"id":2,"title":"old","lines":[]}"#).unwrap();
@@ -524,11 +524,11 @@ mod tests {
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
         let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to };
         let said = [
-            line(Speaker::Kriss, "What: is <this>?", None),
+            line(Speaker::Human, "What: is <this>?", None),
             line(Speaker::Model(gpt), "A test.", Some(claude)),
             line(Speaker::Aside { from: claude, to: claude }, "Remember it.", None),
-            line(Speaker::Aside { from: KRISS, to: claude }, "You are the spy.", None),
-            line(Speaker::Aside { from: claude, to: KRISS }, "Understood.", None),
+            line(Speaker::Aside { from: HUMAN, to: claude }, "You are the spy.", None),
+            line(Speaker::Aside { from: claude, to: HUMAN }, "Understood.", None),
             line(Speaker::Left(gpt), "", None),
         ];
         let id = 1_765_584_000_000;
@@ -541,14 +541,14 @@ mod tests {
         assert_eq!(day(951_782_400_000), "2000-02-29");
 
         let to = out.join("one.md");
-        export(&dir, id, &to, Format::Markdown).unwrap();
+        export(&dir, id, &to, Format::Markdown, "Ada").unwrap();
         let text = std::fs::read_to_string(&to).unwrap();
-        let expected = "# What: is <this>?\n\n2025-12-13 · GPT, Claude\n\n**Kriss:** What: is <this>?\n\n\
-                        **GPT:** A test. @claude\n\n*Claude notes:* Remember it.\n\n*🔒 Kriss to Claude, private:* You are the spy.\n\n\
-                        *🔒 Claude to Kriss, private:* Understood.\n\n*GPT left.*\n";
+        let expected = "# What: is <this>?\n\n2025-12-13 · GPT, Claude\n\n**Ada:** What: is <this>?\n\n\
+                        **GPT:** A test. @claude\n\n*Claude notes:* Remember it.\n\n*🔒 Ada to Claude, private:* You are the spy.\n\n\
+                        *🔒 Claude to Ada, private:* Understood.\n\n*GPT left.*\n";
         assert_eq!(text, expected);
 
-        assert_eq!(export_all(&dir, &out, Format::Json).unwrap(), 2);
+        assert_eq!(export_all(&dir, &out, Format::Json, "Ada").unwrap(), 2);
         // What is exported as JSON can be put back among the conversations.
         let copy = read(&out.join("2025-12-13 What is this.json")).unwrap();
         let again = read(&out.join("2025-12-13 What is this (2).json")).unwrap();

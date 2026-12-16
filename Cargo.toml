@@ -2,7 +2,7 @@
 name = "roundtable"
 version = "0.2.0"
 edition = "2024"
-description = "Spoken group chat between Kriss, Claude and GPT"
+description = "Spoken group chat between you, Claude, GPT and Grok"
 
 # `cargo run` and `cargo build` here mean the app, in `tauri/`.
 [workspace]

@@ -327,8 +327,8 @@ mod tests {
 
     #[test]
     fn the_reply_is_the_first_choices_message() {
-        let answer = r#"{"choices":[{"message":{"role":"assistant","content":" Hi Kriss. @kriss "}}]}"#;
-        assert_eq!(said(&message(200, answer).unwrap()).unwrap(), "Hi Kriss. @kriss");
+        let answer = r#"{"choices":[{"message":{"role":"assistant","content":" Hi Ada. @ada "}}]}"#;
+        assert_eq!(said(&message(200, answer).unwrap()).unwrap(), "Hi Ada. @ada");
         assert!(said(&message(200, r#"{"choices":[{"message":{"content":null}}]}"#).unwrap()).is_err());
         assert!(message(200, "{}").is_err());
     }

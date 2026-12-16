@@ -99,7 +99,7 @@ button.danger:hover:not(:disabled) {
   cursor: auto;
 }
 
-/* A message is a bubble tinted with its speaker's colour; Kriss's sit on the right. */
+/* A message is a bubble tinted with its speaker's colour; yours sit on the right. */
 .line {
   --tint: var(--weak);
   min-width: 0;
@@ -113,13 +113,13 @@ button.danger:hover:not(:disabled) {
   animation: arrive 0.18s ease-out;
 }
 
-.line.kriss {
+.line.me {
   align-self: flex-end;
   border-radius: 14px;
   border-top-right-radius: 4px;
 }
 
-/* What was typed while a model had the floor: waits below the transcript, on Kriss's side. */
+/* What was typed while a model had the floor: waits below the transcript, on your side. */
 #queued {
   max-width: 860px;
   margin: -6px auto 0;
@@ -183,7 +183,7 @@ button.danger:hover:not(:disabled) {
   background: none;
 }
 
-/* A private message between Kriss and one model: where it would be if said aloud, dashed. */
+/* A private message between you and one model: where it would be if said aloud, dashed. */
 .line.locked {
   border-style: dashed;
 }
@@ -262,6 +262,12 @@ button.danger:hover:not(:disabled) {
   color: var(--back);
   font: 700 10px/18px "Segoe UI", system-ui, sans-serif;
   text-align: center;
+}
+
+.name .picture {
+  flex: none;
+  font: 14px/18px "Segoe UI Emoji", system-ui, sans-serif;
+  font-style: normal;
 }
 
 .note {

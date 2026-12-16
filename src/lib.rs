@@ -1,4 +1,4 @@
-//! Voice Roundtable: Kriss talks with Claude, GPT and Grok in one spoken call.
+//! Voice Roundtable: you talk with Claude, GPT and Grok in one spoken call.
 //!
 //! Everything but the window. The rules of the call are in `turns`; `engine` wires them to
 //! the microphone, the models and the voices.

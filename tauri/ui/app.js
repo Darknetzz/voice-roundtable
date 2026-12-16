@@ -63,7 +63,7 @@ function colourTags(root, tags) {
   }
 }
 
-function line(shown, tags, whole) {
+function line(shown, tags, whole, picture) {
   const el = document.createElement("div");
   el.className = `line ${shown.kind}`;
   el.classList.toggle("locked", shown.locked);
@@ -89,7 +89,7 @@ function line(shown, tags, whole) {
     el.append(who, ` used ${shown.text}`);
     return el;
   }
-  // Kriss set the instructions for the conversation, or took them away.
+  // You set the instructions for the conversation, or took them away.
   if (shown.kind === "brief") {
     const label = document.createElement("strong");
     label.textContent = shown.text ? "Instructions for everyone" : "Instructions taken away";
@@ -103,11 +103,14 @@ function line(shown, tags, whole) {
   }
   const name = document.createElement("div");
   name.className = "name";
-  // Before the name: a model's own icon, or Kriss's initials.
+  // Before the name: a model's own icon, or your picture or initials.
   const badge = document.createElement("i");
   if (shown.icon) {
     badge.className = "icon";
     icon(badge, shown.icon);
+  } else if (shown.kind === "me" && picture) {
+    badge.className = "picture";
+    badge.textContent = picture;
   } else {
     badge.className = "initials";
     // A private message is named "You → Claude": the sender comes first.
@@ -188,11 +191,11 @@ function draw(next) {
   const lines = $("lines");
   const tags = new Map(view.tags);
   // The colours are part of what a line was drawn from: a new setting redraws them all.
-  const style = JSON.stringify([view.tags, view.whole]);
+  const style = JSON.stringify([view.tags, view.whole, view.picture]);
   view.lines.forEach((shown, i) => {
     const key = JSON.stringify(shown) + style;
     if (drawn[i] === key) return;
-    const el = line(shown, tags, view.whole);
+    const el = line(shown, tags, view.whole, view.picture);
     if (i < lines.children.length) lines.children[i].replaceWith(el);
     else lines.append(el);
     drawn[i] = key;

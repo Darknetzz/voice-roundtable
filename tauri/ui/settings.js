@@ -440,7 +440,9 @@ const pages = {
         }),
         "Text and controls. Changes when you let go.",
       ],
-      ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and @kriss in a message."],
+      ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
+      ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
+      ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and your @tag in a message."],
       [
         "Messages",
         check(() => draft.colour_messages, (v) => (draft.colour_messages = v), "Colour the whole message"),

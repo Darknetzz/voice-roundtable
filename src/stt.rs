@@ -18,7 +18,8 @@ pub trait Transcriber {
 }
 
 pub fn transcriber(config: &Config) -> Result<Box<dyn Transcriber>> {
-    Ok(Box::new(Whisper::load(&config.path(&config.stt.model), &config.stt)?))
+    let hint = format!("{}, Claude, GPT, Grok.", config.me());
+    Ok(Box::new(Whisper::load(&config.path(&config.stt.model), &config.stt, hint)?))
 }
 
 pub enum Heard {
@@ -200,16 +201,18 @@ const MIN_CONFIDENCE: f32 = 0.5;
 struct Whisper {
     state: WhisperState,
     threads: i32,
+    /// The names Whisper is told to expect: yours and the agents'.
+    hint: String,
     _context: WhisperContext,
 }
 
 impl Whisper {
-    fn load(model: &std::path::Path, stt: &Stt) -> Result<Whisper> {
+    fn load(model: &std::path::Path, stt: &Stt, hint: String) -> Result<Whisper> {
         whisper_rs::install_logging_hooks();
         let context = WhisperContext::new_with_params(model, WhisperContextParameters::default())
             .with_context(|| format!("loading {}", model.display()))?;
         let state = context.create_state()?;
-        Ok(Whisper { state, threads: stt.threads, _context: context })
+        Ok(Whisper { state, threads: stt.threads, hint, _context: context })
     }
 
     fn run(&mut self, samples: &[f32], language: &str) -> Result<(String, String)> {
@@ -225,7 +228,7 @@ impl Whisper {
         params.set_print_timestamps(false);
         // Names Whisper would otherwise spell by ear ("Cloud"). On pure noise it sometimes
         // repeats this back, which `clean` drops.
-        params.set_initial_prompt("Kriss, Claude, GPT, Grok.");
+        params.set_initial_prompt(&self.hint);
         self.state.full(params, samples)?;
 
         let mut text = String::new();
@@ -258,7 +261,7 @@ impl Transcriber for Whisper {
             [only] => self.run(&padded, only)?.0,
             _ => {
                 let (text, spoken) = self.run(&padded, "auto")?;
-                // Short clips are sometimes detected as a language Kriss does not speak.
+                // Short clips are sometimes detected as a language you do not speak.
                 if allowed.contains(&spoken) { text } else { self.run(&padded, &allowed[0])?.0 }
             }
         };
@@ -364,8 +367,8 @@ mod tests {
             "...",
             "Takk.",
             stuck,
-            "Krizzz, Claude, GPT.",
-            "Kriss, Claude, GPT, Grok.",
+            "Adda, Claude, GPT.",
+            "Ada, Claude, GPT, Grok.",
         ] {
             assert_eq!(clean(text), "", "{text:?}");
         }

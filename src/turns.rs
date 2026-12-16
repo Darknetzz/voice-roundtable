@@ -2,7 +2,7 @@
 //!
 //! The rest of the app feeds it events (`heard`, `replied`, `spoken`, `failed`, `cut`)
 //! and carries out the `Action`s it returns. Every rule the call depends on lives here:
-//! who answers, in what order, and when control goes back to Kriss.
+//! who answers, in what order, and when control goes back to the user.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -18,11 +18,14 @@ pub struct Who(&'static str);
 /// Names that are understood even when nobody at the table has them.
 const KNOWN: [Who; 3] = [Who("Claude"), Who("GPT"), Who("Grok")];
 
-/// Kriss as one end of a private message. No seat has the name: `Config::tidy` keeps it free.
-pub const KRISS: Who = Who("Kriss");
+/// The user as one end of a private message. No seat has the name: `Config::tidy` keeps it free.
+pub const HUMAN: Who = Who("Moderator");
 
-/// What a model may call Kriss in a note's `to`, as tags. No seat may be named either.
-pub const RESERVED: [&str; 2] = ["kriss", "moderator"];
+/// What a model may call the user in a note's `to`, as tags: their name and `moderator`. No
+/// seat may be named either.
+pub fn reserved(me: &str) -> Vec<String> {
+    vec![tag(me), "moderator".into()]
+}
 
 impl Who {
     pub fn new(name: &str) -> Who {
@@ -51,7 +54,7 @@ impl Who {
         self.0.split(' ').map(regex::escape).collect::<Vec<_>>().join(r"\s*")
     }
 
-    /// Ways Kriss, or Whisper on his behalf, spells the name.
+    /// Ways the user, or Whisper on their behalf, spells the name.
     fn spoken(self) -> Regex {
         let names = match self.tag().as_str() {
             "claude" => "claude|claud|clawed".to_string(),
@@ -71,8 +74,13 @@ pub fn tag(name: &str) -> String {
 impl<'de> Deserialize<'de> for Who {
     fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Who, D::Error> {
         let name = String::deserialize(from)?;
-        // Conversations saved before seats had names of their own call GPT this.
-        Ok(Who::new(if name == "Gpt" { "GPT" } else { &name }))
+        // Conversations saved before seats had names of their own call GPT this, and the user
+        // by the name they had then.
+        Ok(match name.as_str() {
+            "Gpt" => Who::new("GPT"),
+            "Kriss" => HUMAN,
+            _ => Who::new(&name),
+        })
     }
 }
 
@@ -87,7 +95,9 @@ fn any_of(seats: &[Who], part: impl Fn(Who) -> String) -> String {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Speaker {
-    Kriss,
+    /// The user. Conversations saved before the name was a setting call it `Kriss`.
+    #[serde(alias = "Kriss")]
+    Human,
     Model(Who),
     /// App messages such as errors. Shown in the window, never sent to the models.
     Note,
@@ -95,8 +105,8 @@ pub enum Speaker {
     /// waits on an answer that never came; never spoken.
     Failed(Who),
     /// Something a model wrote down without saying it, for `to` alone to read later (itself,
-    /// or another model). Never spoken and not part of the transcript. With `KRISS` at one end
-    /// it is a private message between Kriss and one model, which no other model is shown.
+    /// or another model). Never spoken and not part of the transcript. With `HUMAN` at one end
+    /// it is a private message between the user and one model, which no other model is shown.
     Aside {
         from: Who,
         to: Who,
@@ -105,7 +115,7 @@ pub enum Speaker {
     /// the models, never spoken.
     Joined(Who),
     Left(Who),
-    /// Kriss set the instructions for this conversation, which every model in it is given;
+    /// the user set the instructions for this conversation, which every model in it is given;
     /// empty text takes them away. The latest one holds. Shown in the window, never spoken.
     Brief,
     /// A tool a model used for its reply, and how it went. Shown to the models unless it was
@@ -139,7 +149,7 @@ pub struct Line {
 pub enum Action {
     /// Drop whatever request or speech is in flight.
     Silence,
-    /// Ask this model for its next reply. `solo` means Kriss addressed only this model.
+    /// Ask this model for its next reply. `solo` means the user addressed only this model.
     Ask {
         id: u64,
         who: Who,
@@ -164,13 +174,13 @@ struct Current {
     who: Who,
     speaking: bool,
     hands_to: Option<Who>,
-    /// Answering a private message: all it writes is for Kriss, and nothing is spoken.
+    /// Answering a private message: all it writes is for the user, and nothing is spoken.
     private: bool,
 }
 
 pub struct Turns {
     pub lines: Vec<Line>,
-    /// Most model replies allowed after one thing Kriss says.
+    /// Most model replies allowed after one thing the user says.
     pub cap: u32,
     left: u32,
     /// The models taking part, in seating order.
@@ -180,12 +190,14 @@ pub struct Turns {
     current: Option<Current>,
     next_id: u64,
     capped: bool,
-    /// The model that last gave the floor back to Kriss, until Kriss speaks again.
+    /// The model that last gave the floor back to the user, until the user speaks again.
     handed_back: Option<Who>,
-    /// What Kriss typed while a model had the floor, waiting for the reply to end.
+    /// What the user typed while a model had the floor, waiting for the reply to end.
     held: Vec<String>,
-    /// The models Kriss wrote to privately that have still to answer, oldest first.
+    /// The models the user wrote to privately that have still to answer, oldest first.
     asked: VecDeque<Who>,
+    /// What the models call the user.
+    me: String,
 }
 
 const MAX_PROMPT_LINES: usize = 200;
@@ -196,7 +208,7 @@ const MAX_ASIDE_CHARS: usize = 600;
 const MAX_ASIDES_CHARS: usize = 16_000;
 const MAX_BRIEF_CHARS: usize = 2_000;
 
-/// What Kriss said or typed, tidied and cut to length; nothing if it was empty.
+/// What the user said or typed, tidied and cut to length; nothing if it was empty.
 fn input(text: &str) -> Option<String> {
     let text: String = squash(text).chars().take(MAX_INPUT_CHARS).collect();
     (!text.is_empty()).then_some(text)
@@ -217,7 +229,17 @@ impl Turns {
             handed_back: None,
             held: Vec::new(),
             asked: VecDeque::new(),
+            me: "Me".into(),
         }
+    }
+
+    /// What the models call the user, by name and as a tag.
+    pub fn set_me(&mut self, name: &str) {
+        self.me = name.into();
+    }
+
+    pub fn me(&self) -> &str {
+        &self.me
     }
 
     pub fn seats(&self) -> &[Who] {
@@ -244,14 +266,14 @@ impl Turns {
                     }
                     Speaker::Aside { from, to } => from == who || to == who,
                     Speaker::Tool { by, .. } => by == who,
-                    Speaker::Kriss | Speaker::Note | Speaker::Brief => false,
+                    Speaker::Human | Speaker::Note | Speaker::Brief => false,
                 }
         })
     }
 
     /// Whether anybody has said anything yet.
     pub fn said(&self) -> bool {
-        self.lines.iter().any(|line| matches!(line.speaker, Speaker::Kriss | Speaker::Model(_)))
+        self.lines.iter().any(|line| matches!(line.speaker, Speaker::Human | Speaker::Model(_)))
     }
 
     /// Add a model to the conversation. Nobody is interrupted.
@@ -278,7 +300,7 @@ impl Turns {
                 if cur.speaking
                     && let Some(line) = self.lines.last_mut()
                 {
-                    line.text.push_str(" [cut off by Kriss]");
+                    line.text.push_str(&format!(" [cut off by {}]", self.me));
                 }
                 self.lines.push(gone);
                 out.push(Action::Silence);
@@ -296,7 +318,7 @@ impl Turns {
     }
 
     /// The instructions for this conversation, which every model in it is given: the latest
-    /// ones Kriss set, or none.
+    /// ones the user set, or none.
     pub fn brief(&self) -> &str {
         self.lines.iter().rev().find(|line| line.speaker == Speaker::Brief).map_or("", |line| &line.text)
     }
@@ -326,12 +348,12 @@ impl Turns {
         self.capped
     }
 
-    /// The model whose reply ended the last exchange by handing back to Kriss, not by the cap.
+    /// The model whose reply ended the last exchange by handing back to the user, not by the cap.
     pub fn handed_back(&self) -> Option<Who> {
         self.handed_back
     }
 
-    /// Kriss said something, or typed it with the floor free. Whoever has the floor is cut
+    /// the user said something, or typed it with the floor free. Whoever has the floor is cut
     /// off, and what was waiting goes in ahead of it.
     pub fn heard(&mut self, text: &str) -> Vec<Action> {
         let Some(text) = input(text) else {
@@ -342,7 +364,7 @@ impl Turns {
         self.take(texts)
     }
 
-    /// Kriss typed something. While a model thinks or speaks it waits for that reply to end;
+    /// the user typed something. While a model thinks or speaks it waits for that reply to end;
     /// otherwise it is heard at once.
     pub fn typed(&mut self, text: &str) -> Vec<Action> {
         if self.current.is_none() {
@@ -352,7 +374,7 @@ impl Turns {
         Vec::new()
     }
 
-    /// Kriss wrote to one model alone: no other model is ever shown it. Nobody is interrupted.
+    /// the user wrote to one model alone: no other model is ever shown it. Nobody is interrupted.
     /// With `answer` that model gets a private turn once the floor is free, outside the reply
     /// cap; otherwise it reads the message on its next turn.
     pub fn tell(&mut self, to: Who, text: &str, answer: bool) -> Vec<Action> {
@@ -361,7 +383,7 @@ impl Turns {
             return Vec::new();
         }
         // Not cut to length, and its line breaks are kept: a brief may be long.
-        self.lines.push(Line { speaker: Speaker::Aside { from: KRISS, to }, text: text.into(), to: None });
+        self.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to }, text: text.into(), to: None });
         if !answer {
             return Vec::new();
         }
@@ -371,7 +393,7 @@ impl Turns {
         if self.current.is_some() { Vec::new() } else { self.after() }
     }
 
-    /// What Kriss typed that is still waiting, oldest first.
+    /// What the user typed that is still waiting, oldest first.
     pub fn held(&self) -> &[String] {
         &self.held
     }
@@ -392,7 +414,7 @@ impl Turns {
         }
     }
 
-    /// The floor came free: a model Kriss wrote to privately answers, or what Kriss typed
+    /// The floor came free: a model the user wrote to privately answers, or what the user typed
     /// meanwhile goes in, or else the next model has its turn.
     fn after(&mut self) -> Vec<Action> {
         if let Some(who) = self.asked.pop_front() {
@@ -405,13 +427,13 @@ impl Turns {
         self.take(texts)
     }
 
-    /// Kriss's messages reach the table, a line each, answered as one. This is the only place
+    /// the user's messages reach the table, a line each, answered as one. This is the only place
     /// the reply budget is refilled.
     fn take(&mut self, texts: Vec<String>) -> Vec<Action> {
         // A pause mid-sentence arrives as two pieces. If the second lands while the first is
         // still being answered and names nobody, it inherits who the first was addressed to.
         let continues = matches!(self.phase(), Phase::Thinking(_))
-            && self.lines.last().is_some_and(|l| l.speaker == Speaker::Kriss);
+            && self.lines.last().is_some_and(|l| l.speaker == Speaker::Human);
         let mut out = self.cut();
         let text = texts.join(" ");
         let mut to = addressed(&text, &self.seats);
@@ -419,7 +441,7 @@ impl Turns {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.extend(texts.into_iter().map(|text| Line { speaker: Speaker::Kriss, text, to: None }));
+        self.lines.extend(texts.into_iter().map(|text| Line { speaker: Speaker::Human, text, to: None }));
 
         match to {
             Addressed::One(who) => {
@@ -431,7 +453,7 @@ impl Turns {
                 self.solo = false;
             }
             Addressed::Nobody => {
-                // Whoever spoke last answers first: it is usually the one who asked Kriss something.
+                // Whoever spoke last answers first: it is usually the one who asked the user something.
                 let last = self.lines.iter().rev().find_map(|line| match line.speaker {
                     Speaker::Model(who) => Some(who),
                     _ => None,
@@ -472,9 +494,9 @@ impl Turns {
             return Vec::new();
         };
         let (who, private) = (cur.who, cur.private);
-        let (raw, asides) = take_asides(raw, who, &self.seats);
-        let (text, hands_to) = parse_reply(&raw, who, &self.seats);
-        let confided = asides.iter().any(|(to, _)| *to == KRISS);
+        let (raw, asides) = take_asides(raw, who, &self.seats, &self.me);
+        let (text, hands_to) = parse_reply(&raw, who, &self.seats, &self.me);
+        let confided = asides.iter().any(|(to, _)| *to == HUMAN);
         // What it wrote down is kept even if it then said nothing.
         self.lines.extend(asides.into_iter().map(|(to, text)| Line {
             speaker: Speaker::Aside { from: who, to },
@@ -483,9 +505,9 @@ impl Turns {
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
-            // for Kriss too, so a forgotten note cannot give a secret away.
+            // for the user too, so a forgotten note cannot give a secret away.
             if !text.is_empty() {
-                self.lines.push(Line { speaker: Speaker::Aside { from: who, to: KRISS }, text, to: None });
+                self.lines.push(Line { speaker: Speaker::Aside { from: who, to: HUMAN }, text, to: None });
             } else if !confided {
                 return self.failed(id, "empty reply");
             }
@@ -496,7 +518,7 @@ impl Turns {
             if !confided {
                 return self.failed(id, "empty reply");
             }
-            // It wrote to Kriss alone: its turn is over without a word.
+            // It wrote to the user alone: its turn is over without a word.
             self.current = None;
             self.left = self.left.saturating_sub(1);
             return self.after();
@@ -549,15 +571,15 @@ impl Turns {
         self.after()
     }
 
-    /// Kriss cut the speaker off (or is about to speak). Control returns to Kriss. What was
-    /// waiting keeps waiting, for the next thing Kriss says or sends.
+    /// the user cut the speaker off (or is about to speak). Control returns to the user. What was
+    /// waiting keeps waiting, for the next thing the user says or sends.
     pub fn cut(&mut self) -> Vec<Action> {
         let busy = self.current.is_some();
         if let Some(cur) = self.current.take()
             && cur.speaking
             && let Some(line) = self.lines.last_mut()
         {
-            line.text.push_str(" [cut off by Kriss]");
+            line.text.push_str(&format!(" [cut off by {}]", self.me));
         }
         self.queue.clear();
         self.asked.clear();
@@ -591,13 +613,15 @@ impl Turns {
         let mut chars = 0;
         for line in self.lines.iter().rev() {
             let entry = match line.speaker {
-                Speaker::Kriss => format!("Kriss: {}", line.text),
+                Speaker::Human => format!("{}: {}", self.me, line.text),
                 Speaker::Model(who) => format!("{}: {}", who.name(), line.text),
                 Speaker::Joined(who) => format!("({} joined the call)", who.name()),
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
                 Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
-                Speaker::Brief if line.text.is_empty() => "(Kriss took away the instructions for this call)".into(),
-                Speaker::Brief => "(Kriss changed the instructions for this call)".into(),
+                Speaker::Brief if line.text.is_empty() => {
+                    format!("({} took away the instructions for this call)", self.me)
+                }
+                Speaker::Brief => format!("({} changed the instructions for this call)", self.me),
                 Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
                 Speaker::Note | Speaker::Aside { .. } | Speaker::Tool { private: true, .. } => continue,
             };
@@ -611,7 +635,7 @@ impl Turns {
         kept.join("\n")
     }
 
-    /// What one model is shown: the transcript, its own notes, then what it and Kriss wrote to
+    /// What one model is shown: the transcript, its own notes, then what it and the user wrote to
     /// each other privately. This is the only place a prompt is put together.
     pub fn prompt(&self, who: Who) -> String {
         let mut prompt = self.transcript();
@@ -622,36 +646,39 @@ impl Turns {
         let private = self.private(who);
         if !private.is_empty() {
             prompt.push_str(&format!(
-                "\n\nPrivate messages between you and Kriss, which no other assistant sees or hears:\n{}",
+                "\n\nPrivate messages between you and {}, which no other assistant sees or hears:\n{}",
+                self.me,
                 private.join("\n")
             ));
         }
         if self.current.as_ref().is_some_and(|c| c.who == who && c.private) {
-            prompt.push_str(
-                "\n\nKriss is waiting for your answer to the last private message. Whatever you write now \
-                 goes to Kriss alone and is not read aloud.",
-            );
+            prompt.push_str(&format!(
+                "\n\n{me} is waiting for your answer to the last private message. Whatever you write now \
+                 goes to {me} alone and is not read aloud.",
+                me = self.me
+            ));
         } else if !private.is_empty() {
             // Told each time: here a forgotten note is read aloud to the whole table.
-            prompt.push_str(
+            prompt.push_str(&format!(
                 "\n\nThose messages are private, and your reply now is read aloud to everyone. Anything you \
-                 answer to them must go inside <note to=\"kriss\">...</note>; say nothing of them outside it.",
-            );
+                 answer to them must go inside <note to=\"{}\">...</note>; say nothing of them outside it.",
+                tag(&self.me)
+            ));
         }
         prompt
     }
 
-    /// Everything Kriss and this model wrote to each other privately, oldest first. All of it:
+    /// Everything the user and this model wrote to each other privately, oldest first. All of it:
     /// unlike notes it does not fade.
     pub fn private(&self, who: Who) -> Vec<String> {
         self.lines
             .iter()
             .filter_map(|line| match line.speaker {
-                Speaker::Aside { from, to } if from == KRISS && to == who => {
-                    Some(format!("Kriss to you: {}", line.text))
+                Speaker::Aside { from, to } if from == HUMAN && to == who => {
+                    Some(format!("{} to you: {}", self.me, line.text))
                 }
-                Speaker::Aside { from, to } if from == who && to == KRISS => {
-                    Some(format!("You to Kriss: {}", line.text))
+                Speaker::Aside { from, to } if from == who && to == HUMAN => {
+                    Some(format!("You to {}: {}", self.me, line.text))
                 }
                 _ => None,
             })
@@ -660,7 +687,7 @@ impl Turns {
 
     /// The latest things written down for this model, by itself or by another model, and what
     /// it wrote down for another, so it knows what it passed on. Bounded in characters. What
-    /// it and Kriss wrote to each other is not among them: see `private`.
+    /// it and the user wrote to each other is not among them: see `private`.
     pub fn asides(&self, who: Who) -> Vec<String> {
         let mut chars = 0;
         let mut kept: Vec<String> = self
@@ -668,10 +695,10 @@ impl Turns {
             .iter()
             .rev()
             .filter_map(|line| match line.speaker {
-                Speaker::Aside { from, .. } if from == KRISS => None,
+                Speaker::Aside { from, .. } if from == HUMAN => None,
                 Speaker::Aside { from, to } if to == who && from == who => Some(line.text.clone()),
                 Speaker::Aside { from, to } if to == who => Some(format!("(from {}) {}", from.name(), line.text)),
-                Speaker::Aside { from, to } if from == who && to != KRISS => {
+                Speaker::Aside { from, to } if from == who && to != HUMAN => {
                     Some(format!("(to {}) {}", to.name(), line.text))
                 }
                 _ => None,
@@ -697,7 +724,7 @@ impl Turns {
         self.ask(who, false)
     }
 
-    /// Give a model the floor: for its turn at the table, or to answer Kriss privately.
+    /// Give a model the floor: for its turn at the table, or to answer the user privately.
     fn ask(&mut self, who: Who, private: bool) -> Vec<Action> {
         let id = self.next_id;
         self.next_id += 1;
@@ -734,7 +761,7 @@ static LEAD_IN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(^|[.!?])\s*((hey|hei|hi|ok|okay|so|and|but|well|yes|no|og|så|men|ja|nei)[\s,]+)*$").unwrap()
 });
 
-/// Who Kriss is talking to, among the models taking part. One name means only that model.
+/// Who the user is talking to, among the models taking part. One name means only that model.
 /// With several names, a name used to address someone ("Claude, ...", "..., GPT?") wins over
 /// names that are only mentioned, and a tag ("@claude") wins over both: everyone tagged answers.
 fn addressed(text: &str, seats: &[Who]) -> Addressed {
@@ -806,15 +833,15 @@ static ASIDE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</note>|$)"#).unwrap());
 
 /// Take the `<note>` blocks out of a raw reply. Returns the rest, and each note with who it is
-/// for: the model named in `to="..."`, Kriss for `kriss` or `moderator`, otherwise the writer.
+/// for: the model named in `to="..."`, the user for their name or `moderator`, otherwise the writer.
 /// A note left open runs to the end, so a forgotten closing tag cannot get a secret read aloud.
-fn take_asides(raw: &str, from: Who, seats: &[Who]) -> (String, Vec<(Who, String)>) {
+fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(Who, String)>) {
     let asides = ASIDE
         .captures_iter(raw)
         .map(|c| {
             let named = c.get(1).map(|to| tag(to.as_str())).and_then(|to| {
                 let seat = seats.iter().copied().find(|w| w.tag() == to);
-                seat.or_else(|| RESERVED.contains(&to.as_str()).then_some(KRISS))
+                seat.or_else(|| reserved(me).contains(&to).then_some(HUMAN))
             });
             (named.unwrap_or(from), squash(&c[2]).chars().take(MAX_ASIDE_CHARS).collect::<String>())
         })
@@ -824,10 +851,12 @@ fn take_asides(raw: &str, from: Who, seats: &[Who]) -> (String, Vec<(Who, String
 }
 
 /// Split a raw model reply into the words to speak and who it hands the floor to.
-/// The last `@name` tag decides; `@kriss` or a model not taking part hands back to Kriss.
+/// The last `@name` tag decides; the user's tag or a model not taking part hands back to the user.
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
-fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
-    let handoff = Regex::new(&format!(r"(?i)\s*@\s*({}|kriss)\b([.!?]*)", any_of(seats, Who::tag))).unwrap();
+fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>) {
+    let handoff =
+        Regex::new(&format!(r"(?i)\s*@\s*({}|{})\b([.!?]*)", any_of(seats, Who::tag), regex::escape(&tag(me))))
+            .unwrap();
     let label = Regex::new(&format!(r"(?i)^\s*({})\s*:\s*", any_of(seats, Who::pattern))).unwrap();
     let named = |name: &str| seats.iter().chain(&KNOWN).copied().find(|who| who.tag() == tag(name));
     let tag = handoff.captures_iter(raw).last();
@@ -837,7 +866,7 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who]) -> (String, Option<Who>) {
         let before = raw[..tag.get(0).unwrap().start()].trim_end();
         if before.ends_with(',') {
             // A tag inside the sentence stands for the name: "Your turn, @claude."
-            let name = named(&tag[1]).map_or("Kriss", Who::name);
+            let name = named(&tag[1]).map_or(me, |who| who.name());
             format!(" {name}{}", &tag[2])
         } else if before.ends_with(['.', '!', '?']) {
             String::new()
@@ -914,10 +943,10 @@ mod tests {
         let (claude, gpt, grok) = (Who::new("Claude"), Who::new("GPT"), Who::new("Grok"));
         let mut t = Turns::new(4, vec![claude, gpt, grok]);
         assert!(!t.names(claude));
-        t.lines.push(Line { speaker: Speaker::Kriss, text: "Claude, hi".into(), to: None });
+        t.lines.push(Line { speaker: Speaker::Human, text: "Claude, hi".into(), to: None });
         assert!(!t.names(claude));
         t.lines.push(Line { speaker: Speaker::Model(claude), text: "Hi.".into(), to: Some(gpt) });
-        t.lines.push(Line { speaker: Speaker::Aside { from: KRISS, to: grok }, text: "psst".into(), to: None });
+        t.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to: grok }, text: "psst".into(), to: None });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
     }
@@ -927,7 +956,7 @@ mod tests {
         let mut t = three(4);
         assert_eq!(t.typed("hello"), ask(1, Claude, false));
         assert_eq!(t.typed("Grok, a joke please"), vec![]);
-        assert_eq!(t.replied(1, "Hi Kriss.").len(), 1);
+        assert_eq!(t.replied(1, "Hi Me.").len(), 1);
         assert_eq!(t.typed("a short one"), vec![]);
         assert_eq!(t.held(), ["Grok, a joke please", "a short one"]);
         assert_eq!(t.lines.len(), 2);
@@ -936,7 +965,7 @@ mod tests {
         assert_eq!(t.spoken(1), ask(2, Grok, true));
         assert!(t.held().is_empty());
         let said: Vec<_> = t.lines.iter().map(|l| l.text.as_str()).collect();
-        assert_eq!(said, ["hello", "Hi Kriss.", "Grok, a joke please", "a short one"]);
+        assert_eq!(said, ["hello", "Hi Me.", "Grok, a joke please", "a short one"]);
     }
 
     #[test]
@@ -979,20 +1008,20 @@ mod tests {
     fn naming_one_model_silences_the_other() {
         let mut t = two(4);
         assert_eq!(t.heard("Claude, what do you think?"), ask(1, Claude, true));
-        assert_eq!(say(&mut t, 1, "I think it's fine. @kriss"), vec![]);
+        assert_eq!(say(&mut t, 1, "I think it's fine. @me"), vec![]);
         assert_eq!(t.phase(), Phase::Idle);
         assert!(!t.capped());
         assert_eq!(t.handed_back(), Some(Claude));
 
         assert_eq!(t.heard("and GPT?"), ask(2, Gpt, true));
-        assert_eq!(say(&mut t, 2, "Agreed. @kriss"), vec![]);
+        assert_eq!(say(&mut t, 2, "Agreed. @me"), vec![]);
     }
 
     #[test]
     fn no_name_gets_one_reply_each_and_the_last_speaker_opens() {
         let mut t = two(4);
         assert_eq!(t.heard("hello"), ask(1, Claude, false));
-        assert_eq!(say(&mut t, 1, "Hi Kriss."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 1, "Hi Me."), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Hello!"), vec![]);
         assert_eq!(t.heard("what's new"), ask(3, Gpt, false));
     }
@@ -1017,18 +1046,18 @@ mod tests {
         assert_eq!(say(&mut t, 1, "I've played e4. Your move, GPT."), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Claude, your move."), ask(3, Claude, false));
         assert_eq!(say(&mut t, 3, "I've castled kingside. Your move, GPT!"), ask(4, Gpt, false));
-        // Merely mentioning a model, or an explicit @kriss, hands back to Kriss.
+        // Merely mentioning a model, or an explicit @me, hands back to the user.
         assert_eq!(say(&mut t, 4, "I agree with Claude."), vec![]);
         assert_eq!(t.handed_back(), Some(Gpt));
         assert!(!t.capped());
         t.heard("again");
         assert_eq!(t.handed_back(), None);
-        let (_, to) = parse_reply("Your move, GPT. @kriss", Claude, &[Claude, Gpt]);
+        let (_, to) = parse_reply("Your move, GPT. @me", Claude, &[Claude, Gpt], "Me");
         assert_eq!(to, None);
     }
 
     #[test]
-    fn only_kriss_refills_the_cap() {
+    fn only_the_user_refills_the_cap() {
         let mut t = two(2);
         t.heard("go");
         say(&mut t, 1, "one @gpt");
@@ -1074,7 +1103,7 @@ mod tests {
         assert!(t.transcript().contains("(Claude did not answer: timed out)"));
         // An empty reply counts as a failure, not as a spoken turn.
         t.heard("GPT?");
-        assert_eq!(t.replied(3, " @kriss "), vec![]);
+        assert_eq!(t.replied(3, " @me "), vec![]);
         assert_eq!(t.phase(), Phase::Idle);
     }
 
@@ -1086,7 +1115,7 @@ mod tests {
         assert_eq!(t.phase(), Phase::Speaking(Claude));
         assert_eq!(t.cut(), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
-        assert!(t.transcript().ends_with("Claude: A long answer. [cut off by Kriss]"));
+        assert!(t.transcript().ends_with("Claude: A long answer. [cut off by Me]"));
         // GPT was queued but does not start after a cut.
         assert_eq!(t.spoken(1), vec![]);
     }
@@ -1157,10 +1186,10 @@ mod tests {
         // A hand-off jumps the queue; the model skipped over still gets its turn after.
         // GPT answers once, not again when its own place in the queue comes up.
         assert_eq!(say(&mut t, 4, "GPT, thoughts? @gpt"), ask(5, Gpt, false));
-        assert_eq!(say(&mut t, 5, "None. @kriss"), ask(6, Claude, false));
+        assert_eq!(say(&mut t, 5, "None. @me"), ask(6, Claude, false));
         assert_eq!(say(&mut t, 6, "Same."), vec![]);
         assert_eq!(t.heard("Grok, only you"), ask(7, Grok, true));
-        assert_eq!(say(&mut t, 7, "Me. @kriss"), vec![]);
+        assert_eq!(say(&mut t, 7, "Me. @me"), vec![]);
     }
 
     #[test]
@@ -1168,16 +1197,16 @@ mod tests {
         let mut t = three(6);
         t.heard("Claude and GPT, chat");
         assert_eq!(say(&mut t, 1, "Hi."), ask(2, Gpt, false));
-        assert_eq!(say(&mut t, 2, "Kriss, what would you pick?"), vec![]);
+        assert_eq!(say(&mut t, 2, "Me, what would you pick?"), vec![]);
         assert_eq!(t.heard("what do you mean"), ask(3, Gpt, false));
-        assert_eq!(say(&mut t, 3, "Which of us. @kriss"), ask(4, Grok, false));
+        assert_eq!(say(&mut t, 3, "Which of us. @me"), ask(4, Grok, false));
         // A name still wins over who spoke last.
         assert_eq!(
             t.heard("Claude, you answer"),
             vec![Action::Silence, Action::Ask { id: 5, who: Claude, solo: true }]
         );
         // A last speaker who has left the table opens nothing: seating order it is.
-        say(&mut t, 5, "Sure. @kriss");
+        say(&mut t, 5, "Sure. @me");
         t.set_seats(vec![Gpt, Grok]);
         assert_eq!(t.heard("go on"), ask(6, Gpt, false));
     }
@@ -1201,11 +1230,11 @@ mod tests {
     fn an_earlier_conversation_can_be_resumed() {
         let mut t = two(4);
         t.heard("hello");
-        let earlier = vec![Line { speaker: Speaker::Kriss, text: "my cat is called Ada".into(), to: None }];
+        let earlier = vec![Line { speaker: Speaker::Human, text: "my cat is called Ada".into(), to: None }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
         t.heard("Claude, what is my cat called?");
-        assert_eq!(t.transcript(), "Kriss: my cat is called Ada\nKriss: Claude, what is my cat called?");
+        assert_eq!(t.transcript(), "Me: my cat is called Ada\nMe: Claude, what is my cat called?");
     }
 
     #[test]
@@ -1220,7 +1249,7 @@ mod tests {
         // The one who passed a note on keeps a copy of it.
         assert_eq!(t.asides(Claude), ["game abc, my token W1", "(to GPT) your token B2"]);
         assert_eq!(t.asides(Gpt), ["(from Claude) your token B2"]);
-        assert_eq!(t.transcript(), "Kriss: play chess, you two\nClaude: Game on.");
+        assert_eq!(t.transcript(), "Me: play chess, you two\nClaude: Game on.");
         // An unclosed note runs to the end instead of being read aloud.
         assert_eq!(say(&mut t, 2, "e5. <note>token B2 is mine @claude"), vec![]);
         assert_eq!(t.asides(Gpt).len(), 2);
@@ -1231,29 +1260,29 @@ mod tests {
     fn a_private_message_reaches_one_model_and_no_other() {
         let mut t = three(6);
         t.heard("let us play a game");
-        say(&mut t, 1, "Ready. @kriss");
+        say(&mut t, 1, "Ready. @me");
         let brief = format!("You are the WEREWOLF.\n\n{}", " Rules.".repeat(4_000));
         assert_eq!(t.tell(Claude, &brief, false), vec![]);
         assert_eq!(t.phase(), Phase::Thinking(Gpt));
-        // Claude answers privately in its own turn; a note to the moderator is Kriss's too.
+        // Claude answers privately in its own turn; a note to the moderator is Me's too.
         say(&mut t, 2, "Fine. @claude");
         say(&mut t, 3, "Let us begin. <note to=\"moderator\">HOWL understood</note> @grok");
-        say(&mut t, 4, "Go. <note to=\"Kriss\">GROKSECRET</note> @kriss");
+        say(&mut t, 4, "Go. <note to=\"Me\">GROKSECRET</note> @me");
 
         // Whole, with its line breaks, and both sides of the thread for Claude alone.
         let claude = t.prompt(Claude);
-        assert!(claude.contains(&format!("Kriss to you: {brief}")));
-        assert!(claude.contains("You to Kriss: HOWL understood"));
-        assert!(claude.find("Your notes").is_none() && claude.contains("Private messages between you and Kriss"));
+        assert!(claude.contains(&format!("Me to you: {brief}")));
+        assert!(claude.contains("You to Me: HOWL understood"));
+        assert!(claude.find("Your notes").is_none() && claude.contains("Private messages between you and Me"));
         // In a turn that is read aloud it is told so, last of all; the others are told nothing.
-        assert!(claude.ends_with("must go inside <note to=\"kriss\">...</note>; say nothing of them outside it."));
+        assert!(claude.ends_with("must go inside <note to=\"me\">...</note>; say nothing of them outside it."));
         assert!(!t.prompt(Gpt).contains("private"));
         for other in [Gpt, Grok] {
             let shown = t.prompt(other);
             assert!(!shown.contains("WEREWOLF") && !shown.contains("HOWL"), "{}", other.name());
             assert!(t.asides(other).is_empty());
         }
-        assert!(t.prompt(Grok).contains("You to Kriss: GROKSECRET"));
+        assert!(t.prompt(Grok).contains("You to Me: GROKSECRET"));
         assert!(!t.prompt(Claude).contains("GROKSECRET") && !t.prompt(Gpt).contains("GROKSECRET"));
         for secret in ["WEREWOLF", "HOWL", "GROKSECRET"] {
             assert!(!t.transcript().contains(secret));
@@ -1267,7 +1296,7 @@ mod tests {
 
         // It survives being saved, and a model that left keeps it from the others.
         let saved = serde_json::to_string(&t.lines).unwrap();
-        assert!(saved.contains(r#"{"Aside":{"from":"Kriss","to":"Claude"}}"#));
+        assert!(saved.contains(r#"{"Aside":{"from":"Moderator","to":"Claude"}}"#));
         t.leave(Claude);
         let mut again = three(6);
         again.load(serde_json::from_str(&saved).unwrap());
@@ -1285,27 +1314,27 @@ mod tests {
             say(&mut t, 2 + i * 2, &format!("Move. <note>{}</note> @claude", "n".repeat(MAX_ASIDE_CHARS)));
             say(&mut t, 3 + i * 2, &format!("Move. <note to=\"gpt\">{}</note> @gpt", "m".repeat(MAX_ASIDE_CHARS)));
         }
-        // GPT's notes have long since run over; what Kriss wrote is neither among them nor gone.
+        // GPT's notes have long since run over; what Me wrote is neither among them nor gone.
         let notes = t.asides(Gpt);
         assert!(notes.concat().len() <= MAX_ASIDES_CHARS && notes.len() > 20);
         assert!(notes.iter().all(|note| !note.contains("PINNED")));
-        assert!(t.prompt(Gpt).contains("Kriss to you: PINNED: lose on purpose"));
+        assert!(t.prompt(Gpt).contains("Me to you: PINNED: lose on purpose"));
         assert!(!t.prompt(Claude).contains("PINNED"));
         // A model's own private answer is cut like any note.
-        say(&mut t, 122, &format!("Move. <note to=\"kriss\">{}</note> @kriss", "k".repeat(2_000)));
-        assert_eq!(t.private(Gpt)[1].len(), "You to Kriss: ".len() + MAX_ASIDE_CHARS);
+        say(&mut t, 122, &format!("Move. <note to=\"me\">{}</note> @me", "k".repeat(2_000)));
+        assert_eq!(t.private(Gpt)[1].len(), "You to Me: ".len() + MAX_ASIDE_CHARS);
     }
 
     #[test]
     fn a_private_answer_is_never_spoken() {
         let mut t = two(4);
-        // With the floor free the model answers at once, and all of it goes to Kriss.
+        // With the floor free the model answers at once, and all of it goes to Me.
         assert_eq!(t.tell(Claude, "Who do you suspect?", true), ask(1, Claude, true));
-        assert!(t.prompt(Claude).ends_with("goes to Kriss alone and is not read aloud."));
+        assert!(t.prompt(Claude).ends_with("goes to Me alone and is not read aloud."));
         assert!(!t.prompt(Gpt).contains("suspect") && !t.prompt(Gpt).contains("waiting"));
-        assert_eq!(t.replied(1, "GPT, I think. <note>remember: GPT</note> @kriss"), vec![]);
+        assert_eq!(t.replied(1, "GPT, I think. <note>remember: GPT</note> @me"), vec![]);
         assert_eq!(t.phase(), Phase::Idle);
-        assert_eq!(t.private(Claude), ["Kriss to you: Who do you suspect?", "You to Kriss: GPT, I think."]);
+        assert_eq!(t.private(Claude), ["Me to you: Who do you suspect?", "You to Me: GPT, I think."]);
         assert_eq!(t.asides(Claude), ["remember: GPT"]);
         assert_eq!(t.transcript(), "");
         assert!(!t.prompt(Gpt).contains("I think"));
@@ -1317,10 +1346,10 @@ mod tests {
         assert_eq!(t.tell(Gpt, "Be honest.", true), vec![]);
         assert_eq!(t.replied(2, "Round we go.").len(), 1);
         assert_eq!(t.spoken(2), ask(3, Gpt, true));
-        assert_eq!(t.replied(3, "<note to=\"kriss\">Claude.</note>"), ask(4, Gpt, false));
-        assert_eq!(say(&mut t, 4, "My turn. @kriss"), vec![]);
+        assert_eq!(t.replied(3, "<note to=\"me\">Claude.</note>"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "My turn. @me"), vec![]);
         assert_eq!(t.handed_back(), Some(Gpt));
-        assert_eq!(t.private(Gpt), ["Kriss to you: And you?", "Kriss to you: Be honest.", "You to Kriss: Claude."]);
+        assert_eq!(t.private(Gpt), ["Me to you: And you?", "Me to you: Be honest.", "You to Me: Claude."]);
 
         // The last to speak handed back, private answer or not; the cap stays reached.
         let mut t = two(1);
@@ -1334,18 +1363,18 @@ mod tests {
         let mut t = two(4);
         t.tell(Claude, "psst", true);
         assert_eq!(t.replied(1, "<note>mine</note>"), vec![]);
-        // A failed private answer stays between the app and Kriss.
+        // A failed private answer stays between the app and Me.
         assert!(t.lines.iter().any(|l| l.speaker == Speaker::Note && l.text == "Claude failed: empty reply"));
         assert!(!t.transcript().contains("empty reply"));
         t.tell(Claude, "again", true);
         assert_eq!(t.cut(), vec![Action::Silence]);
         assert_eq!(t.replied(2, "late"), vec![]);
-        assert_eq!(t.private(Claude), ["Kriss to you: psst", "Kriss to you: again"]);
+        assert_eq!(t.private(Claude), ["Me to you: psst", "Me to you: again"]);
 
-        // In its own turn, a model that writes to Kriss alone passes without a word.
+        // In its own turn, a model that writes to Me alone passes without a word.
         let mut t = two(4);
         t.heard("vote, both of you, privately");
-        assert_eq!(t.replied(1, "<note to=\"kriss\">I vote GPT</note> @kriss"), ask(2, Gpt, false));
+        assert_eq!(t.replied(1, "<note to=\"me\">I vote GPT</note> @me"), ask(2, Gpt, false));
         assert!(t.lines.iter().all(|l| l.speaker != Speaker::Note));
         assert!(!t.prompt(Gpt).contains("I vote"));
     }
@@ -1375,7 +1404,7 @@ mod tests {
             say(&mut t, 3 + i * 2, &format!("Move {i}. <note>ply {i}</note> @gpt"));
         }
         assert_eq!(t.asides(Claude).first().map(String::as_str), Some("my token W1"));
-        assert!(t.transcript().starts_with("Kriss: play chess, you two"));
+        assert!(t.transcript().starts_with("Me: play chess, you two"));
         // Notes are bounded too: the oldest go first.
         for i in 0..40 {
             say(&mut t, 82 + i * 2, "Move. @claude");
@@ -1389,26 +1418,29 @@ mod tests {
     fn links_are_shown_but_only_their_label_is_spoken() {
         let mut t = two(4);
         t.heard("Claude, where is the game?");
-        let spoke = t.replied(1, "Here is [the board](https://chess.example/g/a_b), **enjoy**. @kriss");
+        let spoke = t.replied(1, "Here is [the board](https://chess.example/g/a_b), **enjoy**. @me");
         assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Here is the board, enjoy.".into() }]);
         assert!(t.transcript().ends_with("Claude: Here is [the board](https://chess.example/g/a_b), **enjoy**."));
     }
 
     #[test]
     fn reply_parsing() {
-        assert_eq!(parse_reply("Sure thing. @kriss", Claude, &[Claude, Gpt]), ("Sure thing.".into(), None));
-        assert_eq!(parse_reply("Claude: **Sure**.\n@GPT", Claude, &[Claude, Gpt]), ("**Sure**.".into(), Some(Gpt)));
-        assert_eq!(parse_reply("Over to me? @claude", Claude, &[Claude, Gpt]), ("Over to me?".into(), None));
-        assert_eq!(parse_reply("No tag here", Gpt, &[Claude, Gpt]), ("No tag here".into(), None));
+        assert_eq!(parse_reply("Sure thing. @me", Claude, &[Claude, Gpt], "Me"), ("Sure thing.".into(), None));
+        assert_eq!(
+            parse_reply("Claude: **Sure**.\n@GPT", Claude, &[Claude, Gpt], "Me"),
+            ("**Sure**.".into(), Some(Gpt))
+        );
+        assert_eq!(parse_reply("Over to me? @claude", Claude, &[Claude, Gpt], "Me"), ("Over to me?".into(), None));
+        assert_eq!(parse_reply("No tag here", Gpt, &[Claude, Gpt], "Me"), ("No tag here".into(), None));
         // A tag used as the name in a sentence is kept as the name.
-        let moved = parse_reply("I've moved. Your turn, @claude.", Gpt, &[Claude, Gpt]);
+        let moved = parse_reply("I've moved. Your turn, @claude.", Gpt, &[Claude, Gpt], "Me");
         assert_eq!(moved, ("I've moved. Your turn, Claude.".into(), Some(Claude)));
-        assert_eq!(parse_reply("Done @kriss.", Gpt, &[Claude, Gpt]), ("Done.".into(), None));
-        assert_eq!(parse_reply("Done. @kriss.", Gpt, &[Claude, Gpt]), ("Done.".into(), None));
-        assert_eq!(parse_reply("Grok: yes. @grok", Claude, &[Claude, Gpt]), ("yes.".into(), None));
-        assert_eq!(parse_reply("You? @grok", Claude, &ALL), ("You?".into(), Some(Grok)));
+        assert_eq!(parse_reply("Done @me.", Gpt, &[Claude, Gpt], "Me"), ("Done.".into(), None));
+        assert_eq!(parse_reply("Done. @me.", Gpt, &[Claude, Gpt], "Me"), ("Done.".into(), None));
+        assert_eq!(parse_reply("Grok: yes. @grok", Claude, &[Claude, Gpt], "Me"), ("yes.".into(), None));
+        assert_eq!(parse_reply("You? @grok", Claude, &ALL, "Me"), ("You?".into(), Some(Grok)));
         let long = "word ".repeat(400) + ". tail";
-        assert!(parse_reply(&long, Gpt, &[Claude, Gpt]).0.chars().count() <= MAX_REPLY_CHARS);
+        assert!(parse_reply(&long, Gpt, &[Claude, Gpt], "Me").0.chars().count() <= MAX_REPLY_CHARS);
     }
 
     #[test]
@@ -1428,17 +1460,20 @@ mod tests {
         let mut t = Turns::new(6, vec![opus, haiku, Gpt]);
         assert_eq!(t.heard("Haiku, what do you think?"), ask(1, haiku, true));
         assert_eq!(say(&mut t, 1, "Haiku: Ask the big one. @opus"), ask(2, opus, false));
-        assert_eq!(t.transcript(), "Kriss: Haiku, what do you think?\nHaiku: Ask the big one.");
+        assert_eq!(t.transcript(), "Me: Haiku, what do you think?\nHaiku: Ask the big one.");
         assert_eq!(say(&mut t, 2, "Fine. <note to=\"haiku\">be nice</note> Your move, Haiku."), ask(3, haiku, false));
         assert_eq!(t.asides(haiku), ["(from Opus) be nice"]);
         // Between those two alone: the third seat is shown neither end of it.
         assert_eq!(t.asides(opus), ["(to Haiku) be nice"]);
         assert!(t.asides(Gpt).is_empty() && !t.prompt(Gpt).contains("be nice"));
-        assert_eq!(say(&mut t, 3, "Done. @kriss"), vec![]);
+        assert_eq!(say(&mut t, 3, "Done. @me"), vec![]);
         assert_eq!(t.heard("Opus and Haiku, go"), ask(4, opus, false));
         // Nobody is called Claude here, so the name addresses nobody and its tag hands back.
         assert_eq!(addressed("Claude, hello", &[opus, haiku]), Addressed::Nobody);
-        assert_eq!(parse_reply("Over to you, @claude.", opus, &[opus, haiku]), ("Over to you, Claude.".into(), None));
+        assert_eq!(
+            parse_reply("Over to you, @claude.", opus, &[opus, haiku], "Me"),
+            ("Over to you, Claude.".into(), None)
+        );
     }
 
     #[test]
@@ -1456,10 +1491,10 @@ mod tests {
         ] {
             assert_eq!(addressed(text, &seats), want, "{text}");
         }
-        assert_eq!(parse_reply("You? @claude2", Claude, &seats), ("You?".into(), Some(second)));
-        assert_eq!(parse_reply("Claude 2: You? @claude", second, &seats), ("You?".into(), Some(Claude)));
-        assert_eq!(parse_reply("Claude 2, your move.", Claude, &seats).1, Some(second));
-        assert_eq!(parse_reply("Your move, Claude.", second, &seats).1, Some(Claude));
+        assert_eq!(parse_reply("You? @claude2", Claude, &seats, "Me"), ("You?".into(), Some(second)));
+        assert_eq!(parse_reply("Claude 2: You? @claude", second, &seats, "Me"), ("You?".into(), Some(Claude)));
+        assert_eq!(parse_reply("Claude 2, your move.", Claude, &seats, "Me").1, Some(second));
+        assert_eq!(parse_reply("Your move, Claude.", second, &seats, "Me").1, Some(Claude));
     }
 
     #[test]
@@ -1473,16 +1508,16 @@ mod tests {
         assert_eq!(t.phase(), Phase::Thinking(Claude));
         assert_eq!(say(&mut t, 1, "Hi. A newcomer, I see."), ask(2, Gpt, false));
         assert_eq!(say(&mut t, 2, "Hello. @grok"), ask(3, Grok, false));
-        assert_eq!(say(&mut t, 3, "Glad to be here. @kriss"), vec![]);
+        assert_eq!(say(&mut t, 3, "Glad to be here. @me"), vec![]);
         assert_eq!(t.seats(), [Claude, Gpt, Grok]);
-        assert!(t.said() && t.transcript().contains("Kriss: hello\n(Grok joined the call)\nClaude: Hi."));
+        assert!(t.said() && t.transcript().contains("Me: hello\n(Grok joined the call)\nClaude: Hi."));
 
         // The one with the floor leaves: it is dropped and the queue goes on without it.
         assert_eq!(t.heard("go round again"), ask(4, Grok, false));
         t.replied(4, "A long answer.");
         assert_eq!(t.leave(Grok), vec![Action::Silence, Action::Ask { id: 5, who: Claude, solo: false }]);
         assert_eq!(t.spoken(4), vec![]);
-        assert!(t.transcript().ends_with("Grok: A long answer. [cut off by Kriss]\n(Grok left the call)"));
+        assert!(t.transcript().ends_with("Grok: A long answer. [cut off by Me]\n(Grok left the call)"));
         // One still queued leaves: it is skipped, and the speaker cannot hand to it.
         t.replied(5, "Over to you. @gpt");
         assert_eq!(t.leave(Gpt), vec![]);
@@ -1511,7 +1546,24 @@ mod tests {
         assert_eq!(old.speaker, Speaker::Aside { from: Gpt, to: Claude });
         let private: Line =
             serde_json::from_str(r#"{"speaker":{"Aside":{"from":"Kriss","to":"Claude"}},"text":"x"}"#).unwrap();
-        assert_eq!(private.speaker, Speaker::Aside { from: KRISS, to: Claude });
+        assert_eq!(private.speaker, Speaker::Aside { from: HUMAN, to: Claude });
+        let said: Line = serde_json::from_str(r#"{"speaker":"Kriss","text":"x"}"#).unwrap();
+        assert_eq!(said.speaker, Speaker::Human);
+    }
+
+    #[test]
+    fn the_user_goes_by_the_name_they_set() {
+        let mut t = two(4);
+        t.set_me("Ada Lovelace");
+        assert_eq!(t.heard("Claude, hi"), ask(1, Claude, true));
+        assert_eq!(say(&mut t, 1, "Hello, @adalovelace. <note to=\"adalovelace\">psst</note> @adalovelace"), vec![]);
+        assert_eq!(t.transcript(), "Ada Lovelace: Claude, hi\nClaude: Hello, Ada Lovelace.");
+        assert_eq!(t.private(Claude), ["You to Ada Lovelace: psst"]);
+        // `moderator` is the user too, and the old name is nobody's.
+        assert_eq!(t.heard("again"), ask(2, Claude, false));
+        say(&mut t, 2, "<note to=\"moderator\">two</note> Fine. @me");
+        assert_eq!(t.private(Claude)[1], "You to Ada Lovelace: two");
+        assert_eq!(reserved("Ada Lovelace"), ["adalovelace", "moderator"]);
     }
 
     #[test]
@@ -1531,8 +1583,8 @@ mod tests {
         assert_eq!(t.brief(), "");
         assert_eq!(
             t.transcript(),
-            "(Kriss changed the instructions for this call)\nKriss: hello\n(Kriss changed the instructions \
-             for this call)\n(Kriss took away the instructions for this call)"
+            "(Me changed the instructions for this call)\nMe: hello\n(Me changed the instructions \
+             for this call)\n(Me took away the instructions for this call)"
         );
         assert!(t.set_brief(&"x".repeat(5_000)));
         assert_eq!(t.brief().len(), MAX_BRIEF_CHARS);
@@ -1558,7 +1610,7 @@ mod tests {
         say(&mut t, 1, "Done.");
         assert_eq!(
             t.transcript(),
-            "Kriss: Claude, your move\n(Claude used chess make_move)\n\
+            "Me: Claude, your move\n(Claude used chess make_move)\n\
              (Claude used chess make_move (failed: Not your turn))\nClaude: Done."
         );
         assert!(t.names(Claude));
@@ -1569,7 +1621,7 @@ mod tests {
         t.failed(2, "timed out");
         assert!(
             t.transcript()
-                .ends_with("Kriss: Claude, again\n(Claude used chess make_move)\n(Claude did not answer: timed out)")
+                .ends_with("Me: Claude, again\n(Claude used chess make_move)\n(Claude did not answer: timed out)")
         );
 
         // For a private answer they are shown in the window only.

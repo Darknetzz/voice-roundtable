@@ -8,7 +8,7 @@
 use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
-use roundtable::turns::{KRISS, Phase, Speaker, Who};
+use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::{backend, history};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,8 +63,10 @@ struct View {
     previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
     tags: Vec<(String, [u8; 3])>,
+    /// The emoji drawn for you, or nothing for your initials.
+    picture: String,
     lines: Vec<Shown>,
-    /// What Kriss typed that waits for the reply in progress to end.
+    /// What you typed that waits for the reply in progress to end.
     queued: Vec<String>,
     /// The saved conversations, newest first.
     history: Vec<Listed>,
@@ -108,10 +110,10 @@ type Cast = (&'static str, [u8; 3], Option<&'static str>);
 
 #[derive(Serialize, Clone, PartialEq)]
 struct Shown {
-    /// `kriss`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going,
+    /// `me`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going,
     /// `brief` for new instructions for the conversation, or `tool` for a tool a model used.
     kind: &'static str,
-    /// A private message between Kriss and one model.
+    /// A private message between you and one model.
     locked: bool,
     name: String,
     /// The agent whose icon goes before the name.
@@ -128,17 +130,15 @@ fn view(engine: &Engine) -> View {
     let colour_of = |who| engine.colour_of(who);
     let lines = engine.turns.lines.iter().map(|line| {
         let (kind, name, colour) = match line.speaker {
-            Speaker::Kriss => ("kriss", "Kriss".to_string(), Some(config.colour)),
+            Speaker::Human => ("me", engine.turns.me().to_string(), Some(config.colour)),
             Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
             Speaker::Note | Speaker::Failed(_) => ("note", String::new(), None),
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
-            Speaker::Aside { from, to } if from == KRISS => {
-                ("kriss", format!("You → {}", to.name()), Some(config.colour))
-            }
-            Speaker::Aside { from, to } if to == KRISS => {
+            Speaker::Aside { from, to } if from == HUMAN => ("me", format!("You → {}", to.name()), Some(config.colour)),
+            Speaker::Aside { from, to } if to == HUMAN => {
                 ("model", format!("{} → You", from.name()), Some(colour_of(from)))
             }
             Speaker::Aside { from, to } if from == to => ("aside", format!("{} notes", from.name()), None),
@@ -147,14 +147,14 @@ fn view(engine: &Engine) -> View {
         let to = line.to.map(|to| (to.tag(), colour_of(to)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
-            Speaker::Kriss
+            Speaker::Human
             | Speaker::Note
             | Speaker::Failed(_)
             | Speaker::Joined(_)
             | Speaker::Left(_)
             | Speaker::Brief => None,
         };
-        let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == KRISS || to == KRISS);
+        let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == HUMAN || to == HUMAN);
         let text = match line.speaker {
             Speaker::Failed(who) => format!("{} failed: {}", who.name(), line.text),
             _ => line.text.clone(),
@@ -169,7 +169,7 @@ fn view(engine: &Engine) -> View {
         let one = |who: &Who| s.cast.iter().find(|seat| seat.who() == *who).or(config.seat(*who));
         let one = |who: &Who| one(who).map_or((who.name(), [200, 200, 200], None), drawn);
         let sender = |speaker| match speaker {
-            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != KRISS => one(&who),
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => one(&who),
             _ => ("You", config.colour, None),
         };
         Listed {
@@ -186,7 +186,7 @@ fn view(engine: &Engine) -> View {
     let seated = engine.turns.seats();
     let absent: Vec<Who> = engine.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
     let mut tags: Vec<_> = engine.cast.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
-    tags.push(("kriss".into(), config.colour));
+    tags.push((turns::tag(engine.turns.me()), config.colour));
     View {
         status: engine.status(),
         live: engine.live(),
@@ -206,6 +206,7 @@ fn view(engine: &Engine) -> View {
         whole: config.colour_messages,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
+        picture: config.picture.clone(),
         lines: lines.collect(),
         queued: engine.turns.held().to_vec(),
         history: engine.history.iter().map(listed).collect(),
@@ -236,6 +237,8 @@ struct Settings {
     servers: Vec<config::Server>,
     max_seats: usize,
     max_name: usize,
+    /// What you are called while your name is left empty.
+    account: String,
     build: &'static str,
     max_reply_cap: u32,
     zoom: (u32, u32),
@@ -394,28 +397,32 @@ fn exported(app: &AppHandle, done: anyhow::Result<std::path::PathBuf>) {
     }
 }
 
-/// Save a conversation to a file Kriss picks. Not on the main thread: the dialog waits.
+/// Save a conversation to a file you pick. Not on the main thread: the dialog waits.
 #[tauri::command(async)]
 fn export_conversation(app: AppHandle, id: u64, format: Format) {
     let call = app.state::<Call>();
-    let (folder, name) = {
+    let (folder, name, me) = {
         let engine = locked(&call.engine);
         let listed = engine.history.iter().find(|s| s.id == id);
-        (engine.folder(), listed.map(|s| history::export_name(s, format)))
+        (engine.folder(), listed.map(|s| history::export_name(s, format)), engine.turns.me().to_owned())
     };
     let Some(name) = name else { return };
     let picked = dialog(&app).set_file_name(name).add_filter(format.label(), &[format.ext()]).save_file();
     if let Some(to) = picked {
-        exported(&app, history::export(&folder, id, &to, format).map(|()| to));
+        exported(&app, history::export(&folder, id, &to, format, &me).map(|()| to));
     }
 }
 
-/// Save every conversation into a folder Kriss picks, one file each.
+/// Save every conversation into a folder you pick, one file each.
 #[tauri::command(async)]
 fn export_all(app: AppHandle, format: Format) {
-    let folder = locked(&app.state::<Call>().engine).folder();
+    let call = app.state::<Call>();
+    let (folder, me) = {
+        let engine = locked(&call.engine);
+        (engine.folder(), engine.turns.me().to_owned())
+    };
     if let Some(into) = dialog(&app).set_title("Export all conversations to").pick_folder() {
-        exported(&app, history::export_all(&folder, &into, format).map(|_| into));
+        exported(&app, history::export_all(&folder, &into, format, &me).map(|_| into));
     }
 }
 
@@ -462,6 +469,7 @@ fn settings(call: State<Call>) -> Settings {
         servers: engine.servers(),
         max_seats: config::MAX_SEATS,
         max_name: config::MAX_NAME_CHARS,
+        account: Config { name: String::new(), ..config.clone() }.me(),
         build: roundtable::BUILD,
         max_reply_cap: config::MAX_REPLY_CAP,
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
@@ -521,7 +529,7 @@ fn hush(call: State<Call>) {
     call.with(Engine::hush)
 }
 
-/// What the seat at this place would be told with these settings, as asked when Kriss names
+/// What the seat at this place would be told with these settings, as asked when you name
 /// nobody.
 #[tauri::command]
 fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, String> {
@@ -532,6 +540,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
     let engine = locked(&call.engine);
     Ok(backend::system_prompt(
         who,
+        &config.me(),
         &others,
         false,
         &config.reply_language,
