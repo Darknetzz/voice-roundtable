@@ -676,10 +676,16 @@ function autoSection() {
     auto.excluded = [...out].sort();
   };
   const boxes = el("div", { className: "voices" });
-  for (const voice of all) {
-    const box = check(() => !out.has(voice), (on) => exclude([voice], !on), voiceLabel(voice));
-    box.style.color = voiceColour(voice);
-    boxes.append(box);
+  const best = all.filter((voice) => BEST_VOICES.includes(voice));
+  const rest = all.filter((voice) => !BEST_VOICES.includes(voice));
+  for (const [label, group] of [["Recommended", best], ["Others", rest]]) {
+    if (!group.length) continue;
+    boxes.append(el("span", { className: "group" }, label));
+    for (const voice of group) {
+      const box = check(() => !out.has(voice), (on) => exclude([voice], !on), voiceLabel(voice));
+      box.style.color = voiceColour(voice);
+      boxes.append(box);
+    }
   }
   // A group is ticked while any of its voices is: unticking it takes them all out.
   const group = (label, at, letter) => {

@@ -1091,6 +1091,16 @@ label.check {
   border-radius: 5px;
 }
 
+.voices .group {
+  grid-column: 1 / -1;
+  font-weight: 600;
+  color: var(--weak);
+}
+
+.voices .group:not(:first-child) {
+  margin-top: 6px;
+}
+
 #page h3 + .grid + .grid {
   margin-top: 10px;
 }
