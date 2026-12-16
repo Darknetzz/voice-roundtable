@@ -236,9 +236,9 @@ function queued() {
   );
 }
 
-// The saved conversations down the left side, archived ones folded away below them. A
-// delete button asks once more before it deletes; a click anywhere else takes the question back.
-// A right click on one opens a menu, where it can be renamed too.
+// The saved conversations down the left side, archived ones folded away below them. Its ⋮
+// button or a right click opens its menu. Delete there asks once more in the row; a click
+// anywhere else takes the question back.
 let deleting = null;
 let renaming = null;
 let showArchived = false;
@@ -343,22 +343,21 @@ function row(conversation) {
     el.append(naming(id, title));
     return el;
   }
-  const keep = archived
-    ? rowButton("archive-restore", "Back to the list", () => invoke("archive_conversation", { id, archived: false }))
-    : rowButton("archive", "Archive", () => invoke("archive_conversation", { id, archived: true }));
-  const save = rowButton("download", "Export", (e) => exporting(e, (format) => invoke("export_conversation", { id, format })));
-  const bin = rowButton("trash-2", "Delete", () => {
-    if (deleting === id) invoke("delete_conversation", { id });
-    deleting = deleting === id ? null : id;
-    conversations();
-  });
-  bin.classList.add("danger");
   if (deleting === id) {
-    bin.classList.add("off");
-    bin.title = "";
+    const bin = rowButton("trash-2", "", () => {
+      deleting = null;
+      invoke("delete_conversation", { id });
+    });
+    bin.classList.add("danger", "off");
     bin.append("Delete?");
+    el.append(open, bin);
+    return el;
   }
-  el.append(open, save, keep, bin);
+  const more = rowButton("ellipsis-vertical", "More", (e) => {
+    const at = e.currentTarget.getBoundingClientRect();
+    menu({ clientX: at.left, clientY: at.bottom }, { id, archived });
+  });
+  el.append(open, more);
   return el;
 }
 
@@ -414,12 +413,7 @@ const formats = (act) => [
   ["Export as JSON", () => act("json")],
 ];
 
-/// The menu an export button opens: as what to export.
-function exporting(at, act) {
-  popup(at, formats(act));
-}
-
-/// The menu a right click on a conversation opens.
+/// The menu a conversation's ⋮ button or a right click on it opens.
 function menu(at, { id, archived }) {
   popup(at, [
     [
