@@ -1090,7 +1090,7 @@ function serversPage() {
     const key = empty.length
       ? noValue(empty)
       : unset.length
-        ? el("span", { className: "bad missing", title: `Not in the app's environment: ${unset.join(", ")}` }, `\${${unset.join("}, ${")}} not set`)
+        ? el("span", { className: "bad missing", title: `Not set for the app, the user or the system: ${unset.join(", ")}` }, `\${${unset.join("}, ${")}} not set`)
         : el("span", { className: server.has_key || server.headers.length ? "good" : "weak", title: sent }, sent);
     const more = el("button", { title: `Address, key and model of [${server.table}]` }, symbol("settings"), "Edit");
     more.onclick = () => editServer(i);

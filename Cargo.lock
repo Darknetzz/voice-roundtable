@@ -3184,6 +3184,7 @@ dependencies = [
  "toml_edit",
  "ureq",
  "whisper-rs",
+ "winreg",
  "winresource",
  "zip",
 ]

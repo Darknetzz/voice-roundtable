@@ -720,7 +720,7 @@ pub struct Server {
     /// The environment variable the key is, when it is only `${NAME}`: a name, not a secret.
     #[serde(default, skip_deserializing)]
     pub key_from: String,
-    /// Whether that variable is missing from the app's environment, so the key would fail.
+    /// Whether that variable is set nowhere, in the app or saved for the user or system.
     #[serde(default, skip_deserializing)]
     pub key_unset: bool,
     /// A new key: left out keeps the one there is, empty removes it.
@@ -737,7 +737,7 @@ pub struct Header {
     /// The environment variable the value is, as `Server::key_from`.
     #[serde(default, skip_deserializing)]
     pub from: String,
-    /// Whether that variable is missing from the app's environment.
+    /// Whether that variable is set nowhere, as `Server::key_unset`.
     #[serde(default, skip_deserializing)]
     pub unset: bool,
     /// Whether it has a value: one imported without its keys has none. Never the value.
@@ -880,10 +880,31 @@ pub fn expand(text: &str) -> Result<String> {
         let Some(len) = rest[start + 2..].find('}') else { break };
         let name = &rest[start + 2..start + 2 + len];
         out += &rest[..start];
-        out += &std::env::var(name).map_err(|_| anyhow::anyhow!("the environment variable {name} is not set"))?;
+        out += &env_var(name).ok_or_else(|| anyhow::anyhow!("the environment variable {name} is not set"))?;
         rest = &rest[start + 3 + len..];
     }
     Ok(out + rest)
+}
+
+/// An environment variable: the app's own, or else the one saved for the user or the system,
+/// which the app does not have when whatever started it was started before it was set.
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().or_else(|| saved_var(name))
+}
+
+#[cfg(windows)]
+fn saved_var(name: &str) -> Option<String> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    let read = |root, path: &str| RegKey::predef(root).open_subkey(path).ok()?.get_value::<String, _>(name).ok();
+    read(HKEY_CURRENT_USER, "Environment")
+        .or_else(|| read(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"))
+        .filter(|value| !value.is_empty())
+}
+
+#[cfg(not(windows))]
+fn saved_var(_: &str) -> Option<String> {
+    None
 }
 
 /// `providers.toml` or `connectors.toml` without its secrets, for a backup: a server's `key` and
@@ -977,7 +998,7 @@ impl Connectors {
 
 /// Whether the environment variable `name` is missing, so a value naming it would fail.
 fn unset(name: &str) -> bool {
-    std::env::var_os(name).is_none()
+    env_var(name).is_none()
 }
 
 /// The variable's name, when the whole value is one `${NAME}`.
