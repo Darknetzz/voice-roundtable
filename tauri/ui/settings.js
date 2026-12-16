@@ -768,8 +768,11 @@ function serverPage(i) {
     page = "servers";
     show();
   };
+  const leave = () => ((editing = null), (page = "servers"), show());
   const back = el("button", { className: "back" }, "‹ Servers");
-  back.onclick = () => ((editing = null), (page = "servers"), show());
+  back.onclick = leave;
+  const cancel = el("button", {}, symbol("x"), "Cancel");
+  cancel.onclick = leave;
 
   return [
     back,
@@ -783,7 +786,7 @@ function serverPage(i) {
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
       ["Headers", headers, "Sent with every request, such as a gateway's own key."],
     ),
-    el("div", { className: "pick add" }, save),
+    el("div", { className: "pick add" }, save, cancel),
     failed,
   ];
 }

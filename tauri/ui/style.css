@@ -577,7 +577,7 @@ button.square {
 }
 
 #window {
-  width: 860px;
+  width: 1080px;
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
   display: flex;
@@ -610,7 +610,7 @@ button.plain {
 #body {
   display: flex;
   gap: 14px;
-  height: 580px;
+  height: 680px;
   min-height: 120px;
   flex-shrink: 1;
 }
