@@ -1833,7 +1833,22 @@ function seatPage(i, own = -1) {
   if (mine) {
     const note = "Only in this conversation. What a new seat starts as is set under Agents.";
     const where = el("span", { className: "weak" }, " · in this conversation");
-    return [el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, box];
+    const people = el("button", { className: "back" }, "‹ People");
+    people.onclick = () => ((page = "people"), show());
+    // Taking a seat out leaves a line and keeps it under People, where it can be brought back.
+    const present = view.cast.some(([who]) => who === seat.name);
+    const out = present
+      ? el("button", { className: "remove danger" }, symbol("trash"), "Take out of this conversation")
+      : el("button", { className: "remove", disabled: view.full }, symbol("plus"), "Bring back");
+    out.onclick = () => {
+      const name = seat.name;
+      if (!present) return invoke("join_conversation", { name });
+      page = "people";
+      if (view.holder !== name) invoke("leave_conversation", { name });
+      else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
+      show();
+    };
+    return [people, el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, box, out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
