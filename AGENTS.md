@@ -48,7 +48,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
-| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.91.0 icons and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files |
+| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
 ## Rules

@@ -587,13 +587,13 @@ const pages = {
 /// A trash button that asks first: the first click turns it into "Remove?", a second one
 /// within a few seconds does it. Moving away or waiting puts it back.
 function confirming(title, act) {
-  const button = el("button", { className: "drop danger", title }, symbol("trash-2"));
+  const button = el("button", { className: "drop danger", title }, symbol("trash"));
   let timer = 0;
   const reset = () => {
     clearTimeout(timer);
     timer = 0;
     button.classList.remove("asking");
-    button.replaceChildren(symbol("trash-2"));
+    button.replaceChildren(symbol("trash"));
   };
   button.onclick = () => {
     if (timer) {
@@ -602,7 +602,7 @@ function confirming(title, act) {
       return;
     }
     button.classList.add("asking");
-    button.replaceChildren(symbol("trash-2"), "Remove?");
+    button.replaceChildren(symbol("trash"), "Remove?");
     timer = setTimeout(reset, 4000);
   };
   button.onblur = reset;
@@ -861,7 +861,7 @@ function seatPage(i, own = -1) {
     edited();
   };
 
-  const remove = el("button", { className: "remove danger" }, symbol("trash-2"), "Remove from the table");
+  const remove = el("button", { className: "remove danger" }, symbol("trash"), "Remove from the table");
   remove.onclick = () => {
     invoke("hush");
     draft.seat.splice(i, 1);

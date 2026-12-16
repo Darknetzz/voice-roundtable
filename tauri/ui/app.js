@@ -344,7 +344,7 @@ function row(conversation) {
     return el;
   }
   if (deleting === id) {
-    const bin = rowButton("trash-2", "", () => {
+    const bin = rowButton("trash", "", () => {
       deleting = null;
       invoke("delete_conversation", { id });
     });
@@ -477,9 +477,9 @@ function menu(at, { id, archived }) {
       archived ? "Back to the list" : "Archive",
       () => invoke("archive_conversation", { id, archived: !archived }),
       false,
-      archived ? "archive-restore" : "archive",
+      archived ? "archive-arrow-up" : "archive",
     ],
-    ["Delete", () => (deleting = id), true, "trash-2"],
+    ["Delete", () => (deleting = id), true, "trash"],
   ]);
 }
 
