@@ -138,7 +138,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A conversation's Add a seat buttons are disabled at the `max_seats` setting (8, at most
   `MAX_SEATS_LIMIT`, 16), and the page says so. The settings list any number of agents.
 - The name and voice of an added seat are picked once, in `Engine::add`, by `config::recast`
-  (`[auto]` in the settings). It is pure: the roll comes from the caller. The names for a random
+  (`[auto]` in the settings), and with `colour` on its colour by `config::random_colour`. Both are pure: the roll comes from the caller. The names for a random
   one live in `config.rs`, and the page gets them from there (`meta.names`).
 - Conversation files from before they kept their seats are given them once, at start
   (`history::adopt`), from the settings as they are then. A file is never adopted twice.

@@ -79,3 +79,4 @@ when = "never"               # "never": its own, and a taken name gets a number 
 name = "voice"               # a new name is "voice" (Bella, for af_bella), "agent" (Claude Bella),
                              # "random" (a name matching the voice) or "numbered" (Claude 2)
 excluded = []                # voices never picked, such as ["am_santa"]
+colour = false               # true: a colour at random too, unlike the others there

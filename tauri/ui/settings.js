@@ -710,6 +710,10 @@ function autoSection() {
         ["always", "Always new ones"],
       ]),
       "What a seat gets when it is added to a conversation. It can be changed there afterwards.",
+    ], [
+      "Colour",
+      check(() => auto.colour, (on) => (auto.colour = on), "A colour at random"),
+      "One unlike the others in the conversation, in place of the agent's own.",
     ]),
     rest,
   ];

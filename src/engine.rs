@@ -629,7 +629,8 @@ impl Engine {
         let here: Vec<&Seat> = self.turns.seats().iter().filter_map(|who| self.seat_of(*who)).collect();
         let roll = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
         let (name, voice) = config::recast(&seat, &here, &taken, &self.config.voices(), &self.config.auto, roll);
-        self.cast.push(Seat { name: name.clone(), voice, enabled: true, ..seat });
+        let colour = if self.config.auto.colour { config::random_colour(&here, roll) } else { seat.colour };
+        self.cast.push(Seat { name: name.clone(), voice, colour, enabled: true, ..seat });
         self.join(&name);
     }
 

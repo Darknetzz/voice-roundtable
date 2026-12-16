@@ -84,6 +84,8 @@ pub struct Auto {
     pub name: Naming,
     /// Voices that are never picked.
     pub excluded: Vec<String>,
+    /// Whether it also gets a colour at random, one unlike those in the conversation.
+    pub colour: bool,
 }
 
 /// When an added seat gets a new name or voice.
@@ -695,7 +697,7 @@ impl Default for Kokoro {
 
 impl Default for Auto {
     fn default() -> Self {
-        Auto { when: Recast::Never, name: Naming::Voice, excluded: Vec::new() }
+        Auto { when: Recast::Never, name: Naming::Voice, excluded: Vec::new(), colour: false }
     }
 }
 
@@ -942,6 +944,52 @@ pub fn recast(
     (free_name(if name.is_empty() { &seat.name } else { &name }, taken), voice)
 }
 
+/// A colour for a seat added to a conversation: a hue at random, as far as can be from the hues
+/// of those `here`, light enough to read on the dark window. `roll` is any number.
+pub fn random_colour(here: &[&Seat], roll: u64) -> [u8; 3] {
+    const STEPS: u32 = 24;
+    let gap = |a: f32, b: f32| (a - b).abs().min(360.0 - (a - b).abs());
+    let near = |hue: f32| here.iter().map(|seat| gap(hue, hue_of(seat.colour))).fold(360.0, f32::min);
+    let hues: Vec<f32> = (0..STEPS).map(|step| (step * 360 / STEPS) as f32).collect();
+    let best = hues.iter().map(|hue| near(*hue)).fold(0.0, f32::max);
+    // Every hue at least 40 degrees from the others is as good as the next; else the farthest.
+    let pool: Vec<f32> = hues.into_iter().filter(|hue| near(*hue) >= best.min(40.0)).collect();
+    hsl(pool[(roll >> 48) as usize % pool.len()], 0.65, 0.66)
+}
+
+/// The hue of a colour, in degrees.
+fn hue_of([r, g, b]: [u8; 3]) -> f32 {
+    let [r, g, b] = [r, g, b].map(|c| f32::from(c) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let span = max - min;
+    let hue = if span == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / span)
+    } else if max == g {
+        60.0 * ((b - r) / span + 2.0)
+    } else {
+        60.0 * ((r - g) / span + 4.0)
+    };
+    hue.rem_euclid(360.0)
+}
+
+/// A colour from hue (degrees), saturation and lightness (0 to 1).
+fn hsl(hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let x = chroma * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+    let (r, g, b) = match (hue / 60.0) as u32 {
+        0 => (chroma, x, 0.0),
+        1 => (x, chroma, 0.0),
+        2 => (0.0, chroma, x),
+        3 => (0.0, x, chroma),
+        4 => (x, 0.0, chroma),
+        _ => (chroma, 0.0, x),
+    };
+    let m = lightness - chroma / 2.0;
+    [r, g, b].map(|c| ((c + m) * 255.0).round() as u8)
+}
+
 /// Puts every value of `from` into `onto`, table by table, leaving what `from` lacks.
 fn overlay(onto: &mut toml::Table, from: toml::Table) {
     for (key, value) in from {
@@ -984,12 +1032,33 @@ mod tests {
     }
 
     #[test]
+    fn a_random_colour_keeps_away_from_the_others() {
+        assert_eq!(hsl(0.0, 0.65, 0.66), [225, 112, 112]);
+        assert!((hue_of(hsl(210.0, 0.65, 0.66)) - 210.0).abs() < 1.0);
+        let red = Seat { colour: [225, 112, 112], ..Seat::of(Agent::Claude) };
+        let cyan = Seat { colour: hsl(180.0, 0.65, 0.66), ..Seat::of(Agent::Gpt) };
+        for roll in 0..64u64 {
+            let hue = hue_of(random_colour(&[&red, &cyan], roll << 48));
+            let gap = |a: f32| (hue - a).abs().min(360.0 - (hue - a).abs());
+            assert!(gap(0.0) >= 39.0 && gap(180.0) >= 39.0, "{hue}");
+        }
+        // Twenty-four seats, one hue each.
+        let mut seats: Vec<Seat> = Vec::new();
+        for roll in 0..24u64 {
+            let here: Vec<&Seat> = seats.iter().collect();
+            let colour = random_colour(&here, roll << 48);
+            assert!(seats.iter().all(|seat| seat.colour != colour));
+            seats.push(Seat { colour, ..red.clone() });
+        }
+    }
+
+    #[test]
     fn an_added_seat_gets_a_name_and_a_voice_of_its_own() {
         let voices: Vec<String> = ["af_bella", "am_adam", "bf_emma", "bm_george"].map(String::from).to_vec();
         let claude = Seat::of(Agent::Claude); // bf_emma
         let grok = Seat::of(Agent::Grok); // af_bella
         let taken = |seats: &[&Seat]| seats.iter().map(|seat| seat.who().tag()).collect::<Vec<_>>();
-        let auto = |when, name| Auto { when, name, excluded: vec!["am_adam".into()] };
+        let auto = |when, name| Auto { when, name, excluded: vec!["am_adam".into()], colour: false };
         let cast =
             |seat: &Seat, here: &[&Seat], auto: &Auto, roll| recast(seat, here, &taken(here), &voices, auto, roll);
 
