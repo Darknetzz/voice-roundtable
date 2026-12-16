@@ -448,7 +448,9 @@ function adder(options, pick, full, title) {
       const item = el("div", { className: "adder-item", role: "option", tabIndex: -1 }, ...(agent ? [symbol(agent)] : []), text);
       if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
       item.onclick = () => choose(value);
-      item.onkeydown = (e) => e.key === "Enter" && choose(value);
+      item.onkeydown = (e) => {
+        if (e.key === "Enter") choose(value);
+      };
       menu.append(item);
     }
     menu.onkeydown = (e) => {
@@ -481,7 +483,11 @@ function adder(options, pick, full, title) {
     requestAnimationFrame(watch);
     menu.firstChild?.focus();
   };
-  button.onkeydown = (e) => e.key === "ArrowDown" && !menu && (e.preventDefault(), button.onclick());
+  button.onkeydown = (e) => {
+    if (e.key !== "ArrowDown" || menu) return;
+    e.preventDefault();
+    button.onclick();
+  };
   return button;
 }
 
@@ -567,7 +573,10 @@ const pages = {
       briefEdited = true;
       save.disabled = false;
     };
-    box.onkeydown = (e) => e.key === "Enter" && e.ctrlKey && save.onclick();
+    // A handler that returns false cancels the key, so it returns nothing.
+    box.onkeydown = (e) => {
+      if (e.key === "Enter" && e.ctrlKey) save.onclick();
+    };
     const picker = presetPicker(() => brief, (v) => (brief = v), () => {
       box.value = brief;
       briefEdited = true;
@@ -1461,7 +1470,9 @@ function connectorPage(i) {
   const byHand = field(() => "", (v) => (typed = v.trim()), "A tool's name");
   const addTool = el("button", {}, symbol("plus"), "Add");
   addTool.onclick = () => typed && !link.tools.includes(typed) && (link.tools.push(typed), show());
-  byHand.onkeydown = (e) => e.key === "Enter" && addTool.onclick();
+  byHand.onkeydown = (e) => {
+    if (e.key === "Enter") addTool.onclick();
+  };
   const toolBox = el(
     "div",
     { className: "stack tall" },

@@ -768,7 +768,9 @@ function interrupting(what, run) {
   buttons.append(yes, no);
   panel.append(text, buttons);
   box.append(panel);
-  box.onpointerdown = (e) => e.target === box && unask();
+  box.onpointerdown = (e) => {
+    if (e.target === box) unask();
+  };
   box.onclick = (e) => e.stopPropagation();
   document.body.append(box);
   no.focus();
