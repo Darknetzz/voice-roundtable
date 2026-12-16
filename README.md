@@ -36,7 +36,8 @@ The window is a webview (Tauri).
   can be removed from Settings without any conversation losing it. Opening an earlier
   conversation brings its own table back.
 - Name one model ("Claude, …" or "…, GPT?") and only that one answers, once. If it then hands the
-  turn to another model, as in a game under way, that model goes on.
+  turn to another model, as in a game under way or when you asked it to put a question to
+  another, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
 - Typing @ in the message box suggests who is in the conversation. Everyone tagged
   ("… @Claude and @Grok?") answers, wherever in the sentence the tags are.

@@ -70,9 +70,9 @@ pub fn system_prompt(
     } else if solo {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
-            "{h} addressed only you, so end your reply with the tag @{back}. The one exception: if \
-             you just made your move in a game against another assistant, end with {} to give it \
-             the turn.",
+            "{h} addressed only you, so end your reply with the tag @{back}. The exceptions: if {h} \
+             asked you to ask or tell another assistant something, or you just made your move in a \
+             game against one, end with {} to give it the turn.",
             tags.join(" or ")
         )
     } else {
