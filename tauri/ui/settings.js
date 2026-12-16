@@ -252,7 +252,7 @@ function exportAll() {
 let imported = "";
 
 function importButton() {
-  const button = el("button", {}, symbol("arrow-down-up"), "Import conversations");
+  const button = el("button", {}, symbol("upload"), "Import conversations");
   button.onclick = async () => {
     button.disabled = true;
     try {
@@ -448,6 +448,7 @@ const pages = {
 
   transfer: () => [
     el("h2", {}, "Import/Export"),
+    el("h3", {}, "Export"),
     grid(
       [
         "Save to",
@@ -460,8 +461,9 @@ const pages = {
         "Off, they go into a folder, one file each.",
       ],
       ["", exportAll(), "Every conversation, one file each."],
-      ["Import", importButton(), "JSON files or zip files of them, as exported here. Ones already here are skipped."],
     ),
+    el("h3", {}, "Import"),
+    grid(["From files", importButton(), "JSON files or zip files of them, as exported here. Ones already here are skipped."]),
   ],
 
   appearance: () => [

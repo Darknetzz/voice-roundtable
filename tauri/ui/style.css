@@ -69,6 +69,7 @@ button.danger:hover:not(:disabled) {
 }
 
 .icon {
+  flex: none;
   width: 16px;
   height: 16px;
   background: currentColor;
@@ -802,6 +803,20 @@ button.plain {
   margin: 0 0 10px;
   font-size: 18px;
   font-weight: 600;
+}
+
+/* A section of a page, such as Export and Import. */
+#page h3 {
+  margin: 18px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+  font-size: 14px;
+}
+
+#page h2 + h3 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 
 #page h2 small,
