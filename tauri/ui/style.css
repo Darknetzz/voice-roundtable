@@ -431,10 +431,13 @@ button.danger:hover:not(:disabled) {
 }
 
 /* The box (who it is for, the text, Send), then the call controls. */
+/* As wide as the transcript's column, so it does not stretch across a wide window. */
 #typing {
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: 860px;
+  margin: 0 auto;
 }
 
 /* Four square buttons (call, mic, sound, cut off) of 30px and their gaps: always this wide,
