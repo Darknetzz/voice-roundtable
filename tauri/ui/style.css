@@ -918,19 +918,21 @@ button.plain {
   gap: 6px;
 }
 
-/* Presets: one block each, its name and remove button over its text. */
-.presets-list {
-  gap: 14px;
+/* Presets: one row each, its name opening its page, and its remove button. */
+.grid.presets {
+  grid-template-columns: 1fr max-content;
 }
 
-.preset {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.grid.presets button.plain {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.preset .pick input {
-  flex: 1;
+.grid.presets button.plain:hover {
+  color: var(--voice);
 }
 
 #page .pick.presets .adder {
@@ -979,7 +981,8 @@ button.link {
 }
 
 .grid.agents .drop.asking,
-.grid.servers .drop.asking {
+.grid.servers .drop.asking,
+.grid.presets .drop.asking {
   background: #bb2d3b;
 }
 
