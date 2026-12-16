@@ -1172,6 +1172,19 @@ function seatPage(i, own = -1) {
       slider(() => seat.speed, (v) => (seat.speed = v), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
     ["Model", modelPick(seat, api)],
+    ...(api
+      ? [[
+          "Thinking",
+          choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), [
+            ["", "The model's default"],
+            ["none", "None: answers at once"],
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"],
+          ]),
+          "How long it thinks before it answers. Less is quicker; not every server or model takes it.",
+        ]]
+      : []),
     ["Colour", picked, "Its name, and its tag in a message."],
     [
       "Instructions",

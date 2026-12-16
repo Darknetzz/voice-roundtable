@@ -187,6 +187,10 @@ pub struct Seat {
     /// then the one named after its agent.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub provider: String,
+    /// How much a server's model thinks before it answers, sent as `reasoning_effort`: "none",
+    /// "low", "medium" or "high". Empty sends nothing: the model's own default. CLIs ignore it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub thinking: String,
     /// Voice engine. Only "kokoro" exists so far.
     pub engine: String,
     pub voice: String,
@@ -725,6 +729,7 @@ impl Seat {
             enabled: true,
             model: String::new(),
             provider: String::new(),
+            thinking: String::new(),
             engine: "kokoro".into(),
             voice: voice.into(),
             speed: 1.0,

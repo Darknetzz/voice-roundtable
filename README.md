@@ -96,6 +96,11 @@ a seat as an agent of its own, Custom, pointed at that table. A seat with no tab
 a model the server does not know says so in the conversation when it is asked. The file is read
 when the app starts.
 
+Such a seat's Thinking box (in Settings, Agents for new seats, and on its page in a conversation)
+sets how long the model thinks before it answers, sent as `reasoning_effort`. A model that thinks
+by default, such as Gemma 4 on Ollama, answers in a fraction of a second with None instead of
+several seconds. The model's default sends nothing; not every server or model takes every value.
+
 Settings, Servers lists the tables and edits them in place: add one (Gemini, DeepSeek, Ollama,
 LM Studio or another server), change its address, key, model, tools and headers, or remove it.
 Saving rewrites `providers.toml`, keeping its comments, and takes effect at once. A key or header

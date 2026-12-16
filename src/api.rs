@@ -19,6 +19,8 @@ const ROUNDS: usize = 8;
 pub struct Api {
     provider: Provider,
     model: String,
+    /// Sent as `reasoning_effort` when set; empty leaves it to the model.
+    thinking: String,
     timeout: Duration,
     /// The MCP servers this model may use. Empty means plain conversation.
     connectors: Vec<Mcp>,
@@ -32,7 +34,21 @@ impl Api {
         anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
         // A server that cannot take tools is never offered any.
         let connectors = if provider.tools == Tools::None { Vec::new() } else { connectors };
-        Ok(Api { provider, model, timeout: Duration::from_secs(timeout_secs.max(5)), connectors })
+        Ok(Api {
+            provider,
+            model,
+            thinking: String::new(),
+            timeout: Duration::from_secs(timeout_secs.max(5)),
+            connectors,
+        })
+    }
+
+    /// The same, thinking this much before it answers: "none", "low", "medium" or "high".
+    /// Anything else is not sent.
+    pub fn thinking(self, thinking: &str) -> Api {
+        let thinking = thinking.trim().to_lowercase();
+        let known = ["none", "low", "medium", "high"].contains(&thinking.as_str());
+        Api { thinking: if known { thinking } else { String::new() }, ..self }
     }
 
     /// Names of the MCP servers this model may use.
@@ -54,7 +70,7 @@ impl Api {
         for (name, value) in &self.provider.headers {
             request = request.header(name, value);
         }
-        let mut response = request.send_json(body(&self.model, messages, tools)).map_err(plain)?;
+        let mut response = request.send_json(body(&self.model, &self.thinking, messages, tools)).map_err(plain)?;
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().map_err(plain)?;
         message(status, &text)
@@ -267,8 +283,11 @@ pub(crate) fn plain(error: ureq::Error) -> anyhow::Error {
     }
 }
 
-fn body(model: &str, messages: &[Value], tools: &[Value]) -> Value {
+fn body(model: &str, thinking: &str, messages: &[Value], tools: &[Value]) -> Value {
     let mut body = json!({ "model": model, "messages": messages });
+    if !thinking.is_empty() {
+        body["reasoning_effort"] = thinking.into();
+    }
     if !tools.is_empty() {
         body["tools"] = tools.into();
     }
@@ -454,8 +473,8 @@ mod tests {
         assert_eq!(found[0], ("a".to_string(), "chess__make_move".to_string(), Ok(json!({ "move": "e2e4" }))));
         assert_eq!(found[1], ("b".to_string(), "chess__get_board".to_string(), Ok(json!({}))));
         assert!(calls(&json!({ "role": "assistant", "content": "Hi." })).is_empty());
-        assert!(body("m", &[], &[]).get("tools").is_none());
-        assert_eq!(body("m", &[], &[function("a__b", "", json!({}))])["tools"][0]["function"]["name"], "a__b");
+        assert!(body("m", "", &[], &[]).get("tools").is_none());
+        assert_eq!(body("m", "", &[], &[function("a__b", "", json!({}))])["tools"][0]["function"]["name"], "a__b");
     }
 
     #[test]
@@ -541,6 +560,15 @@ mod tests {
         assert_eq!(Api::new(provider.clone(), "small", 60, vec![]).unwrap().model, "small");
         let none = Provider { model: String::new(), ..provider };
         assert!(Api::new(none, "", 60, vec![]).is_err());
+    }
+
+    #[test]
+    fn thinking_is_sent_only_when_set_to_a_known_effort() {
+        assert!(body("m", "", &[], &[]).get("reasoning_effort").is_none());
+        assert_eq!(body("m", "none", &[], &[])["reasoning_effort"], "none");
+        let provider: Provider = toml::from_str("url = \"https://x.example/v1\"\nmodel = \"big\"").unwrap();
+        assert_eq!(Api::new(provider.clone(), "", 60, vec![]).unwrap().thinking(" High ").thinking, "high");
+        assert_eq!(Api::new(provider, "", 60, vec![]).unwrap().thinking("lots").thinking, "");
     }
 
     #[test]

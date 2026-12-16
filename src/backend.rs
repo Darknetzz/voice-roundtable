@@ -197,7 +197,7 @@ impl Source {
                 let key = if seat.provider.is_empty() { seat.agent.key() } else { &seat.provider };
                 let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
                 let provider = provider.expanded().with_context(|| format!("[{key}] in providers.toml"))?;
-                Arc::new(Api::new(provider, &seat.model, timeout_secs, connectors)?)
+                Arc::new(Api::new(provider, &seat.model, timeout_secs, connectors)?.thinking(&seat.thinking))
             }
         })
     }
