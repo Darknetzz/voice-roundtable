@@ -38,6 +38,8 @@ pub struct Config {
     pub picture: String,
     /// Your own colour in the window, as red, green, blue.
     pub colour: [u8; 3],
+    /// Who you are, in your own words: every model is told.
+    pub about: String,
     /// Your own words, added to what every model is told.
     pub instructions: String,
     /// Exports ask where to save; off, they go in the Downloads folder.
@@ -1096,6 +1098,7 @@ impl Default for Config {
             name: String::new(),
             picture: String::new(),
             colour: [255, 255, 255],
+            about: String::new(),
             instructions: String::new(),
             ask_where: true,
             export_zip: false,

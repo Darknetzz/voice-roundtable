@@ -166,6 +166,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         &others,
                         solo,
                         &config.reply_language,
+                        &config.about,
                         names,
                         turns.brief(),
                         &config.instructions_for(who),

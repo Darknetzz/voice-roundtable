@@ -29,7 +29,8 @@ pub fn record(used: &Uses, one: Used) {
 
 /// The instructions each model gets. `human` is what the user is called; `others` are the
 /// other models in the call; `solo` means the user addressed only this model; `connectors`
-/// names the MCP servers it may use; `brief` is what the user set for this conversation, which
+/// names the MCP servers it may use; `about` is who the user says they are, told to every
+/// model; `brief` is what the user set for this conversation, which
 /// every model in it is given; `extra` is what the user wrote under Instructions in the
 /// settings, for everyone and for this model.
 #[allow(clippy::too_many_arguments)]
@@ -39,6 +40,7 @@ pub fn system_prompt(
     others: &[Who],
     solo: bool,
     language: &str,
+    about: &str,
     connectors: &[String],
     brief: &str,
     extra: &str,
@@ -120,6 +122,8 @@ pub fn system_prompt(
          <note to=\"{back}\">...</note>: it is shown to {h} alone and never read aloud. Never say aloud \
          what was written privately unless {h} says you may."
     );
+    let about: String = about.trim().chars().take(MAX_ABOUT_CHARS).collect();
+    let about = if about.is_empty() { about } else { format!(" About {h}, in their own words: {about}") };
     let brief = brief.trim();
     let brief = if brief.is_empty() {
         String::new()
@@ -134,12 +138,13 @@ pub fn system_prompt(
          language; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. {h} also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, never spell an \
-         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools} {notes}{brief}{extra}"
+         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools} {notes}{about}{brief}{extra}"
     )
 }
 
 /// The instructions travel on a command line, which Windows caps at about 32 000 characters.
 const MAX_INSTRUCTIONS_CHARS: usize = 4_000;
+const MAX_ABOUT_CHARS: usize = 2_000;
 
 /// A model reached by starting its CLI once per reply.
 #[derive(Clone)]
@@ -633,13 +638,22 @@ mod tests {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
         for connectors in [vec![], vec!["chess".to_string()]] {
             for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
-                let told = system_prompt(claude, "Ada Lovelace", &others, false, "English", &connectors, "", "");
+                let told = system_prompt(claude, "Ada Lovelace", &others, false, "English", "", &connectors, "", "");
                 assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
                 assert!(told.contains("inside <note>...</note>"), "{told}");
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
                 assert_eq!(told.contains("its name, gpt or grok2:"), !others.is_empty(), "{told}");
             }
         }
+    }
+
+    #[test]
+    fn every_model_is_told_who_the_user_is() {
+        let claude = Who::new("Claude");
+        let told = system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], "", "");
+        assert!(told.contains(" About Ada, in their own words: Writes code."), "{told}");
+        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], "", "");
+        assert!(!told.contains("in their own words"), "{told}");
     }
 
     #[test]

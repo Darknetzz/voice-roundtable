@@ -16,6 +16,7 @@ reply_quote = true           # a message's Reply buttons quote it; false only na
 name = ""                    # what the models call you; empty is your Windows account name
 picture = ""                 # an emoji for you in the window; empty shows your initials
 colour = [255, 255, 255]     # your own colour: red, green, blue
+about = ""                   # who you are, in your own words; every model is told
 instructions = ""            # your own words, added to what every model is told
 ask_where = true             # exports ask where to save; false puts them in Downloads
 export_zip = false           # true makes Export all write one zip file, not a folder

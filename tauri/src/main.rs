@@ -772,6 +772,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         &others,
         false,
         &config.reply_language,
+        &config.about,
         &engine.connectors_new(seat),
         "",
         &config.instructions_for(who),

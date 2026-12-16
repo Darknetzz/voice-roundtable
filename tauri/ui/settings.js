@@ -253,6 +253,14 @@ function instructions(get, set, placeholder) {
   return el("div", { className: "stack instructions" }, box, picker);
 }
 
+/// Who you are, for every model: a taller box, as long as the models are given.
+function aboutYou() {
+  const box = area(() => draft.about, (v) => (draft.about = v), "Such as: what you do, what you know well, how you like answers");
+  box.rows = 5;
+  box.maxLength = 2000;
+  return box;
+}
+
 function colour(get, set) {
   const input = el("input", { type: "color" });
   input.value = hex(get());
@@ -719,6 +727,7 @@ const pages = {
       ["Your name", text(() => draft.name, (v) => (draft.name = v), meta.account), "What the models call you. Empty uses your Windows name."],
       ["Your picture", text(() => draft.picture, (v) => (draft.picture = v), "An emoji"), "Before your messages. Empty shows your initials."],
       ["Your colour", colourPick(() => draft.colour, (v) => (draft.colour = v)), "Your name, and your @tag in a message."],
+      ["About you", aboutYou(), "Told to every model in every conversation."],
     ),
   ],
 
