@@ -146,6 +146,8 @@ struct Shown {
     at: Option<u64>,
     /// The seat a reply to it goes to, by name and tag: one still in the conversation.
     who: Option<(&'static str, String)>,
+    /// The seat the line is from, in the conversation or gone: its name opens its settings.
+    seat: Option<&'static str>,
 }
 
 fn view(engine: &Engine) -> View {
@@ -191,8 +193,12 @@ fn view(engine: &Engine) -> View {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => Some(who),
             _ => None,
         };
+        let seat = match line.speaker {
+            Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) => Some(who.name()),
+            _ => who.map(|who| who.name()),
+        };
         let who = who.filter(|who| engine.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
-        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who }
+        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));

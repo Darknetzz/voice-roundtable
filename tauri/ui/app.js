@@ -136,6 +136,7 @@ function line(shown, tags, whole, picture) {
     const who = document.createElement("span");
     who.textContent = shown.name;
     if (shown.colour) who.style.color = rgb(shown.colour);
+    if (shown.seat) opens(who, shown.seat);
     el.append(who, shown.kind === "joined" ? " joined" : " left");
     return el;
   }
@@ -144,6 +145,7 @@ function line(shown, tags, whole, picture) {
     const who = document.createElement("span");
     who.textContent = shown.name;
     if (shown.colour) who.style.color = rgb(shown.colour);
+    if (shown.seat) opens(who, shown.seat);
     el.classList.toggle("failed", shown.text.includes("(failed:"));
     el.append(who, ` used ${shown.text}`);
     return el;
@@ -175,7 +177,11 @@ function line(shown, tags, whole, picture) {
     // A private message is named "You → Claude": the sender comes first.
     badge.textContent = initials(shown.name.split(" → ")[0]);
   }
-  name.append(badge, shown.name);
+  if (shown.seat) {
+    const sender = document.createElement("span");
+    sender.append(badge, shown.name);
+    name.append(opens(sender, shown.seat));
+  } else name.append(badge, shown.name);
   // Only you and that one model see a private message: said with a pill after the name.
   if (shown.locked) {
     const pill = document.createElement("span");
@@ -669,7 +675,27 @@ function cast() {
     open.title = "Add a seat to this conversation";
     open.onclick = () => window.settingsOpen("conversation");
   }
-  $("cast").replaceChildren(label, ...view.cast.map(seatName), ...plugs(), open);
+  const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
+  $("cast").replaceChildren(label, ...seats, ...plugs(), open);
+}
+
+/// A seat's name that opens its page in the conversation's settings.
+function opens(el, name) {
+  el.classList.add("seatlink");
+  el.role = "button";
+  el.tabIndex = 0;
+  el.title = `Settings for ${name}`;
+  const go = (e) => {
+    e.stopPropagation();
+    window.settingsOpen(`seat:${name}`);
+  };
+  el.onclick = go;
+  el.onkeydown = (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    go(e);
+  };
+  return el;
 }
 
 /// The connectors somebody in the conversation uses, as one small button that opens their

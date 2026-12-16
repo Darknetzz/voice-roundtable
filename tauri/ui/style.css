@@ -300,6 +300,24 @@ button.danger:hover:not(:disabled) {
   font-size: 13px;
 }
 
+/* A seat's name that opens its settings. */
+.seatlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.seatlink:hover {
+  text-decoration: underline;
+}
+
+.seatlink:focus-visible {
+  outline: 2px solid var(--voice);
+  outline-offset: 2px;
+}
+
 .name .icon {
   flex: none;
   width: 14px;
