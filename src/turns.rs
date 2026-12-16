@@ -74,11 +74,9 @@ pub fn tag(name: &str) -> String {
 impl<'de> Deserialize<'de> for Who {
     fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Who, D::Error> {
         let name = String::deserialize(from)?;
-        // Conversations saved before seats had names of their own call GPT this, and the user
-        // by the name they had then.
+        // Conversations saved before seats had names of their own call GPT this.
         Ok(match name.as_str() {
             "Gpt" => Who::new("GPT"),
-            "Kriss" => HUMAN,
             _ => Who::new(&name),
         })
     }
@@ -95,8 +93,7 @@ fn any_of(seats: &[Who], part: impl Fn(Who) -> String) -> String {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Speaker {
-    /// The user. Conversations saved before the name was a setting call it `Kriss`.
-    #[serde(alias = "Kriss")]
+    /// The user.
     Human,
     Model(Who),
     /// App messages such as errors. Shown in the window, never sent to the models.
@@ -1544,11 +1541,6 @@ mod tests {
         let old: Line =
             serde_json::from_str(r#"{"speaker":{"Aside":{"from":"Gpt","to":"Claude"}},"text":"x"}"#).unwrap();
         assert_eq!(old.speaker, Speaker::Aside { from: Gpt, to: Claude });
-        let private: Line =
-            serde_json::from_str(r#"{"speaker":{"Aside":{"from":"Kriss","to":"Claude"}},"text":"x"}"#).unwrap();
-        assert_eq!(private.speaker, Speaker::Aside { from: HUMAN, to: Claude });
-        let said: Line = serde_json::from_str(r#"{"speaker":"Kriss","text":"x"}"#).unwrap();
-        assert_eq!(said.speaker, Speaker::Human);
     }
 
     #[test]

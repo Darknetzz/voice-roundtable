@@ -588,7 +588,7 @@ mod tests {
         std::fs::write(file(&dir, 3), r#"{"id":3,"title":"old","lines":[]}"#).unwrap();
         assert_eq!(load(&dir, 3).unwrap().1, None);
         // A file from before conversations had their own seats: the ones that spoke.
-        let old = r#"{"id":3,"title":"old","lines":[{"speaker":"Kriss","text":"hi"},{"speaker":{"Model":"GPT"},"text":"Hi."}]}"#;
+        let old = r#"{"id":3,"title":"old","lines":[{"speaker":"Human","text":"hi"},{"speaker":{"Model":"GPT"},"text":"Hi."}]}"#;
         std::fs::write(file(&dir, 3), old).unwrap();
         assert_eq!(load(&dir, 3).unwrap().1.as_deref(), Some(&[gpt][..]));
         delete(&dir, 3).unwrap();

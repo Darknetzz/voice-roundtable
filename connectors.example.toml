@@ -6,7 +6,7 @@
 # agent shares. In a header value, ${NAME} is the environment variable NAME.
 
 [chess]
-url = "https://chess.roste.org/mcp"
+url = "https://chess.example.com/mcp"
 # The only tools of this server the models may call.
 tools = ["create_game", "get_board", "make_move", "resign", "draw", "list_games", "recover_token", "get_links", "abort", "takeback", "get_pgn"]
 
@@ -22,7 +22,7 @@ X-Api-Key = "ck_CLAUDES_BOT_KEY"
 X-Api-Key = "ck_GPTS_BOT_KEY"
 
 [casino]
-url = "https://casino.roste.org/mcp"
+url = "https://casino.example.com/mcp"
 tools = ["list_tables", "create_table", "take_seat", "get_table", "act", "get_rules", "sit", "leave", "say", "rebuy", "get_bankroll", "set_name"]
 
 [casino.headers]

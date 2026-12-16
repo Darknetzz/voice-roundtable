@@ -23,7 +23,6 @@ let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
 
-const PROJECT = "https://gitlab.roste.org/claude/voice-roundtable";
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -641,8 +640,6 @@ const pages = {
   ],
 
   about: () => {
-    const project = el("button", { className: "plain link" }, "gitlab.roste.org/claude/voice-roundtable");
-    project.onclick = () => invoke("open_link", { url: PROJECT }).catch(() => {});
     return [
       el(
         "div",
@@ -652,7 +649,6 @@ const pages = {
         el("p", { className: "weak" }, "Version " + meta.build.replace(/^Voice Roundtable /, "")),
         el("p", { className: "weak" }, "Built " + new Date(Number(meta.built) * 1000).toLocaleString()),
         el("p", {}, "One spoken call with Claude, GPT, Grok, Gemini and DeepSeek."),
-        project,
       ),
     ];
   },

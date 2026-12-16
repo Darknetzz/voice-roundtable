@@ -1333,13 +1333,13 @@ mod tests {
         let gpt = connectors.for_seat(&seats[1]);
         // Sorted by name: casino, then chess.
         assert_eq!(claude.len(), 2);
-        assert_eq!((claude[1].name.as_str(), claude[1].url.as_str()), ("chess", "https://chess.roste.org/mcp"));
+        assert_eq!((claude[1].name.as_str(), claude[1].url.as_str()), ("chess", "https://chess.example.com/mcp"));
         assert!(claude[1].tools.contains(&"make_move".to_string()));
         assert_eq!(claude[1].headers["X-Api-Key"], "ck_CLAUDES_BOT_KEY");
         assert_eq!(gpt[1].headers["X-Api-Key"], "ck_GPTS_BOT_KEY");
         assert_eq!(gpt[1].headers["Authorization"], claude[1].headers["Authorization"]);
         // An empty model table lets the model in with the shared headers only.
-        assert_eq!((claude[0].name.as_str(), claude[0].url.as_str()), ("casino", "https://casino.roste.org/mcp"));
+        assert_eq!((claude[0].name.as_str(), claude[0].url.as_str()), ("casino", "https://casino.example.com/mcp"));
         assert_eq!(claude[0].headers.keys().collect::<Vec<_>>(), ["Authorization"]);
         assert_eq!(gpt[0], claude[0]);
         // No table for a model means it does not get the connector.
