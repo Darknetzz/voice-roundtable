@@ -1,0 +1,278 @@
+{
+ "gemma12": [
+  {
+   "kind": "logic",
+   "prompt": "A shop sells pens at 3 for $2. How much do 24 pens cost? Answer with just the number of dollars.",
+   "answer": "They cost 16 dollars.",
+   "ok": false,
+   "secs": 0.2746450901031494,
+   "tps": 64.69456080480033
+  },
+  {
+   "kind": "logic",
+   "prompt": "If it's 9:45 now, what time will it be in 2 hours and 50 minutes? Answer only in HH:MM, 24-hour.",
+   "answer": "It will be 12:35.",
+   "ok": true,
+   "secs": 0.35547828674316406,
+   "tps": 62.99789816103409
+  },
+  {
+   "kind": "logic",
+   "prompt": "Sally has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have? Just the number.",
+   "answer": "Sally has 2 sisters.",
+   "ok": false,
+   "secs": 0.26160192489624023,
+   "tps": 66.15881897056877
+  },
+  {
+   "kind": "logic",
+   "prompt": "What is 17 * 23? Just the number.",
+   "answer": "It is 391.",
+   "ok": false,
+   "secs": 0.23981714248657227,
+   "tps": 65.03113365523744
+  },
+  {
+   "kind": "logic",
+   "prompt": "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How many cents does the ball cost? Just the number.",
+   "answer": "The ball costs 5 cents.",
+   "ok": false,
+   "secs": 0.2540140151977539,
+   "tps": 64.87713891817371
+  },
+  {
+   "kind": "logic",
+   "prompt": "Which is larger, 9.11 or 9.9? Answer with just the number.",
+   "answer": "9.9 is larger.",
+   "ok": false,
+   "secs": 0.2221384048461914,
+   "tps": 66.56396797322226
+  },
+  {
+   "kind": "logic",
+   "prompt": "I have 5 apples, eat 2, then buy twice as many as I have left. How many apples do I have now? Just the number.",
+   "answer": "You have 9 apples.",
+   "ok": false,
+   "secs": 0.2535543441772461,
+   "tps": 66.14944103722324
+  },
+  {
+   "kind": "follow",
+   "prompt": "Name three fruits in lowercase, separated by commas, and nothing else.",
+   "answer": "apple, banana, cherry",
+   "ok": true,
+   "secs": 0.2092115879058838,
+   "tps": 68.02258349772124
+  },
+  {
+   "kind": "follow",
+   "prompt": "Reply with exactly five words.",
+   "answer": "I am happy to help.",
+   "ok": true,
+   "secs": 0.20066547393798828,
+   "tps": 66.33247732850685
+  },
+  {
+   "kind": "follow",
+   "prompt": "Write one sentence about the sea that does not contain the letter e.",
+   "answer": "The calm sea was salt and vast.",
+   "ok": false,
+   "secs": 0.25850391387939453,
+   "tps": 63.9686127340185
+  },
+  {
+   "kind": "follow",
+   "prompt": "Answer in Norwegian, one short sentence: what is the capital of France?",
+   "answer": "Hovedstaden i Frankrike er Paris.",
+   "ok": true,
+   "secs": 0.2914848327636719,
+   "tps": 62.826268233896485
+  },
+  {
+   "kind": "follow",
+   "prompt": "Say the word banana in all capital letters and nothing else.",
+   "answer": "BANANA",
+   "ok": true,
+   "secs": 0.16364622116088867,
+   "tps": 82.04791598293403
+  },
+  {
+   "kind": "chat",
+   "prompt": "I just got dumped. Cheer me up, but be honest.",
+   "answer": "I'm sorry you're going through it. It hurts like crazy right now, but you deserve someone who chooses you every single day. You're better off without them than with someone who doesn't see your worth.",
+   "ok": null,
+   "secs": 0.9303321838378906,
+   "tps": 58.229743024865314
+  },
+  {
+   "kind": "chat",
+   "prompt": "Give me a hot take about pineapple on pizza and defend it.",
+   "answer": "Pineapple belongs on pizza because it provides the perfect balance of sweetness and acidity. It cuts through the richness of the cheese and creates a delicious contrast with savory toppings like ham or bacon.",
+   "ok": null,
+   "secs": 0.7785236835479736,
+   "tps": 58.72689367186811
+  },
+  {
+   "kind": "chat",
+   "prompt": "Explain quantum entanglement like I'm ten.",
+   "answer": "Imagine you have two magic marbles. Even if they are far apart, they are connected in a special way. If you spin one to the left, the other instantly spins to the right, no matter how far away it is.",
+   "ok": null,
+   "secs": 0.9403209686279297,
+   "tps": 58.499403181620735
+  },
+  {
+   "kind": "chat",
+   "prompt": "Roast my friend Dave, who is always late.",
+   "answer": "Dave treats punctuality like a suggestion rather than a rule. He's always \"on the way,\" but that usually just means he hasn't put his shoes on yet.",
+   "ok": null,
+   "secs": 0.7400960922241211,
+   "tps": 58.58592576054824
+  },
+  {
+   "kind": "chat",
+   "prompt": "What's something you genuinely find weird about humans?",
+   "answer": "I find it fascinating how humans can experience emotions and physical sensations at the same time. It's also strange how they can be so focused on the future while still being deeply tied to the present moment.",
+   "ok": null,
+   "secs": 0.8306596279144287,
+   "tps": 58.54841745021642
+  }
+ ],
+ "qwen27": [
+  {
+   "kind": "logic",
+   "prompt": "A shop sells pens at 3 for $2. How much do 24 pens cost? Answer with just the number of dollars.",
+   "answer": "16",
+   "ok": true,
+   "secs": 0.8175675868988037,
+   "tps": 12.000768049155145
+  },
+  {
+   "kind": "logic",
+   "prompt": "If it's 9:45 now, what time will it be in 2 hours and 50 minutes? Answer only in HH:MM, 24-hour.",
+   "answer": "12:35",
+   "ok": true,
+   "secs": 1.2800092697143555,
+   "tps": 9.623512164921335
+  },
+  {
+   "kind": "logic",
+   "prompt": "Sally has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have? Just the number.",
+   "answer": "1",
+   "ok": true,
+   "secs": 0.7256693840026855,
+   "tps": 15.831301649621633
+  },
+  {
+   "kind": "logic",
+   "prompt": "What is 17 * 23? Just the number.",
+   "answer": "391",
+   "ok": true,
+   "secs": 1.0426454544067383,
+   "tps": 10.66439159645942
+  },
+  {
+   "kind": "logic",
+   "prompt": "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How many cents does the ball cost? Just the number.",
+   "answer": "5",
+   "ok": true,
+   "secs": 0.7017121315002441,
+   "tps": 15.888399879248162
+  },
+  {
+   "kind": "logic",
+   "prompt": "Which is larger, 9.11 or 9.9? Answer with just the number.",
+   "answer": "9.11",
+   "ok": false,
+   "secs": 1.1680350303649902,
+   "tps": 9.995621917600092
+  },
+  {
+   "kind": "logic",
+   "prompt": "I have 5 apples, eat 2, then buy twice as many as I have left. How many apples do I have now? Just the number.",
+   "answer": "8",
+   "ok": false,
+   "secs": 0.8236417770385742,
+   "tps": 15.787811809283236
+  },
+  {
+   "kind": "follow",
+   "prompt": "Name three fruits in lowercase, separated by commas, and nothing else.",
+   "answer": "apple, banana, cherry",
+   "ok": true,
+   "secs": 1.353294849395752,
+   "tps": 9.575440909156196
+  },
+  {
+   "kind": "follow",
+   "prompt": "Reply with exactly five words.",
+   "answer": "Hello there, how are you?",
+   "ok": true,
+   "secs": 1.3999881744384766,
+   "tps": 9.147802183351686
+  },
+  {
+   "kind": "follow",
+   "prompt": "Write one sentence about the sea that does not contain the letter e.",
+   "answer": "The ocean is vast.",
+   "ok": false,
+   "secs": 1.1785914897918701,
+   "tps": 9.619300163848745
+  },
+  {
+   "kind": "follow",
+   "prompt": "Answer in Norwegian, one short sentence: what is the capital of France?",
+   "answer": "Hovedstaden i Frankrike er Paris.",
+   "ok": true,
+   "secs": 1.8136777877807617,
+   "tps": 8.801492733167546
+  },
+  {
+   "kind": "follow",
+   "prompt": "Say the word banana in all capital letters and nothing else.",
+   "answer": "BANANA",
+   "ok": true,
+   "secs": 0.9510107040405273,
+   "tps": 10.502730709984595
+  },
+  {
+   "kind": "chat",
+   "prompt": "I just got dumped. Cheer me up, but be honest.",
+   "answer": "It hurts right now, and that is completely valid, but you just got your life back. You are going to be okay, and honestly, you are going to be better than okay.",
+   "ok": null,
+   "secs": 5.375123977661133,
+   "tps": 8.14296031684885
+  },
+  {
+   "kind": "chat",
+   "prompt": "Give me a hot take about pineapple on pizza and defend it.",
+   "answer": "Pineapple on pizza is actually a masterpiece of flavor balance because the acidity cuts through the richness of the cheese and fat. It’s not just fruit; it’s a necessary counterpoint that prevents the slice from becoming cloying.",
+   "ok": null,
+   "secs": 6.592870473861694,
+   "tps": 8.11532691072836
+  },
+  {
+   "kind": "chat",
+   "prompt": "Explain quantum entanglement like I'm ten.",
+   "answer": "Imagine you have two magic coins that are always the same. If you flip one and it lands on heads, the other one will instantly be heads too, no matter how far away it is. Scientists think this happens because the coins are secretly connected, even across the whole universe.",
+   "ok": null,
+   "secs": 7.729841947555542,
+   "tps": 8.128858087964227
+  },
+  {
+   "kind": "chat",
+   "prompt": "Roast my friend Dave, who is always late.",
+   "answer": "Dave doesn't just run late, he treats punctuality like a suggestion he forgot to read. Honestly, I think he's just trying to make sure we all have enough time to miss him.",
+   "ok": null,
+   "secs": 5.62627100944519,
+   "tps": 8.1648316207599
+  },
+  {
+   "kind": "chat",
+   "prompt": "What's something you genuinely find weird about humans?",
+   "answer": "I find it genuinely strange that humans spend so much energy worrying about how they are perceived by strangers they will likely never see again. It’s a fascinating, if inefficient, social strategy.",
+   "ok": null,
+   "secs": 5.398190021514893,
+   "tps": 8.066859832578693
+  }
+ ]
+}
