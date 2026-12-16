@@ -184,11 +184,13 @@ impl Source {
         connectors: Vec<Mcp>,
         providers: &Providers,
     ) -> Result<Arc<dyn Backend>> {
+        let connectors = connectors.into_iter().map(Mcp::expanded).collect::<Result<Vec<_>>>()?;
         Ok(match self {
             Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors)),
             Source::Api => {
                 let key = if seat.provider.is_empty() { seat.agent.key() } else { &seat.provider };
                 let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
+                let provider = provider.expanded().with_context(|| format!("[{key}] in providers.toml"))?;
                 Arc::new(Api::new(provider, &seat.model, timeout_secs, connectors)?)
             }
         })

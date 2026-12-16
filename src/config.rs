@@ -350,6 +350,9 @@ pub struct Server {
     /// Whether it has a key. Never the key.
     #[serde(default)]
     pub has_key: bool,
+    /// The environment variable the key is, when it is only `${NAME}`: a name, not a secret.
+    #[serde(default, skip_deserializing)]
+    pub key_from: String,
     /// A new key: left out keeps the one there is, empty removes it.
     #[serde(default, skip_serializing)]
     pub key: Option<String>,
@@ -361,6 +364,9 @@ pub struct Server {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Header {
     pub name: String,
+    /// The environment variable the value is, as `Server::key_from`.
+    #[serde(default, skip_deserializing)]
+    pub from: String,
     /// A new value: left out keeps the one there is.
     #[serde(default, skip_serializing)]
     pub value: Option<String>,
@@ -382,8 +388,17 @@ impl Providers {
             model: provider.model.clone(),
             tools: tools(provider.tools).into(),
             has_key: !provider.key.is_empty(),
+            key_from: variable(&provider.key).unwrap_or_default().into(),
             key: None,
-            headers: provider.headers.keys().map(|name| Header { name: name.clone(), value: None }).collect(),
+            headers: provider
+                .headers
+                .iter()
+                .map(|(name, value)| Header {
+                    name: name.clone(),
+                    from: variable(value).unwrap_or_default().into(),
+                    value: None,
+                })
+                .collect(),
         };
         self.0.iter().map(server).collect()
     }
@@ -452,6 +467,47 @@ impl Providers {
         let written = doc.to_string();
         toml::from_str::<Providers>(&written).map_err(|e| anyhow::anyhow!("{}", e.message()))?;
         Ok(written)
+    }
+}
+
+/// `text` with each `${NAME}` in it replaced by that environment variable, so that a key or
+/// header in `providers.toml` or `connectors.toml` can stay out of the file. Unset is an error.
+pub fn expand(text: &str) -> Result<String> {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(start) = rest.find("${") {
+        let Some(len) = rest[start + 2..].find('}') else { break };
+        let name = &rest[start + 2..start + 2 + len];
+        out += &rest[..start];
+        out += &std::env::var(name).map_err(|_| anyhow::anyhow!("the environment variable {name} is not set"))?;
+        rest = &rest[start + 3 + len..];
+    }
+    Ok(out + rest)
+}
+
+/// The variable's name, when the whole value is one `${NAME}`.
+fn variable(text: &str) -> Option<&str> {
+    let name = text.trim().strip_prefix("${")?.strip_suffix('}')?;
+    (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(name)
+}
+
+impl Provider {
+    /// The key and headers with their environment variables filled in.
+    pub fn expanded(mut self) -> Result<Provider> {
+        self.key = expand(&self.key).context("in its key")?;
+        for (name, value) in &mut self.headers {
+            *value = expand(value).with_context(|| format!("in its header {name}"))?;
+        }
+        Ok(self)
+    }
+}
+
+impl Mcp {
+    /// The headers with their environment variables filled in.
+    pub fn expanded(mut self) -> Result<Mcp> {
+        for (name, value) in &mut self.headers {
+            *value = expand(value).with_context(|| format!("in the header {name} of connector {}", self.name))?;
+        }
+        Ok(self)
     }
 }
 
@@ -884,6 +940,7 @@ mod tests {
             model: String::new(),
             tools: "none".into(),
             has_key: false,
+            key_from: String::new(),
             key: Some("k2".into()),
             headers: vec![],
         });
@@ -915,6 +972,24 @@ mod tests {
 
     fn url_of(providers: &Providers, seat: &Seat) -> Option<String> {
         providers.for_seat(seat).map(|provider| provider.url)
+    }
+
+    #[test]
+    fn values_name_environment_variables() {
+        // PATH is set wherever the tests run.
+        let path = std::env::var("PATH").unwrap();
+        assert_eq!(expand("a ${PATH} b").unwrap(), format!("a {path} b"));
+        assert_eq!(expand("plain $ {x} ${").unwrap(), "plain $ {x} ${");
+        let error = expand("${ROUNDTABLE_NOT_SET_ANYWHERE}").unwrap_err().to_string();
+        assert!(error.contains("ROUNDTABLE_NOT_SET_ANYWHERE"));
+        assert_eq!(
+            (variable(" ${GEMMA_KEY} "), variable("Bearer ${X}"), variable("${}")),
+            (Some("GEMMA_KEY"), None, None)
+        );
+        let text = "[box]\nurl = \"http://b\"\nkey = \"${BOX_KEY}\"\n[box.headers]\napikey = \"${GATE}\"\n";
+        let providers: Providers = toml::from_str(text).unwrap();
+        let server = &providers.servers()[0];
+        assert_eq!((server.key_from.as_str(), server.headers[0].from.as_str()), ("BOX_KEY", "GATE"));
     }
 
     #[test]

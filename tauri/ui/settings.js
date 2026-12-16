@@ -672,7 +672,9 @@ function serversPage() {
     const label = el("span", { className: "named" }, symbol(serverIcon(server.table)), `[${server.table}]`);
     const named = el("span", {}, server.name || "");
     const url = el("span", { className: "weak url", title: server.url }, server.url);
-    const key = el("span", { className: server.has_key ? "good" : "weak" }, server.has_key ? "Key set" : "No key");
+    // A gateway's key is often a header instead: "No key" alone would read as unset.
+    const sent = server.has_key ? "Key set" : server.headers.length ? `Header ${server.headers.map((h) => h.name).join(", ")}` : "No key";
+    const key = el("span", { className: server.has_key || server.headers.length ? "good" : "weak" }, sent);
     const more = el("button", { title: `Address, key and model of [${server.table}]` }, symbol("settings"), "Edit");
     more.onclick = () => editServer(i);
     const drop = confirming(`Remove [${server.table}] from providers.toml`, async () => {
@@ -720,9 +722,11 @@ function serverPage(i) {
     input.oninput = () => set(input.value);
     return input;
   };
-  const secret = (had, set, none = "None") => field(() => "", (v) => set(v || undefined), had ? "Set · type a new one to replace it" : none, "password");
+  // A value that is only ${NAME} comes from that environment variable: its name is no secret.
+  const secret = (had, from, set, none = "None") =>
+    field(() => "", (v) => set(v || undefined), had ? `${from ? `From \${${from}}` : "Set"} · type a new one to replace it` : none, "password");
 
-  const key = secret(server.has_key && server.key === undefined, (v) => (server.key = v));
+  const key = secret(server.has_key && server.key === undefined, server.key_from, (v) => (server.key = v));
   const forget = el("button", { className: "danger", title: "Remove the key from providers.toml" }, symbol("x"), "Remove");
   forget.onclick = () => ((server.key = ""), (server.has_key = false), show());
 
@@ -746,7 +750,7 @@ function serverPage(i) {
         "div",
         { className: "pick header" },
         field(() => header.name, (v) => (header.name = v), "Name, such as apikey"),
-        secret(kept, (v) => (header.value = v), "Value"),
+        secret(kept, header.from, (v) => (header.value = v), "Value, or ${NAME} for an environment variable"),
         drop,
       ),
     );
@@ -781,7 +785,7 @@ function serverPage(i) {
       ["Table", field(() => server.table, (v) => (server.table = v), "such as openrouter"), "Its [name] in providers.toml. A seat named the same uses it."],
       ["Name", field(() => server.name, (v) => (server.name = v), "the table's name"), "What a new seat of it is called under Add a seat."],
       ["Address", field(() => server.url, (v) => (server.url = v), "https://api.example.com/v1"), "Up to, but not including, /chat/completions."],
-      ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. Leave it empty for a server that asks for none."],
+      ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. ${NAME} reads it from that environment variable. Leave it empty for a server that asks for none."],
       ["Model", field(() => server.model, (v) => (server.model = v), "set in each seat"), "For a seat whose own Model box is empty."],
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
       ["Headers", headers, "Sent with every request, such as a gateway's own key."],

@@ -17,6 +17,9 @@
 #            connectors at all, whatever connectors.toml says.
 #   [table.headers]   extra headers on every request, such as a gateway's own key
 #
+# In a key or header value, ${NAME} is the environment variable NAME, read when a seat joins:
+# key = "${GEMINI_API_KEY}" keeps the key itself out of this file.
+#
 # A seat uses the table picked under Server on its page, or without one the table named after
 # it, its name in lower case without spaces ("Gemini 2" is [gemini2]), or the table of its agent:
 # [gemini], [deepseek] or [ollama]. An Ollama seat with none talks to Ollama on this computer
