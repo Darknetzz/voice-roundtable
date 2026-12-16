@@ -317,6 +317,7 @@ fn shown(headers: &BTreeMap<String, String>) -> Vec<Header> {
     let header = |(name, value): (&String, &String)| Header {
         name: name.clone(),
         from: variable(value).unwrap_or_default().into(),
+        set: !value.trim().is_empty(),
         value: None,
     };
     headers.iter().map(header).collect()
@@ -730,6 +731,9 @@ pub struct Header {
     /// The environment variable the value is, as `Server::key_from`.
     #[serde(default, skip_deserializing)]
     pub from: String,
+    /// Whether it has a value: one imported without its keys has none. Never the value.
+    #[serde(default, skip_deserializing)]
+    pub set: bool,
     /// A new value: left out keeps the one there is.
     #[serde(default, skip_serializing)]
     pub value: Option<String>,
@@ -759,6 +763,7 @@ impl Providers {
                 .map(|(name, value)| Header {
                     name: name.clone(),
                     from: variable(value).unwrap_or_default().into(),
+                    set: !value.trim().is_empty(),
                     value: None,
                 })
                 .collect(),
@@ -1585,7 +1590,12 @@ mod tests {
         server.url = "b".into();
         assert_eq!(providers.draft(&server).key, "old");
         server.headers[1].value = Some("new".into());
-        server.headers.push(Header { name: "X-Three".into(), from: String::new(), value: Some("3".into()) });
+        server.headers.push(Header {
+            name: "X-Three".into(),
+            from: String::new(),
+            set: false,
+            value: Some("3".into()),
+        });
         let draft = providers.draft(&server);
         assert_eq!(draft.url, "b");
         let headers: Vec<(&str, &str)> = draft.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
@@ -1785,7 +1795,8 @@ mod tests {
         links[chess].default = false;
         links[chess].seats.retain(|access| access.table != "claude");
         links[chess].seats[0].table = "mini".into();
-        let key = Header { name: "X-Api-Key".into(), from: String::new(), value: Some("${GROK_KEY}".into()) };
+        let key =
+            Header { name: "X-Api-Key".into(), from: String::new(), set: false, value: Some("${GROK_KEY}".into()) };
         links[chess].seats.push(Access { table: "grok".into(), was: String::new(), headers: vec![key] });
         let drafted = read.draft(&links[chess]);
         assert_eq!(drafted.iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), ["mini", "grok"]);
@@ -1826,7 +1837,7 @@ mod tests {
         assert_eq!(back.draft(&bare).iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), [""]);
         // Refused: a header with no value, a doubled name, a table named as a setting, a bad address.
         let mut bad = read.links();
-        bad[chess].headers.push(Header { name: "X-New".into(), from: String::new(), value: None });
+        bad[chess].headers.push(Header { name: "X-New".into(), from: String::new(), set: false, value: None });
         assert!(Connectors::rewrite(text, &bad).is_err());
         let mut bad = read.links();
         bad[chess].name = "Casino".into();

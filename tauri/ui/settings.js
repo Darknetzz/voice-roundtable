@@ -1024,8 +1024,9 @@ function serversPage() {
     const named = el("span", {}, server.name || "");
     const url = el("span", { className: "weak url", title: server.url }, server.url);
     // A gateway's key is often a header instead: "No key" alone would read as unset.
+    const empty = server.headers.filter((h) => !h.set).map((h) => h.name);
     const sent = server.has_key ? "Key set" : server.headers.length ? `Header ${server.headers.map((h) => h.name).join(", ")}` : "No key";
-    const key = el("span", { className: server.has_key || server.headers.length ? "good" : "weak" }, sent);
+    const key = empty.length ? noValue(empty) : el("span", { className: server.has_key || server.headers.length ? "good" : "weak" }, sent);
     const more = el("button", { title: `Address, key and model of [${server.table}]` }, symbol("settings"), "Edit");
     more.onclick = () => editServer(i);
     const drop = confirming(`Remove [${server.table}] from providers.toml`, async () => {
@@ -1084,6 +1085,25 @@ const field = (get, set, placeholder = "", type = "text") => {
 };
 /// A box for a key or a header's value, which is never shown: only whether there is one.
 /// A value that is only ${NAME} comes from that environment variable: its name is no secret.
+/// What an empty value box says for a header in the file with no value, as after an import
+/// without keys.
+const NO_VALUE = "No value: type one, or ${NAME} for an environment variable";
+
+/// Headers with no value, for a row of a list: named when few, counted when many. The names
+/// are in its title either way.
+const noValue = (names) =>
+  el(
+    "span",
+    { className: "bad missing", title: `No value, type them on its page: ${names.join(", ")}` },
+    names.length > 2 ? `No value: ${names.length} headers` : `No value: ${names.join(", ")}`,
+  );
+
+/// A value box marked as missing its value.
+function missing(box, is) {
+  if (is) box.classList.add("missing");
+  return box;
+}
+
 const secret = (had, from, set, none = "None") =>
   field(() => "", (v) => set(v || undefined), had ? `${from ? `From \${${from}}` : "Set"} · type a new one to replace it` : none, "password");
 
@@ -1107,7 +1127,9 @@ function serverPage(i) {
 
   const headers = el("div", { className: "stack" });
   server.headers.forEach((header, at) => {
-    const kept = header.value === undefined && !isNew && meta.servers[i]?.headers.some((h) => h.name === header.name);
+    const there = isNew ? undefined : meta.servers[i]?.headers.find((h) => h.name === header.name);
+    const kept = header.value === undefined && Boolean(there?.set);
+    const hint = there && !there.set ? NO_VALUE : "Value, or ${NAME} for an environment variable";
     const drop = el("button", { className: "danger", title: "Remove this header" }, symbol("x"));
     drop.onclick = () => (server.headers.splice(at, 1), show());
     headers.append(
@@ -1115,7 +1137,7 @@ function serverPage(i) {
         "div",
         { className: "pick header" },
         field(() => header.name, (v) => (header.name = v), "Name, such as apikey"),
-        secret(kept, header.from, (v) => (header.value = v), "Value, or ${NAME} for an environment variable"),
+        missing(secret(kept, header.from, (v) => (header.value = v), hint), header.value === undefined && there && !there.set),
         drop,
       ),
     );
@@ -1218,7 +1240,7 @@ const probed = new WeakMap();
 /// unless a new one is typed.
 function editable(link) {
   const copy = structuredClone(link);
-  for (const header of [...copy.headers, ...copy.seats.flatMap((seat) => seat.headers)]) header.kept = true;
+  for (const header of [...copy.headers, ...copy.seats.flatMap((seat) => seat.headers)]) header.kept = header.set;
   return copy;
 }
 
@@ -1274,7 +1296,13 @@ function connectorsPage() {
     const tools = el("span", { title: link.tools.join(", ") }, link.default ? count : `${count} · off in new conversations`);
     const url = el("span", { className: "weak url", title: link.url }, link.url);
     const who = link.seats.map((seat) => seat.table).join(", ");
-    const open = el("span", { className: who ? "good" : "weak", title: "The seats and agents that may use it" }, who || "Nobody");
+    const empty = [
+      ...link.headers.filter((h) => !h.set).map((h) => h.name),
+      ...link.seats.flatMap((seat) => seat.headers.filter((h) => !h.set).map((h) => `${h.name} (${seat.table})`)),
+    ];
+    const open = empty.length
+      ? noValue(empty)
+      : el("span", { className: who ? "good" : "weak", title: "The seats and agents that may use it" }, who || "Nobody");
     const more = el("button", { title: `Address, tools and headers of [${link.name}]` }, symbol("settings"), "Edit");
     more.onclick = () => editConnector(i);
     const drop = confirming(`Remove [${link.name}] from connectors.toml`, async () => {
@@ -1329,7 +1357,10 @@ function connectorPage(i) {
           "div",
           { className: "pick header" },
           field(() => header.name, (v) => (header.name = v), "Name, such as X-Api-Key"),
-          secret(header.kept && header.value === undefined, header.from, (v) => (header.value = v), "Value, or ${NAME} for an environment variable"),
+          missing(
+            secret(header.kept && header.value === undefined, header.from, (v) => (header.value = v), header.set === false ? NO_VALUE : "Value, or ${NAME} for an environment variable"),
+            header.set === false && header.value === undefined,
+          ),
           drop,
         ),
       );

@@ -315,6 +315,19 @@ mod tests {
     }
 
     #[test]
+    fn headers_imported_without_keys_say_they_have_no_value() {
+        let base = folder("unset");
+        std::fs::write(base.join(SERVERS), config::redact(SERVERS_TEXT).unwrap()).unwrap();
+        std::fs::write(base.join(CONNECTORS), config::redact(LINKS_TEXT).unwrap()).unwrap();
+        let servers = Providers::load(&base).unwrap().servers();
+        assert!(servers.iter().all(|server| server.headers.iter().all(|header| !header.set)));
+        let link = &Connectors::load(&base).unwrap().links()[0];
+        assert!(!link.headers[0].set);
+        let own: Vec<(&str, bool)> = link.seats[0].headers.iter().map(|h| (h.name.as_str(), h.set)).collect();
+        assert_eq!(own, [("Authorization", false), ("X-From", true)]);
+    }
+
+    #[test]
     fn tables_are_added_by_name_and_namesakes_kept() {
         let base = folder("tables");
         std::fs::write(base.join(SERVERS), "[Local]\nurl = \"http://here/v1\"\n").unwrap();

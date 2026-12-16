@@ -837,6 +837,19 @@ button.plain {
   color: var(--weak);
 }
 
+/* A header with no value, as after an import without keys. */
+.missing {
+  color: var(--warn);
+}
+
+input.missing {
+  border-color: var(--warn);
+}
+
+input.missing::placeholder {
+  color: var(--warn);
+}
+
 .grid {
   display: grid;
   grid-template-columns: max-content 1fr;
