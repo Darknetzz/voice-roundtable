@@ -334,7 +334,8 @@ fn written(text: &str, offered: &[&str]) -> Vec<Call> {
     while let Some(start) = rest.find('<') {
         rest = &rest[start + 1..];
         let Some(end) = rest.find('>') else { break };
-        let tag = &rest[..end];
+        // A model now and then leaves a quote or a space at the end of the name.
+        let tag = rest[..end].trim_end_matches(['"', '\'', ' ']);
         let plain = !tag.is_empty() && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         let Some(close) = plain.then(|| rest.find(&format!("</{tag}>"))).flatten() else { continue };
         let inside = rest[end + 1..close].trim();
@@ -504,6 +505,8 @@ mod tests {
         assert!(found("<get_rules></get_rules>").is_empty());
         assert_eq!(found("<get_rules>{\"a\":1}</get_rules>")[0].0, "get_rules");
         assert_eq!(found("<delete_all>{\"sure\":true}</delete_all>")[0].0, "delete_all");
+        let quoted = found("<chess__get_board\">{\"game_id\": \"x\"}</chess__get_board>");
+        assert_eq!(quoted[0], ("chess__get_board".to_string(), Ok(json!({ "game_id": "x" }))));
         // Broken arguments are reported, not guessed at.
         assert!(found("<make_move>e2e4</make_move>")[0].1.is_err());
         // Anything else is just text.
