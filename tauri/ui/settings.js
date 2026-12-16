@@ -777,8 +777,10 @@ const listed = new Map();
 /// The Model box of a seat. For a seat with a server, a list of the models the server has, with
 /// a button to ask again; while that list cannot be had, a box to type one in.
 function modelPick(seat, api) {
-  const typed = text(() => seat.model, (v) => (seat.model = v), "the default");
   const found = api ? serverOf(seat) : { missing: true };
+  const fallback = found.table ? meta.servers.find((server) => server.table === found.table)?.model.trim() : "";
+  const standard = !api ? "The CLI's own default" : fallback ? `The default · ${fallback}` : "No default: pick one";
+  const typed = text(() => seat.model, (v) => (seat.model = v), standard);
   if (found.missing) return typed;
   const key = found.table ?? "";
   const again = el("button", { title: "Ask the server again for its models" }, symbol("refresh-cw"));
@@ -790,7 +792,7 @@ function modelPick(seat, api) {
       (names) => {
         if (!names.length) return hint.replaceChildren(el("span", { className: "weak" }, "The server lists no models."));
         const pick = el("select");
-        pick.append(el("option", { value: "", selected: !seat.model }, "The default"));
+        pick.append(el("option", { value: "", selected: !seat.model }, standard));
         for (const name of names) pick.append(el("option", { value: name, selected: name === seat.model }, name));
         if (seat.model && !names.includes(seat.model)) {
           pick.append(el("option", { value: seat.model, selected: true }, `${seat.model} · not on the server`));
