@@ -406,7 +406,7 @@ button.danger:hover:not(:disabled) {
   box-shadow: 0 0 6px currentColor;
 }
 
-/* Call controls, who it is for, then the box with Send in its corner. */
+/* The box (who it is for, the text, Send), then the call controls. */
 #typing {
   display: flex;
   align-items: center;
@@ -428,8 +428,9 @@ button.danger:hover:not(:disabled) {
   visibility: hidden;
 }
 
-#typing #to[hidden] {
-  display: inline-block;
+/* Inside the box a missing button takes no room: the text gets it. */
+#field button[hidden] {
+  display: none;
 }
 
 /* An icon alone: square. */
@@ -479,11 +480,16 @@ button.square {
   background: var(--button);
 }
 
-/* A fixed width: the box is the same width whoever it is for. */
+#tell {
+  margin: 4px 0;
+}
+
+/* In the box's corner, like Send. A fixed width: the text starts at the same place whoever it is for. */
 #to {
   flex: none;
   display: inline-block;
-  width: 110px;
+  width: 100px;
+  margin: 4px 0 4px 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

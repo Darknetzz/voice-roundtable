@@ -33,6 +33,16 @@
             <div id="bars"></div>
           </div>
           <div id="typing">
+            <div id="field">
+              <button id="to" title="Who this message is for"></button>
+              <textarea
+                id="typed"
+                rows="2"
+                placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
+              ></textarea>
+              <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
+              <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
+            </div>
             <div id="controls">
               <button id="call" class="square"><i class="icon"></i></button>
               <button id="mic" class="square"><i class="icon"></i></button>
@@ -41,16 +51,6 @@
                 <i class="icon" data-icon="octagon-x"></i>
               </button>
             </div>
-            <button id="to" title="Who this message is for"></button>
-            <div id="field">
-              <textarea
-                id="typed"
-                rows="2"
-                placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
-              ></textarea>
-              <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
-            </div>
-            <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
           </div>
         </footer>
       </div>
