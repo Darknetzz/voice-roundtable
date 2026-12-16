@@ -418,8 +418,9 @@ function entries(box, list) {
       box.append(Object.assign(document.createElement("hr"), { className: "rule" }));
       continue;
     }
-    const [label, act, danger, symbol] = entry;
+    const [label, act, danger, symbol, colour] = entry;
     const button = document.createElement("button");
+    if (colour) button.style.color = colour;
     if (symbol) {
       const i = document.createElement("i");
       i.className = "icon";
@@ -772,6 +773,10 @@ const ALOUD = $("typed").placeholder;
 function addressing() {
   if (dm && !view.cast.some(([name]) => name === dm)) dm = null;
   $("typing").classList.toggle("private", !!dm);
+  // Writing to one seat alone: the box takes that seat's colour.
+  const seat = dm && view.cast.find(([name]) => name === dm);
+  if (seat) $("typing").style.setProperty("--dm", rgb(seat[1]));
+  else $("typing").style.removeProperty("--dm");
   $("to").querySelector("span").textContent = dm ?? "Everyone";
   icon($("to").querySelector(".icon"), dm ? "lock" : "users");
   // A long name is cut short on the button: the tooltip has it whole.
@@ -800,7 +805,10 @@ function choose(name) {
 
 $("to").onclick = (e) => {
   e.stopPropagation();
-  popup(e, [["Everyone, aloud", () => choose(null)], ...view.cast.map(([name]) => [`🔒 ${name} alone`, () => choose(name)])]);
+  popup(e, [
+    ["Everyone, aloud", () => choose(null), false, "users"],
+    ...view.cast.map(([name, colour]) => [`${name} alone`, () => choose(name), false, "lock", rgb(colour)]),
+  ]);
 };
 
 /// Send what was typed: aloud, or to one seat alone, which is asked to answer if `answer`.

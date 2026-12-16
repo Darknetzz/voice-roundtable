@@ -610,14 +610,23 @@ button.square {
   opacity: 0.7;
 }
 
-/* Writing to one seat alone: the chip says so in the accent colour. */
-#typing.private #to {
-  color: var(--voice);
+/* Writing to one seat alone: the box is dashed and in that seat's colour. */
+#typing.private {
+  --dm: var(--voice);
 }
 
-/* Writing to one model alone. */
+#typing.private #to,
+#typing.private #send {
+  color: var(--dm);
+}
+
 #typing.private #field {
-  border-style: dashed;
+  border: 1px dashed color-mix(in srgb, var(--dm) 60%, transparent);
+  background: color-mix(in srgb, var(--dm) 6%, var(--back));
+}
+
+#typing.private #field:focus-within {
+  border-color: var(--dm);
 }
 
 ::-webkit-scrollbar {
