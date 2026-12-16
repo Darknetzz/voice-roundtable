@@ -694,7 +694,15 @@ function addressing() {
   $("tell").title = dm ? `Only ${dm} sees it, and is not asked to answer · Ctrl+Enter` : "";
   $("send").title = dm ? `Ask ${dm} alone: answers you privately · Enter` : "Send · Enter";
   $("send").ariaLabel = dm ? "Ask" : "Send";
-  $("typed").placeholder = dm ? `Private message to ${dm} · Enter asks for an answer, Ctrl+Enter only tells` : ALOUD;
+  // Nobody to answer: nothing can be sent until someone is added.
+  const empty = !view.cast.length;
+  $("typed").disabled = empty;
+  $("typed").placeholder = empty
+    ? "Add someone to this conversation to start"
+    : dm
+      ? `Private message to ${dm} · Enter asks for an answer, Ctrl+Enter only tells`
+      : ALOUD;
+  sendable();
 }
 
 function choose(name) {
@@ -711,7 +719,7 @@ $("to").onclick = (e) => {
 /// Send what was typed: aloud, or to one seat alone, which is asked to answer if `answer`.
 function send(answer) {
   const typed = $("typed");
-  if (!typed.value.trim()) return;
+  if (typed.disabled || !typed.value.trim()) return;
   if (dm) invoke("tell", { name: dm, text: typed.value, answer });
   else invoke("say", { text: typed.value });
   typed.value = "";
@@ -719,9 +727,9 @@ function send(answer) {
   typed.focus();
 }
 
-/// Send is dimmed while there is nothing to send.
+/// Send is dimmed while there is nothing to send, or nobody to send it to.
 function sendable() {
-  $("send").disabled = !$("typed").value.trim();
+  $("send").disabled = $("typed").disabled || !$("typed").value.trim();
 }
 $("typed").addEventListener("input", sendable);
 

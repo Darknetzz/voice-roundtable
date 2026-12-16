@@ -470,6 +470,10 @@ button.square {
   outline: none;
 }
 
+#typed:disabled {
+  cursor: not-allowed;
+}
+
 #send {
   margin: 4px;
   background: transparent;
