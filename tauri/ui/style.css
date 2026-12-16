@@ -179,6 +179,41 @@ button.danger:hover:not(:disabled) {
   opacity: 0.75;
 }
 
+/* When a message was said, and its Copy and Reply buttons, shown when it is pointed at. */
+.name time {
+  color: var(--weak);
+  font-weight: 400;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.name .acts {
+  display: flex;
+  margin-left: auto;
+  padding-left: 8px;
+  opacity: 0;
+}
+
+.line:hover .acts,
+.acts:focus-within {
+  opacity: 1;
+}
+
+.acts button.bin {
+  padding: 2px 4px;
+  background: none;
+  color: var(--weak);
+}
+
+.acts button.bin:hover {
+  color: var(--text);
+}
+
+.acts .bin .icon {
+  width: 13px;
+  height: 13px;
+}
+
 .line.aside {
   border-style: dashed;
   background: none;

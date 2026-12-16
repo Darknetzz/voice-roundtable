@@ -64,6 +64,8 @@ struct View {
     floor: Option<(Option<&'static str>, [u8; 3])>,
     /// Colour the whole message, not only the name.
     whole: bool,
+    /// Reply buttons quote the message.
+    reply_quote: bool,
     /// What the page calls the seat whose voice preview is playing.
     previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
@@ -140,6 +142,10 @@ struct Shown {
     text: String,
     /// The tag the reply ended on, and its colour.
     to: Option<(String, [u8; 3])>,
+    /// When it was said, Unix milliseconds: none in files from before lines kept one.
+    at: Option<u64>,
+    /// The seat a reply to it goes to, by name and tag: one still in the conversation.
+    who: Option<(&'static str, String)>,
 }
 
 fn view(engine: &Engine) -> View {
@@ -181,7 +187,12 @@ fn view(engine: &Engine) -> View {
             Speaker::Failed(who) => format!("{} failed: {}", who.name(), line.text),
             _ => line.text.clone(),
         };
-        Shown { kind, locked, name, icon, colour, text, to }
+        let who = match line.speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => Some(who),
+            _ => None,
+        };
+        let who = who.filter(|who| engine.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
+        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.agent.key()));
@@ -226,6 +237,7 @@ fn view(engine: &Engine) -> View {
             Phase::Idle => None,
         },
         whole: config.colour_messages,
+        reply_quote: config.reply_quote,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
         me: (engine.turns.me().to_owned(), config.colour),

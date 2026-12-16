@@ -573,7 +573,7 @@ mod tests {
     fn conversations_are_saved_listed_loaded_and_deleted() {
         let dir = std::env::temp_dir().join(format!("roundtable-test-{}", now()));
         let gpt = Who::new("GPT");
-        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
+        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None };
         let long = "word ".repeat(40);
         let said =
             [line(Speaker::Note, "Grok cannot join"), line(Speaker::Human, &long), line(Speaker::Model(gpt), "Hi.")];
@@ -633,7 +633,7 @@ mod tests {
     fn the_list_shows_the_last_message_and_when_it_was_said() {
         let dir = std::env::temp_dir().join(format!("roundtable-last-{}", now()));
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
-        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None };
+        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
         said.extend([
@@ -678,7 +678,7 @@ mod tests {
         let out = dir.join("out");
         std::fs::create_dir_all(&out).unwrap();
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
-        let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to };
+        let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to, at: None };
         let said = [
             line(Speaker::Human, "What: is <this>?", None),
             line(Speaker::Model(gpt), "A test.", Some(claude)),
@@ -713,10 +713,23 @@ mod tests {
     }
 
     #[test]
+    fn a_line_keeps_its_time() {
+        let dir = std::env::temp_dir().join(format!("roundtable-time-{}", now()));
+        let line = |text: &str, at| Line { speaker: Speaker::Human, text: text.into(), to: None, at };
+        let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
+        save(&dir, 1, &said, &[], &[], false, None).unwrap();
+        let times: Vec<_> = load(&dir, 1).unwrap().0.iter().map(|line| line.at).collect();
+        assert_eq!(times, [None, Some(1_765_584_000_000)]);
+        let text = std::fs::read_to_string(file(&dir, 1)).unwrap();
+        assert_eq!(text.matches("\"at\"").count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn conversations_are_imported() {
         let base = std::env::temp_dir().join(format!("roundtable-import-{}", now()));
         let (from, into) = (base.join("from"), base.join("into"));
-        let said = [Line { speaker: Speaker::Human, text: "Hello there".into(), to: None }];
+        let said = [Line { speaker: Speaker::Human, text: "Hello there".into(), to: None, at: None }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
         save(&from, b, &said[..], &[], &[], true, Some("Kept")).unwrap();

@@ -150,6 +150,8 @@ pub struct Engine {
     pub current: Option<u64>,
     /// Line count and last line's length when the conversation was last written.
     saved: Written,
+    /// Lines before this one are not given a time: those of a file from before lines kept one.
+    stamped: usize,
 }
 
 /// The loudness of a voice at which the activity bars reach the edges.
@@ -294,6 +296,7 @@ impl Engine {
             history: history::list(&folder),
             current: None,
             saved: written(&turns, &cast, &on),
+            stamped: 0,
             cast,
             on,
             previewing: None,
@@ -582,8 +585,20 @@ impl Engine {
         self.config.path("conversations".as_ref())
     }
 
+    /// Give the lines added since the last tick the time now. `turns` keeps no clock.
+    fn stamp(&mut self) {
+        let lines = &mut self.turns.lines;
+        let from = self.stamped.min(lines.len());
+        let mut now = None;
+        for line in lines[from..].iter_mut().filter(|line| line.at.is_none()) {
+            line.at = Some(*now.get_or_insert_with(history::now));
+        }
+        self.stamped = lines.len();
+    }
+
     /// Write the conversation to its file if it changed since it was last written.
     pub fn keep(&mut self) {
+        self.stamp();
         let now = written(&self.turns, &self.cast, &self.on);
         if now == self.saved {
             return;
@@ -842,6 +857,7 @@ impl Engine {
             }
             Err(e) => self.turns.note(&format!("{e:#}")),
         }
+        self.stamped = self.turns.lines.len();
         self.saved = written(&self.turns, &self.cast, &self.on);
     }
 

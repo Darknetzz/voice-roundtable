@@ -709,6 +709,11 @@ const pages = {
         "Off colours only the name.",
       ],
       [
+        "Replies",
+        check(() => draft.reply_quote, (v) => (draft.reply_quote = v), "Quote the message"),
+        "Off only names who it is for.",
+      ],
+      [
         "Conversations",
         dotsCheck(),
         "In the list on the left, when it shows the first words.",

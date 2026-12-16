@@ -73,6 +73,55 @@ function initials(name) {
     .toUpperCase();
 }
 
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+/// How long ago `at` (Unix ms) was: minutes, hours, days, then the date.
+function ago(at) {
+  const seconds = (Date.now() - at) / 1000;
+  if (seconds < 45) return "just now";
+  if (seconds < 3600) return relative.format(-Math.max(1, Math.round(seconds / 60)), "minute");
+  if (seconds < 86400) return relative.format(-Math.round(seconds / 3600), "hour");
+  if (seconds < 7 * 86400) return relative.format(-Math.round(seconds / 86400), "day");
+  return new Date(at).toLocaleDateString();
+}
+
+// The times move on without the lines being drawn again.
+setInterval(() => {
+  for (const time of document.querySelectorAll("time[data-at]")) time.textContent = ago(Number(time.dataset.at));
+}, 30000);
+
+/// A message's buttons: Copy, and Reply to everyone or privately to its seat while it is still here.
+/// A private message or a model's note is never replied to in front of everyone.
+function actions(shown) {
+  const span = document.createElement("span");
+  span.className = "acts";
+  span.append(
+    rowButton("clipboard-copy", "Copy", () =>
+      navigator.clipboard.writeText(shown.text).catch((e) => console.error("Not copied:", e)),
+    ),
+  );
+  if (shown.who) {
+    if (shown.kind === "model" && !shown.locked) {
+      span.append(rowButton("reply", `Reply, naming ${shown.who[0]}`, () => reply(shown, false)));
+    }
+    span.append(rowButton("lock", `Reply to ${shown.who[0]} alone`, () => reply(shown, true)));
+  }
+  return span;
+}
+
+/// Start a reply to a message in the box, before what was typed there: to everyone with the
+/// seat's tag, or to that seat alone. With the setting on, the message is quoted.
+function reply(shown, alone) {
+  const [name, tag] = shown.who;
+  choose(alone ? name : null);
+  const quote = view.reply_quote ? `${shown.text.replace(/^/gm, "> ")}\n\n` : "";
+  const typed = $("typed");
+  typed.value = quote + (alone ? "" : `@${tag} `) + typed.value;
+  typed.setSelectionRange(typed.value.length, typed.value.length);
+  typed.scrollTop = typed.scrollHeight;
+  sendable();
+}
+
 function line(shown, tags, whole, picture) {
   const el = document.createElement("div");
   el.className = `line ${shown.kind}`;
@@ -137,6 +186,14 @@ function line(shown, tags, whole, picture) {
     pill.append(lock, "Private");
     name.append(pill);
   }
+  if (shown.at) {
+    const time = document.createElement("time");
+    time.dataset.at = shown.at;
+    time.textContent = ago(shown.at);
+    time.title = new Date(shown.at).toLocaleString();
+    name.append(time);
+  }
+  name.append(actions(shown));
   if (shown.colour) {
     name.style.color = rgb(shown.colour);
     // The bubble is tinted with the speaker's colour.

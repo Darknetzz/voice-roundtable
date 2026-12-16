@@ -140,6 +140,10 @@ pub struct Line {
     /// The model this reply gave the floor to. Its tag is taken out of the text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Who>,
+    /// When it was said, in Unix milliseconds. Set by the engine, never here; none in files
+    /// from before lines kept one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -290,7 +294,7 @@ impl Turns {
     pub fn join(&mut self, who: Who) {
         if !self.seats.contains(&who) {
             self.seats.push(who);
-            self.lines.push(Line { speaker: Speaker::Joined(who), text: String::new(), to: None });
+            self.lines.push(Line { speaker: Speaker::Joined(who), text: String::new(), to: None, at: None });
         }
     }
 
@@ -304,7 +308,7 @@ impl Turns {
         self.queue.retain(|seat| *seat != who);
         self.asked.retain(|seat| *seat != who);
         let mut out = Vec::new();
-        let gone = Line { speaker: Speaker::Left(who), text: String::new(), to: None };
+        let gone = Line { speaker: Speaker::Left(who), text: String::new(), to: None, at: None };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
                 if cur.speaking
@@ -341,7 +345,7 @@ impl Turns {
         if text == self.brief() {
             return false;
         }
-        self.lines.push(Line { speaker: Speaker::Brief, text, to: None });
+        self.lines.push(Line { speaker: Speaker::Brief, text, to: None, at: None });
         true
     }
 
@@ -393,7 +397,7 @@ impl Turns {
             return Vec::new();
         }
         // Not cut to length, and its line breaks are kept: a brief may be long.
-        self.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to }, text: text.into(), to: None });
+        self.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to }, text: text.into(), to: None, at: None });
         if !answer {
             return Vec::new();
         }
@@ -451,7 +455,7 @@ impl Turns {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.extend(texts.into_iter().map(|text| Line { speaker: Speaker::Human, text, to: None }));
+        self.lines.extend(texts.into_iter().map(|text| Line { speaker: Speaker::Human, text, to: None, at: None }));
 
         match to {
             Addressed::One(who) => {
@@ -494,7 +498,7 @@ impl Turns {
                 let why: String = squash(why).chars().take(MAX_FAILURE_CHARS).collect();
                 text.push_str(&format!(" (failed: {why})"));
             }
-            self.lines.push(Line { speaker, text, to: None });
+            self.lines.push(Line { speaker, text, to: None, at: None });
         }
     }
 
@@ -512,12 +516,13 @@ impl Turns {
             speaker: Speaker::Aside { from: who, to },
             text,
             to: None,
+            at: None,
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away.
             if !text.is_empty() {
-                self.lines.push(Line { speaker: Speaker::Aside { from: who, to: HUMAN }, text, to: None });
+                self.lines.push(Line { speaker: Speaker::Aside { from: who, to: HUMAN }, text, to: None, at: None });
             } else if !confided {
                 return self.failed(id, "empty reply");
             }
@@ -537,7 +542,7 @@ impl Turns {
         cur.speaking = true;
         cur.hands_to = hands_to;
         self.left = self.left.saturating_sub(1);
-        self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone(), to: hands_to });
+        self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone(), to: hands_to, at: None });
 
         // The line keeps its markdown; the voice gets the words alone.
         vec![Action::Speak { id, who, text: crate::markdown::spoken(&text) }]
@@ -573,9 +578,14 @@ impl Turns {
             return Vec::new();
         };
         let line = if cur.private {
-            Line { speaker: Speaker::Note, text: format!("{} failed: {}", cur.who.name(), squash(why)), to: None }
+            Line {
+                speaker: Speaker::Note,
+                text: format!("{} failed: {}", cur.who.name(), squash(why)),
+                to: None,
+                at: None,
+            }
         } else {
-            Line { speaker: Speaker::Failed(cur.who), text: squash(why), to: None }
+            Line { speaker: Speaker::Failed(cur.who), text: squash(why), to: None, at: None }
         };
         self.lines.push(line);
         self.after()
@@ -614,7 +624,7 @@ impl Turns {
 
     /// Add an app message to the window.
     pub fn note(&mut self, text: &str) {
-        self.lines.push(Line { speaker: Speaker::Note, text: squash(text), to: None });
+        self.lines.push(Line { speaker: Speaker::Note, text: squash(text), to: None, at: None });
     }
 
     /// What the models are shown: the recent conversation, bounded in lines and characters.
@@ -953,10 +963,15 @@ mod tests {
         let (claude, gpt, grok) = (Who::new("Claude"), Who::new("GPT"), Who::new("Grok"));
         let mut t = Turns::new(4, vec![claude, gpt, grok]);
         assert!(!t.names(claude));
-        t.lines.push(Line { speaker: Speaker::Human, text: "Claude, hi".into(), to: None });
+        t.lines.push(Line { speaker: Speaker::Human, text: "Claude, hi".into(), to: None, at: None });
         assert!(!t.names(claude));
-        t.lines.push(Line { speaker: Speaker::Model(claude), text: "Hi.".into(), to: Some(gpt) });
-        t.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to: grok }, text: "psst".into(), to: None });
+        t.lines.push(Line { speaker: Speaker::Model(claude), text: "Hi.".into(), to: Some(gpt), at: None });
+        t.lines.push(Line {
+            speaker: Speaker::Aside { from: HUMAN, to: grok },
+            text: "psst".into(),
+            to: None,
+            at: None,
+        });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
     }
@@ -1266,7 +1281,7 @@ mod tests {
     fn an_earlier_conversation_can_be_resumed() {
         let mut t = two(4);
         t.heard("hello");
-        let earlier = vec![Line { speaker: Speaker::Human, text: "my cat is called Ada".into(), to: None }];
+        let earlier = vec![Line { speaker: Speaker::Human, text: "my cat is called Ada".into(), to: None, at: None }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
         t.heard("Claude, what is my cat called?");
@@ -1567,11 +1582,11 @@ mod tests {
 
     #[test]
     fn a_seat_is_saved_by_its_name() {
-        let joined = Line { speaker: Speaker::Joined(Grok), text: String::new(), to: None };
+        let joined = Line { speaker: Speaker::Joined(Grok), text: String::new(), to: None, at: None };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
         assert_eq!(serde_json::from_str::<Line>(&saved).unwrap().speaker, joined.speaker);
-        let line = Line { speaker: Speaker::Model(Who::new("Opus")), text: "Hi.".into(), to: Some(Gpt) };
+        let line = Line { speaker: Speaker::Model(Who::new("Opus")), text: "Hi.".into(), to: Some(Gpt), at: None };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);
         let loaded: Line = serde_json::from_str(&saved).unwrap();
