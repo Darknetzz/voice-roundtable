@@ -832,9 +832,18 @@ impl Engine {
         seats
     }
 
-    /// The tables in `providers.toml` a seat may pick, by name only.
-    pub fn provider_names(&self) -> Vec<String> {
-        self.providers.keys()
+    /// The servers in `providers.toml`, without their keys.
+    pub fn servers(&self) -> Vec<config::Server> {
+        self.providers.servers()
+    }
+
+    /// Write the servers to `providers.toml` and use them at once, also for the seats already
+    /// in the conversation.
+    pub fn save_servers(&mut self, servers: &[config::Server]) -> Result<(), String> {
+        self.providers = Providers::save(&self.config.base, servers).map_err(|e| format!("{e:#}"))?;
+        let was = self.turns.seats().to_vec();
+        self.reseat(&was);
+        Ok(())
     }
 
     /// Keep the mic and sound switches in `roundtable.toml` for next time.

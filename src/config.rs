@@ -222,8 +222,8 @@ impl Connectors {
 }
 
 /// The servers that agents without a CLI are reached at, from `providers.toml`. That file holds
-/// keys, so it is not in git and the settings window never writes it. `providers.example.toml`
-/// shows the format.
+/// keys, so it is not in git; the Servers page writes it but never reads a key back.
+/// `providers.example.toml` shows the format.
 #[derive(Deserialize, Default)]
 #[serde(transparent)]
 pub struct Providers(BTreeMap<String, Provider>);
@@ -301,11 +301,6 @@ impl Providers {
         found.or_else(|| (seat.agent == Agent::Ollama).then(Provider::ollama))
     }
 
-    /// The tables' names, for a seat to pick one. Never their addresses or keys.
-    pub fn keys(&self) -> Vec<String> {
-        self.0.keys().cloned().collect()
-    }
-
     /// A new seat for each table not named after an agent: each server is offered as an agent.
     pub fn templates(&self) -> Vec<Seat> {
         let agent = |key: &str| Agent::ALL.iter().any(|agent| turns::tag(agent.key()) == turns::tag(key));
@@ -334,6 +329,175 @@ impl Provider {
             model: String::new(),
             headers: BTreeMap::new(),
             tools: Tools::default(),
+        }
+    }
+}
+
+/// A server as the settings window sees and edits it. Keys and header values never go to the
+/// page: it is told only whether one is set, and sends a new one to replace it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Server {
+    /// Its table in `providers.toml`.
+    pub table: String,
+    /// The table it was read as, empty for a new one. A different `table` renames it.
+    #[serde(default)]
+    pub was: String,
+    pub name: String,
+    pub url: String,
+    pub model: String,
+    /// "sent", "text" or "none", as `Tools`.
+    pub tools: String,
+    /// Whether it has a key. Never the key.
+    #[serde(default)]
+    pub has_key: bool,
+    /// A new key: left out keeps the one there is, empty removes it.
+    #[serde(default, skip_serializing)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub headers: Vec<Header>,
+}
+
+/// An extra header of a server: its value is sent to replace the one there is, never shown.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Header {
+    pub name: String,
+    /// A new value: left out keeps the one there is.
+    #[serde(default, skip_serializing)]
+    pub value: Option<String>,
+}
+
+impl Providers {
+    /// The servers for the settings window, without their keys.
+    pub fn servers(&self) -> Vec<Server> {
+        let tools = |tools| match tools {
+            Tools::Sent => "sent",
+            Tools::Text => "text",
+            Tools::None => "none",
+        };
+        let server = |(table, provider): (&String, &Provider)| Server {
+            table: table.clone(),
+            was: table.clone(),
+            name: provider.name.clone(),
+            url: provider.url.clone(),
+            model: provider.model.clone(),
+            tools: tools(provider.tools).into(),
+            has_key: !provider.key.is_empty(),
+            key: None,
+            headers: provider.headers.keys().map(|name| Header { name: name.clone(), value: None }).collect(),
+        };
+        self.0.iter().map(server).collect()
+    }
+
+    /// Write these servers to `providers.toml`, in place of the ones there: what they leave out
+    /// is removed, comments and the order of the rest stay. Returns the file as it now reads.
+    pub fn save(base: &Path, servers: &[Server]) -> Result<Providers> {
+        let file = base.join("providers.toml");
+        let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
+        let written = Providers::rewrite(&text, servers)?;
+        let tmp = file.with_extension("toml.new");
+        std::fs::write(&tmp, &written)?;
+        std::fs::rename(&tmp, &file)?;
+        Providers::load(base)
+    }
+
+    /// `text` with its servers replaced by these. Pure, for the tests.
+    fn rewrite(text: &str, servers: &[Server]) -> Result<String> {
+        use toml_edit::{DocumentMut, Item, Table};
+        // The parsers' messages quote the line at fault, which may hold a key.
+        let mut doc: DocumentMut = text.parse().map_err(|_| anyhow::anyhow!("providers.toml cannot be read"))?;
+        let old: Providers = toml::from_str(text).map_err(|e| anyhow::anyhow!("{}", e.message()))?;
+        let plain =
+            |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        let mut seen = Vec::new();
+        for server in servers {
+            let table = server.table.trim();
+            anyhow::ensure!(plain(table), "a server's table is letters, digits, - and _ only");
+            anyhow::ensure!(!seen.contains(&turns::tag(table)), "two servers are called [{table}]");
+            seen.push(turns::tag(table));
+            let url = server.url.trim();
+            anyhow::ensure!(
+                url.starts_with("http://") || url.starts_with("https://"),
+                "[{table}] needs an address starting with http:// or https://"
+            );
+            for header in &server.headers {
+                anyhow::ensure!(plain(header.name.trim()), "a header of [{table}] has no plain name");
+            }
+            anyhow::ensure!(Tools::parse(&server.tools).is_some(), "[{table}] has no such way to take tools");
+        }
+        // Gone: every table the list does not keep.
+        let kept: Vec<&str> = servers.iter().map(|server| server.was.as_str()).filter(|was| !was.is_empty()).collect();
+        let gone: Vec<String> =
+            doc.iter().map(|(key, _)| key.to_string()).filter(|key| !kept.contains(&key.as_str())).collect();
+        for key in gone {
+            doc.remove(&key);
+        }
+        // Renamed tables are taken out first, so that a new name may be an old one.
+        let mut moving = BTreeMap::new();
+        for server in servers.iter().filter(|server| !server.was.is_empty() && server.was != server.table.trim()) {
+            if let Some(Item::Table(found)) = doc.remove(&server.was) {
+                moving.insert(server.was.clone(), found);
+            }
+        }
+        for server in servers {
+            let table = server.table.trim();
+            let before = old.0.get(&server.was);
+            let here = server.was == table && doc.get(table).is_some_and(Item::is_table);
+            if !here {
+                // New, or renamed: a renamed table moves, with its comments, under its new name.
+                doc[table] = Item::Table(moving.remove(&server.was).unwrap_or_else(Table::new));
+            }
+            let Some(entry) = doc[table].as_table_mut() else { unreachable!("set just above") };
+            fill(entry, server, before)?;
+        }
+        let written = doc.to_string();
+        toml::from_str::<Providers>(&written).map_err(|e| anyhow::anyhow!("{}", e.message()))?;
+        Ok(written)
+    }
+}
+
+/// Set one server's table to what the settings window sent. Keys left out stay as they are.
+fn fill(entry: &mut toml_edit::Table, server: &Server, before: Option<&Provider>) -> Result<()> {
+    use toml_edit::{Item, Table, value};
+    let table = server.table.trim();
+    let mut text = |key: &str, word: &str| match word.trim() {
+        "" => drop(entry.remove(key)),
+        word => entry[key] = value(word),
+    };
+    text("name", &server.name);
+    text("url", &server.url);
+    text("model", &server.model);
+    if let Some(key) = server.key.as_deref() {
+        text("key", key);
+    }
+    match Tools::parse(&server.tools) {
+        Some(Tools::Sent) | None => drop(entry.remove("tools")),
+        Some(Tools::Text) => entry["tools"] = value("text"),
+        Some(Tools::None) => entry["tools"] = value(false),
+    }
+    let mut headers = Table::new();
+    for header in &server.headers {
+        let name = header.name.trim();
+        let kept = before.and_then(|provider| provider.headers.get(name));
+        let Some(said) = header.value.as_deref().or(kept.map(String::as_str)) else {
+            anyhow::bail!("the header {name} of [{table}] has no value");
+        };
+        headers[name] = value(said);
+    }
+    if headers.is_empty() {
+        entry.remove("headers");
+    } else {
+        entry["headers"] = Item::Table(headers);
+    }
+    Ok(())
+}
+
+impl Tools {
+    fn parse(word: &str) -> Option<Tools> {
+        match word {
+            "sent" => Some(Tools::Sent),
+            "text" => Some(Tools::Text),
+            "none" => Some(Tools::None),
+            _ => None,
         }
     }
 }
@@ -689,11 +853,64 @@ mod tests {
             fresh.iter().map(|seat| (seat.name.as_str(), seat.provider.as_str(), seat.agent)).collect();
         assert_eq!(seen, [("The Box", "box", Agent::Custom), ("Local", "local", Agent::Custom)]);
         assert_eq!(url_of(&providers, &fresh[1]).as_deref(), Some("l"));
-        assert_eq!(providers.keys(), ["box", "gemini", "local", "ollama"]);
+        let tables: Vec<String> = providers.servers().into_iter().map(|server| server.table).collect();
+        assert_eq!(tables, ["box", "gemini", "local", "ollama"]);
         // A seat without a provider writes none.
         assert!(!toml::to_string(&Seat::of(Agent::Gemini)).unwrap().contains("provider"));
         let back: Seat = toml::from_str(&toml::to_string(&fresh[0]).unwrap()).unwrap();
         assert_eq!(back, fresh[0]);
+    }
+
+    #[test]
+    fn servers_are_written_back_with_their_secrets_and_comments() {
+        let text = "# mine\n[gemini]\nurl = \"https://g\"\nkey = \"secret\"\n\n# the box\n[box]\nurl = \"http://b\"\ntools = \"text\"\n\n[box.headers]\napikey = \"hidden\"\n\n[old]\nurl = \"http://o\"\n";
+        let read: Providers = toml::from_str(text).unwrap();
+        let mut servers = read.servers();
+        // Nothing secret goes to the page.
+        let page = serde_json::to_string(&servers).unwrap();
+        assert!(!page.contains("secret") && !page.contains("hidden"));
+        assert!(servers[1].has_key && servers[0].headers[0].name == "apikey");
+        // Untouched, the file stays as it was.
+        assert_eq!(Providers::rewrite(text, &servers).unwrap(), text);
+        // Rename [box], drop [old], add [new]; a renamed table keeps its comment and secrets.
+        servers[0].table = "crate".into();
+        servers[0].model = "m".into();
+        servers.retain(|server| server.table != "old");
+        servers.push(Server {
+            table: "new".into(),
+            was: String::new(),
+            name: "New One".into(),
+            url: "http://n".into(),
+            model: String::new(),
+            tools: "none".into(),
+            has_key: false,
+            key: Some("k2".into()),
+            headers: vec![],
+        });
+        let written = Providers::rewrite(text, &servers).unwrap();
+        assert!(written.starts_with("# mine\n[gemini]") && written.contains("# the box\n[crate]"));
+        assert!(!written.contains("[old]") && !written.contains("[box"));
+        let back: Providers = toml::from_str(&written).unwrap();
+        assert_eq!(back.0["gemini"].key, "secret");
+        assert_eq!((back.0["crate"].headers["apikey"].as_str(), back.0["crate"].tools), ("hidden", Tools::Text));
+        assert_eq!(
+            (back.0["new"].key.as_str(), back.0["new"].tools, back.0["new"].name.as_str()),
+            ("k2", Tools::None, "New One")
+        );
+        // An empty key removes it; a bad address or a doubled name is refused.
+        servers[1].key = Some(String::new());
+        assert!(!Providers::rewrite(text, &servers).unwrap().contains("secret"));
+        servers[1].url = "g".into();
+        assert!(Providers::rewrite(text, &servers).is_err());
+        servers[1].url = "https://g".into();
+        servers[2].table = "Crate".into();
+        assert!(Providers::rewrite(text, &servers).is_err());
+        // A new name may be one that another server leaves.
+        let mut swap = read.servers();
+        swap[0].table = "gemini".into();
+        swap[1].table = "box".into();
+        let swapped: Providers = toml::from_str(&Providers::rewrite(text, &swap).unwrap()).unwrap();
+        assert_eq!((swapped.0["gemini"].url.as_str(), swapped.0["box"].key.as_str()), ("http://b", "secret"));
     }
 
     fn url_of(providers: &Providers, seat: &Seat) -> Option<String> {

@@ -223,8 +223,8 @@ struct Settings {
     voices: Vec<String>,
     /// A new seat of each agent, as it comes, and of each server in `providers.toml`.
     agents: Vec<Seat>,
-    /// The tables in `providers.toml`, by name: a seat may pick one.
-    providers: Vec<String>,
+    /// The servers in `providers.toml`, without their keys: a seat may pick one.
+    servers: Vec<config::Server>,
     max_seats: usize,
     max_name: usize,
     build: &'static str,
@@ -450,7 +450,7 @@ fn settings(call: State<Call>) -> Settings {
         fixed: named.map(|seat| seat.name.clone()).collect(),
         voices: config.voices(),
         agents: engine.fresh_seats(),
-        providers: engine.provider_names(),
+        servers: engine.servers(),
         max_seats: config::MAX_SEATS,
         max_name: config::MAX_NAME_CHARS,
         build: roundtable::BUILD,
@@ -458,6 +458,12 @@ fn settings(call: State<Call>) -> Settings {
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
         config,
     }
+}
+
+/// Write the servers to `providers.toml`. Their keys are sent only to be written, never back.
+#[tauri::command]
+fn save_servers(call: State<Call>, servers: Vec<config::Server>) -> Result<(), String> {
+    call.with(|engine| engine.save_servers(&servers))
 }
 
 /// The settings as shipped, for the Defaults button. Nothing is applied.
@@ -571,6 +577,7 @@ fn main() -> anyhow::Result<()> {
             open_link,
             settings,
             default_settings,
+            save_servers,
             apply_settings,
             set_volume,
             preview,

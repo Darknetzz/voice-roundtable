@@ -84,6 +84,11 @@ a seat as an agent of its own, Custom, pointed at that table. A seat with no tab
 a model the server does not know says so in the conversation when it is asked. The file is read
 when the app starts.
 
+Settings, Servers lists the tables and edits them in place: add one (Gemini, DeepSeek, Ollama,
+LM Studio or another server), change its address, key, model, tools and headers, or remove it.
+Saving rewrites `providers.toml`, keeping its comments, and takes effect at once. A key or header
+value is written there but never shown again: the field only says whether one is set.
+
 ## Connectors
 
 By default the models only talk. `connectors.toml` (copy `connectors.example.toml`; git ignores

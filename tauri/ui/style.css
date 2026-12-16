@@ -680,6 +680,42 @@ button.plain {
   align-items: center;
 }
 
+/* Servers: table, name, address, key, edit, remove. The address gives way when narrow. */
+.grid.servers {
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content;
+}
+
+.grid.servers .url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A header of a server: its name, then its value, which takes the rest. */
+#page .pick.header input[type="text"] {
+  flex: 0 0 200px;
+}
+
+#page .pick.header input[type="password"] {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A control with lines under it, such as a seat's server and where it goes. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stack .hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+}
+
 .grid.agents {
   grid-template-columns: max-content max-content 1fr max-content max-content;
 }
@@ -711,11 +747,18 @@ button.link {
   color: var(--voice);
 }
 
-.grid.agents .drop {
+.grid.agents .drop,
+.grid.servers .drop {
   color: var(--muted);
 }
 
-.grid.agents .drop.asking {
+/* The one asking takes more room; the others keep their size. */
+.grid.servers .drop {
+  justify-self: end;
+}
+
+.grid.agents .drop.asking,
+.grid.servers .drop.asking {
   background: var(--muted);
   color: #fff;
 }
@@ -819,6 +862,7 @@ button.link {
 }
 
 #page input[type="text"],
+#page input[type="password"],
 #page textarea,
 #page select {
   width: 100%;
@@ -842,6 +886,7 @@ details pre {
 }
 
 #page input[type="text"]:focus,
+#page input[type="password"]:focus,
 #page textarea:focus,
 #page select:focus {
   border-color: var(--voice);

@@ -327,6 +327,7 @@ function saveBrief() {
 }
 
 const pages = {
+  servers: () => serversPage(),
   people: () => {
     const rows = el("div", { className: "grid people" });
     const here = new Set(view.cast.map(([name]) => name));
@@ -556,7 +557,10 @@ const pages = {
     const full = draft.seat.length >= meta.max_seats;
     const add = adder(
       // Several entries may share an agent (each server in providers.toml), so they go by place.
-      meta.agents.map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent]),
+      // A bare Custom is left out: it needs a server, and each one is listed by its own name.
+      meta.agents
+        .map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent])
+        .filter(([at]) => meta.agents[Number(at)].agent !== "custom" || meta.agents[Number(at)].provider),
       (at) => {
         const fresh = meta.agents[Number(at)];
         draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
@@ -615,6 +619,175 @@ function freeName(name) {
   }
 }
 
+/// The table a seat's replies go to, as `Providers::for_seat` finds it: the one it picks, the
+/// one named after it, then its agent's; an Ollama seat with none talks to this computer.
+function serverOf(seat) {
+  const tag = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const find = (named) => meta.servers.find((server) => tag(server.table) === tag(named))?.table;
+  if (seat.provider) return find(seat.provider) ? { table: find(seat.provider) } : { missing: seat.provider };
+  const table = find(seat.name) ?? find(seat.agent);
+  if (table) return { table };
+  return seat.agent === "ollama" ? { local: true } : { missing: seat.agent };
+}
+
+/// A server's page is called by its place in the list, "server-0"; a new one is "server-new".
+const serverKey = (i) => `server-${i}`;
+const serverAt = (key) => (key === "server-new" ? meta.servers.length : key.startsWith("server-") ? Number(key.slice(7)) : -1);
+/// The server being edited: a copy, written to providers.toml only by its Save button.
+let editing = null;
+
+/// Servers to start a new one from. Addresses only: a model is never guessed.
+const PRESETS = [
+  ["gemini", "Gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"],
+  ["deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com"],
+  ["ollama", "Ollama", "ollama", "http://localhost:11434/v1"],
+  ["lmstudio", "LM Studio", "custom", "http://localhost:1234/v1"],
+  ["", "Another server", "custom", ""],
+];
+
+function editServer(i, fresh) {
+  editing = fresh ?? structuredClone(meta.servers[i]);
+  page = fresh ? "server-new" : serverKey(i);
+  show();
+}
+
+/// Write the list to providers.toml and take back what it now holds. An error is returned.
+async function saveServers(list) {
+  const sent = list.map(({ table, was, name, url, model, tools, key, headers }) => ({ table, was, name, url, model, tools, key, headers }));
+  const problem = await invoke("save_servers", { servers: sent }).then(() => null, String);
+  if (problem) return problem;
+  const fresh = await invoke("settings");
+  meta.servers = fresh.servers;
+  meta.agents = fresh.agents;
+  showSaved();
+  return null;
+}
+
+/// The icon of a server: its agent's when it is named after one.
+const serverIcon = (table) => (["gemini", "deepseek", "ollama"].includes(table) ? table : "custom");
+
+function serversPage() {
+  const rows = el("div", { className: "grid servers" });
+  meta.servers.forEach((server, i) => {
+    const label = el("span", { className: "named" }, symbol(serverIcon(server.table)), `[${server.table}]`);
+    const named = el("span", {}, server.name || "");
+    const url = el("span", { className: "weak url", title: server.url }, server.url);
+    const key = el("span", { className: server.has_key ? "good" : "weak" }, server.has_key ? "Key set" : "No key");
+    const more = el("button", { title: `Address, key and model of [${server.table}]` }, symbol("settings"), "Edit");
+    more.onclick = () => editServer(i);
+    const drop = confirming(`Remove [${server.table}] from providers.toml`, async () => {
+      const problem = await saveServers(meta.servers.filter((_, at) => at !== i));
+      if (problem) failed.textContent = problem;
+      show();
+    });
+    rows.append(label, named, url, key, more, drop);
+  });
+  const failed = el("p", { className: "bad" });
+  const taken = new Set(meta.servers.map((server) => server.table));
+  const add = adder(
+    PRESETS.map(([table, label, icon]) => [table || "other", label, icon]),
+    (picked) => {
+      const [table, label, , url] = PRESETS.find(([key]) => (key || "other") === picked);
+      let free = table;
+      for (let n = 2; free && taken.has(free); n++) free = `${table}${n}`;
+      const name = table && !["gemini", "deepseek", "ollama"].includes(table) ? label : "";
+      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [] });
+    },
+    false,
+    "Add a server",
+  );
+  return [
+    el("h2", {}, "Servers"),
+    el(
+      "p",
+      { className: "weak" },
+      "Where Gemini, DeepSeek, Ollama and Custom seats send their replies' requests: any server that speaks OpenAI's chat completions. " +
+        "Kept in providers.toml. Keys are written there and never shown again.",
+    ),
+    meta.servers.length ? rows : el("p", { className: "weak" }, "No servers yet. An Ollama seat talks to Ollama on this computer without one."),
+    el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add a server"), add),
+    failed,
+  ];
+}
+
+/// One server's page. Nothing is written until Save.
+function serverPage(i) {
+  const server = editing;
+  const isNew = i >= meta.servers.length;
+  const field = (get, set, placeholder = "", type = "text") => {
+    const input = el("input", { type, placeholder, spellcheck: false, autocomplete: "off" });
+    input.value = get();
+    input.oninput = () => set(input.value);
+    return input;
+  };
+  const secret = (had, set, none = "None") => field(() => "", (v) => set(v || undefined), had ? "Set · type a new one to replace it" : none, "password");
+
+  const key = secret(server.has_key && server.key === undefined, (v) => (server.key = v));
+  const forget = el("button", { title: "Remove the key from providers.toml" }, symbol("x"), "Remove");
+  forget.onclick = () => ((server.key = ""), (server.has_key = false), show());
+
+  const tools = el("select");
+  for (const [value, label] of [
+    ["sent", "In the request, as OpenAI's servers take them"],
+    ["text", "Described in what the model is told"],
+    ["none", "None: its seats get no connectors"],
+  ]) {
+    tools.append(el("option", { value, selected: server.tools === value }, label));
+  }
+  tools.onchange = () => (server.tools = tools.value);
+
+  const headers = el("div", { className: "stack" });
+  server.headers.forEach((header, at) => {
+    const kept = header.value === undefined && !isNew && meta.servers[i]?.headers.some((h) => h.name === header.name);
+    const drop = el("button", { title: "Remove this header" }, symbol("x"));
+    drop.onclick = () => (server.headers.splice(at, 1), show());
+    headers.append(
+      el(
+        "div",
+        { className: "pick header" },
+        field(() => header.name, (v) => (header.name = v), "Name, such as apikey"),
+        secret(kept, (v) => (header.value = v), "Value"),
+        drop,
+      ),
+    );
+  });
+  const more = el("button", {}, symbol("plus"), "Add a header");
+  more.onclick = () => (server.headers.push({ name: "" }), show());
+  headers.append(el("div", {}, more));
+
+  const failed = el("p", { className: "bad" });
+  const save = el("button", { className: "accent" }, symbol("check"), "Save");
+  save.onclick = async () => {
+    const list = meta.servers.map((each) => ({ ...each, key: undefined }));
+    list[i] = server;
+    save.disabled = true;
+    const problem = await saveServers(list);
+    save.disabled = false;
+    if (problem) return (failed.textContent = problem);
+    editing = null;
+    page = "servers";
+    show();
+  };
+  const back = el("button", { className: "back" }, "‹ Servers");
+  back.onclick = () => ((editing = null), (page = "servers"), show());
+
+  return [
+    back,
+    el("h2", {}, symbol(serverIcon(server.table)), isNew ? "New server" : `[${server.was}]`),
+    grid(
+      ["Table", field(() => server.table, (v) => (server.table = v), "such as openrouter"), "Its [name] in providers.toml. A seat named the same uses it."],
+      ["Name", field(() => server.name, (v) => (server.name = v), "the table's name"), "What a new seat of it is called under Add a seat."],
+      ["Address", field(() => server.url, (v) => (server.url = v), "https://api.example.com/v1"), "Up to, but not including, /chat/completions."],
+      ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. Leave it empty for a server that asks for none."],
+      ["Model", field(() => server.model, (v) => (server.model = v), "set in each seat"), "For a seat whose own Model box is empty."],
+      ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
+      ["Headers", headers, "Sent with every request, such as a gateway's own key."],
+    ),
+    el("div", { className: "pick add" }, save),
+    failed,
+  ];
+}
+
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
 /// no switch and is not removed here, and its name stays once a line names it.
@@ -659,14 +832,25 @@ function seatPage(i, own = -1) {
   // The agents without a CLI are reached at a server in providers.toml.
   const api = ["gemini", "deepseek", "ollama", "custom"].includes(seat.agent);
   const servers = el("select");
-  const choices = [...new Set([...meta.providers, ...(seat.provider ? [seat.provider] : [])])];
+  const choices = [...new Set([...meta.servers.map((server) => server.table), ...(seat.provider ? [seat.provider] : [])])];
   servers.append(el("option", { value: "", selected: !seat.provider }, "By its name or agent"));
   for (const table of choices) {
     servers.append(el("option", { value: table, selected: table === seat.provider }, `[${table}]`));
   }
+  const where = el("div", { className: "hint" });
+  const said = () => {
+    const found = serverOf(seat);
+    const link = el("button", { className: "plain link" }, "Servers…");
+    link.onclick = () => window.settingsOpen("servers");
+    if (found.table) where.replaceChildren(el("span", { className: "weak" }, `Talks to [${found.table}].`));
+    else if (found.local) where.replaceChildren(el("span", { className: "weak" }, "Talks to Ollama on this computer."));
+    else where.replaceChildren(el("span", { className: "bad" }, `No [${found.missing}] in providers.toml: pick a server, or add one under `), link);
+  };
+  said();
   servers.onchange = () => {
     if (servers.value) seat.provider = servers.value;
     else delete seat.provider;
+    said();
     edited();
   };
 
@@ -712,7 +896,7 @@ function seatPage(i, own = -1) {
     ...(api
       ? [[
           "Server",
-          servers,
+          el("div", { className: "stack" }, servers, where),
           seat.agent === "ollama"
             ? "The table in providers.toml it talks to. Without one, Ollama on this computer."
             : "The table in providers.toml it talks to.",
@@ -771,7 +955,7 @@ function nav() {
   if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
-  const at = seatAt(page) >= 0 ? "agents" : page;
+  const at = seatAt(page) >= 0 ? "agents" : serverAt(page) >= 0 ? "servers" : page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
     button.onclick = () => ((page = key), show());
@@ -784,6 +968,7 @@ function nav() {
     item("call", "Call", "phone"),
     item("listening", "Listening", "mic"),
     item("agents", "Agents", "users"),
+    item("servers", "Servers", "custom"),
     item("about", "About", "info"),
   );
 }
@@ -815,10 +1000,14 @@ function conversationNav() {
 /// Draw the page on show.
 function show() {
   // A seat that has been removed leaves its page.
-  if (!pages[page] && !draft.seat[seatAt(page)] && !cast[castAt(page)]) page = scope === "app" ? "agents" : "people";
+  const server = serverAt(page);
+  if (server >= 0 && !editing) editing = meta.servers[server] ? structuredClone(meta.servers[server]) : null;
+  const known = pages[page] || draft.seat[seatAt(page)] || cast[castAt(page)] || (server >= 0 && editing);
+  if (!known) page = scope === "app" ? "agents" : "people";
   nav();
   const own = castAt(page);
-  $("page").replaceChildren(...(pages[page] ? pages[page]() : own >= 0 ? seatPage(-1, own) : seatPage(seatAt(page))));
+  const drawn = pages[page] ? pages[page]() : serverAt(page) >= 0 ? serverPage(serverAt(page)) : own >= 0 ? seatPage(-1, own) : seatPage(seatAt(page));
+  $("page").replaceChildren(...drawn);
   settingsSeen(view);
 }
 
@@ -867,6 +1056,7 @@ async function open(where = "app") {
   const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0;
   page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = await invoke("settings");
+  editing = null;
   draft = meta.config;
   cast = meta.cast;
   castEdited = draftEdited = false;

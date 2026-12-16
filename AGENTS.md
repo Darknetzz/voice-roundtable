@@ -84,6 +84,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
   are git-ignored; never commit them and never print their values, in an error message either.
+  The page never gets a key or header value of `providers.toml` (`config::Server` holds only
+  whether one is set); it sends a new one to be written, and nothing sends it back.
 - Child processes are started with `backend::quiet` so no console window flashes.
 - Text shown in the window is plain and short. Doc comments say what and why in one or two
   lines; match the existing tone.
@@ -116,8 +118,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   then its agent; an Ollama seat with none falls back to `localhost:11434`. Each table not named
   after an agent is offered under Add a seat (`Providers::templates`). The page gets the tables'
   names only, never their addresses or keys.
-- `connectors.toml` and `providers.toml` are read once, in `Engine::new`. The settings window
-  neither shows nor writes them.
+- `connectors.toml` is read once, in `Engine::new`, and the settings window neither shows nor
+  writes it. `providers.toml` is read there too and rewritten by the Servers page
+  (`Providers::save`, through `toml_edit` so comments stay), which reloads it and reseats the
+  conversation.
 - A model's name is never guessed in code: an API seat without a model in its seat or its
   provider table is refused (`Api::new`). Check the provider's docs before naming one in
   `providers.example.toml`.

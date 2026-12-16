@@ -1,7 +1,8 @@
 # Where the agents without a CLI are reached: Gemini, DeepSeek, Ollama and servers of your own.
 # Claude, GPT and Grok are not
 # set here: they answer through their own CLIs. Copy this file to providers.toml (which git
-# ignores, because it holds keys) and fill in. It is read when the app starts.
+# ignores, because it holds keys) and fill in, or add servers under Settings, Servers, which
+# writes this file (keeping its comments). It is read when the app starts.
 #
 # Each [table] is one server that speaks OpenAI's chat completions:
 #   name     what a new seat of it is called (tables not named after an agent); else the table's
