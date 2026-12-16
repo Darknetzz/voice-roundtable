@@ -190,6 +190,29 @@ function area(get, set, placeholder) {
   return input;
 }
 
+/// The presets as a menu: picking one adds its text to what `get` gives, on a line of its own,
+/// and `done` is told. Beside it, a link to the page where presets are made.
+function presetPicker(get, set, done) {
+  const options = draft.preset.map((preset, i) => [i, preset.name.trim() || preset.text.trim().slice(0, 40)]);
+  const pick = adder(options, (i) => {
+    const text = draft.preset[i].text.trim();
+    const now = get().trimEnd();
+    set(now ? `${now}\n${text}` : text);
+    done();
+  }, false, "Add a preset's text to these instructions");
+  if (options.length) pick.querySelector("span").textContent = "Add a preset…";
+  const manage = el("button", { className: "plain link" }, "Presets…");
+  manage.onclick = () => (scope === "app" ? ((page = "presets"), show()) : window.settingsOpen("presets"));
+  return el("div", { className: "pick presets" }, pick, manage);
+}
+
+/// An instructions box with the presets under it.
+function instructions(get, set, placeholder) {
+  const box = area(get, set, placeholder);
+  const picker = presetPicker(get, set, () => ((box.value = get()), edited()));
+  return el("div", { className: "stack instructions" }, box, picker);
+}
+
 function colour(get, set) {
   const input = el("input", { type: "color" });
   input.value = hex(get());
@@ -218,7 +241,7 @@ function check(get, set, label) {
 function grid(...rows) {
   const out = el("div", { className: "grid" });
   for (const [label, control, hint] of rows) {
-    const top = control.tagName === "TEXTAREA";
+    const top = control.tagName === "TEXTAREA" || control.classList.contains("instructions");
     out.append(el("label", { title: hint ?? "", className: top ? "top" : "" }, label), control);
   }
   return out;
@@ -426,6 +449,11 @@ const pages = {
       save.disabled = false;
     };
     box.onkeydown = (e) => e.key === "Enter" && e.ctrlKey && save.onclick();
+    const picker = presetPicker(() => brief, (v) => (brief = v), () => {
+      box.value = brief;
+      briefEdited = true;
+      save.disabled = false;
+    });
     save.onclick = () => {
       saveBrief();
       save.disabled = true;
@@ -435,6 +463,7 @@ const pages = {
       el("h2", {}, "Instructions"),
       el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
       box,
+      picker,
       el("div", { className: "buttons" }, save),
     ];
   },
@@ -449,11 +478,39 @@ const pages = {
       ],
       [
         "Instructions",
-        area(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
+        instructions(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
     ),
   ],
+
+  presets: () => {
+    const list = el("div", { className: "stack presets-list" });
+    draft.preset.forEach((preset, i) => {
+      const drop = confirming(`Remove the preset ${preset.name}`, () => {
+        draft.preset.splice(i, 1);
+        edited();
+        show();
+      });
+      const name = text(() => preset.name, (v) => (preset.name = v), "Name");
+      const words = area(() => preset.text, (v) => (preset.text = v), "What the models are told");
+      list.append(el("div", { className: "preset" }, el("div", { className: "pick" }, name, drop), words));
+    });
+    const add = el("button", {}, symbol("plus"), "Add a preset");
+    add.onclick = () => {
+      draft.preset.push({ name: "New preset", text: "" });
+      edited();
+      show();
+      const names = $("page").querySelectorAll(".preset input");
+      names[names.length - 1]?.select();
+    };
+    return [
+      el("h2", {}, "Presets"),
+      el("p", { className: "weak" }, "Instructions kept under a name. Pick one under any instructions box to add its text there."),
+      draft.preset.length ? list : el("p", { className: "weak" }, "No presets."),
+      el("div", { className: "buttons" }, add),
+    ];
+  },
 
   you: () => [
     el("h2", {}, "You"),
@@ -593,6 +650,7 @@ const pages = {
         el("img", { src: "logo.svg", alt: "" }),
         el("h2", {}, "Voice Roundtable"),
         el("p", { className: "weak" }, "Version " + meta.build.replace(/^Voice Roundtable /, "")),
+        el("p", { className: "weak" }, "Built " + new Date(Number(meta.built) * 1000).toLocaleString()),
         el("p", {}, "One spoken call with Claude, GPT, Grok, Gemini and DeepSeek."),
         project,
       ),
@@ -1188,7 +1246,7 @@ function seatPage(i, own = -1) {
     ["Colour", picked, "Its name, and its tag in a message."],
     [
       "Instructions",
-      area(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
+      instructions(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
       "For this seat alone, after the ones under General.",
     ],
   );
@@ -1241,6 +1299,7 @@ function nav() {
   $("nav").replaceChildren(
     el("small", {}, "App"),
     item("general", "General", "sliders-horizontal"),
+    item("presets", "Presets", "scroll-text"),
     item("you", "You", "user"),
     item("appearance", "Appearance", "palette"),
     item("call", "Call", "phone"),

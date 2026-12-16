@@ -918,8 +918,31 @@ function span(kind, text) {
   if (text !== undefined) el.textContent = text;
   return el;
 }
+/// Typed smileys and the emoji they become once a space follows.
+const SMILEYS = {
+  ":)": "🙂", ":-)": "🙂", ":(": "🙁", ":-(": "🙁", ":D": "😄", ":-D": "😄", ";)": "😉", ";-)": "😉",
+  ":P": "😛", ":p": "😛", ":O": "😮", ":o": "😮", ":'(": "😢", ":|": "😐", ":/": "😕", "B)": "😎",
+  ":*": "😘", xD: "😆", XD: "😆", "<3": "❤️",
+};
+const SMILEY = new RegExp(
+  `(?:^|\\s)(${Object.keys(SMILEYS).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}) $`,
+);
+
+/// A smiley at the start or after a space becomes its emoji when a space is typed after it.
+function emoji(e) {
+  if (e.inputType !== "insertText" || e.data !== " ") return;
+  const typed = $("typed");
+  const end = typed.selectionStart;
+  const found = SMILEY.exec(typed.value.slice(0, end));
+  if (!found) return;
+  const from = end - 1 - found[1].length;
+  typed.setRangeText(SMILEYS[found[1]], from, end - 1, "preserve");
+  typed.selectionStart = typed.selectionEnd = from + SMILEYS[found[1]].length + 1;
+}
+
 $("typed").addEventListener("scroll", () => ($("shade").scrollTop = $("typed").scrollTop));
 addEventListener("resize", shade);
+$("typed").addEventListener("input", emoji);
 $("typed").addEventListener("input", sendable);
 
 $("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");

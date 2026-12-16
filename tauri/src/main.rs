@@ -250,6 +250,8 @@ struct Settings {
     /// What you are called while your name is left empty.
     account: String,
     build: &'static str,
+    /// When the exe was built, in Unix seconds.
+    built: &'static str,
     max_reply_cap: u32,
     zoom: (u32, u32),
 }
@@ -551,6 +553,7 @@ fn settings(call: State<Call>) -> Settings {
         max_name: config::MAX_NAME_CHARS,
         account: Config { name: String::new(), ..config.clone() }.me(),
         build: roundtable::BUILD,
+        built: env!("BUILD_TIME"),
         max_reply_cap: config::MAX_REPLY_CAP,
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
         config,

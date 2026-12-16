@@ -877,6 +877,26 @@ button.plain {
   gap: 6px;
 }
 
+/* Presets: one block each, its name and remove button over its text. */
+.presets-list {
+  gap: 14px;
+}
+
+.preset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preset .pick input {
+  flex: 1;
+}
+
+#page .pick.presets .adder {
+  flex: none;
+  width: 220px;
+}
+
 .stack .hint {
   display: flex;
   flex-wrap: wrap;

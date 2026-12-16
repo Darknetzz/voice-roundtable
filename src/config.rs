@@ -49,6 +49,9 @@ pub struct Config {
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
     pub seats: Vec<Seat>,
+    /// Instructions kept to be picked again, under a name. The built-in ones are only defaults.
+    #[serde(rename = "preset")]
+    pub presets: Vec<Preset>,
     /// Folder that relative paths are resolved against. Not read from the file.
     #[serde(skip)]
     pub base: PathBuf,
@@ -75,6 +78,24 @@ pub struct Kokoro {
     pub voices: PathBuf,
     pub espeak: PathBuf,
 }
+
+/// Instructions kept under a name, to be picked for the app, a conversation or a seat.
+#[derive(Deserialize, Serialize, Clone, PartialEq, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Preset {
+    pub name: String,
+    pub text: String,
+}
+
+/// The presets the settings start with.
+pub const PRESETS: [(&str, &str); 6] = [
+    ("Brief", "Keep every answer to two or three sentences."),
+    ("Debate", "Take a side and argue it. Say so when you think another speaker is wrong."),
+    ("Devil's advocate", "Question what the others say and argue the other side, politely."),
+    ("Teacher", "Explain simply, as to a beginner, with one example."),
+    ("Brainstorm", "Offer new ideas and build on the others' ideas. No judging yet."),
+    ("Interview me", "Ask me one question at a time and follow up on my answers."),
+];
 
 /// What a seat added to a conversation is given in place of its own name and voice.
 #[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
@@ -671,6 +692,7 @@ impl Default for Config {
             kokoro: Kokoro::default(),
             auto: Auto::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
+            presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
             base: PathBuf::new(),
         }
     }
@@ -813,6 +835,7 @@ impl Config {
         self.max_seats = self.max_seats.clamp(1, MAX_SEATS_LIMIT);
         self.name = plain_name(&self.name);
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
+        self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());
         let mut taken = turns::reserved(&self.me());
         for seat in &mut self.seats {
             let plain = plain_name(&seat.name);
@@ -1340,6 +1363,15 @@ mod tests {
         // The name counts before the agent.
         assert_eq!(key("Claude 2", Agent::Gpt).as_deref(), Some("second"));
         assert_eq!(key("Mini", Agent::Gpt), None);
+    }
+
+    #[test]
+    fn presets_left_out_are_the_defaults_and_none_stay_none() {
+        assert_eq!(Config::parse("").unwrap().presets.len(), PRESETS.len());
+        assert!(Config::parse("preset = []").unwrap().presets.is_empty());
+        let own =
+            Config::parse("[[preset]]\nname = \"Mine\"\ntext = \"Be kind.\"\n\n[[preset]]\nname = \" \"").unwrap();
+        assert_eq!(own.presets, vec![Preset { name: "Mine".into(), text: "Be kind.".into() }]);
     }
 
     #[test]

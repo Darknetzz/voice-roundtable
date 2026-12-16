@@ -59,6 +59,33 @@ speed = 1.0
 instructions = ""
 colour = [155, 135, 245]
 
+# Instructions kept under a name, picked beside any instructions box. Add, change or remove them
+# freely; with no [[preset]] at all, these are the ones.
+
+[[preset]]
+name = "Brief"
+text = "Keep every answer to two or three sentences."
+
+[[preset]]
+name = "Debate"
+text = "Take a side and argue it. Say so when you think another speaker is wrong."
+
+[[preset]]
+name = "Devil's advocate"
+text = "Question what the others say and argue the other side, politely."
+
+[[preset]]
+name = "Teacher"
+text = "Explain simply, as to a beginner, with one example."
+
+[[preset]]
+name = "Brainstorm"
+text = "Offer new ideas and build on the others' ideas. No judging yet."
+
+[[preset]]
+name = "Interview me"
+text = "Ask me one question at a time and follow up on my answers."
+
 [stt]
 model = "models/ggml-large-v3-turbo-q8_0.bin"
 languages = ["en", "no"]     # one entry forces that language
