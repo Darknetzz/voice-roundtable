@@ -677,8 +677,8 @@ function autoSection() {
   };
   const boxes = el("div", { className: "voices" });
   const best = all.filter((voice) => BEST_VOICES.includes(voice));
-  const rest = all.filter((voice) => !BEST_VOICES.includes(voice));
-  for (const [label, group] of [["Recommended", best], ["Others", rest]]) {
+  const others = all.filter((voice) => !BEST_VOICES.includes(voice));
+  for (const [label, group] of [["Recommended", best], ["Others", others]]) {
     if (!group.length) continue;
     boxes.append(el("span", { className: "group" }, label));
     for (const voice of group) {
