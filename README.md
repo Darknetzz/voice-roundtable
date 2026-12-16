@@ -199,6 +199,10 @@ $voices -split " " | % { curl.exe -L -o "models/voices/$_.bin" "$k/voices/$_.bin
 curl.exe -L -o models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
 ```
 
+Whisper takes about 1.9 GB of graphics memory with this model. `ggml-large-v3-turbo-q8_0.bin`
+from the same place takes about 1.2 GB and hears as well: worth it when a local model (Ollama)
+shares the card. Point `model` under `[stt]` in `roundtable.toml` at it.
+
 Settings offers every voice in `models/voices`; `af_` is American female, `bm_` British male
 and so on. Kokoro rates `af_heart` and `af_bella` best.
 

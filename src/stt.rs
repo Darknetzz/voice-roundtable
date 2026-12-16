@@ -209,8 +209,11 @@ struct Whisper {
 impl Whisper {
     fn load(model: &std::path::Path, stt: &Stt, hint: String) -> Result<Whisper> {
         whisper_rs::install_logging_hooks();
-        let context = WhisperContext::new_with_params(model, WhisperContextParameters::default())
-            .with_context(|| format!("loading {}", model.display()))?;
+        // Flash attention keeps Whisper's buffers small: the GPU is shared with local models.
+        let mut params = WhisperContextParameters::default();
+        params.flash_attn(true);
+        let context =
+            WhisperContext::new_with_params(model, params).with_context(|| format!("loading {}", model.display()))?;
         let state = context.create_state()?;
         Ok(Whisper { state, threads: stt.threads, hint, _context: context })
     }
