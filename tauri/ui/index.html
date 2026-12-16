@@ -34,12 +34,17 @@
           </div>
           <div id="typing">
             <div id="field">
-              <button id="to" title="Who this message is for"></button>
-              <textarea
-                id="typed"
-                rows="2"
-                placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
-              ></textarea>
+              <button id="to" title="Who this message is for">
+                <i class="icon"></i><span></span><i class="icon" data-icon="chevron-down"></i>
+              </button>
+              <div id="write">
+                <div id="shade" aria-hidden="true"></div>
+                <textarea
+                  id="typed"
+                  rows="2"
+                  placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line"
+                ></textarea>
+              </div>
               <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
               <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
             </div>

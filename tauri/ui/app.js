@@ -686,7 +686,8 @@ const ALOUD = $("typed").placeholder;
 function addressing() {
   if (dm && !view.cast.some(([name]) => name === dm)) dm = null;
   $("typing").classList.toggle("private", !!dm);
-  $("to").textContent = dm ? `🔒 ${dm}` : "Everyone";
+  $("to").querySelector("span").textContent = dm ?? "Everyone";
+  icon($("to").querySelector(".icon"), dm ? "lock" : "users");
   // A long name is cut short on the button: the tooltip has it whole.
   $("to").title = dm ? `Only ${dm} · who this message is for` : "Who this message is for";
   $("to").hidden = !view.cast.length;
@@ -730,7 +731,35 @@ function send(answer) {
 /// Send is dimmed while there is nothing to send, or nobody to send it to.
 function sendable() {
   $("send").disabled = $("typed").disabled || !$("typed").value.trim();
+  shade();
 }
+
+// The message box's text is see-through: the same text is drawn behind it, with each @tag of
+// someone in the conversation in their colour. Same font and weight, so the caret stays in place.
+function shade() {
+  const typed = $("typed");
+  const back = $("shade");
+  const tags = new Map(view?.tags ?? []);
+  const parts = typed.value.split(/@([\p{L}\p{N}]+)/u);
+  back.replaceChildren(
+    ...parts.map((part, i) => {
+      if (i % 2 === 0) return document.createTextNode(part);
+      const colour = tags.get(part.toLowerCase());
+      if (!colour) return document.createTextNode(`@${part}`);
+      const span = document.createElement("span");
+      span.textContent = `@${part}`;
+      span.style.color = rgb(colour);
+      return span;
+    }),
+    // A last empty line still takes its height.
+    document.createTextNode("\u200b"),
+  );
+  // Not under the box's scrollbar, so the lines wrap alike.
+  back.style.right = `${typed.offsetWidth - typed.clientWidth}px`;
+  back.scrollTop = typed.scrollTop;
+}
+$("typed").addEventListener("scroll", () => ($("shade").scrollTop = $("typed").scrollTop));
+addEventListener("resize", shade);
 $("typed").addEventListener("input", sendable);
 
 $("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");
@@ -792,6 +821,7 @@ function take() {
   typed.value = typed.value.slice(0, mention.from) + tag + rest;
   typed.selectionStart = typed.selectionEnd = mention.from + tag.length;
   unmention();
+  sendable();
   typed.focus();
 }
 

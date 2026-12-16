@@ -458,16 +458,50 @@ button.square {
   border-color: var(--voice);
 }
 
+/* The text box and, behind it, the same text with the @tags coloured (`shade` in app.js). */
+#write {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+}
+
+#typed,
+#shade {
+  padding: 6px 9px;
+  font: inherit;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+#shade {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+}
+
 #typed {
+  position: relative;
   flex: 1;
   min-width: 0;
   resize: none;
-  padding: 6px 9px;
   border: 0;
   background: transparent;
-  color: var(--text);
-  font: inherit;
+  color: transparent;
+  caret-color: var(--text);
   outline: none;
+}
+
+#typed::placeholder {
+  color: var(--weak);
+}
+
+#typed::selection {
+  background: color-mix(in srgb, var(--voice) 35%, transparent);
 }
 
 #typed:disabled {
@@ -488,16 +522,49 @@ button.square {
   margin: 4px 0;
 }
 
-/* In the box's corner, like Send. A fixed width: the text starts at the same place whoever it is for. */
+/* Who the message is for: a quiet chip in the box's corner, part of the box rather than a
+   button beside it. A fixed width: the text starts at the same place whoever it is for. */
 #to {
   flex: none;
-  display: inline-block;
-  width: 100px;
-  margin: 4px 0 4px 4px;
+  width: 128px;
+  align-self: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 0 8px 0 10px;
+  border-right: 1px solid var(--edge);
+  border-radius: 4px 0 0 4px;
+  background: transparent;
+  color: var(--weak);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+#to:hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
+}
+
+#to span {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: center;
+  text-align: left;
+}
+
+#to .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+#to .icon:last-child {
+  opacity: 0.7;
+}
+
+/* Writing to one seat alone: the chip says so in the accent colour. */
+#typing.private #to {
+  color: var(--voice);
 }
 
 /* Writing to one model alone. */
