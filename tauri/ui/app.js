@@ -260,7 +260,7 @@ function rowButton(name, title, act) {
   return button;
 }
 
-/// Who spoke in a conversation, as dots in their colours.
+/// Who is in a conversation, as dots in their colours.
 function dots(cast) {
   const span = document.createElement("span");
   span.className = "dots";
@@ -272,8 +272,8 @@ function dots(cast) {
   return span;
 }
 
-/// Who took part, as up to four round faces in their colours with their agent's icon; one
-/// grey face while no model has spoken.
+/// Who is in it, as up to four round faces in their colours with their agent's icon; one
+/// grey face while nobody is.
 function avatars(cast) {
   const box = document.createElement("span");
   const shown = cast.slice(0, 4);

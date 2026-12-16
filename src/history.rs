@@ -40,7 +40,7 @@ impl Conversation {
             title: self.title.clone(),
             archived: self.archived,
             named: self.named,
-            who: participants(&self.lines),
+            who: self.seats.clone().unwrap_or_else(|| participants(&self.lines)),
             cast: self.cast.clone().unwrap_or_default(),
             changed: self.changed,
             last: last(&self.lines).map(|line| (line.speaker, cut(&markdown::spoken(&line.text)))),
@@ -58,7 +58,8 @@ pub struct Summary {
     pub archived: bool,
     /// The title was typed in, not taken from what was said.
     pub named: bool,
-    /// The models that said something, in the order they first did.
+    /// Who is in it, in seating order; for files from before it kept them, the models that
+    /// said something.
     pub who: Vec<Who>,
     /// The conversation's own seats, for their colours and icons.
     pub cast: Vec<Seat>,
@@ -423,7 +424,7 @@ mod tests {
 
         let mut first = save(&dir, 1, &said, &seats, &[], false, None).unwrap().unwrap();
         assert_eq!(first.title.chars().count(), TITLE_CHARS + 1);
-        assert_eq!(first.who, [gpt]);
+        assert_eq!(first.who, seats);
         let second = save(&dir, 2, &[line(Speaker::Kriss, "hello")], &[], &[], false, None).unwrap().unwrap();
         assert_eq!(second.title, "hello");
         let private = [line(Speaker::Aside { from: KRISS, to: gpt }, "psst")];
