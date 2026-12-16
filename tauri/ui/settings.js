@@ -1250,24 +1250,29 @@ function seatPage(i, own = -1) {
       "For this seat alone, after the ones under General.",
     ],
   );
-  if (mine) {
-    const note = "Only in this conversation. What a new seat starts as is set under Agents.";
-    const where = el("span", { className: "weak" }, " · in this conversation");
-    return [el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows];
-  }
-
   // What the model is told is asked for when the box is opened: it follows the draft.
   const told = el("pre");
+  const about = mine
+    ? "With who is in this conversation now, and its instructions at the end."
+    : "As if every agent offered under Add a seat were in the call, with your instructions at the end.";
   const box = el(
     "details",
     {},
     summary,
-    el("small", {}, "Built in, with your instructions at the end. Naming one model changes the sentence about tags."),
+    el("small", {}, `${about} Naming one model changes the sentence about tags.`),
     told,
   );
   box.ontoggle = async () => {
-    if (box.open) told.textContent = await invoke("told", { seat: i, config: draft }).catch(String);
+    if (!box.open) return;
+    const asked = mine ? invoke("told_here", { seat: own, draft: seat }) : invoke("told", { seat: i, config: draft });
+    told.textContent = await asked.catch(String);
   };
+
+  if (mine) {
+    const note = "Only in this conversation. What a new seat starts as is set under Agents.";
+    const where = el("span", { className: "weak" }, " · in this conversation");
+    return [el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, box];
+  }
 
   const back = el("button", { className: "back" }, "‹ Agents");
   back.onclick = () => ((page = "agents"), show());

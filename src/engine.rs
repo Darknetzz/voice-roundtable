@@ -611,12 +611,33 @@ impl Engine {
 
     /// What You wrote for every model, then what you wrote for this seat in this conversation.
     fn instructions_for(&self, who: Who) -> String {
-        [self.config.instructions.as_str(), self.seat_of(who).map_or("", |seat| &seat.instructions)]
+        self.instructions_with(self.seat_of(who))
+    }
+
+    fn instructions_with(&self, seat: Option<&Seat>) -> String {
+        [self.config.instructions.as_str(), seat.map_or("", |seat| &seat.instructions)]
             .map(|text| text.trim())
             .into_iter()
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// What the seat at this place in the cast is told when nobody is named, with `draft` as
+    /// its settings: the others are those in the conversation now, as in `ask`.
+    pub fn told(&self, place: usize, draft: &Seat) -> Option<String> {
+        let was = self.cast.get(place)?.who();
+        let others: Vec<Who> = self.turns.seats().iter().copied().filter(|w| *w != was).collect();
+        Some(backend::system_prompt(
+            draft.who(),
+            self.turns.me(),
+            &others,
+            false,
+            &self.config.reply_language,
+            &self.connectors_for(draft),
+            self.turns.brief(),
+            &self.instructions_with(Some(draft)),
+        ))
     }
 
     /// Give the conversation on screen a seat of its own, copied from the one of this name in

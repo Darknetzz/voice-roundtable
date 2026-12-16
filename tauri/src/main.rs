@@ -632,8 +632,9 @@ fn hush(call: State<Call>) {
     call.with(Engine::hush)
 }
 
-/// What the seat at this place would be told with these settings, as asked when you name
-/// nobody.
+/// What the agent at this place in the settings would be told with these settings, as asked
+/// when you name nobody, in a call with every agent offered under Add a seat. No
+/// conversation's instructions: it is in none.
 #[tauri::command]
 fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, String> {
     config.tidy();
@@ -648,9 +649,16 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         false,
         &config.reply_language,
         &engine.connectors_for(seat),
-        engine.turns.brief(),
+        "",
         &config.instructions_for(who),
     ))
+}
+
+/// What the seat at this place in the conversation on screen is told, with `draft` as its
+/// settings, as asked when you name nobody.
+#[tauri::command]
+fn told_here(call: State<Call>, seat: usize, draft: Seat) -> Result<String, String> {
+    locked(&call.engine).told(seat, &draft).ok_or_else(|| "no such seat".into())
 }
 
 /// Open a link from a message in the browser. Web addresses only: the text is a model's.
@@ -706,6 +714,7 @@ fn main() -> anyhow::Result<()> {
             preview,
             hush,
             told,
+            told_here,
             new_conversation,
             new_like,
             open_conversation,
