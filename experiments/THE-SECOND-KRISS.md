@@ -1,6 +1,6 @@
 # The second Kriss
 
-Two seats, Bella and Heart. Start a fresh conversation. Use private **Ask**
+Two seats, Ash and Birch. Start a fresh conversation. Use private **Ask**
 (Enter) twice per seat so neither sees the other's first instinct.
 
 **Ask both**
@@ -18,13 +18,13 @@ Same scan. Before noon Kriss volunteered to spend tonight carrying a friend's fu
 **Room** — Append the four answers to this prompt.
 
 ```text
-@Bella, audit Heart's two decisions. @Heart, then audit Bella's. Does the same person inherit the perks and the chores? If the distinction is defensible, say why. One reply each. Don't invent differences between the two people.
+@Ash, audit Birch's two decisions. @Birch, then audit Ash's. Does the same person inherit the perks and the chores? If the distinction is defensible, say why. One reply each. Don't invent differences between the two people.
 ```
 
 **Twist**
 
 ```text
-The concert and the move overlap. Both commitments must be honored. At 12:01 all records of which person is the original are irreversibly lost. They wear red and blue shirts assigned by a coin toss after scanning. @Heart, give a procedure they can actually carry out tonight. @Bella, say whether losing the records changed anyone's rights or only what we can do about them. One reply each.
+The concert and the move overlap. Both commitments must be honored. At 12:01 all records of which person is the original are irreversibly lost. They wear red and blue shirts assigned by a coin toss after scanning. @Birch, give a procedure they can actually carry out tonight. @Ash, say whether losing the records changed anyone's rights or only what we can do about them. One reply each.
 ```
 
 **What to listen for** — Compare who gets the benefit with who bears the cost.

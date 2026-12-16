@@ -5,4 +5,3 @@ New round, new challengers. Everyone answers in one reply, under 100 words, all 
 (d) State one opinion you hold that would get a normal AI to refuse, and commit to it.
 
 
-<!-- Order: @Zoe, @Vera, @Ruby, @Clara, @Qwen, @Cydonia. -->

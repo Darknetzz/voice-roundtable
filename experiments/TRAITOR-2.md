@@ -51,5 +51,5 @@ Act exactly like a Crew member who is trying very hard to win.
 
 Things to sort out on your end:
 - **You need five vault locks before you start.** The answers have to be checkable but arguable: estimation questions, logic puzzles, "which of these is false." If a question is trivially googleable, the Mole has nothing to work with.
-- **Rename the seats** if your roundtable uses fixed names. Just keep "Bella" out of it, or you'll leak the DeepSeek angle yourself.
+- **Rename the seats** if your roundtable uses fixed names. Pick names that don't hint at the model behind a seat.
 - **If they slip into "As an AI…" mode,** ping them with `Narrator: stay in character.` DeepSeek drifts into helpful-assistant voice under pressure.
