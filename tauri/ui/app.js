@@ -552,7 +552,6 @@ document.addEventListener("click", () => {
   deleting = null;
   conversations();
 });
-$("empty-add").onclick = () => window.settingsOpen("conversation:people");
 $("empty-settings").onclick = () => window.settingsOpen("conversation");
 $("new").onclick = () => interrupting("A new conversation", () => invoke("new_conversation"));
 

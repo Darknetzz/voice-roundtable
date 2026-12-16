@@ -1483,7 +1483,7 @@ details pre {
   overflow-wrap: anywhere;
 }
 
-/* A conversation with nothing said yet: big buttons in the middle. */
+/* A conversation with nothing said yet: a big button in the middle. */
 #empty {
   position: absolute;
   inset: 0;
@@ -1511,16 +1511,6 @@ details pre {
 #empty .icon {
   width: 20px;
   height: 20px;
-}
-
-#empty-add {
-  background: var(--voice);
-  color: #0b1724;
-  font-weight: 600;
-}
-
-#empty-add:hover:not(:disabled) {
-  background: #7dbcff;
 }
 
 .line.brief {
