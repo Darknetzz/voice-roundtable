@@ -333,7 +333,8 @@ fn body(model: &str, thinking: &str, messages: &[Value], tools: &[Value]) -> Val
 
 /// A tool as the model is offered it.
 /// The user message of a request: the transcript with the files written out, and with
-/// `pictures` each image as a part of its own. PDFs always go as their text.
+/// `pictures` each image as a part of its own, named. PDFs always go as their text. The images
+/// come first and the transcript last: a small model answers whatever it reads last.
 fn user_content(prompt: &Prompt, pictures: bool) -> Value {
     let takes = |kind| pictures && matches!(kind, Kind::Image(_));
     let text = prompt.written(takes);
@@ -341,12 +342,14 @@ fn user_content(prompt: &Prompt, pictures: bool) -> Value {
     if images.is_empty() {
         return json!({ "role": "user", "content": text });
     }
-    let mut parts = vec![json!({ "type": "text", "text": text })];
+    let mut parts = Vec::new();
     for image in images {
         let Kind::Image(mime) = image.kind else { continue };
         let url = format!("data:{mime};base64,{}", base64(&image.bytes));
+        parts.push(json!({ "type": "text", "text": format!("Attached image {}:", image.name) }));
         parts.push(json!({ "type": "image_url", "image_url": { "url": url } }));
     }
+    parts.push(json!({ "type": "text", "text": text }));
     json!({ "role": "user", "content": parts })
 }
 
@@ -535,8 +538,11 @@ mod tests {
         };
         let sent = user_content(&prompt, true);
         let parts = sent["content"].as_array().unwrap();
-        assert!(parts[0]["text"].as_str().unwrap().contains("<file name=\"b.txt\">\nhello"));
+        assert_eq!(parts[0]["text"], "Attached image a.png:");
         assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        let text = parts[2]["text"].as_str().unwrap();
+        assert!(text.contains("<file name=\"b.txt\">\nhello"));
+        assert!(text.ends_with("Me: look [attached: a.png, b.txt]\n"));
         let words = user_content(&prompt, false);
         assert!(words["content"].as_str().unwrap().contains("(Image a.png: you cannot see images here.)"));
         assert!(user_content(&Prompt::text("hi"), true)["content"].is_string());

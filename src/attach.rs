@@ -249,7 +249,7 @@ pub fn written(files: &[Attachment], seen: impl Fn(Kind) -> bool) -> String {
     if parts.is_empty() {
         return String::new();
     }
-    format!("\n\nFiles attached to the conversation:\n{}", parts.join("\n\n"))
+    format!("Files attached to the conversation:\n{}\n\n", parts.join("\n\n"))
 }
 
 #[cfg(test)]

@@ -53,9 +53,10 @@ impl Prompt {
         self.files.iter().filter(|file| takes(file.kind)).collect()
     }
 
-    /// The text it is shown: the transcript, then the files it is not sent whole, written out.
+    /// The text it is shown: the files it is not sent whole, written out, then the transcript,
+    /// so the latest message is the last thing it reads.
     pub fn written(&self, takes: impl Fn(FileKind) -> bool) -> String {
-        format!("Call transcript so far:\n{}{}\n", self.text, attach::written(&self.files, takes))
+        format!("{}Call transcript so far:\n{}\n", attach::written(&self.files, takes), self.text)
     }
 }
 
@@ -689,7 +690,8 @@ fn grok_config(connectors: &[Mcp], reader: Option<&(PathBuf, Vec<String>)>) -> (
 /// and PDF as a base64 block.
 fn claude_message(text: &str, files: &[&Attachment]) -> String {
     use serde_json::json;
-    let mut content = vec![json!({ "type": "text", "text": text })];
+    // The files first and the text last, so the latest message is what it reads last.
+    let mut content = Vec::new();
     for file in files {
         let (kind, mime) = match file.kind {
             FileKind::Image(mime) => ("image", mime),
@@ -702,6 +704,7 @@ fn claude_message(text: &str, files: &[&Attachment]) -> String {
         }
         content.push(block);
     }
+    content.push(json!({ "type": "text", "text": text }));
     let message = json!({ "type": "user", "message": { "role": "user", "content": content } });
     format!("{message}\n")
 }
@@ -885,10 +888,10 @@ mod tests {
         let message: serde_json::Value = serde_json::from_str(&sent).unwrap();
         let content = &message["message"]["content"];
         assert_eq!(message["type"], "user");
-        assert_eq!(content[0]["text"], "Call transcript so far:\nMe: look\n");
-        assert_eq!(content[1]["source"]["media_type"], "image/png");
-        assert_eq!(content[1]["source"]["data"], "cG5n");
-        assert_eq!((content[2]["type"].as_str(), content[2]["title"].as_str()), (Some("document"), Some("b.pdf")));
+        assert_eq!(content[0]["source"]["media_type"], "image/png");
+        assert_eq!(content[0]["source"]["data"], "cG5n");
+        assert_eq!((content[1]["type"].as_str(), content[1]["title"].as_str()), (Some("document"), Some("b.pdf")));
+        assert_eq!(content[2]["text"], "Call transcript so far:\nMe: look\n");
     }
 
     #[test]

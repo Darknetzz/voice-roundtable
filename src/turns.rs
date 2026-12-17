@@ -244,6 +244,8 @@ const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
 const MAX_ASIDES_CHARS: usize = 16_000;
+/// The user's latest message said again at the end of a prompt is cut here.
+const MAX_LATEST_CHARS: usize = 600;
 /// Room for a scenario's shared rules and a few modifiers.
 const MAX_BRIEF_CHARS: usize = 8_000;
 const MAX_TASK_CHARS: usize = 4_000;
@@ -1029,10 +1031,11 @@ impl Turns {
         files.split_off(files.len().saturating_sub(max))
     }
 
-    /// What one model is shown: the transcript, its own notes, then what it and the user wrote to
-    /// each other privately. This is the only place a prompt is put together.
+    /// What one model is shown: the transcript, its own notes, what it and the user wrote to
+    /// each other privately, then the user's latest message again. This is the only place a
+    /// prompt is put together.
     pub fn prompt(&self, who: Who) -> String {
-        let mut prompt = self.transcript();
+        let (first, mut prompt) = self.window();
         let asides = self.asides(who);
         if !asides.is_empty() {
             prompt.push_str(&format!("\n\nYour notes, which nobody hears:\n{}", asides.join("\n")));
@@ -1045,7 +1048,11 @@ impl Turns {
                 private.join("\n")
             ));
         }
-        if self.current.as_ref().is_some_and(|c| c.who == who && c.private) {
+        let answering_privately = self.current.as_ref().is_some_and(|c| c.who == who && c.private);
+        if !answering_privately {
+            prompt.push_str(&self.latest(first));
+        }
+        if answering_privately {
             prompt.push_str(&format!(
                 "\n\n{me} is waiting for your answer to the last private message. Whatever you write now \
                  goes to {me} alone and is not read aloud.",
@@ -1060,6 +1067,25 @@ impl Turns {
             ));
         }
         prompt
+    }
+
+    /// The user's latest message in the transcript from line `first` on, said again to end a
+    /// prompt: a small model answers what it reads last, which may be another seat's reply or a
+    /// picture. Empty if the transcript holds none.
+    fn latest(&self, first: usize) -> String {
+        let lines = self.lines.get(first..).unwrap_or_default();
+        let Some(at) = lines.iter().rposition(|line| line.speaker == Speaker::Human) else {
+            return String::new();
+        };
+        let line = &lines[at];
+        let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
+        if said.len() < line.text.len() {
+            said.push('…');
+        }
+        let said = format!("{said}{}", attached(line)).trim().to_string();
+        let since = lines[at + 1..].iter().any(|line| matches!(line.speaker, Speaker::Model(_)));
+        let after = if since { ", taking in what the others said after it" } else { "" };
+        format!("\n\nThe latest message from {}: \"{said}\". Answer that{after}.", self.me)
     }
 
     /// Everything the user and this model wrote to each other privately, oldest first. All of it:
@@ -2076,6 +2102,24 @@ mod tests {
         assert_eq!(t.files_for(Gpt, 8, false), ["shot.png", "notes.md"]);
         assert_eq!(t.files_for(Gpt, 1, false), ["notes.md"]);
         assert!(t.typed_with("  ", Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_prompt_ends_with_the_users_latest_message() {
+        let mut t = three(4);
+        assert!(!t.prompt(Claude).contains("latest message"));
+        let files = vec!["shot.png".to_string()];
+        assert_eq!(t.typed_with("One word each", files), ask(1, Claude, false));
+        assert!(
+            t.prompt(Claude)
+                .ends_with("The latest message from Me: \"One word each [attached: shot.png]\". Answer that.")
+        );
+        say(&mut t, 1, "Bright.");
+        assert!(t.prompt(Gpt).ends_with(
+            ": \"One word each [attached: shot.png]\". Answer that, taking in what the others said after it."
+        ));
+        t.heard(&"x".repeat(1_000));
+        assert!(t.prompt(Claude).ends_with(&format!("\"{}…\". Answer that.", "x".repeat(MAX_LATEST_CHARS))));
     }
 
     #[test]
