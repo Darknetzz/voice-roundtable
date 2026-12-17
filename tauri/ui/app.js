@@ -984,7 +984,7 @@ function cast() {
   }
   const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
   const work = window.work?.buttons?.() ?? [];
-  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open, ...work, $("call"));
+  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open, $("call"), ...work);
 }
 
 /// A seat's name that opens its page in the conversation's settings.

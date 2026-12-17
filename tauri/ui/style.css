@@ -2600,7 +2600,7 @@ details pre {
   color: var(--accent);
 }
 
-/* The tree's and the terminals' buttons, then the call, at the right end. */
+/* The call, beside the conversation's settings; the tree's and the terminals' buttons at the right end. */
 #cast .work-buttons {
   display: flex;
   gap: 2px;
@@ -2609,12 +2609,7 @@ details pre {
 
 #cast > #call {
   flex: none;
-  margin-left: auto;
   padding: 4px 7px;
-}
-
-#cast .work-buttons + #call {
-  margin-left: 0;
 }
 
 /* In the voice colour to start a call; red (.off) to end one. */
