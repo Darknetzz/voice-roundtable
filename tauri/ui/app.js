@@ -431,7 +431,7 @@ function draw(next) {
   call.classList.toggle("off", view.live);
   call.disabled = !view.live && (view.mic_broken || empty);
 
-  // Mic and sound belong to a call: shown only while one is on. Outside one, replies are text.
+  // Mic and sound belong to a call: shown beside your name only while one is on.
   $("mic").hidden = !view.live;
   $("sound").hidden = !view.live;
   toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
@@ -877,7 +877,8 @@ function cast() {
     open.onclick = () => window.settingsOpen("conversation");
   }
   const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
-  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open, ...(window.work?.buttons?.() ?? []));
+  const work = window.work?.buttons?.() ?? [];
+  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open, ...work, $("call"));
 }
 
 /// A seat's name that opens its page in the conversation's settings.

@@ -791,13 +791,11 @@ button.danger:hover:not(:disabled) {
   margin: 0 auto;
 }
 
-/* Four square buttons (call, mic, sound, cut off) of 30px and their gaps: always this wide,
-   so the box beside it never moves. */
+/* Cut off, a square button of 30px: always this wide, so the box beside it never moves. */
 #controls {
   flex: none;
   display: flex;
-  gap: 4px;
-  width: 132px;
+  width: 30px;
 }
 
 /* A button in this row that is not there now keeps its place, so the box does not jump. */
@@ -1947,12 +1945,37 @@ details pre {
   color: var(--text);
 }
 
-/* A button like New conversation, set off from the list by a line. */
-/* You, by picture and name, then the settings icon. */
-#open-settings {
+/* You, by picture and name, then mic and sound while in a call, then settings; set off from
+   the list by a line. */
+#me {
   flex: none;
-  padding: 7px 11px;
-  box-shadow: 0 -9px 0 -8px var(--edge);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+}
+
+#open-settings {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+}
+
+#me button:hover {
+  background: var(--button);
+}
+
+#me button.square:not(.off) {
+  color: var(--weak);
+}
+
+#me button.square:not(.off):hover {
+  color: var(--text);
+}
+
+#me button[hidden] {
+  display: none;
 }
 
 #me-name {
@@ -2006,9 +2029,13 @@ details pre {
   flex-direction: column;
 }
 
+#history.folded #me {
+  flex-direction: column;
+  margin-top: auto;
+}
+
 #history.folded #new,
-#history.folded #scenario,
-#history.folded #open-settings {
+#history.folded #scenario {
   flex: none;
   padding: 7px;
 }
@@ -2016,13 +2043,8 @@ details pre {
 #history.folded #kept,
 #history.folded #grip,
 #history.folded #new span,
-#history.folded #open-settings span,
-#history.folded #me-face {
-  display: none;
-}
-
 #history.folded #open-settings {
-  margin-top: auto;
+  display: none;
 }
 
 #kept {
@@ -2395,11 +2417,26 @@ details pre {
   color: var(--accent);
 }
 
-/* The tree's and the terminals' buttons, at the right end. */
+/* The tree's and the terminals' buttons, then the call, at the right end. */
 #cast .work-buttons {
   display: flex;
   gap: 2px;
   margin-left: auto;
+}
+
+#cast > #call {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 7px;
+}
+
+#cast .work-buttons + #call {
+  margin-left: 0;
+}
+
+/* In the voice colour to start a call; red (.off) to end one. */
+#call:not(.off):not(:disabled) {
+  color: var(--voice);
 }
 
 #cast .work-buttons button {

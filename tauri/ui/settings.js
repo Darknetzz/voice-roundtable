@@ -2538,7 +2538,7 @@ function settingsClose() {
   return true;
 }
 
-$("open-settings").onclick = () => open("app");
+$("open-settings").onclick = $("me-settings").onclick = () => open("app");
 $("about").onclick = () => ((page = "about"), show());
 $("close-x").onclick = settingsClose;
 $("settings").addEventListener("pointerdown", (e) => {

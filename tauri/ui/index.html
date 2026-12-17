@@ -18,12 +18,17 @@
         </div>
         <div id="kept"></div>
         <div id="tree-left" class="tree-slot" hidden></div>
-        <button id="open-settings" title="Settings"><i id="me-face"></i><span id="me-name"></span><i class="icon" data-icon="settings"></i></button>
+        <div id="me">
+          <button id="open-settings" class="plain" title="Settings"><i id="me-face"></i><span id="me-name"></span></button>
+          <button id="mic" class="square plain"><i class="icon"></i></button>
+          <button id="sound" class="square plain"><i class="icon"></i></button>
+          <button id="me-settings" class="square plain" title="Settings" aria-label="Settings"><i class="icon" data-icon="settings"></i></button>
+        </div>
         <div id="grip" title="Drag to resize the list"></div>
       </aside>
       <div id="talk">
         <main id="transcript">
-          <div id="cast"></div>
+          <div id="cast"><button id="call" class="square"><i class="icon"></i></button></div>
           <div id="brief" hidden></div>
           <div id="lines"></div>
           <div id="queued"></div>
@@ -61,9 +66,6 @@
               <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
             </div>
             <div id="controls">
-              <button id="call" class="square"><i class="icon"></i></button>
-              <button id="mic" class="square"><i class="icon"></i></button>
-              <button id="sound" class="square"><i class="icon"></i></button>
               <button id="cut" class="square" title="Cut off whoever is speaking · Esc" aria-label="Cut off" hidden>
                 <i class="icon" data-icon="octagon-x"></i>
               </button>

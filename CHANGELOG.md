@@ -29,6 +29,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- The call button sits at the top right of the conversation; mute mic and sound sit beside your name, by the settings button
 - A conversation's instructions may be up to 8,000 characters (was 2,000), room for a scenario's rules
 - New conversation puts the conversation in the list at once, as "New conversation" until something is said; pressed again on an empty one, it stays on that one
 - Settings: About moved to the bottom of the window, in place of the Close button
