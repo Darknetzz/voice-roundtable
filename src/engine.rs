@@ -593,6 +593,12 @@ impl Engine {
         self.act(actions);
     }
 
+    /// Try a failed turn again, by its line, once the floor is free.
+    pub fn retry(&mut self, index: usize) {
+        let actions = self.turns.retry(index);
+        self.act(actions);
+    }
+
     /// Stop whoever is thinking or speaking.
     pub fn cut(&mut self) {
         let actions = self.turns.cut();

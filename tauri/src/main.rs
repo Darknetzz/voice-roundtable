@@ -183,13 +183,15 @@ struct Shown {
     project: Option<String>,
     /// The files attached to it, by name.
     files: Vec<String>,
+    /// A failed turn that may be tried again.
+    retry: bool,
 }
 
 fn view(engine: &Engine) -> View {
     let config = &engine.config;
     let agent = |who| engine.seat_of(who).map(|seat| seat.icon().to_owned());
     let colour_of = |who| engine.colour_of(who);
-    let lines = engine.turns.lines.iter().map(|line| {
+    let lines = engine.turns.lines.iter().enumerate().map(|(index, line)| {
         let (kind, name, colour) = match line.speaker {
             Speaker::Human => ("me", engine.turns.me().to_string(), Some(config.colour)),
             Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
@@ -247,7 +249,8 @@ fn view(engine: &Engine) -> View {
             _ => None,
         };
         let (project, files) = (line.project.clone(), line.files.clone());
-        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat, job, project, files }
+        let retry = engine.turns.retryable(index);
+        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat, job, project, files, retry }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
@@ -560,6 +563,12 @@ fn tell(call: State<Call>, name: String, text: String, answer: bool) {
 #[tauri::command]
 fn send_now(call: State<Call>, index: usize) {
     call.with(|engine| engine.send_now(index))
+}
+
+/// Try a failed turn again, by its line.
+#[tauri::command]
+fn retry(call: State<Call>, index: usize) {
+    call.with(|engine| engine.retry(index))
 }
 
 /// Throw a waiting message away.
@@ -1213,6 +1222,7 @@ fn main() -> anyhow::Result<()> {
             unattach,
             open_file,
             send_now,
+            retry,
             unqueue,
             open_link,
             settings,

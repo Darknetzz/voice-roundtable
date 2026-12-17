@@ -20,6 +20,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Appearance: themes (Dark, Black, Dim, Light, Sepia, High contrast), an accent and any colour of the theme set by hand, fonts and sizes for the window, messages and code (picked from the fonts installed), line spacing, a compact density, reduced motion and the messages' width
 - Git plugin: diffs drawn as added and removed lines in colour (the default), with the words that changed marked, side by side, or as plain diff text, under Settings, Plugins
 - Git plugin: fetch from the projects' remotes every 5, 15, 30 or 60 minutes (off by default), with no password prompts
+- Conversation: a seat's failed reply, timed out or otherwise, has a Try again button; it goes once the floor is free
 
 ### Changed
 

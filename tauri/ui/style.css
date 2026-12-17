@@ -498,6 +498,11 @@ button.danger:hover:not(:disabled) {
   background: none;
 }
 
+.line.note .retry {
+  margin-left: 10px;
+  padding: 1px 8px;
+}
+
 .line.joined,
 .line.left,
 .line.tool,

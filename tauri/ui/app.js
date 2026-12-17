@@ -139,6 +139,14 @@ function line(shown, tags, whole, picture) {
   // The app's own messages carry error text and paths: shown as they are.
   if (shown.kind === "note") {
     el.textContent = shown.text;
+    if (shown.retry) {
+      const again = document.createElement("button");
+      again.className = "retry";
+      again.textContent = "Try again";
+      const index = view.lines.indexOf(shown);
+      again.onclick = () => invoke("retry", { index });
+      el.append(again);
+    }
     return el;
   }
   // Somebody was added to the conversation or taken out of it.

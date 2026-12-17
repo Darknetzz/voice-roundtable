@@ -227,6 +227,8 @@ pub struct Turns {
     asked: VecDeque<Who>,
     /// The models whose handed-off work came back, to tell everyone, oldest first.
     reporting: VecDeque<Who>,
+    /// The models whose failed turn the user asked to try again, oldest first.
+    retrying: VecDeque<Who>,
     /// What the models call the user.
     me: String,
 }
@@ -293,6 +295,7 @@ impl Turns {
             held: Vec::new(),
             asked: VecDeque::new(),
             reporting: VecDeque::new(),
+            retrying: VecDeque::new(),
             me: "Me".into(),
         }
     }
@@ -533,6 +536,11 @@ impl Turns {
         if let Some(who) = self.asked.pop_front() {
             return self.ask(who, true);
         }
+        while let Some(who) = self.retrying.pop_front() {
+            if self.seats.contains(&who) {
+                return self.ask(who, false);
+            }
+        }
         // One still here tells what came back of the work it handed off.
         while let Some(who) = self.reporting.pop_front() {
             if self.seats.contains(&who) {
@@ -739,6 +747,31 @@ impl Turns {
         self.after()
     }
 
+    /// Whether the failed turn at this line may be tried again: its seat is still here, has not
+    /// spoken or failed since, and is not answering or waiting to.
+    pub fn retryable(&self, index: usize) -> bool {
+        let Some(Speaker::Failed(who)) = self.lines.get(index).map(|line| line.speaker) else {
+            return false;
+        };
+        self.seats.contains(&who)
+            && !self.retrying.contains(&who)
+            && self.current.as_ref().is_none_or(|cur| cur.who != who)
+            && !self.lines[index + 1..]
+                .iter()
+                .any(|line| matches!(line.speaker, Speaker::Model(w) | Speaker::Failed(w) if w == who))
+    }
+
+    /// the user asked for the failed turn at this line again. It goes once the floor is free,
+    /// outside the reply cap, and cuts nobody off.
+    pub fn retry(&mut self, index: usize) -> Vec<Action> {
+        if !self.retryable(index) {
+            return Vec::new();
+        }
+        let Speaker::Failed(who) = self.lines[index].speaker else { unreachable!() };
+        self.retrying.push_back(who);
+        if self.current.is_some() { Vec::new() } else { self.after() }
+    }
+
     /// the user cut the speaker off (or is about to speak). Control returns to the user. What was
     /// waiting keeps waiting, for the next thing the user says or sends.
     pub fn cut(&mut self) -> Vec<Action> {
@@ -752,6 +785,7 @@ impl Turns {
         self.queue.clear();
         self.asked.clear();
         self.reporting.clear();
+        self.retrying.clear();
         self.handed_back = None;
         if busy { vec![Action::Silence] } else { Vec::new() }
     }
@@ -1474,6 +1508,37 @@ mod tests {
         assert_eq!(t.heard("Claude"), ask(1, Claude, true));
         // The rest arrives while Claude is thinking: Claude is still the only one addressed.
         assert_eq!(t.heard("what is a monad"), vec![Action::Silence, Action::Ask { id: 2, who: Claude, solo: true }]);
+    }
+
+    #[test]
+    fn a_failed_turn_can_be_tried_again_once() {
+        let mut t = two(4);
+        t.heard("hello");
+        assert_eq!(t.failed(1, "no connection"), ask(2, Gpt, false));
+        let at = t.lines.iter().position(|l| l.speaker == Speaker::Failed(Claude)).unwrap();
+        // Asked while GPT has the floor, it waits for GPT and cuts nobody off.
+        assert!(t.retryable(at));
+        assert_eq!(t.retry(at), vec![]);
+        assert!(!t.retryable(at));
+        assert_eq!(say(&mut t, 2, "Hi."), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "Hello."), vec![]);
+        // Once it has spoken, the old failure is done with.
+        assert!(!t.retryable(at));
+        assert_eq!(t.retry(at), vec![]);
+        // With the floor free it goes at once, even with the cap spent; a seat gone cannot.
+        let mut u = two(1);
+        u.heard("hello");
+        u.failed(1, "timed out");
+        let at = u.lines.len() - 1;
+        assert_eq!(say(&mut u, 2, "Hi."), vec![]);
+        assert_eq!(u.retry(at), ask(3, Claude, false));
+        u.failed(3, "timed out");
+        let again = u.lines.len() - 1;
+        assert!(!u.retryable(at) && u.retryable(again));
+        u.leave(Claude);
+        assert!(!u.retryable(again));
+        // Not a failure line, or not a line at all.
+        assert!(!u.retryable(0) && !u.retryable(99));
     }
 
     #[test]
