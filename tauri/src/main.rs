@@ -103,6 +103,8 @@ struct View {
     current: Option<u64>,
     /// The instructions for it, which every seat in it is given.
     brief: String,
+    /// Character mode: its seats play characters in a scene.
+    character: bool,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
     /// The code projects its seats may read.
@@ -322,6 +324,7 @@ fn view(engine: &Engine) -> View {
         last: config.list_last,
         current: engine.current,
         brief: engine.turns.brief().to_string(),
+        character: engine.character,
         connectors: engine
             .connected()
             .into_iter()
@@ -1011,6 +1014,12 @@ fn set_brief(call: State<Call>, text: String) {
     call.with(|engine| engine.brief(&text))
 }
 
+/// Turn character mode on or off for the conversation on screen.
+#[tauri::command]
+fn set_character(call: State<Call>, on: bool) {
+    call.with(|engine| engine.set_character(on))
+}
+
 /// The snippets, for the message box's menu.
 #[tauri::command]
 fn snippets(call: State<Call>) -> Vec<config::Snippet> {
@@ -1188,6 +1197,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         &[],
         "",
         &config.instructions_for(who),
+        false,
     ))
 }
 
@@ -1320,6 +1330,7 @@ fn main() -> anyhow::Result<()> {
             join_conversation,
             leave_conversation,
             set_brief,
+            set_character,
             snippets
         ])
         .build(tauri::generate_context!())?

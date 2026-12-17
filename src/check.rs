@@ -223,6 +223,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         &read,
                         turns.brief(),
                         &config.instructions_for(who),
+                        false,
                     );
                     let started = Instant::now();
                     let uses = backend::Uses::default();

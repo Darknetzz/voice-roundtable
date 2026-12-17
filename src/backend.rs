@@ -65,7 +65,8 @@ pub fn record(used: &Uses, one: Used) {
 /// the user says they are, told to every
 /// model; `brief` is what the user set for this conversation, which
 /// every model in it is given; `extra` is what the user wrote under Instructions in the
-/// settings, for everyone and for this model.
+/// settings, for everyone and for this model. With `character` (character mode) each seat
+/// plays a character in a scene instead of being an AI assistant in a call.
 #[allow(clippy::too_many_arguments)]
 pub fn system_prompt(
     who: Who,
@@ -78,11 +79,38 @@ pub fn system_prompt(
     projects: &[String],
     brief: &str,
     extra: &str,
+    character: bool,
 ) -> String {
     let me = who.name();
     let (h, back) = (human, crate::turns::tag(human));
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
-    let (call, manners) = if names.is_empty() {
+    // What the others are called in the rules below.
+    let one = if character { "character" } else { "assistant" };
+    let (call, manners) = if character {
+        let stay = format!(
+            "Stay in character as the instructions below describe {me}, and do not step out of the scene \
+             unless they say so."
+        );
+        if names.is_empty() {
+            (
+                format!("You play {me}, a character in a live spoken scene with {h}. {stay}"),
+                format!("Speak only as {me} and never write lines for {h}."),
+            )
+        } else {
+            let them = names.join(" and ");
+            (
+                format!(
+                    "You play {me}, one of {} characters in a live spoken scene with {h} and {them}, each of \
+                     whom speaks for themselves. {stay}",
+                    names.len() + 1
+                ),
+                format!(
+                    "Speak only as {me} and never write lines for {h} or {them}. React to what the others \
+                     say as {me} would: you need not agree."
+                ),
+            )
+        }
+    } else if names.is_empty() {
         (
             format!("You are {me}, an AI assistant in a live spoken call with {h}, a human."),
             format!("Speak only as yourself and never write lines for {h}."),
@@ -107,14 +135,14 @@ pub fn system_prompt(
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
             "{h} addressed only you, so end your reply with the tag @{back}. The exceptions: if {h} \
-             asked you to ask or tell another assistant something, or you just made your move in a \
+             asked you to ask or tell another {one} something, or you just made your move in a \
              game against one, end with {} to give it the turn.",
             tags.join(" or ")
         )
     } else {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
         format!(
-            "End your reply with exactly one tag: {} if you are asking that assistant something it \
+            "End your reply with exactly one tag: {} if you are asking that {one} something it \
              should answer now or giving it the turn, such as its move in a game, otherwise @{back}.",
             tags.join(" or ")
         )
@@ -129,8 +157,8 @@ pub fn system_prompt(
         format!(
             "You may use the {} tools when the conversation calls for it, and no others: use them \
              without announcing it, and write only what is to be said once they have answered. In a turn-based \
-             game against another assistant, make one move per reply, say it in a few words and tag that \
-             assistant.",
+             game against another {one}, make one move per reply, say it in a few words and tag that \
+             {one}.",
             servers.join(" and ")
         )
     };
@@ -152,9 +180,9 @@ pub fn system_prompt(
     } else {
         let tags: Vec<String> = others.iter().map(|w| w.tag()).collect();
         format!(
-            " To pass something to one other assistant alone, write <note to=\"name\">...</note> with its \
+            " To pass something to one other {one} alone, write <note to=\"name\">...</note> with its \
              name, {}: it is not read aloud and the others do not see it. Pass only what is meant for \
-             that assistant, never your own secrets.",
+             that {one}, never your own secrets.",
             tags.join(" or ")
         )
     };
@@ -168,7 +196,7 @@ pub fn system_prompt(
     // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
     let private = format!(
         "{h} may write to you privately: those messages are listed apart from the conversation and no \
-         other assistant sees them. To tell {h} something nobody else may know, write \
+         other {one} sees them. To tell {h} something nobody else may know, write \
          <note to=\"{back}\">...</note>: it is shown to {h} alone and never read aloud. Never say aloud \
          what was written privately unless {h} says you may."
     );
@@ -178,7 +206,7 @@ pub fn system_prompt(
     let brief = if brief.is_empty() {
         String::new()
     } else {
-        let all = if others.is_empty() { "" } else { ", which every assistant in it is given too" };
+        let all = if others.is_empty() { "" } else { ", which everyone in it is given too" };
         format!(" {h}'s instructions for this conversation{all}: {brief}")
     };
     let extra: String = extra.trim().chars().take(MAX_INSTRUCTIONS_CHARS).collect();
@@ -823,8 +851,19 @@ mod tests {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
         for connectors in [vec![], vec!["chess".to_string()]] {
             for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
-                let told =
-                    system_prompt(claude, "Ada Lovelace", &others, false, "English", "", &connectors, &[], "", "");
+                let told = system_prompt(
+                    claude,
+                    "Ada Lovelace",
+                    &others,
+                    false,
+                    "English",
+                    "",
+                    &connectors,
+                    &[],
+                    "",
+                    "",
+                    false,
+                );
                 assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
                 assert!(told.contains("inside <note>...</note>"), "{told}");
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
@@ -836,10 +875,24 @@ mod tests {
     #[test]
     fn every_model_is_told_who_the_user_is() {
         let claude = Who::new("Claude");
-        let told = system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "");
+        let told = system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "", false);
         assert!(told.contains(" About Ada, in their own words: Writes code."), "{told}");
-        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "");
+        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "", false);
         assert!(!told.contains("in their own words"), "{told}");
+    }
+
+    #[test]
+    fn in_character_mode_a_seat_plays_a_character_not_an_assistant() {
+        let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
+        for others in [vec![], vec![bo]] {
+            let told = system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "Rules.", "Be dry.", true);
+            assert!(told.starts_with("You play Ada, "), "{told}");
+            assert!(!told.contains("assistant"), "{told}");
+            assert!(told.contains("Stay in character"), "{told}");
+            assert!(told.ends_with("Kim's own instructions for you: Be dry."), "{told}");
+            let plain = system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "", "", false);
+            assert!(plain.contains("AI assistant"), "{plain}");
+        }
     }
 
     #[test]
@@ -906,7 +959,8 @@ mod tests {
                 "{line}"
             );
         }
-        let told = system_prompt(Who::new("Claude"), "Ada", &[], false, "English", "", &[], &["app".into()], "", "");
+        let told =
+            system_prompt(Who::new("Claude"), "Ada", &[], false, "English", "", &[], &["app".into()], "", "", false);
         assert!(told.contains("the project tools") && told.contains("You cannot change it"), "{told}");
         assert!(told.contains("You may use the project tools"), "{told}");
         let _ = std::fs::remove_dir_all(&dir);

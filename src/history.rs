@@ -36,6 +36,9 @@ struct Conversation {
     /// The code projects its seats may read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     projects: Vec<Project>,
+    /// Character mode: its seats play characters in a scene (an imported scenario).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    character: bool,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -167,7 +170,7 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let seats = conversation.seats.clone().or_else(spoke);
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
-    Ok(Loaded { lines, seats, cast, connectors, projects })
+    Ok(Loaded { lines, seats, cast, connectors, projects, character: conversation.character })
 }
 
 /// A conversation as it is opened.
@@ -180,6 +183,7 @@ pub struct Loaded {
     /// The connectors that are on in it, if it says.
     pub connectors: Option<Vec<String>>,
     pub projects: Vec<Project>,
+    pub character: bool,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -235,6 +239,8 @@ pub struct Kept<'a> {
     pub cast: &'a [Seat],
     pub connectors: &'a [String],
     pub projects: &'a [Project],
+    /// Character mode.
+    pub character: bool,
 }
 
 /// Whether anything was said in these lines that would title a conversation.
@@ -256,7 +262,8 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    Conversation { id, title, archived, named, seats, cast, connectors, projects, changed, lines }
+    let character = false;
+    Conversation { id, title, archived, named, seats, cast, connectors, projects, character, changed, lines }
 }
 
 /// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
@@ -276,8 +283,9 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
-    let named = name.is_some();
-    let conversation = Conversation { id, title, archived, named, seats, cast, connectors, projects, changed, lines };
+    let (named, character) = (name.is_some(), kept.character);
+    let conversation =
+        Conversation { id, title, archived, named, seats, cast, connectors, projects, character, changed, lines };
     write(&path, &conversation)?;
     Ok(Some(conversation.summary()))
 }
@@ -651,7 +659,13 @@ mod tests {
         archived: bool,
         name: Option<&str>,
     ) -> Result<Option<Summary>> {
-        super::save(dir, id, Kept { lines, seats, cast, connectors: &[], projects: &[] }, archived, name)
+        super::save(
+            dir,
+            id,
+            Kept { lines, seats, cast, connectors: &[], projects: &[], character: false },
+            archived,
+            name,
+        )
     }
 
     #[test]
@@ -762,7 +776,12 @@ mod tests {
             project: None,
             files: Vec::new(),
         };
-        let made = create(&dir, 7, Kept { lines: &[], seats: &[], cast: &[], connectors: &[], projects: &[] }).unwrap();
+        let made = create(
+            &dir,
+            7,
+            Kept { lines: &[], seats: &[], cast: &[], connectors: &[], projects: &[], character: false },
+        )
+        .unwrap();
         assert_eq!((made.title.as_str(), made.named, made.changed), (UNTITLED, false, 7));
         assert_eq!(list(&dir), [made]);
         // A seat coming in is kept, under the same title.

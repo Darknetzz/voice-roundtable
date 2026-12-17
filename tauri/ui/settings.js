@@ -734,12 +734,17 @@ const pages = {
       save.disabled = true;
     };
     setTimeout(() => box.focus());
+    // Takes effect at once, from the next reply: it leaves no line.
+    const character = el("input", { type: "checkbox", checked: !!view?.character });
+    character.onchange = () => invoke("set_character", { on: character.checked });
     return [
       el("h2", {}, "Instructions"),
       el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
       box,
       picker,
       el("div", { className: "buttons" }, save),
+      el("label", { className: "check" }, character, "Character mode"),
+      el("p", { className: "weak" }, "Each seat plays a character in a scene, as its instructions describe, instead of an AI assistant in a call. On for imported scenarios."),
     ];
   },
 

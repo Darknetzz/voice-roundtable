@@ -218,6 +218,10 @@ Scenarios/
 the files of `Agents/` are taken whole and nothing is shared. The text is copied in: changing the
 files later changes nothing in the conversation.
 
+An imported scenario is in character mode: each seat is told it plays a character in a scene, as
+its instructions describe, not that it is an AI assistant in a call. The switch is on the
+conversation's Instructions page, for any conversation.
+
 ## Projects
 
 A conversation can be about code. Give it a project, a folder on this computer, and every seat
