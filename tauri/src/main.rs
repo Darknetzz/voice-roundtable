@@ -145,6 +145,8 @@ struct Listed {
     ago: String,
     /// Who said its last message, and the start of it.
     last: Option<(Cast, String)>,
+    /// Its projects' names.
+    projects: Vec<String>,
 }
 
 /// A model by name, its colour, and its icon: none for one nobody knows.
@@ -263,6 +265,7 @@ fn view(engine: &Engine) -> View {
             named: s.named,
             ago: history::short_age(s.changed, now),
             last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
+            projects: s.projects.clone(),
         }
     };
     let seated = engine.turns.seats();

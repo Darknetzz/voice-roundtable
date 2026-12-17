@@ -6,6 +6,16 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Workspace: buttons at the top right of a conversation with projects show or hide the file tree and the terminals; the terminal one opens a terminal when there is none
+- Workspace: the file tree right of the conversation can be dragged wider or narrower; a double click on its edge puts it back
+- Conversation list: a folder icon marks conversations that have projects
+
+### Changed
+
+- Settings: About moved to the bottom of the window, in place of the Close button
+
 ## [0.6.0] - 2026-12-17
 
 ### Added

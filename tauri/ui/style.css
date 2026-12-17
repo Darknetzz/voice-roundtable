@@ -1817,6 +1817,14 @@ details pre {
   text-align: left;
 }
 
+/* It has projects to work on. */
+.kept .project-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--weak);
+}
+
 .kept .bin {
   flex: none;
   padding: 5px 7px;
@@ -2026,6 +2034,26 @@ details pre {
   color: var(--voice);
 }
 
+/* The tree's and the terminals' buttons, at the right end. */
+#cast .work-buttons {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+#cast .work-buttons button {
+  color: var(--weak);
+}
+
+#cast .work-buttons button:hover {
+  color: var(--text);
+  background: var(--button);
+}
+
+#cast .work-buttons button.on {
+  color: var(--voice);
+}
+
 #seats.first {
   background: var(--voice);
   color: #0b1724;
@@ -2185,15 +2213,36 @@ details pre {
   background: var(--edge);
 }
 
-/* Nothing to drag while only the tree is there. */
-#work:not(.wide) #work-grip {
-  display: none;
-}
-
 #tree-right {
   flex: none;
   width: 200px;
   display: flex;
+}
+
+/* Between the tree and the editor: no width of its own, a handle either side of the edge. */
+#tree-grip {
+  flex: none;
+  position: relative;
+  width: 0;
+}
+
+#tree-grip[hidden] {
+  display: none;
+}
+
+#tree-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+}
+
+#tree-grip:hover::after {
+  background: var(--edge);
 }
 
 #work.wide #tree-right {

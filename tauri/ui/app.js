@@ -587,6 +587,8 @@ function lastMessage(open, { title, named, ago, last, cast }) {
 
 function row(conversation) {
   const { id, title, age, archived, cast, last } = conversation;
+  // The one on screen may have projects it has not been saved with yet.
+  const projects = id === view.current ? view.projects.map((p) => p.name) : conversation.projects;
   const el = document.createElement("div");
   el.className = "kept";
   el.classList.toggle("on", id === view.current);
@@ -626,7 +628,13 @@ function row(conversation) {
     const at = e.currentTarget.getBoundingClientRect();
     menu({ clientX: at.left, clientY: at.bottom }, { id, archived });
   });
-  el.append(open, more);
+  if (projects.length) {
+    const mark = document.createElement("i");
+    mark.className = "icon project-mark";
+    icon(mark, "folder-code");
+    mark.title = `Projects: ${projects.join(", ")}`;
+    el.append(open, mark, more);
+  } else el.append(open, more);
   return el;
 }
 
@@ -782,7 +790,7 @@ function unmenu() {
 }
 
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, view.dots, view.last, deleting, renaming, showArchived]);
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.dots, view.last, deleting, renaming, showArchived]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
@@ -857,7 +865,7 @@ function cast() {
     open.onclick = () => window.settingsOpen("conversation");
   }
   const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
-  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open);
+  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open, ...(window.work?.buttons?.() ?? []));
 }
 
 /// A seat's name that opens its page in the conversation's settings.

@@ -22,6 +22,21 @@
 
   // The least the transcript keeps of the window's width, as in style.css.
   const TALK_MIN = 340;
+  // How wide the tree right of the transcript may be dragged, and the editor beside it.
+  const TREE = [140, 600, 200];
+  const MAIN_MIN = 200;
+  const treeWidth = () => Number(localStorage.getItem("tree-width")) || TREE[2];
+
+  // The buttons at the right of the conversation's top line: the tree, the terminals.
+  const square = (name, title) => {
+    const button = make("button", "square plain", symbol(name));
+    button.title = title;
+    return button;
+  };
+  const treeButton = square("lucide/folder-tree", "Show or hide the files · Ctrl+B");
+  const termButton = square("lucide/square-terminal", "Show or hide the terminals, or open one");
+  treeButton.id = "show-tree";
+  termButton.id = "show-terms";
 
   const tree = make("div");
   tree.id = "tree";
@@ -52,32 +67,54 @@
     symbol,
     leaf,
     isOpen: () => localStorage.getItem("work-open") === "1" && !!view?.projects.length,
+    /// The tree is shown while the workspace is open, unless its button hid it.
+    treeShown: () => work.isOpen() && localStorage.getItem("tree-hidden") !== "1",
+    /// The whole workspace (Ctrl+B): opened, it shows the tree again.
     toggle(open = !work.isOpen()) {
       localStorage.setItem("work-open", open ? "1" : "0");
+      if (open) localStorage.setItem("tree-hidden", "0");
       // The tree in the list is no use while the list is folded.
       if (open && view.layout.tree === "left") localStorage.setItem("list-folded", "0");
       listShape();
       work.place();
     },
+    /// The tree alone; the editor and the terminals stay as they are.
+    toggleTree() {
+      if (!work.isOpen()) return work.toggle(true);
+      const show = !work.treeShown();
+      localStorage.setItem("tree-hidden", show ? "0" : "1");
+      if (show && view.layout.tree === "left") localStorage.setItem("list-folded", "0");
+      listShape();
+      work.place();
+    },
+    /// The top line's buttons, while the conversation has projects to work on.
+    buttons: () => (view?.projects.length ? [make("span", "work-buttons", treeButton, termButton)] : []),
+    termButton,
     /// Put each part where the settings say, and show the pane if it holds anything.
     place() {
       if (!view) return;
       const open = work.isOpen();
+      const shown = work.treeShown();
       const left = view.layout.tree === "left";
       const slot = $(left ? "tree-left" : "tree-right");
       if (tree.parentElement !== slot) slot.replaceChildren(tree);
-      $("tree-left").hidden = !(open && left);
-      $("tree-right").hidden = left;
+      $("tree-left").hidden = !(shown && left);
+      $("tree-right").hidden = left || !shown;
+      treeButton.classList.toggle("on", shown);
       const busy = work.parts.some((part) => part());
+      const right = shown && !left;
       $("work-main").hidden = !busy;
-      $("work").hidden = !(open && (!left || busy));
+      $("work").hidden = !(open && (right || busy));
       $("work").classList.toggle("wide", busy);
-      // As wide as it was dragged, as far as the transcript keeps room to be read.
-      const beside = $("history").offsetWidth + TALK_MIN + (left ? 0 : $("tree-right").offsetWidth);
+      $("tree-grip").hidden = !(right && busy);
+      // As wide as each was dragged, as far as the transcript keeps room to be read.
+      const middle = $("middle").clientWidth;
       // Less the pane's own edge.
-      const room = $("middle").clientWidth - beside - 1;
+      const room = middle - $("history").offsetWidth - TALK_MIN - 1;
+      const treeWide = right ? Math.max(Math.min(treeWidth(), TREE[1], room - (busy ? MAIN_MIN : 0)), TREE[0]) : 0;
+      $("tree-right").style.width = `${treeWide}px`;
       const want = Number(localStorage.getItem("work-width")) || 520;
-      $("work-main").style.width = `${Math.max(Math.min(want, room), 200)}px`;
+      $("work-main").style.width = `${Math.max(Math.min(want, room - treeWide), MAIN_MIN)}px`;
       for (const placed of work.placed) placed(open);
     },
     /// Each is told when the parts were placed, with whether the workspace is open.
@@ -326,22 +363,46 @@
     tree.scrollTop = at;
   }
 
-  // The pane is as wide as it was dragged: the editor's part of it, the tree keeps its own.
-  $("work-grip").onpointerdown = (e) => {
-    const grip = e.currentTarget;
-    grip.setPointerCapture(e.pointerId);
-    const main = $("work-main");
-    const [from, was] = [e.clientX, main.getBoundingClientRect().width];
-    grip.onpointermove = (m) => {
-      localStorage.setItem("work-width", Math.round(Math.max(was + from - m.clientX, 240)));
-      work.place();
+  /// Drag a grip: `moved` is told how far the pointer went right, and the pane is placed again.
+  function drag(grip, moved) {
+    grip.onpointerdown = (e) => {
+      grip.setPointerCapture(e.pointerId);
+      const at = moved.start();
+      grip.onpointermove = (m) => {
+        moved.to(at, m.clientX - e.clientX);
+        work.place();
+      };
+      grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
     };
-    grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
-  };
+  }
+  const width = (id) => $(id).getBoundingClientRect().width;
+  const keep = (name, value, [least, most]) =>
+    localStorage.setItem(name, Math.round(Math.min(Math.max(value, least), most)));
+
+  // The pane's left edge: the editor's part of it, or the tree while it is there alone.
+  drag($("work-grip"), {
+    start: () => ($("work").classList.contains("wide") ? ["work-width", width("work-main")] : ["tree-width", width("tree-right")]),
+    to: ([name, was], by) => keep(name, was - by, name === "tree-width" ? TREE : [240, Infinity]),
+  });
   $("work-grip").ondblclick = () => {
-    localStorage.removeItem("work-width");
+    localStorage.removeItem($("work").classList.contains("wide") ? "work-width" : "tree-width");
     work.place();
   };
+  // Between the tree and the editor: one gets what the other gives.
+  drag($("tree-grip"), {
+    start: () => [width("tree-right"), width("work-main")],
+    to: ([tree, main], by) => {
+      const most = Math.min(TREE[1], tree + main - MAIN_MIN);
+      keep("tree-width", tree + by, [TREE[0], most]);
+      keep("work-width", tree + main - Number(localStorage.getItem("tree-width")), [MAIN_MIN, Infinity]);
+    },
+  });
+  $("tree-grip").ondblclick = () => {
+    localStorage.removeItem("tree-width");
+    work.place();
+  };
+
+  treeButton.onclick = () => work.toggleTree();
 
   window.addEventListener("resize", () => work.place());
 

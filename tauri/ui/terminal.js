@@ -131,6 +131,7 @@
     term.watch = new ResizeObserver(() => term === current() && fit());
     term.watch.observe(host);
     terms.push(term);
+    localStorage.setItem("terms-hidden", "0");
     if (!work.isOpen()) work.toggle(true);
     show(terms.length - 1);
     // Once it has its place and so its size.
@@ -175,25 +176,42 @@
     const said = make("span", "said warn");
     said.textContent = problem;
     const more = make("button", "square", symbol("plus"));
-    more.onclick = (e) => {
-      const list = view.projects.map((p, i) => [p.name, () => work.openTerminal(i, ""), false, "folder-code"]);
-      if (list.length === 1) return work.openTerminal(0, "");
-      e.stopPropagation();
-      popup(e, list);
-    };
+    more.onclick = fresh;
     more.title = "New terminal in a project's folder";
     bar.replaceChildren(strip, make("div", "tools", said, more));
   }
 
+  // Hidden by their button: they keep running.
+  const hidden = () => localStorage.getItem("terms-hidden") === "1";
+  const shown = () => terms.length > 0 && !hidden();
+
   // In the pane right of the transcript only while the settings put it there.
-  work.parts.push(() => terms.length > 0 && view.layout.terminal === "right");
+  work.parts.push(() => shown() && view.layout.terminal === "right");
+
+  /// Open one in the project's folder, asking which project when there are several.
+  function fresh(e) {
+    if (view.projects.length === 1) return work.openTerminal(0, "");
+    e.stopPropagation();
+    popup(e, view.projects.map((p, i) => [p.name, () => work.openTerminal(i, ""), false, "folder-code"]));
+  }
+
+  // The button at the top: opens one when there is none, else shows or hides them.
+  work.termButton.onclick = (e) => {
+    if (!terms.length) return fresh(e);
+    const reveal = !work.isOpen() || hidden();
+    localStorage.setItem("terms-hidden", reveal ? "0" : "1");
+    if (!work.isOpen()) work.toggle(true);
+    if (reveal) show(at);
+    else work.place();
+  };
 
   work.placed.push((open) => {
     const bottom = view.layout.terminal === "bottom";
     const slot = $(bottom ? "term-bottom" : "work-main");
     if (pane.parentElement !== slot) slot.append(pane);
-    pane.hidden = !terms.length;
-    $("term-bottom").hidden = !(open && bottom && terms.length);
+    pane.hidden = !shown();
+    work.termButton.classList.toggle("on", open && shown());
+    $("term-bottom").hidden = !(open && bottom && shown());
     // Under the editor it has the height it was dragged to; alone it has the pane.
     const alone = !bottom && $("editor").hidden;
     pane.classList.toggle("alone", alone);

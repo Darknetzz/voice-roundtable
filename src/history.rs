@@ -51,6 +51,7 @@ impl Conversation {
             cast: self.cast.clone().unwrap_or_default(),
             changed: self.changed,
             last: last(&self.lines).map(|line| (line.speaker, cut(&markdown::spoken(&line.text)))),
+            projects: self.projects.iter().map(|p| p.name.clone()).collect(),
         }
     }
 }
@@ -74,6 +75,8 @@ pub struct Summary {
     pub changed: u64,
     /// Who said the last message and its start, without markdown.
     pub last: Option<(Speaker, String)>,
+    /// The names of its projects, for a mark in the list.
+    pub projects: Vec<String>,
 }
 
 /// The last thing the user or a model said, privately to each other too: not notes, briefs,
