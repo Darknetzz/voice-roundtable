@@ -944,12 +944,13 @@ fn import_take(app: AppHandle, parts: Parts) -> Result<String, String> {
     Ok(taken.line())
 }
 
-/// What the page is shown of a scenario before it is imported: names only.
+/// What the page is shown of a scenario before it is imported: names, each with its file's
+/// first paragraph for hover help.
 #[derive(Serialize)]
 struct Peek {
     title: String,
-    characters: Vec<String>,
-    modifiers: Vec<String>,
+    characters: Vec<(String, String)>,
+    modifiers: Vec<(String, String)>,
     opening: bool,
 }
 
@@ -960,8 +961,8 @@ fn scenario_pick(app: AppHandle) -> Result<Option<Peek>, String> {
     let read = scenario::read(&folder).map_err(|e| format!("{e:#}"))?;
     let peek = Peek {
         title: read.title.clone(),
-        characters: read.characters.iter().map(|(name, _)| name.clone()).collect(),
-        modifiers: read.modifiers.iter().map(|(name, _)| name.clone()).collect(),
+        characters: read.characters.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
+        modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),
     };
     *app.state::<Call>().scenario.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);

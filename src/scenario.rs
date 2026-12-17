@@ -66,6 +66,24 @@ pub fn read(folder: &Path) -> Result<Scenario> {
     Ok(Scenario { title, shared, characters: named, modifiers, opening })
 }
 
+/// Largest hover summary of a character or modifier, in characters.
+const MAX_GIST: usize = 280;
+
+/// A file's first paragraph that is not a heading, as plain text, for hover help. Cut at
+/// `MAX_GIST` with an ellipsis.
+pub fn gist(text: &str) -> String {
+    let lines = text.lines().map(str::trim).skip_while(|l| l.is_empty() || l.starts_with('#'));
+    let first: Vec<&str> = lines.take_while(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let plain = crate::markdown::spoken(&first.join(" "));
+    let plain = plain.trim_start_matches(['-', '>', ' ']);
+    if plain.chars().count() <= MAX_GIST {
+        return plain.to_string();
+    }
+    let cut: String = plain.chars().take(MAX_GIST).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+    format!("{}…", cut.trim_end_matches([',', ';', ':', '.', ' ']))
+}
+
 /// A character's name from its file's: up to the first dash. `Ada-The-Keeper` is Ada.
 fn name_of(stem: &str) -> String {
     let first = stem.split('-').next().unwrap_or_default();
@@ -169,6 +187,14 @@ mod tests {
         assert_eq!(read.title, "Duel");
         assert_eq!(read.opening, "");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_gist_is_the_first_paragraph_less_headings_and_marks() {
+        assert_eq!(gist("# Eve\n\nYou are **Eve**, a\nclever spy.\n\nMore."), "You are Eve, a clever spy.");
+        assert_eq!(gist(""), "");
+        let long = gist(&"word ".repeat(100));
+        assert!(long.ends_with("word…") && long.chars().count() <= MAX_GIST + 1);
     }
 
     #[test]

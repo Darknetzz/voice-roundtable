@@ -994,8 +994,9 @@ function scenarioBox(peek, failed) {
   } else {
     const agents = (view?.templates ?? []).map(([name]) => name);
     panel.append(make("h3", peek.title || "Scenario"));
-    const picks = peek.characters.map((name, i) => {
+    const picks = peek.characters.map(([name, about], i) => {
       const row = make("label", undefined, "row");
+      row.title = about ? `${about}\n\nThe agent that plays ${name}.` : `The agent that plays ${name}.`;
       const pick = document.createElement("select");
       for (const agent of agents) pick.append(make("option", agent));
       if (agents.length) pick.value = agents[i % agents.length];
@@ -1003,15 +1004,18 @@ function scenarioBox(peek, failed) {
       panel.append(row);
       return pick;
     });
-    const ticks = peek.modifiers.map((name) => {
+    const ticks = peek.modifiers.map(([name, about]) => {
       const row = make("label", undefined, "tick");
+      row.title = about || name;
       const tick = document.createElement("input");
       tick.type = "checkbox";
       row.append(tick, make("span", name));
       return [row, tick];
     });
     if (ticks.length) {
-      panel.append(make("p", "Add to everyone's instructions", "weak"));
+      const note = make("p", "Add to everyone's instructions", "weak");
+      note.title = "Ticked rules are added to the instructions every seat is given.";
+      panel.append(note);
       ticks.forEach(([row]) => panel.append(row));
     }
     if (!agents.length) panel.append(make("p", "No agents to play them: turn one on in Settings, Agents.", "weak"));
