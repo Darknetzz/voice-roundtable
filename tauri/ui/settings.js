@@ -1515,7 +1515,8 @@ async function probe(link) {
 }
 
 /// A connector's seat table, with the icon and colour of the seat named so, else of one using
-/// that server, else of the agent of that name; else a server's icon in the text colour.
+/// that server, else of the agent of that name; else a server's icon in the text colour. The
+/// name shows on hover.
 function tableLabel(table) {
   const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const seats = [...(cast ?? []), ...(draft?.seat ?? [])];
@@ -1523,7 +1524,7 @@ function tableLabel(table) {
     seats.find((s) => tag(s.name) === tag(table)) ??
     seats.find((s) => tag(s.provider) === tag(table)) ??
     meta.agents.find((fresh) => fresh.agent === tag(table) || tag(fresh.provider) === tag(table));
-  const label = el("span", { className: "named" }, symbol(seat ? iconOf(seat) : "custom"), table);
+  const label = el("span", { className: "named", title: table }, symbol(seat ? iconOf(seat) : "custom"));
   if (seat?.colour) label.style.color = rgb(seat.colour);
   return label;
 }
@@ -1544,7 +1545,7 @@ function connectorsPage() {
     const open = empty.length
       ? noValue(empty)
       : who.length
-        ? el("span", { className: "who", title: "The seats and agents that may use it" }, ...who)
+        ? el("span", { className: "who" }, ...who)
         : el("span", { className: "weak" }, "Nobody");
     const more = el("button", { title: `Address, tools and headers of [${link.name}]` }, symbol("settings"), "Edit");
     more.onclick = () => editConnector(i);

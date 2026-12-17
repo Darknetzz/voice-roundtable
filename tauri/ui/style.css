@@ -1101,11 +1101,12 @@ input.missing::placeholder {
   grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content max-content;
 }
 
-/* The seats a connector lets in, one to a line. */
+/* The seats a connector lets in: their icons in a row, names on hover. */
 .grid.servers .who {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
+  cursor: default;
 }
 
 .grid.servers .url {

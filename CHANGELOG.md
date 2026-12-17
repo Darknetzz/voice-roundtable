@@ -15,6 +15,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: a Workspace page says where the files and terminals sit, and which shell a terminal runs
 - Settings: the About page links to the project on GitLab and GitHub
 
+### Changed
+
+- Settings: Connectors shows who is let in as a row of icons, each named on hover
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
