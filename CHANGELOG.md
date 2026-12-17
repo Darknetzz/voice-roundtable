@@ -53,6 +53,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- Small models answer your latest message instead of an earlier picture: attached images now go before the transcript, each named, and the prompt ends with your latest message again
 - Voices load again after a failed try (a missing model, say) without restarting the app; before, every later try said only one environment is allowed per process
 - A `<think>` block a local model leaves in its reply is no longer spoken
 - Conversation: a note that is only `...` (a model copying the example) is no longer kept as an empty private message or note
