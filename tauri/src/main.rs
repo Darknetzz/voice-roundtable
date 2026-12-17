@@ -11,6 +11,7 @@ use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
+use roundtable::workspace::{self, Actor};
 use roundtable::{backend, history};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -102,6 +103,8 @@ struct View {
     connectors: Vec<Plug>,
     /// The code projects its seats may read.
     projects: Vec<Shelf>,
+    /// Where the file tree and the terminals of those sit in the window.
+    layout: config::Workspace,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, and
@@ -321,6 +324,7 @@ fn view(engine: &Engine) -> View {
                 fork: p.fork,
             })
             .collect(),
+        layout: config.workspace,
     }
 }
 
@@ -366,6 +370,8 @@ fn zoom(app: &AppHandle, percent: u32) {
 fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: Arc<AtomicBool>) {
     let (mut shown, mut bars) = (None::<View>, None::<Activity>);
     let (mut meter, mut metered) = (0.0, Instant::now());
+    // The folders watched for changes, and the watch on them: those of the projects on screen.
+    let mut watched: (Vec<PathBuf>, Option<workspace::Watch>) = Default::default();
     let mut wait = FRAME;
     loop {
         if woken.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
@@ -375,7 +381,7 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: 
         if fresh.swap(false, Ordering::Relaxed) {
             (shown, bars) = (None, None);
         }
-        let (view, activity, quiet, moving) = {
+        let (view, activity, quiet, moving, projects) = {
             let mut engine = locked(&engine);
             let quiet = engine.tick();
             // The meter falls a step a frame: a burst of events must not make it fall faster.
@@ -384,8 +390,16 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: 
                 metered = Instant::now();
             }
             let activity = engine.activity(meter);
-            (view(&engine), activity, quiet, engine.mic_open() || activity.moving)
+            let folders: Vec<PathBuf> = engine.projects.iter().map(|p| p.path.clone()).collect();
+            let projects = (folders != watched.0).then(|| engine.projects.clone());
+            (view(&engine), activity, quiet, engine.mic_open() || activity.moving, projects)
         };
+        if let Some(projects) = projects {
+            let page = app.clone();
+            // The page hears which folders changed, each by its project's place and a path in it.
+            let watch = workspace::watch(&projects, move |changes| drop(page.emit("files", changes)));
+            watched = (projects.into_iter().map(|p| p.path).collect(), watch.ok());
+        }
         if shown.as_ref() != Some(&view) {
             let _ = app.emit("state", &view);
             shown = Some(view);
@@ -727,6 +741,65 @@ fn remove_project(call: State<Call>, name: String) {
     call.with(|engine| engine.remove_project(&name))
 }
 
+/// The projects of the conversation on screen, to work on without holding the engine.
+fn projects_of(call: &Call) -> Vec<roundtable::project::Project> {
+    locked(&call.engine).projects.clone()
+}
+
+/// An error as the page shows it.
+fn said<T>(done: anyhow::Result<T>) -> Result<T, String> {
+    done.map_err(|e| format!("{e:#}"))
+}
+
+/// What is in a folder of a project: the project by its place in the list, the folder by its
+/// path inside it. The page never names a path of the disk, here or in the commands below.
+#[tauri::command(async)]
+fn ws_list(call: State<'_, Call>, project: usize, path: String) -> Result<Vec<workspace::Entry>, String> {
+    said(workspace::list(&projects_of(&call), Actor::User, project, &path))
+}
+
+/// A file's text, for the editor.
+#[tauri::command(async)]
+fn ws_read(call: State<'_, Call>, project: usize, path: String) -> Result<workspace::Opened, String> {
+    said(workspace::read(&projects_of(&call), Actor::User, project, &path))
+}
+
+/// What a file is like on disk now, to tell whether one that is open changed.
+#[tauri::command(async)]
+fn ws_stamp(call: State<'_, Call>, project: usize, path: String) -> Result<String, String> {
+    said(workspace::stamp_of(&projects_of(&call), Actor::User, project, &path))
+}
+
+/// Save a file: only if it is as it was when read (`since`), unless `force`.
+#[tauri::command(async)]
+fn ws_write(
+    call: State<'_, Call>,
+    project: usize,
+    path: String,
+    text: String,
+    since: Option<String>,
+    force: bool,
+) -> Result<workspace::Saved, String> {
+    said(workspace::write(&projects_of(&call), Actor::User, project, &path, &text, since.as_deref(), force))
+}
+
+/// Make an empty file, or a folder.
+#[tauri::command(async)]
+fn ws_create(call: State<'_, Call>, project: usize, path: String, dir: bool) -> Result<(), String> {
+    said(workspace::create(&projects_of(&call), Actor::User, project, &path, dir))
+}
+
+#[tauri::command(async)]
+fn ws_rename(call: State<'_, Call>, project: usize, path: String, to: String) -> Result<(), String> {
+    said(workspace::rename(&projects_of(&call), Actor::User, project, &path, &to))
+}
+
+/// Move a file or folder to the recycle bin.
+#[tauri::command(async)]
+fn ws_delete(call: State<'_, Call>, project: usize, path: String) -> Result<(), String> {
+    said(workspace::delete(&projects_of(&call), Actor::User, project, &path))
+}
+
 /// Pick files to import from, and say what they hold. None when nothing was picked.
 #[tauri::command(async)]
 fn import_pick(app: AppHandle) -> Option<Held> {
@@ -1043,6 +1116,13 @@ fn main() -> anyhow::Result<()> {
             set_coder,
             project_sessions,
             tie_session,
+            ws_list,
+            ws_read,
+            ws_stamp,
+            ws_write,
+            ws_create,
+            ws_rename,
+            ws_delete,
             connector_tools,
             apply_settings,
             set_volume,

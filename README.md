@@ -203,7 +203,7 @@ number of projects, and keeps them in its file: open it again later and they are
 each seat is told what it may read with its next reply.
 
 While a conversation has projects, their names are shown above it, beside the seats. A click
-opens the Projects page.
+shows or hides their files (see [Workspace](#workspace)).
 
 A new conversation starts without projects. **New like this** copies them, and a conversation
 imported from a backup comes without them: a file from elsewhere never lets the seats into a
@@ -317,6 +317,26 @@ roundtable-check --handoff D:\Git\app codex <session> "What did you change last 
 roundtable-check --handoff --fork D:\Git\app claude <session> "Go on from there"
 ```
 
+## Workspace
+
+The projects of a conversation are yours to work on in the window too. Click the projects'
+names above the conversation, or press Ctrl+B, and their files open as a tree: one folder at a
+time, as you open them.
+
+- A click opens a folder. A right click on a file, a folder or a project has **New file**,
+  **New folder**, **Rename** (F2), **Delete** (Del, after asking; to the recycle bin) and
+  **Refresh**.
+- What git ignores is there, in grey: yours to open, though no seat reads it. Keys and the like
+  (`.env`, `*.pem`, `.git`, ...) are not listed at all, as for the seats.
+- The tree follows the disk: what a code agent, a build or another program changes shows up by
+  itself.
+
+Only you change files this way. The seats still read through their three tools and change
+nothing but through a hand-off.
+
+**Settings → Workspace** says where things sit: the files right of the conversation or in the
+list on the left, under the conversations.
+
 ## Parts
 
 | File | Job | Swap point |
@@ -332,6 +352,7 @@ roundtable-check --handoff --fork D:\Git\app claude <session> "Go on from there"
 | `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
 | `src/project.rs` | A conversation's projects: list, read and search, kept inside them; their MCP server | |
 | `src/handoff.rs` | Work handed to a project's code agent (Claude Code or Codex) | |
+| `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |

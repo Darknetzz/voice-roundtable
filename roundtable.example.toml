@@ -127,6 +127,14 @@ tokenizer = "models/tokenizer.json"
 voices = "models/voices"
 espeak = "espeak-ng"
 
+# Where the files and terminals of a conversation's projects sit in the window. The editor is
+# always in the pane right of the transcript.
+[workspace]
+tree = "right"               # the file tree: "right", beside the editor, or "left", under the
+                             # conversation list
+terminal = "right"           # terminals: "right", under the editor, or "bottom", under the
+                             # transcript
+
 # The name and voice of a seat when it is added to a conversation.
 [auto]
 when = "never"               # "never": its own, and a taken name gets a number ("Claude 2");

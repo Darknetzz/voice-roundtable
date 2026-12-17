@@ -40,6 +40,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
 | `src/handoff.rs` | Work handed to a project's code agent: Claude Code (`acceptEdits`) or Codex (`workspace-write`) run in its folder, resumed by session |
+| `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -53,6 +54,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
+| `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
@@ -107,6 +109,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Text shown in the window is plain and short. Doc comments say what and why in one or two
   lines; match the existing tone.
 - Check crates.io for the current version before adding or bumping a dependency.
+
+- The user works on a project's files through `workspace.rs` alone, and a seat changes none:
+  its tools stay `project.rs`' read-only three. Every function there takes an `Actor` and goes
+  through `guard`, which is built on `project::inside` (inside the folder after following
+  links, nothing `denied`) and on the one policy, `allowed`: `User` may do all, `Seat` only
+  look. Letting seats change files later means changing `allowed`, not adding a second path.
+  The page names a file by its project's place in `Engine::projects` and a path inside it
+  (`ws_*` commands), never by a path of the disk, and what the watch reports (`files` events)
+  is named the same way. Do not add the Tauri fs plugin.
 
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
   folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never
@@ -165,7 +176,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   not `denied`. The CLIs start the exe they run in (`current_exe`) with `--serve-project`, so
   both `main.rs` call `project::serve_if_asked` before anything else. The page never sends a
   folder: `add_project` picks it. An imported conversation is given no projects.
-- Keep the projects' tools read-only. A new one goes in `project::tools` and `project::call`
+- Keep the projects' tools read-only: what the user does to the files (`workspace.rs`) is no
+  tool of a seat. A new one goes in `project::tools` and `project::call`
   (both the MCP server and `api.rs` use them) and in `project::TOOLS`, which the CLIs are
   allowed by name; every path goes through `resolve`. Test it in `project.rs`.
 - A seat's `<task project="...">` becomes a `Speaker::Task` line (`Job::Asked`), and the
@@ -199,6 +211,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Conversation files from before they kept their seats are given them once, at start
   (`history::adopt`), from the settings as they are then, and likewise their connectors. A file
   is never adopted twice for either.
+- `workspace::guard` names a link itself for `Rename` and `Delete` (its folder, canonical, then
+  its name) but still refuses one that leads out of the project; for `Create` the folder must
+  exist and the name pass `named`. `canonicalize` gives `\\?\` paths: `workspace::plain` strips
+  that for the recycle bin and anything else outside the app.
+- The watch (`workspace::watch`, owned by `pump` in `tauri/src/main.rs`) is rebuilt when the
+  projects' folders change. It gathers changes for a moment and never reports what is `denied`,
+  so `.git` churn does not reach the page. The page re-lists only folders it has listed.
+- `workspace.js` keeps the tree's state by project index: `work.seen` drops it when the
+  conversation changes or a project other than the last is removed.
 - The settings window opens for the app or for the conversation on screen (`scope` in
   `settings.js`). The app's lists no seats in its sidebar: an agent's page opens from the Agents
   list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and

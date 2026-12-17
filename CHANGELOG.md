@@ -6,6 +6,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Workspace: the files of a conversation's projects as a tree, by a click on the projects above it or Ctrl+B; new file and folder, rename, delete to the recycle bin; follows changes on disk
+- Settings: a Workspace page says where the files sit, right of the conversation or under the list
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

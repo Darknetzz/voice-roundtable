@@ -440,6 +440,7 @@ function draw(next) {
   // Cut off is there only while a model has the floor.
   $("cut").hidden = !view.busy;
   window.settingsSeen?.(view);
+  window.work?.seen();
   if (settingsFor !== null && settingsFor === view.current) {
     settingsFor = null;
     window.settingsOpen("conversation");
@@ -895,8 +896,8 @@ function plugs() {
   return [button];
 }
 
-/// The projects the seats may read, as one small button that opens them. Nothing while there
-/// are none.
+/// The projects the seats may read, as one small button that shows or hides their files.
+/// Nothing while there are none.
 function projects() {
   if (!view.projects.length) return [];
   const button = document.createElement("button");
@@ -905,8 +906,8 @@ function projects() {
   symbol.className = "icon";
   icon(symbol, "folder-code");
   button.append(symbol, view.projects.map((p) => p.name).join(", "));
-  button.title = `Projects the seats may read · ${view.projects.map((p) => `${p.name}: ${p.path}`).join(" · ")}`;
-  button.onclick = () => window.settingsOpen("conversation:projects");
+  button.title = `Show or hide the files of ${view.projects.map((p) => `${p.name} (${p.path})`).join(", ")} · Ctrl+B`;
+  button.onclick = () => window.work.toggle();
   return [button];
 }
 

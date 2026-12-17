@@ -796,6 +796,29 @@ const pages = {
     ];
   },
 
+  workspace: () => [
+    el("h2", {}, "Workspace"),
+    el("p", { className: "weak" }, "The files and terminals of a conversation's projects. The editor is always right of the conversation."),
+    grid(
+      [
+        "Files",
+        choice(() => draft.workspace.tree, (v) => (draft.workspace.tree = v), [
+          ["right", "Right, beside the editor"],
+          ["left", "Left, under the conversations"],
+        ]),
+        "Where the file tree sits.",
+      ],
+      [
+        "Terminals",
+        choice(() => draft.workspace.terminal, (v) => (draft.workspace.terminal = v), [
+          ["right", "Right, under the editor"],
+          ["bottom", "Under the conversation"],
+        ]),
+        "Where terminals sit.",
+      ],
+    ),
+  ],
+
   appearance: () => [
     el("h2", {}, "Appearance"),
     grid(
@@ -2071,6 +2094,7 @@ function nav() {
     item("snippets", "Snippets", "text-quote"),
     item("you", "You", "user"),
     item("appearance", "Appearance", "palette"),
+    item("workspace", "Workspace", "lucide/panel-right"),
     item("call", "Call", "phone"),
     item("agents", "Agents", "users"),
     item("servers", "Servers", "custom"),

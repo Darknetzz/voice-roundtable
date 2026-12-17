@@ -29,3 +29,4 @@ pub mod project;
 pub mod stt;
 pub mod tts;
 pub mod turns;
+pub mod workspace;

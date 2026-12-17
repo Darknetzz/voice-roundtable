@@ -141,8 +141,9 @@ fn asked(line: &str) -> Option<String> {
     Some(if text.chars().count() > 70 { format!("{short}…") } else { short })
 }
 
-/// Files no seat may read, whatever `.gitignore` says: keys and the app's own secrets.
-fn denied(name: &str) -> bool {
+/// Files no seat may read, whatever `.gitignore` says: keys and the app's own secrets. The
+/// workspace (`workspace.rs`) hides them from the user's file tree too.
+pub(crate) fn denied(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower == ".git"
         || lower.starts_with(".env")
@@ -163,24 +164,64 @@ fn walk(dir: &Path) -> ignore::Walk {
         .build()
 }
 
-/// Whether git ignores `path` in `root`, by the `.gitignore` of each folder from the root down.
-fn ignored(root: &Path, path: &Path, is_dir: bool) -> bool {
-    let Ok(inside) = path.strip_prefix(root) else { return true };
-    let mut dir = root.to_path_buf();
-    let mut folders = vec![dir.clone()];
-    for part in inside.parent().into_iter().flat_map(Path::components) {
-        dir.push(part);
-        folders.push(dir.clone());
-    }
-    folders.iter().any(|folder| {
-        let file = folder.join(".gitignore");
-        if !file.is_file() {
-            return false;
+/// The `.gitignore` rules of each folder from a project's root down to one inside it.
+pub(crate) struct Ignores(Vec<ignore::gitignore::Gitignore>);
+
+impl Ignores {
+    /// The rules that hold for what is in `dir`, a folder in `root` or `root` itself.
+    pub(crate) fn of(root: &Path, dir: &Path) -> Ignores {
+        let mut folder = root.to_path_buf();
+        let mut folders = vec![folder.clone()];
+        for part in dir.strip_prefix(root).into_iter().flat_map(Path::components) {
+            folder.push(part);
+            folders.push(folder.clone());
         }
-        let mut builder = ignore::gitignore::GitignoreBuilder::new(folder);
-        builder.add(&file);
-        builder.build().is_ok_and(|rules| rules.matched_path_or_any_parents(path, is_dir).is_ignore())
-    })
+        let rules = folders.iter().filter_map(|folder| {
+            let file = folder.join(".gitignore");
+            if !file.is_file() {
+                return None;
+            }
+            let mut builder = ignore::gitignore::GitignoreBuilder::new(folder);
+            builder.add(&file);
+            builder.build().ok()
+        });
+        Ignores(rules.collect())
+    }
+
+    /// Whether git ignores `path`, or a folder it is in.
+    pub(crate) fn hold(&self, path: &Path, is_dir: bool) -> bool {
+        self.0.iter().any(|rules| rules.matched_path_or_any_parents(path, is_dir).is_ignore())
+    }
+}
+
+/// Whether git ignores `path` in `root`, by the `.gitignore` of each folder from the root down.
+pub(crate) fn ignored(root: &Path, path: &Path, is_dir: bool) -> bool {
+    let Ok(inside) = path.strip_prefix(root) else { return true };
+    Ignores::of(root, &root.join(inside.parent().unwrap_or(Path::new("")))).hold(path, is_dir)
+}
+
+/// The folder of a project and the file or folder `rest` names in it, both with links
+/// followed: nothing outside the project or denied, by its own name or by what a link leads
+/// to. `path` is what it is called when refused.
+pub(crate) fn inside(project: &Project, rest: &str, path: &str) -> Result<(PathBuf, PathBuf)> {
+    let mut inside = PathBuf::new();
+    for part in Path::new(rest).components() {
+        match part {
+            Component::Normal(part) if denied(&part.to_string_lossy()) => bail!("{path} may not be read"),
+            Component::Normal(part) => inside.push(part),
+            Component::CurDir => {}
+            _ => bail!("{path} is outside the project"),
+        }
+    }
+    let root = project.path.canonicalize().with_context(|| format!("the project {} is gone", project.name))?;
+    let full = root.join(&inside).canonicalize().map_err(|_| anyhow::anyhow!("there is no {path}"))?;
+    // A link may lead out of the project, or to a file that is denied.
+    let Ok(led) = full.strip_prefix(&root) else { bail!("{path} is outside the project") };
+    anyhow::ensure!(
+        !led.components().any(|part| denied(&part.as_os_str().to_string_lossy())),
+        "{path} may not be read"
+    );
+    Ok((root, full))
 }
 
 /// The project and the file or folder a path names: its project's name, then a path inside it.
@@ -193,19 +234,7 @@ fn resolve<'a>(projects: &'a [Project], path: &str) -> Result<(&'a Project, Path
         let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
         bail!("no project {name:?}: paths start with one of {}", names.join(", "));
     };
-    let mut inside = PathBuf::new();
-    for part in Path::new(rest).components() {
-        match part {
-            Component::Normal(part) if denied(&part.to_string_lossy()) => bail!("{path} may not be read"),
-            Component::Normal(part) => inside.push(part),
-            Component::CurDir => {}
-            _ => bail!("{path} is outside the project"),
-        }
-    }
-    let root = project.path.canonicalize().with_context(|| format!("the project {} is gone", project.name))?;
-    let full = root.join(&inside).canonicalize().map_err(|_| anyhow::anyhow!("there is no {path}"))?;
-    // A link may lead out of the project.
-    anyhow::ensure!(full.starts_with(&root), "{path} is outside the project");
+    let (root, full) = inside(project, rest, path)?;
     anyhow::ensure!(!ignored(&root, &full, full.is_dir()), "{path} is ignored by git and may not be read");
     Ok((project, root, full))
 }

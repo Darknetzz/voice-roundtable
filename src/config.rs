@@ -50,6 +50,8 @@ pub struct Config {
     pub export_zip: bool,
     pub stt: Stt,
     pub kokoro: Kokoro,
+    /// Where the file tree and the terminal of a conversation's projects sit in the window.
+    pub workspace: Workspace,
     /// The name and voice a seat gets when it is added to a conversation.
     pub auto: Auto,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
@@ -86,6 +88,37 @@ pub struct Kokoro {
     pub tokenizer: PathBuf,
     pub voices: PathBuf,
     pub espeak: PathBuf,
+}
+
+/// Where the parts of the workspace sit. The editor is always in the pane right of the
+/// transcript.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Workspace {
+    pub tree: Tree,
+    pub terminal: Dock,
+}
+
+/// Where the file tree sits.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Tree {
+    /// In the pane right of the transcript, beside the editor.
+    #[default]
+    Right,
+    /// In the list on the left, under the conversations.
+    Left,
+}
+
+/// Where the terminals sit.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Dock {
+    /// In the pane right of the transcript, under the editor.
+    #[default]
+    Right,
+    /// Under the transcript, above the message box.
+    Bottom,
 }
 
 /// Instructions kept under a name, to be picked for the app, a conversation or a seat.
@@ -1145,6 +1178,7 @@ impl Default for Config {
             export_zip: false,
             stt: Stt::default(),
             kokoro: Kokoro::default(),
+            workspace: Workspace::default(),
             auto: Auto::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
