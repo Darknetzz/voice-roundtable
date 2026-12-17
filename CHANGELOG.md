@@ -37,6 +37,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - New conversation puts the conversation in the list at once, as "New conversation" until something is said; pressed again on an empty one, it stays on that one
 - Settings: About moved to the bottom of the window, in place of the Close button
 - Settings: each plugin has a page of its own under Plugins; the Plugins page lists a switch and Settings for each
+- Settings: the app's pages are grouped in the sidebar (App, Conversations, Models, Workspace, Data)
 
 ## [0.6.0] - 2026-12-17
 

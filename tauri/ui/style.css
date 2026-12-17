@@ -1270,6 +1270,10 @@ button.plain {
   margin: 0 0 2px 8px;
 }
 
+#nav small:not(:first-child) {
+  margin-top: 12px;
+}
+
 #nav button {
   background: none;
   justify-content: flex-start;
