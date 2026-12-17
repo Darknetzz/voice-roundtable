@@ -2138,6 +2138,7 @@ details pre {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-right: 6px;
 }
 
 #kept p {
