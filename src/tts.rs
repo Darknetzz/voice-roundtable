@@ -85,14 +85,24 @@ struct Kokoro {
     session: Mutex<Session>,
     vocab: HashMap<char, i64>,
     espeak: PathBuf,
-    _env: ort::environment::Environment,
+}
+
+/// ONNX Runtime's environment, made once and kept while the app runs: ort allows one per
+/// process, ever, so one dropped after a failed load could not be made again.
+fn environment() -> Result<ort::environment::Environment> {
+    static ENV: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
+    let mut env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(env) = env.as_ref() {
+        return Ok(env.clone());
+    }
+    Ok(env.insert(ort::init().with_name("roundtable").build()?).clone())
 }
 
 impl Kokoro {
     fn load(config: &Config) -> Result<Kokoro> {
         let model = config.path(&config.kokoro.model);
         let tokenizer = config.path(&config.kokoro.tokenizer);
-        let env = ort::init().with_name("roundtable").build()?;
+        let env = environment()?;
         let session =
             Session::builder(&env)?.commit_from_file(&model).with_context(|| format!("loading {}", model.display()))?;
         for needed in ["input_ids", "style", "speed"] {
@@ -111,7 +121,7 @@ impl Kokoro {
             .iter()
             .filter_map(|(k, v)| Some((k.chars().next()?, v.as_i64()?)))
             .collect();
-        Ok(Kokoro { session: Mutex::new(session), vocab, espeak: config.kokoro.espeak.clone(), _env: env })
+        Ok(Kokoro { session: Mutex::new(session), vocab, espeak: config.kokoro.espeak.clone() })
     }
 
     /// Text to Kokoro's phoneme alphabet, via espeak-ng. Punctuation is kept: it drives pauses.
@@ -239,6 +249,16 @@ impl Voice for KokoroVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_voice_model_that_failed_to_load_can_be_tried_again() {
+        let config = Config { base: std::env::temp_dir().join("roundtable-no-models"), ..Config::default() };
+        for attempt in 0..2 {
+            let Err(e) = Kokoro::load(&config) else { panic!("loaded with no model") };
+            let why = format!("{e:#}");
+            assert!(why.contains("loading"), "attempt {attempt}: {why}");
+        }
+    }
 
     #[test]
     fn splits_sentences_but_keeps_short_ones_attached() {
