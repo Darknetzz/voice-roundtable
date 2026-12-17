@@ -47,6 +47,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- A seat's page has one Agent list in place of Agent and Server: the CLIs, then each server in `providers.toml` (and Ollama on this computer while none is named after it). The Model box lists the models of the one picked
 - What a seat is told is laid out in named blocks (speaking, whose turn, links, private messages, notes, tools) in place of one paragraph, and three rules are worded so a small model follows them: the turn goes back to you unless it asks another seat a question, notes are for secrets alone, and a link is written only when one is called for
 - A conversation's instructions show in full only above it, in smaller, muted text; the line in the transcript folds them away
 - The call button sits at the top right of the conversation; mute mic and sound sit beside your name, by the settings button
@@ -61,6 +62,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- A seat's Model box showed the models of the server it had before another was picked, until the page was opened again
 - Small models answer your latest message instead of an earlier picture: attached images now go before the transcript, each named, and the prompt ends with your latest message again
 - A reply that goes on to write lines for you or another seat ("Kim: …", "GPT: …") is cut where theirs begin, and no longer spoken whole
 - A seat that another seat gave the turn answers that seat, and one telling a code agent's report tells the report: before, both were pointed back at your latest message. Each prompt now also ends by saying which seat it is for

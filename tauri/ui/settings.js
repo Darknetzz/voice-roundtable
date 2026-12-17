@@ -1422,6 +1422,31 @@ function serverOf(seat) {
   return seat.agent === "ollama" ? { local: true } : { missing: seat.agent };
 }
 
+/// What a seat's Agent list offers: the CLIs, each server in providers.toml, Ollama on this
+/// computer while no table is named after it, and the seat's own server when it is missing.
+/// `now` says whether the seat, with `found` from `serverOf`, is that one.
+function sourcesOf(found) {
+  const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const cli = meta.agents
+    .filter((fresh) => !fresh.provider && ["claude", "gpt", "grok"].includes(fresh.agent))
+    .map((fresh) => ({ label: fresh.name, agent: fresh.agent, now: (seat) => seat.agent === fresh.agent }));
+  // A table named after an agent is that agent's; one at Ollama's port shows its logo too.
+  const agentOf = (server) =>
+    ["gemini", "deepseek", "ollama"].find((agent) => agent === tag(server.table)) ?? (/:11434\b/.test(server.url) ? "ollama" : "custom");
+  const servers = meta.servers.map((server) => {
+    const name = server.name.trim();
+    const label = (name && tag(name) !== tag(server.table) ? `${name} · [${server.table}]` : `[${server.table}]`) + (server.enabled ? "" : " · off");
+    return { label, agent: agentOf(server), provider: server.table, server: true, now: () => found.table === server.table };
+  });
+  const local = meta.servers.some((server) => tag(server.table) === "ollama")
+    ? []
+    : [{ label: "Ollama on this computer", agent: "ollama", server: true, now: () => !!found.local }];
+  const missing = found.missing
+    ? [{ label: `[${found.missing}] · not in providers.toml`, agent: null, provider: null, server: true, now: () => true }]
+    : [];
+  return [...cli, ...servers, ...local, ...missing];
+}
+
 /// The models each server offers, by table ("" for Ollama on this computer): asked once each.
 const listed = new Map();
 
@@ -2169,37 +2194,33 @@ function seatPage(i, own = -1) {
     named = el("div", { className: "pick" }, name, random);
   }
 
-  const agents = el("select");
-  // The agents themselves; a server's entry is a Custom seat with its table picked below.
-  for (const fresh of meta.agents.filter((each) => !each.provider)) {
-    agents.append(el("option", { value: fresh.agent, selected: fresh.agent === seat.agent }, fresh.name));
-  }
-  agents.onchange = () => ((seat.agent = agents.value), edited(), show());
-
-  // The agents without a CLI are reached at a server in providers.toml.
+  // One list of where its replies come from: a CLI, or a server of providers.toml, whose
+  // models the Model box then lists.
   const api = ["gemini", "deepseek", "ollama", "custom"].includes(seat.agent);
-  const servers = el("select");
-  const choices = [...new Set([...meta.servers.map((server) => server.table), ...(seat.provider ? [seat.provider] : [])])];
-  servers.append(el("option", { value: "", selected: !seat.provider }, "By its name or agent"));
-  for (const table of choices) {
-    servers.append(el("option", { value: table, selected: table === seat.provider }, `[${table}]`));
-  }
-  const where = el("div", { className: "hint" });
-  const said = () => {
-    const found = serverOf(seat);
-    const link = el("button", { className: "plain link" }, "Servers…");
-    link.onclick = () => window.settingsOpen("servers");
-    if (found.table) where.replaceChildren(el("span", { className: "weak" }, `Talks to [${found.table}].`));
-    else if (found.local) where.replaceChildren(el("span", { className: "weak" }, "Talks to Ollama on this computer."));
-    else where.replaceChildren(el("span", { className: "bad" }, `No [${found.missing}] in providers.toml: pick a server, or add one under `), link);
-  };
-  said();
-  servers.onchange = () => {
-    if (servers.value) seat.provider = servers.value;
+  const found = api ? serverOf(seat) : {};
+  const sources = sourcesOf(found);
+  const agents = el("select");
+  const group = (label, list) =>
+    list.length &&
+    agents.append(el("optgroup", { label }, ...list.map(([at, each]) => el("option", { value: at, selected: each.now(seat, found) }, each.label))));
+  const indexed = sources.map((each, at) => [at, each]);
+  group("Command line", indexed.filter(([, each]) => !each.server));
+  group("Servers", indexed.filter(([, each]) => each.server));
+  agents.onchange = () => {
+    const picked = sources[Number(agents.value)];
+    if (!picked.agent) return; // the missing server it already has
+    seat.agent = picked.agent;
+    if (picked.provider) seat.provider = picked.provider;
     else delete seat.provider;
-    said();
     edited();
+    show();
   };
+  const link = el("button", { className: "plain link" }, "Servers…");
+  link.onclick = () => window.settingsOpen("servers");
+  const where = el("div", { className: "hint" });
+  if (found.local) where.replaceChildren(el("span", { className: "weak" }, "Ollama on this computer. Add a server under "), link);
+  else if (found.missing) where.replaceChildren(el("span", { className: "bad" }, `No [${found.missing}] in providers.toml: pick a server, or add one under `), link);
+  else where.replaceChildren(el("span", { className: "weak" }, "Servers are added under "), link);
 
   const remove = el("button", { className: "remove danger" }, symbol("trash"), "Remove from the table");
   remove.onclick = () => {
@@ -2253,16 +2274,7 @@ function seatPage(i, own = -1) {
         ? "It is named in this conversation, so its name stays."
         : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
     ],
-    ["Agent", agents, "Where its replies come from."],
-    ...(api
-      ? [[
-          "Server",
-          el("div", { className: "stack" }, servers, where),
-          seat.agent === "ollama"
-            ? "The table in providers.toml it talks to. Without one, Ollama on this computer."
-            : "The table in providers.toml it talks to.",
-        ]]
-      : []),
+    ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml."],
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
       "Speed",
