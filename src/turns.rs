@@ -267,7 +267,7 @@ struct Said {
 /// What the user said or typed, tidied and cut to length; nothing if it was empty and came
 /// with no files.
 fn input(text: &str, files: Vec<String>) -> Option<Said> {
-    let text: String = squash(text).chars().take(MAX_INPUT_CHARS).collect();
+    let text: String = tidy(text).chars().take(MAX_INPUT_CHARS).collect();
     (!text.is_empty() || !files.is_empty()).then_some(Said { text, files })
 }
 
@@ -1051,6 +1051,21 @@ fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A message's text with its line breaks kept: each line squashed, at most one blank line
+/// in a row, none at either end.
+fn tidy(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines().map(squash) {
+        if !line.is_empty() || out.last().is_some_and(|l| !l.is_empty()) {
+            out.push(line);
+        }
+    }
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
 #[derive(Debug, PartialEq)]
 enum Addressed {
     One(Who),
@@ -1203,11 +1218,11 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option
         }
     });
     let text = label.replace(&text, "");
-    let mut text = squash(&text);
+    let mut text = tidy(&text);
     if text.chars().count() > MAX_REPLY_CHARS {
         let head: String = text.chars().take(MAX_REPLY_CHARS).collect();
-        // A sentence end has a space after it; a dot inside a link does not.
-        let ends = head.rmatch_indices(['.', '!', '?']).find(|(i, _)| head[i + 1..].starts_with(' '));
+        // A sentence end has a space or line break after it; a dot inside a link does not.
+        let ends = head.rmatch_indices(['.', '!', '?']).find(|(i, _)| head[i + 1..].starts_with([' ', '\n']));
         let end = ends.map(|(i, _)| i + 1).unwrap_or(head.len());
         text = head[..end].to_string();
     }
@@ -1877,6 +1892,14 @@ mod tests {
         let spoke = t.replied(1, "Here is [the board](https://chess.example/g/a_b), **enjoy**. @me");
         assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Here is the board, enjoy.".into() }]);
         assert!(t.transcript().ends_with("Claude: Here is [the board](https://chess.example/g/a_b), **enjoy**."));
+    }
+
+    #[test]
+    fn line_breaks_are_kept() {
+        assert_eq!(tidy("  one  two \r\n\n\n\nthree\n- four\n\n"), "one two\n\nthree\n- four");
+        assert_eq!(input("\n hi \n there \n", Vec::new()).unwrap().text, "hi\nthere");
+        let reply = parse_reply("Two things:\n\n1. **Yes**\n2. No.\n@GPT", Claude, &[Claude, Gpt], "Me");
+        assert_eq!(reply, ("Two things:\n\n1. **Yes**\n2. No.".into(), Some(Gpt)));
     }
 
     #[test]
