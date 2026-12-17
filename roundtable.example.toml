@@ -142,6 +142,24 @@ shell = ""                   # the program it runs; empty is PowerShell (pwsh if
 args = []                    # what a shell of your own is started with, such as ["--login"]
 close_on_switch = true       # terminals are closed when another conversation opens
 
+# How the window looks. Everything here is on the Appearance page of the settings.
+[appearance]
+theme = "dark"               # "dark", "black", "dim", "light", "sepia" or "contrast"
+ui_font = ""                 # font of the window; empty is Segoe UI
+message_font = ""            # font of the messages; empty is the window's
+message_size = 15            # size of the messages' text, pixels (11-24)
+code_font = ""               # editor, terminals and code in messages; empty is Consolas
+code_size = 13               # pixels (10-22)
+line_spacing = 150           # line height of messages and code, percent (110-200)
+density = "comfortable"      # "comfortable" or "compact"
+reduce_motion = false        # true: no animations
+message_width = 860          # width of the messages' column, pixels (560-1600); 0 is the
+                             # whole width
+
+# Colours of the theme set by hand, as [red, green, blue]: accent, back, panel, edge, text,
+# weak, button, select, voice, warn. Left out, the theme's own.
+[appearance.colours]
+
 # The plugins built into the app, on or off.
 [plugins]
 git = true                   # changed files in the tree, a Changes panel to stage, commit and

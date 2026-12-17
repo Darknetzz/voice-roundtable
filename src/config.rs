@@ -26,6 +26,8 @@ pub struct Config {
     pub sound: bool,
     /// Size of text and controls, in percent.
     pub zoom: u32,
+    /// Theme, colours, fonts and spacing of the window.
+    pub appearance: crate::appearance::Appearance,
     /// Whether a message is drawn in its speaker's colour, or only the name.
     pub colour_messages: bool,
     /// Coloured dots in the conversation list for the models that took part.
@@ -1188,6 +1190,7 @@ impl Default for Config {
             mic: true,
             sound: true,
             zoom: 100,
+            appearance: crate::appearance::Appearance::default(),
             colour_messages: false,
             list_dots: true,
             list_last: true,
@@ -1362,6 +1365,7 @@ impl Config {
     /// that are not yours (`turns::reserved`), and a seat limit in range.
     pub fn tidy(&mut self) {
         self.max_seats = self.max_seats.clamp(1, MAX_SEATS_LIMIT);
+        self.appearance.tidy();
         self.name = plain_name(&self.name);
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());
@@ -1574,6 +1578,11 @@ mod tests {
         config.seats.push(Seat { name: "Haiku".into(), model: "haiku".into(), ..Seat::of(Agent::Claude) });
         config.sound = false;
         config.zoom = 125;
+        config.appearance.theme = "light".into();
+        config.appearance.colours.insert("accent".into(), [9, 8, 7]);
+        config.appearance.code_font = "Cascadia Code".into();
+        config.appearance.density = crate::appearance::Density::Compact;
+        config.appearance.message_width = 0;
         config.colour = [1, 2, 3];
         config.seats[1].colour = [4, 5, 6];
         config.colour_messages = true;

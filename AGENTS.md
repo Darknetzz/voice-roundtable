@@ -49,6 +49,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
+| `src/appearance.rs` | How the window looks (`[appearance]`): themes, colours of one's own, fonts, spacing, kept in range; the fonts installed in Windows |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
@@ -57,6 +58,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
+| `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
 | `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table |
 | `tauri/ui/terminal.js` | The terminals: tabs of xterm.js, typed and printed through `term_*` commands and `term` events |
@@ -290,6 +292,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `--output-format stream-json --verbose`: then its reply is read from events, as with tools.
   Codex's `--image` takes several values, so each goes as `--image=<path>`, or it would eat the
   `-` that puts the prompt on stdin. Grok's CLI takes no files: its images are only named.
+- Colours in the page are CSS variables, never written out: a theme (`[data-theme="..."]` in
+  `style.css`, listed in `appearance::THEMES`) sets them, and the editor and terminals read them
+  too. A seat's colour goes through `rgb()` in `app.js`, which darkens it by the theme's
+  `--seat-dim` on light themes. The window is made in `setup` (`create: false` in
+  `tauri.conf.json`) so its first script holds the appearance and nothing is drawn dark first.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
 - Windows cannot replace an exe that is running. Close the app before building, and when
   testing stop only the instance you started, by process id: the user may have one open.

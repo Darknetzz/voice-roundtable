@@ -4,7 +4,8 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const rgb = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+// A seat's colour, darkened as much as the theme asks (`--seat-dim`) to be read on light ones.
+const rgb = (c) => `color-mix(in oklab, rgb(${c[0]}, ${c[1]}, ${c[2]}), black var(--seat-dim))`;
 
 let view = null;
 // What each line on screen was drawn from, to redraw only the ones that changed.

@@ -13,7 +13,7 @@ use roundtable::history::Format;
 use roundtable::terminal::{Terminals, Told};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::workspace::{self, Actor};
-use roundtable::{backend, history, plugin};
+use roundtable::{appearance, backend, history, plugin};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -365,6 +365,10 @@ struct Settings {
     built: &'static str,
     max_reply_cap: u32,
     zoom: (u32, u32),
+    /// The font families installed in Windows, to pick from.
+    fonts: Vec<String>,
+    /// The ranges of the Appearance page: message size, code size, line spacing, message width.
+    look: [(u32, u32); 4],
     /// Every plugin built into the app, to turn on or off.
     plugins: Vec<plugin::Listed>,
 }
@@ -981,6 +985,9 @@ fn settings(call: State<Call>) -> Settings {
         built: env!("BUILD_TIME"),
         max_reply_cap: config::MAX_REPLY_CAP,
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
+        fonts: appearance::fonts(),
+        look: [appearance::MESSAGE_SIZE, appearance::CODE_SIZE, appearance::LINE_SPACING, appearance::MESSAGE_WIDTH]
+            .map(|range| (*range.start(), *range.end())),
         plugins: plugin::listed(),
         config,
     }
@@ -1155,6 +1162,8 @@ fn main() -> anyhow::Result<()> {
     }
     let config = Config::load()?;
     let size = config.zoom;
+    // The page is drawn in the theme from the start, not dark first: it reads this as it loads.
+    let look = format!("window.appearanceAtStart = {};", serde_json::to_string(&config.appearance)?);
     let (wake, woken) = mpsc::channel();
     let notify = wake.clone();
     let engine = Arc::new(Mutex::new(Engine::new(
@@ -1180,6 +1189,8 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .setup(move |app| {
+            let made = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?.clone();
+            tauri::WebviewWindowBuilder::from_config(app, &made)?.initialization_script(&look).build()?;
             let app = app.handle().clone();
             zoom(&app, size);
             std::thread::spawn(move || pump(app, pumped, woken, again));

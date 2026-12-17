@@ -118,6 +118,8 @@ function voiceColour(voice) {
 function edited() {
   if (castAt(page) >= 0) castEdited = true;
   else draftEdited = true;
+  // How the window looks is seen at once, before it is saved.
+  if (draft) window.appearance(draft.appearance);
   nav();
   clearTimeout(settling);
   settling = setTimeout(settle, SETTLE);
@@ -837,19 +839,74 @@ const pages = {
     ),
   ],
 
-  appearance: () => [
-    el("h2", {}, "Appearance"),
-    grid(
-      [
-        "Size",
-        slider(() => draft.zoom, (v) => (draft.zoom = v), {
-          min: meta.zoom[0],
-          max: meta.zoom[1],
-          step: 5,
-          show: (v) => `${v}%`,
-        }),
-        "Text and controls. Changes when you let go.",
-      ],
+  appearance: () => {
+    const look = draft.appearance;
+    const [messageSize, codeSize, spacing, width] = meta.look;
+    return [
+      el("h2", {}, "Appearance"),
+      themeCards(),
+      grid(
+        ["Accent", ownColour("accent"), "Links, focus and the filled buttons."],
+        ["Colours", ownColours(), "Any colour of the theme, set by hand. Reset goes back to the theme's."],
+      ),
+      el("h3", {}, "Text"),
+      grid(
+        [
+          "Size",
+          slider(() => draft.zoom, (v) => (draft.zoom = v), {
+            min: meta.zoom[0],
+            max: meta.zoom[1],
+            step: 5,
+            show: (v) => `${v}%`,
+          }),
+          "Text and controls. Changes when you let go.",
+        ],
+        ["Window font", fontPick(() => look.ui_font, (v) => (look.ui_font = v), "Segoe UI"), "Any font installed in Windows."],
+        ["Message font", fontPick(() => look.message_font, (v) => (look.message_font = v), "As the window's")],
+        [
+          "Message size",
+          slider(() => look.message_size, (v) => (look.message_size = v), { min: messageSize[0], max: messageSize[1], show: (v) => `${v}px` }),
+        ],
+        ["Code font", fontPick(() => look.code_font, (v) => (look.code_font = v), "Consolas"), "The editor, the terminals and code in messages."],
+        [
+          "Code size",
+          slider(() => look.code_size, (v) => (look.code_size = v), { min: codeSize[0], max: codeSize[1], show: (v) => `${v}px` }),
+        ],
+        [
+          "Line spacing",
+          slider(() => look.line_spacing, (v) => (look.line_spacing = v), {
+            min: spacing[0],
+            max: spacing[1],
+            step: 5,
+            show: (v) => (v / 100).toFixed(2),
+          }),
+          "Messages and the editor.",
+        ],
+      ),
+      el("h3", {}, "Layout"),
+      grid(
+        [
+          "Density",
+          choice(() => look.density, (v) => (look.density = v), [
+            ["comfortable", "Comfortable"],
+            ["compact", "Compact"],
+          ]),
+          "Compact puts messages, rows and buttons closer together.",
+        ],
+        [
+          "Message width",
+          look.message_width
+            ? slider(() => look.message_width, (v) => (look.message_width = v), { min: width[0], max: width[1], step: 20, show: (v) => `${v}px` })
+            : el("span", { className: "weak" }, "The whole window"),
+        ],
+        [
+          "",
+          check(() => !look.message_width, (v) => (look.message_width = v ? 0 : 860), "Use the whole width"),
+        ],
+        ["Motion", check(() => look.reduce_motion, (v) => (look.reduce_motion = v), "Reduce motion"), "No animations or fades."],
+      ),
+      el("h3", {}, "Messages"),
+      grid(
       [
         "Messages",
         check(() => draft.colour_messages, (v) => (draft.colour_messages = v), "Colour the whole message"),
@@ -871,7 +928,8 @@ const pages = {
         "Off shows the first words instead.",
       ],
     ),
-  ],
+  ];
+  },
 
   call: () => [
     el("h2", {}, "Call"),
@@ -1035,6 +1093,104 @@ function choice(get, set, options) {
   const select = el("select", {}, ...options.map(([value, label]) => el("option", { value, selected: value === get() }, label)));
   select.onchange = () => (set(select.value), edited(), show());
   return select;
+}
+
+// The Appearance page's own controls.
+
+const THEMES = [
+  ["dark", "Dark"],
+  ["black", "Black"],
+  ["dim", "Dim"],
+  ["light", "Light"],
+  ["sepia", "Sepia"],
+  ["contrast", "High contrast"],
+];
+
+/// The themes as small windows drawn in their own colours: each card carries its `data-theme`.
+function themeCards() {
+  const look = draft.appearance;
+  return el(
+    "div",
+    { className: "themes" },
+    ...THEMES.map(([key, label]) => {
+      const card = el(
+        "button",
+        { className: `theme${look.theme === key ? " on" : ""}`, title: label },
+        el("span", { className: "sample" }, el("i", { className: "side" }), el("i", { className: "said" }), el("i", { className: "mine" })),
+        el("span", {}, label),
+      );
+      card.dataset.theme = key;
+      card.onclick = () => ((look.theme = key), edited(), show());
+      return card;
+    }),
+  );
+}
+
+/// What the theme makes a colour now, as #rrggbb for a colour picker.
+function themeColour(name) {
+  const probe = el("i", { hidden: true });
+  document.body.append(probe);
+  probe.style.color = `var(--${name})`;
+  const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
+  probe.remove();
+  return hex([r, g, b].map(Math.round));
+}
+
+/// A colour of the theme set by hand: a picker showing it, and Reset while it is one's own.
+function ownColour(name) {
+  const colours = draft.appearance.colours;
+  const input = el("input", { type: "color" });
+  input.value = colours[name] ? hex(colours[name]) : themeColour(name);
+  input.oninput = () => ((colours[name] = unhex(input.value)), edited());
+  input.onchange = () => show();
+  const reset = el("button", { className: "plain link", title: "Back to the theme's colour" }, "Reset");
+  reset.onclick = () => (delete colours[name], edited(), show());
+  return el("div", { className: "pick" }, input, ...(colours[name] ? [reset] : []));
+}
+
+const COLOUR_NAMES = [
+  ["back", "Background"],
+  ["panel", "Panels"],
+  ["edge", "Lines"],
+  ["text", "Text"],
+  ["weak", "Quiet text"],
+  ["button", "Buttons"],
+  ["select", "Picked"],
+  ["voice", "Voice"],
+  ["warn", "Warnings"],
+];
+
+/// Every colour of the theme but the accent, folded away until wanted.
+function ownColours() {
+  const colours = draft.appearance.colours;
+  const set = COLOUR_NAMES.filter(([name]) => colours[name]).length;
+  const box = el("details", { className: "colours tall", open: set > 0 || coloursOpen });
+  box.ontoggle = () => (coloursOpen = box.open);
+  const all = el("button", { className: "plain link" }, "Reset all");
+  all.onclick = () => ((draft.appearance.colours = {}), edited(), show());
+  box.append(
+    el("summary", {}, set ? `${set} of your own` : "The theme's"),
+    el("div", { className: "grid" }, ...COLOUR_NAMES.flatMap(([name, label]) => [el("label", {}, label), ownColour(name)])),
+  );
+  if (Object.keys(colours).length) box.append(all);
+  return box;
+}
+let coloursOpen = false;
+
+/// A font by name: typed, or picked from those installed. The box shows the name in its font.
+function fontPick(get, set, placeholder) {
+  let list = $("fonts");
+  if (!list) {
+    list = el("datalist", { id: "fonts" }, ...meta.fonts.map((name) => el("option", { value: name })));
+    document.body.append(list);
+  }
+  const input = el("input", { type: "text", placeholder, spellcheck: false });
+  input.setAttribute("list", "fonts");
+  input.value = get();
+  const face = () => (input.style.fontFamily = input.value ? `"${input.value.replace(/["\\]/g, "")}", var(--ui-font)` : "");
+  face();
+  input.oninput = () => (set(input.value.trim()), face(), edited());
+  return input;
 }
 
 /// What a seat is given when it is added to a conversation: its own name and voice, or ones

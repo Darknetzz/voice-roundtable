@@ -11,6 +11,7 @@
     "windows": [
       {
         "title": "Voice Roundtable",
+        "create": false,
         "width": 1040,
         "height": 780,
         "minWidth": 560,

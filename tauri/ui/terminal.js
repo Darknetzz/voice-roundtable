@@ -25,34 +25,39 @@
   pane.append(grip, bar, hosts);
   pane.hidden = true;
 
-  // The app's colours for the window, the usual sixteen for what programs print.
+  // The app's colours for the window, the usual sixteen for what programs print. xterm wants
+  // them plain, so each is worked out by the page first: a theme's may be a color-mix().
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const probe = make("i");
+  probe.hidden = true;
+  document.body.append(probe);
+  const colour = (name) => ((probe.style.color = `var(${name})`), getComputedStyle(probe).color);
   const theme = () => ({
-    background: css("--back"),
-    foreground: css("--text"),
-    cursor: css("--text"),
-    cursorAccent: css("--back"),
-    selectionBackground: "#2f4b6b",
-    selectionInactiveBackground: "#2f4b6b",
-    scrollbarSliderBackground: "rgba(255, 255, 255, 0.16)",
-    scrollbarSliderHoverBackground: "rgba(255, 255, 255, 0.28)",
-    scrollbarSliderActiveBackground: "rgba(255, 255, 255, 0.36)",
-    black: "#1b1b1b",
-    red: "#f07178",
-    green: "#a5d6a7",
-    yellow: "#ffcb6b",
-    blue: "#82aaff",
-    magenta: "#c792ea",
-    cyan: "#8fd3e8",
-    white: "#d6d6d6",
-    brightBlack: "#7d8590",
-    brightRed: "#ff8b92",
-    brightGreen: "#c3e88d",
-    brightYellow: "#ffe082",
-    brightBlue: "#9cc4ff",
-    brightMagenta: "#ddb0f6",
-    brightCyan: "#b2ebf2",
-    brightWhite: "#ffffff",
+    background: colour("--back"),
+    foreground: colour("--text"),
+    cursor: colour("--text"),
+    cursorAccent: colour("--back"),
+    selectionBackground: colour("--select"),
+    selectionInactiveBackground: colour("--select"),
+    scrollbarSliderBackground: colour("--scroll"),
+    scrollbarSliderHoverBackground: colour("--weak"),
+    scrollbarSliderActiveBackground: colour("--weak"),
+    black: colour("--ansi-black"),
+    red: colour("--ansi-red"),
+    green: colour("--ansi-green"),
+    yellow: colour("--ansi-yellow"),
+    blue: colour("--ansi-blue"),
+    magenta: colour("--ansi-magenta"),
+    cyan: colour("--ansi-cyan"),
+    white: colour("--ansi-white"),
+    brightBlack: colour("--ansi-bright-black"),
+    brightRed: colour("--ansi-bright-red"),
+    brightGreen: colour("--ansi-bright-green"),
+    brightYellow: colour("--ansi-bright-yellow"),
+    brightBlue: colour("--ansi-bright-blue"),
+    brightMagenta: colour("--ansi-bright-magenta"),
+    brightCyan: colour("--ansi-bright-cyan"),
+    brightWhite: colour("--ansi-bright-white"),
   });
 
   const current = () => terms[at];
@@ -64,6 +69,16 @@
     if (!term || pane.hidden || !term.host.offsetWidth || !term.host.offsetHeight) return;
     term.fitter.fit();
   }
+
+  // A new theme or code font: every terminal takes it.
+  document.addEventListener("appearance", () => {
+    for (const term of terms) {
+      term.xterm.options.theme = theme();
+      term.xterm.options.fontFamily = css("--code-font");
+      term.xterm.options.fontSize = parseFloat(css("--code-size")) || 13;
+    }
+    fit();
+  });
 
   function show(next) {
     at = next;
@@ -93,8 +108,8 @@
     const host = make("div", "term");
     hosts.append(host);
     const xterm = new Terminal({
-      fontFamily: 'Consolas, "Cascadia Mono", monospace',
-      fontSize: 13,
+      fontFamily: css("--code-font"),
+      fontSize: parseFloat(css("--code-size")) || 13,
       cursorBlink: true,
       scrollback: 5000,
       theme: theme(),

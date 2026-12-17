@@ -1,7 +1,11 @@
-/* The colours of the dark theme. A theme's block is on any element with its `data-theme`, so
-   the cards on the Appearance page are drawn each in its own. */
+/* The colours of the dark theme, which the other dark ones start from. A theme's block is on
+   any element with its `data-theme`, so the cards on the Appearance page are drawn each in its
+   own. */
 :root,
-[data-theme="dark"] {
+[data-theme="dark"],
+[data-theme="black"],
+[data-theme="dim"],
+[data-theme="contrast"] {
   color-scheme: dark;
   --back: #1b1b1b;
   --panel: #242424;
@@ -63,7 +67,7 @@
 
 /* Fonts and sizes, set from the Appearance settings by appearance.js. */
 :root {
-  --ui-font: var(--ui-font);
+  --ui-font: "Segoe UI", system-ui, sans-serif;
   --message-font: var(--ui-font);
   --message-size: 15px;
   --code-font: Consolas, "Cascadia Mono", monospace;
