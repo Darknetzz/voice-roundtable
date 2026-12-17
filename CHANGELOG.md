@@ -24,6 +24,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Changed
 
 - Settings: About moved to the bottom of the window, in place of the Close button
+- Settings: each plugin has a page of its own under Plugins; the Plugins page lists a switch and Settings for each
 
 ## [0.6.0] - 2026-12-17
 

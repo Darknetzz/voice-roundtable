@@ -1671,6 +1671,64 @@ label.check {
   gap: 8px;
 }
 
+/* A plugin's on/off: a checkbox drawn as a sliding switch. */
+label.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+#page label.switch input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--button);
+  border: 1px solid var(--edge);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+#page label.switch input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--weak);
+  transition: transform 0.15s, background 0.15s;
+}
+
+#page label.switch input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+#page label.switch input[type="checkbox"]:checked::before {
+  transform: translateX(14px);
+  background: var(--on-accent);
+}
+
+#page label.switch input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The Plugins page: a switch, what it is, and its Settings, per plugin. */
+.grid.plugins {
+  grid-template-columns: max-content 1fr max-content;
+  margin-top: 12px;
+}
+
+#page > label.switch {
+  margin-bottom: 14px;
+}
+
 /* The voices an added seat may be given: the groups, then a box for each. */
 .pool {
   display: grid;

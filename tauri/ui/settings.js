@@ -63,6 +63,12 @@ const keptOf = (key) => {
   for (const kind of Object.keys(KEPT)) if (keptAt(kind, key) >= 0) return [kind, keptAt(kind, key)];
   return null;
 };
+/// A plugin's own page: "plugin-git", opened from Plugins.
+const pluginKey = (id) => `plugin-${id}`;
+/// The plugin whose page `key` is, or null.
+const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => pluginKey(p.id) === key) ?? null : null);
+/// What is on a plugin's page below its switch, by plugin; one not here has no settings.
+const PLUGIN_PAGES = { git: () => gitSettings() };
 /// What a preset or snippet is listed as: its name, or its first words when it has none.
 const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
 const symbol = (name) => {
@@ -801,11 +807,15 @@ const pages = {
   plugins: () => [
     el("h2", {}, "Plugins"),
     el("p", { className: "weak" }, "Parts of the app that can be turned off. They are built in: nothing is installed."),
-    ...meta.plugins.flatMap((plugin) => [
-      check(() => !!draft.plugins[plugin.id], (v) => (draft.plugins[plugin.id] = v), plugin.name),
-      el("p", { className: "weak" }, plugin.about),
-      ...(plugin.id === "git" && draft.plugins.git ? [gitSettings()] : []),
-    ]),
+    el(
+      "div",
+      { className: "grid plugins" },
+      ...meta.plugins.flatMap((plugin) => {
+        const open = el("button", { title: `${plugin.name} settings` }, symbol("sliders-horizontal"), "Settings");
+        open.onclick = () => ((page = pluginKey(plugin.id)), show());
+        return [pluginSwitch(plugin), el("span", { className: "weak" }, plugin.about), open];
+      }),
+    ),
   ],
   workspace: () => [
     el("h2", {}, "Workspace"),
@@ -1096,7 +1106,28 @@ function choice(get, set, options) {
   return select;
 }
 
-/// The Git plugin's own settings, under its switch.
+/// A plugin's on/off, drawn as a switch.
+function pluginSwitch(plugin, label = plugin.name) {
+  const input = el("input", { type: "checkbox", checked: !!draft.plugins[plugin.id] });
+  input.onchange = () => ((draft.plugins[plugin.id] = input.checked), edited(), show());
+  return el("label", { className: "switch" }, input, label);
+}
+
+/// A plugin's own page, opened from Plugins: its switch, then its settings.
+function pluginPage(plugin) {
+  const back = el("button", { className: "back" }, "‹ Plugins");
+  back.onclick = () => ((page = "plugins"), show());
+  const own = PLUGIN_PAGES[plugin.id];
+  return [
+    back,
+    el("h2", {}, plugin.name),
+    el("p", { className: "weak" }, plugin.about),
+    pluginSwitch(plugin, "On"),
+    own ? own() : el("p", { className: "weak" }, "No settings of its own."),
+  ];
+}
+
+/// The Git plugin's own settings, on its page.
 function gitSettings() {
   const fetches = [0, 5, 15, 30, 60];
   if (!fetches.includes(draft.git.fetch_mins)) fetches.push(draft.git.fetch_mins);
@@ -2296,7 +2327,9 @@ function nav() {
         ? "connectors"
         : keptOf(page)
           ? KEPT[keptOf(page)[0]].list
-          : page;
+          : pluginOf(page)
+            ? "plugins"
+            : page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
     button.onclick = () => ((page = key), show());
@@ -2357,6 +2390,7 @@ function show() {
     draft.seat[seatAt(page)] ||
     cast[castAt(page)] ||
     (scope === "app" && keptOf(page) && draft[keptOf(page)[0]][keptOf(page)[1]]) ||
+    (scope === "app" && pluginOf(page)) ||
     (server >= 0 && editing) ||
     (link >= 0 && linking);
   if (!known) page = scope === "app" ? "agents" : "people";
@@ -2370,6 +2404,8 @@ function show() {
         ? connectorPage(connectorAt(page))
         : keptOf(page)
           ? keptPage(...keptOf(page))
+          : pluginOf(page)
+          ? pluginPage(pluginOf(page))
           : own >= 0
           ? seatPage(-1, own)
           : seatPage(seatAt(page));
