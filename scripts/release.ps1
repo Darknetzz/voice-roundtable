@@ -1,5 +1,5 @@
-# Releases a version: bumps it, moves Unreleased in CHANGELOG.md under it, checks and builds,
-# tags and pushes, then publishes roundtable.exe on GitLab and on the GitHub mirror.
+# Releases a version: bumps it, moves Unreleased in CHANGELOG.md under it, checks, commits and
+# tags, builds and pushes, then publishes roundtable.exe on GitLab and on the GitHub mirror.
 # If the tag exists already (a publish that failed halfway, or an old version checked out),
 # it only builds and publishes what is missing.
 #
@@ -60,20 +60,21 @@ if (-not $tagged) {
     cargo fmt --all --check
     cargo clippy --all-targets --workspace -- -D warnings
     cargo test --workspace
+
+    # Committed before the build, so the exe's build line names this commit, not the one before.
+    git add Cargo.toml Cargo.lock tauri/Cargo.toml tauri/tauri.conf.json CHANGELOG.md
+    git commit -m $Version -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+    git tag -a $Tag -m $Version
+} elseif ((git rev-parse HEAD) -ne (git rev-parse "$Tag^{commit}")) {
+    throw "$Tag exists and is not checked out: check it out to publish it"
 }
 
 cargo build --release
 New-Item -ItemType Directory -Force (Split-Path $Asset) | Out-Null
 Copy-Item $Exe $Asset -Force
 
-if (-not $tagged) {
-    git add Cargo.toml Cargo.lock tauri/Cargo.toml tauri/tauri.conf.json CHANGELOG.md
-    git commit -m $Version -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
-    git tag -a $Tag -m $Version
-    git push origin tauri $Tag
-} elseif ((git rev-parse HEAD) -ne (git rev-parse "$Tag^{commit}")) {
-    throw "$Tag exists and is not checked out: check it out to publish it"
-}
+# Pushed once built: a failed build leaves the tag local, and running again pushes it.
+if (-not (git ls-remote origin "refs/tags/$Tag")) { git push origin tauri $Tag }
 
 $notes = Join-Path $env:TEMP "roundtable-$Version-notes.md"
 $intro = "Windows x64. Needs the models in ``models/`` and eSpeak NG on PATH: see the README's Build section."
