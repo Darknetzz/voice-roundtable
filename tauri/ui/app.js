@@ -1070,9 +1070,12 @@ function scenarioPicker(list) {
   panel.append(make("h3", "Start a scenario"));
   if (!list.length) panel.append(make("p", "No scenarios yet: import a folder, or make one in Settings, Scenarios.", "weak"));
   const items = make("div", undefined, "scenes");
-  for (const { id, title, characters } of list) {
+  for (const { id, title, summary, characters } of list) {
     const pick = make("button", undefined, "plain");
-    pick.append(make("span", title), make("span", characters === 1 ? "1 character" : `${characters} characters`, "weak"));
+    const top = make("span", undefined, "top");
+    top.append(make("span", title), make("span", characters === 1 ? "1 character" : `${characters} characters`, "weak"));
+    pick.append(top);
+    if (summary) pick.append(make("span", summary, "summary weak"));
     pick.title = `Start ${title}`;
     pick.onclick = () => window.scenarioStart(id);
     items.append(pick);
@@ -1129,6 +1132,7 @@ function scenarioBox(peek, failed) {
   } else {
     const agents = (view?.templates ?? []).map(([name]) => name);
     panel.append(make("h3", peek.title || "Scenario"));
+    if (peek.summary) panel.append(make("p", peek.summary, "summary weak"));
     const picks = peek.characters.map(([name, about], i) => {
       const row = make("label", undefined, "row");
       row.title = about ? `${about}\n\nThe agent that plays ${name}.` : `The agent that plays ${name}.`;

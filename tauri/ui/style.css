@@ -1250,9 +1250,27 @@ body.dropping #field {
 
 #ask .scenario .scenes button {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  max-width: 420px;
+}
+
+#ask .scenario .scenes .top {
+  display: flex;
   justify-content: space-between;
   gap: 16px;
-  text-align: left;
+}
+
+#ask .scenario .summary {
+  font-size: 0.9em;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+#ask .scenario p.summary {
+  margin: -4px 0 8px;
+  max-width: 420px;
 }
 
 #ask .scenario .scenes button:hover {

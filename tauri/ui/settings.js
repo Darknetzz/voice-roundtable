@@ -2462,8 +2462,8 @@ function scenariosPage() {
     });
   }
   const list = el("div", { className: "grid scenes" });
-  for (const { id, title, characters } of scenes ?? []) {
-    const open = el("button", { className: "plain", title: `Edit ${title}` }, title);
+  for (const { id, title, summary, characters } of scenes ?? []) {
+    const open = el("button", { className: "plain", title: summary ? `${summary}\n\nEdit ${title}` : `Edit ${title}` }, title);
     open.onclick = () => toScene(id);
     const count = el("span", { className: "weak" }, characters === 1 ? "1 character" : `${characters} characters`);
     const start = el("button", { title: `Start a conversation from ${title}` }, symbol("play"), "Start");
@@ -2517,6 +2517,7 @@ function scenarioPage(id) {
   const data = scene.data;
   const heading = el("span", {}, data.title || "Untitled");
   const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
+  const summary = sceneArea(() => data.summary, (v) => (data.summary = v), "A line or two on what it is", 2);
   const shared = sceneArea(() => data.shared, (v) => (data.shared = v), "The setting and the rules of play", 6);
   const opening = sceneArea(() => data.opening, (v) => (data.opening = v), "What you say to start it", 3);
 
@@ -2617,6 +2618,7 @@ function scenarioPage(id) {
     el("h2", {}, heading),
     grid(
       ["Title", title, "The conversation's name when it starts"],
+      ["Summary", summary, "Shown under the title where scenarios are listed"],
       ["Shared rules", shared, "What every character is told"],
       ["Opening", opening, "Put in the message box when it starts, for you to send"],
     ),

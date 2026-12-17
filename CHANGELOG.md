@@ -31,6 +31,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: Keep empty conversations (on by default); off removes a conversation from the list when it is left with nothing said in it
 - Seats can hand you files (code, notes, tables, drawings as SVG) with Files ticked on their page; off by default, as it costs a small model context
 - Images and SVG drawings on a message show as pictures in the transcript; a click shows one whole
+- Scenarios have a summary (`Summary.md`), shown under the title where they are listed and edited in Settings, Scenarios
 
 ### Changed
 

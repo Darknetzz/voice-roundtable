@@ -962,6 +962,7 @@ fn import_take(app: AppHandle, parts: Parts) -> Result<String, String> {
 #[derive(Serialize)]
 struct Peek {
     title: String,
+    summary: String,
     characters: Vec<(String, String)>,
     modifiers: Vec<(String, String)>,
     opening: bool,
@@ -1027,6 +1028,7 @@ fn scenario_open(app: AppHandle, id: String) -> Result<Peek, String> {
     let read = scenario::load(&library(&call), &id).map_err(shown)?;
     let peek = Peek {
         title: read.title.clone(),
+        summary: read.summary.clone(),
         characters: read.characters.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),

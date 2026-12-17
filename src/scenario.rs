@@ -3,7 +3,7 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `System.md`, `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
+//! `Summary.md`, `System.md`, `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
 use crate::config::{MAX_NAME_CHARS, MAX_SEATS_LIMIT, plain_name};
@@ -17,6 +17,9 @@ const MAX_FILE: u64 = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Scenario {
     pub title: String,
+    /// A line or two on what it is, for the lists: `Summary.md`.
+    #[serde(default)]
+    pub summary: String,
     /// What every seat is told: `System.md`. Empty when the characters' files hold it themselves.
     pub shared: String,
     /// Each character's name and private instructions, in the order of their files' names.
@@ -74,7 +77,8 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
         Some(title) if !title.is_empty() => title.lines().next().unwrap_or_default().trim().to_string(),
         _ => title_of(&folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
     };
-    Ok(Scenario { title, shared, characters: named, modifiers, opening })
+    let summary = file(&folder.join("Summary.md"))?.unwrap_or_default();
+    Ok(Scenario { title, summary, shared, characters: named, modifiers, opening })
 }
 
 /// Largest hover summary of a character or modifier, in characters.
@@ -170,6 +174,7 @@ const MAX_ID_CHARS: usize = 40;
 pub struct Entry {
     pub id: String,
     pub title: String,
+    pub summary: String,
     pub characters: usize,
 }
 
@@ -208,7 +213,7 @@ pub fn list(dir: &Path) -> Vec<Entry> {
         .filter_map(|entry| {
             let id = entry.file_name().to_string_lossy().into_owned();
             let scenario = id_ok(&id).then(|| load(dir, &id).ok()).flatten()?;
-            Some(Entry { id, title: scenario.title, characters: scenario.characters.len() })
+            Some(Entry { id, title: scenario.title, summary: scenario.summary, characters: scenario.characters.len() })
         })
         .collect();
     found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
@@ -234,7 +239,9 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
     }
     let width = |n: usize| if n > 99 { 3 } else { 2 };
     let mut out = vec![("Title.md".to_string(), title)];
-    for (name, text) in [("System.md", &scenario.shared), ("Opening.md", &scenario.opening)] {
+    for (name, text) in
+        [("Summary.md", &scenario.summary), ("System.md", &scenario.shared), ("Opening.md", &scenario.opening)]
+    {
         if !text.trim().is_empty() {
             out.push((name.into(), text.trim().to_string()));
         }
@@ -291,7 +298,7 @@ pub fn file_ok(path: &str) -> bool {
     let md =
         |name: &str| name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && id_ok(&name[..name.len() - 3]);
     match parts.as_slice() {
-        [name] => matches!(*name, "Title.md" | "System.md" | "Opening.md"),
+        [name] => matches!(*name, "Title.md" | "Summary.md" | "System.md" | "Opening.md"),
         ["Personalities" | "Modifiers", name] => md(name),
         _ => false,
     }
@@ -501,6 +508,7 @@ mod tests {
     fn lighthouse() -> Scenario {
         Scenario {
             title: "The Lighthouse".into(),
+            summary: "Twelve keepers and one lamp.".into(),
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],
@@ -521,7 +529,10 @@ mod tests {
         fewer.title = "Renamed".into();
         save(&dir, &id, &fewer).unwrap();
         assert_eq!(load(&dir, &id).unwrap(), fewer);
-        assert_eq!(list(&dir), [Entry { id: id.clone(), title: "Renamed".into(), characters: 1 }]);
+        assert_eq!(
+            list(&dir),
+            [Entry { id: id.clone(), title: "Renamed".into(), summary: fewer.summary.clone(), characters: 1 }]
+        );
         assert_eq!(copy(&dir, &id).unwrap(), "Renamed-copy");
         assert_eq!(add(&dir, &lighthouse()).unwrap(), "The-Lighthouse-2");
         fs::remove_dir_all(dir).unwrap();

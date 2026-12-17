@@ -202,12 +202,12 @@ An API server that refuses pictures is asked again with them named in words.
 A scenario, such as a roleplay, is a set of characters that becomes a new conversation. The
 masks button beside New conversation lists yours: pick one, then which agent plays each
 character and which modifiers to add. **Import a folder…** there copies a folder of Markdown in
-and starts it. **Settings, Scenarios** is where they are made and changed: the title, the rules
+and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and
 Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type.
 
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
-with a `Title.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
+with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
 copied whole, the shared rules and modifiers from the folder above it included. Scenarios are a
 part of Import/Export of their own.
 
@@ -218,6 +218,7 @@ Scenarios/
   System.md               shared rules: the conversation's instructions
   Modifiers/*.md          extra rules, ticked at import, added to those
   07-The-Lighthouse/      the folder you pick; its title is "The Lighthouse"
+    Summary.md            a line or two on what it is, shown in the lists
     Opening.md            put in the message box for you to send
     Personalities/
       Ada-The-Keeper.md   a seat named Ada, this text its own instructions
