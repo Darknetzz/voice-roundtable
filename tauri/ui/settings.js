@@ -2096,6 +2096,7 @@ function keptPage(kind, i) {
 }
 
 function nav() {
+  $("about").classList.toggle("on", page === "about");
   if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
@@ -2126,7 +2127,6 @@ function nav() {
     item("servers", "Servers", "custom"),
     item("connectors", "Connectors", "plug"),
     item("transfer", "Import/Export", "arrow-down-up"),
-    item("about", "About", "info"),
   );
 }
 
@@ -2260,7 +2260,7 @@ function settingsClose() {
 }
 
 $("open-settings").onclick = () => open("app");
-$("close").onclick = settingsClose;
+$("about").onclick = () => ((page = "about"), show());
 $("close-x").onclick = settingsClose;
 $("settings").addEventListener("pointerdown", (e) => {
   if (e.target === $("settings")) settingsClose();

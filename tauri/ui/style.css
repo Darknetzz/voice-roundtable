@@ -1484,6 +1484,18 @@ details pre {
   margin-top: 12px;
 }
 
+#foot #about {
+  padding: 4px 8px;
+}
+
+#foot #about:hover {
+  background: var(--button);
+}
+
+#foot #about.on {
+  background: #2f4b6b;
+}
+
 #saved {
   display: inline-flex;
   align-items: center;
