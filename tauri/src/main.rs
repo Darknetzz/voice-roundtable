@@ -110,6 +110,8 @@ struct View {
     close_terminals: bool,
     /// The ids of the plugins that are on.
     plugins: Vec<String>,
+    /// How Git draws diffs and how often it fetches.
+    git: config::Git,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, and
@@ -335,6 +337,7 @@ fn view(engine: &Engine) -> View {
         layout: config.workspace,
         close_terminals: config.terminal.close_on_switch,
         plugins: plugin::on(config),
+        git: config.git,
     }
 }
 

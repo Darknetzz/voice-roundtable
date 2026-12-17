@@ -2,7 +2,7 @@
 // tauri/ui/vendor/codemirror.js by scripts/editor.ps1: the app's build has no Node.
 
 import { basicSetup } from "codemirror";
-import { EditorView, keymap } from "@codemirror/view";
+import { Decoration, EditorView, drawSelection, keymap, lineNumbers } from "@codemirror/view";
 import { Compartment, EditorState } from "@codemirror/state";
 import { indentWithTab } from "@codemirror/commands";
 import { gotoLine, openSearchPanel } from "@codemirror/search";
@@ -97,15 +97,18 @@ function language(name) {
 
 export {
   Compartment,
+  Decoration,
   EditorState,
   EditorView,
   HighlightStyle,
   basicSetup,
+  drawSelection,
   gotoLine,
   indentUnit,
   indentWithTab,
   keymap,
   language,
+  lineNumbers,
   openSearchPanel,
   syntaxHighlighting,
   tags,

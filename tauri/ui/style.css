@@ -33,6 +33,11 @@
   --shadow: rgb(0 0 0 / 0.5);
   --git-changed: #e2c08d;
   --git-added: #81b88b;
+  /* Diffs in the editor: lines added and removed, and the words that changed in them. */
+  --diff-add: color-mix(in srgb, var(--good) 15%, transparent);
+  --diff-del: color-mix(in srgb, var(--muted) 15%, transparent);
+  --diff-add-word: color-mix(in srgb, var(--good) 38%, transparent);
+  --diff-del-word: color-mix(in srgb, var(--muted) 38%, transparent);
   /* How much a seat's colour is darkened to be read on this background. */
   --seat-dim: 0%;
   /* Code in the editor. */

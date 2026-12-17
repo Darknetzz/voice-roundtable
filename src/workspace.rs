@@ -37,10 +37,11 @@ pub enum Op {
     Create,
     Rename,
     Delete,
-    /// Git (`plugin::git`): put changes in the index or take them out, commit, push.
+    /// Git (`plugin::git`): put changes in the index or take them out, commit, push, fetch.
     Stage,
     Commit,
     Push,
+    Fetch,
 }
 
 /// The one policy: the user may do anything in a project, a seat may only look.
@@ -86,7 +87,7 @@ fn guard(projects: &[Project], actor: Actor, op: Op, index: usize, path: &str) -
             let (_, folder) = project::inside(project, folder, shown)?;
             Place { root, full: folder.join(name) }
         }
-        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push => {
+        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push | Op::Fetch => {
             let (root, full) = project::inside(project, path, shown)?;
             Place { root, full }
         }

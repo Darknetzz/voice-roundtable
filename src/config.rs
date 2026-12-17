@@ -60,6 +60,8 @@ pub struct Config {
     pub auto: Auto,
     /// Which of the plugins built into the app (`plugin::all`) are on, by id.
     pub plugins: BTreeMap<String, bool>,
+    /// The Git plugin's own settings.
+    pub git: Git,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
     pub seats: Vec<Seat>,
@@ -122,6 +124,39 @@ impl Default for Terminal {
     fn default() -> Self {
         Terminal { shell: String::new(), args: Vec::new(), close_on_switch: true }
     }
+}
+
+/// How the Git plugin shows diffs and keeps up with the remotes.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Git {
+    pub diff: DiffStyle,
+    /// Minutes between fetches from the remotes of the projects on screen. 0 never fetches.
+    pub fetch_mins: u32,
+}
+
+impl Default for Git {
+    fn default() -> Self {
+        Git { diff: DiffStyle::Lines, fetch_mins: 0 }
+    }
+}
+
+/// Most minutes between fetches: a day.
+pub const MAX_FETCH_MINS: u32 = 24 * 60;
+
+/// How a diff is drawn in the editor.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffStyle {
+    /// The diff's text, coloured as a diff.
+    Plain,
+    /// Added and removed lines on green and red.
+    #[default]
+    Lines,
+    /// The same, and the words that changed within a line marked.
+    Words,
+    /// What was and what is, side by side.
+    Split,
 }
 
 /// Where the file tree sits.
@@ -1208,6 +1243,7 @@ impl Default for Config {
             terminal: Terminal::default(),
             auto: Auto::default(),
             plugins: BTreeMap::from([("git".into(), true)]),
+            git: Git::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
             snippets: SNIPPETS.map(|(name, text)| Snippet { name: name.into(), text: text.into() }).to_vec(),
@@ -1366,6 +1402,7 @@ impl Config {
     pub fn tidy(&mut self) {
         self.max_seats = self.max_seats.clamp(1, MAX_SEATS_LIMIT);
         self.appearance.tidy();
+        self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);
         self.name = plain_name(&self.name);
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());
@@ -1583,6 +1620,7 @@ mod tests {
         config.appearance.code_font = "Cascadia Code".into();
         config.appearance.density = crate::appearance::Density::Compact;
         config.appearance.message_width = 0;
+        config.git = Git { diff: DiffStyle::Split, fetch_mins: 15 };
         config.colour = [1, 2, 3];
         config.seats[1].colour = [4, 5, 6];
         config.colour_messages = true;

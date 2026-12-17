@@ -43,7 +43,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal (`portable-pty`, ConPTY), opened, typed into, resized and stopped by number (`Terminals`) |
 | `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
 | `src/plugin.rs` | Plugins built into the app (`Plugin` trait, `all`), on or off by `Config::plugins`: tools for seats, commands from the page |
-| `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit and push for the user |
+| `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push and fetch for the user |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -60,7 +60,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
-| `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table |
+| `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table; diffs drawn in the style of `[git]` (`work.openDiff`), side by side in two editors of their own |
 | `tauri/ui/terminal.js` | The terminals: tabs of xterm.js, typed and printed through `term_*` commands and `term` events |
 | `tauri/ui/plugins/` | Each plugin's part of the page (`git.js`: tree marks, the Changes panel), through the `work` hooks (`marks`, `panels`, `states`) and `work.openText` |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
@@ -142,8 +142,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   seat tools only read: they are offered beside `project.rs`' as `<id>_<tool>` (`project::tools`,
   `project::call`, and `--plugin <id>` on the project server's command line), name paths as those
   do, and only while the plugin is on. What the page asks of a plugin goes through the one
-  `plugin` command, with `Actor::User` and `workspace::allowed` (`Op::Stage`, `Commit`, `Push`
-  are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
+  `plugin` command, with `Actor::User` and `workspace::allowed` (`Op::Stage`, `Commit`, `Push`,
+  `Fetch` are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
   the disk.
 
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp

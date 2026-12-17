@@ -165,6 +165,13 @@ message_width = 860          # width of the messages' column, pixels (560-1600);
 git = true                   # changed files in the tree, a Changes panel to stage, commit and
                              # push; seats may read the status, log and diffs
 
+# The Git plugin.
+[git]
+diff = "lines"               # how a diff is drawn: "plain" (the text, coloured), "lines" (added
+                             # and removed lines on green and red), "words" (and the words that
+                             # changed marked) or "split" (before and after side by side)
+fetch_mins = 0               # minutes between fetches from the projects' remotes; 0 never
+
 # The name and voice of a seat when it is added to a conversation.
 [auto]
 when = "never"               # "never": its own, and a taken name gets a number ("Claude 2");

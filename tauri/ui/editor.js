@@ -42,6 +42,17 @@
         backgroundColor: "var(--select)",
       },
       ".cm-gutters": { backgroundColor: "var(--back)", color: "var(--weak)", border: "none" },
+      // Diffs (`diffMarks`): lines added and removed, the words that changed in them, a hunk's
+      // header, and the room left on one side of a side-by-side diff.
+      ".cm-diff-add": { backgroundColor: "var(--diff-add)" },
+      ".cm-diff-del": { backgroundColor: "var(--diff-del)" },
+      ".cm-diff-add-word": { backgroundColor: "var(--diff-add-word)", borderRadius: "2px" },
+      ".cm-diff-del-word": { backgroundColor: "var(--diff-del-word)", borderRadius: "2px" },
+      ".cm-diff-hunk": { backgroundColor: "color-mix(in srgb, var(--accent) 10%, transparent)", color: "var(--weak)" },
+      ".cm-diff-head": { color: "var(--weak)" },
+      ".cm-diff-filler": {
+        backgroundImage: "repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--text) 7%, transparent) 4px 5px)",
+      },
       ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--text) 4%, transparent)" },
       ".cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--text) 6%, transparent)", color: "var(--text)" },
       ".cm-panels": { backgroundColor: "var(--panel)", color: "var(--text)" },
@@ -143,10 +154,11 @@
   const current = () => tabs[at];
   const named = (tab) => `${view.projects[tab.project]?.name ?? "?"}/${tab.path}`;
 
-  function stateOf(opened, name) {
+  function stateOf(opened, name, extra = []) {
     return CM.EditorState.create({
       doc: opened.text,
       extensions: [
+        extra,
         CM.keymap.of([
           { key: "Mod-s", run: () => (save(current()), true), preventDefault: true },
           { key: "Mod-g", run: CM.gotoLine, preventDefault: true },
@@ -172,23 +184,209 @@
   // In a shadow root: there CodeMirror keeps its styles in constructed style sheets. In the
   // page itself it would add a <style> element, which the content security policy refuses.
   const root = code.attachShadow({ mode: "open" });
-  const cm = new CM.EditorView({ parent: root, root, state: CM.EditorState.create({ doc: "" }) });
+  // In a box of its own, which is what is hidden: CodeMirror keeps its editor `display: flex`.
+  const single = document.createElement("div");
+  single.style.height = "100%";
+  root.append(single);
+  const cm = new CM.EditorView({ parent: single, root, state: CM.EditorState.create({ doc: "" }) });
+
+  // A diff side by side: what was on the left, what is on the right, in two read-only editors
+  // that scroll together. The tab's own state stays in `cm`, which is hidden meanwhile.
+  const split = document.createElement("div");
+  Object.assign(split.style, { display: "none", height: "100%" });
+  root.append(split);
+  const halves = [0, 1].map((side) => {
+    const half = document.createElement("div");
+    Object.assign(half.style, { flex: "1", minWidth: "0", height: "100%" });
+    if (side) half.style.borderLeft = "1px solid var(--edge)";
+    split.append(half);
+    return new CM.EditorView({ parent: half, root, state: CM.EditorState.create({ doc: "" }) });
+  });
+  let syncing = false;
+  halves.forEach((half, side) =>
+    half.scrollDOM.addEventListener("scroll", () => {
+      if (syncing) return;
+      syncing = true;
+      const other = halves[1 - side].scrollDOM;
+      other.scrollTop = half.scrollDOM.scrollTop;
+      other.scrollLeft = half.scrollDOM.scrollLeft;
+      requestAnimationFrame(() => (syncing = false));
+    }),
+  );
 
   /// Show the tab at `next`, keeping what the one before was like.
   function show(next) {
     if (current()) {
       current().state = cm.state;
-      current().scroll = cm.scrollDOM.scrollTop;
+      current().scroll = (current().sides ? halves[0] : cm).scrollDOM.scrollTop;
     }
     at = next;
     const tab = current();
-    if (tab) {
-      cm.setState(tab.state);
-      cm.scrollDOM.scrollTop = tab.scroll ?? 0;
-    }
+    drawTab(tab);
+    if (tab) (tab.sides ? halves[0] : cm).scrollDOM.scrollTop = tab.scroll ?? 0;
     paint();
     work.place();
-    if (tab) cm.focus();
+    if (tab) (tab.sides ? halves[1] : cm).focus();
+  }
+
+  /// Put a tab's state in the editor, or its two sides beside each other.
+  function drawTab(tab) {
+    if (tab) cm.setState(tab.state);
+    split.style.display = tab?.sides ? "flex" : "none";
+    single.style.display = tab?.sides ? "none" : "";
+    if (tab?.sides) halves.forEach((half, side) => half.setState(tab.sides[side]));
+  }
+
+  // Diffs, drawn as the Git settings say (`view.git.diff`): "plain" is the text coloured as a
+  // diff, "lines" puts added and removed lines on green and red, "words" also marks the words
+  // that changed within them, "split" shows what was and what is side by side.
+
+  /// The lines of a unified diff, each with its kind (head, hunk, same, del, add, note) and its
+  /// number in the old and the new file.
+  function diffLines(text) {
+    const lines = [];
+    let inHunk = false;
+    let [old, now] = [0, 0];
+    for (const line of text.split("\n")) {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (hunk) {
+        [old, now] = [Number(hunk[1]), Number(hunk[2])];
+        inHunk = true;
+        lines.push({ kind: "hunk", text: line });
+      } else if (!inHunk || line.startsWith("diff ") || line.startsWith("commit ")) {
+        inHunk = false;
+        lines.push({ kind: "head", text: line });
+      } else if (line.startsWith("+")) lines.push({ kind: "add", text: line, now: now++ });
+      else if (line.startsWith("-")) lines.push({ kind: "del", text: line, old: old++ });
+      else if (line.startsWith("\\")) lines.push({ kind: "note", text: line });
+      else lines.push({ kind: "same", text: line, old: old++, now: now++ });
+    }
+    return lines;
+  }
+
+  /// Removed lines paired with the added lines that follow them, in order: [del, add] indexes.
+  function pairs(lines) {
+    const out = [];
+    for (let i = 0; i < lines.length; ) {
+      if (lines[i].kind !== "del") {
+        i++;
+        continue;
+      }
+      const dels = [];
+      while (lines[i]?.kind === "del") dels.push(i++);
+      const adds = [];
+      while (lines[i]?.kind === "add") adds.push(i++);
+      dels.forEach((d, k) => k < adds.length && out.push([d, adds[k]]));
+    }
+    return out;
+  }
+
+  /// What changed between two lines, word by word: the [from, to] ranges in each that are not
+  /// in the other. Long lines are left whole.
+  function wordChanges(a, b) {
+    const split = (text) => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+    const [x, y] = [split(a), split(b)];
+    if (x.length * y.length > 40000) return [[[0, a.length]], [[0, b.length]]];
+    // The longest common run of words, as a table from the end.
+    const table = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+    for (let i = x.length - 1; i >= 0; i--)
+      for (let j = y.length - 1; j >= 0; j--)
+        table[i][j] = x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+    const ranges = [[], []];
+    const mark = (side, from, to) => {
+      const last = ranges[side].at(-1);
+      if (last && last[1] === from) last[1] = to;
+      else ranges[side].push([from, to]);
+    };
+    let [i, j, at, bt] = [0, 0, 0, 0];
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) {
+        at += x[i++].length;
+        bt += y[j++].length;
+      } else if (j >= y.length || (i < x.length && table[i + 1][j] >= table[i][j + 1])) {
+        mark(0, at, (at += x[i++].length));
+      } else mark(1, bt, (bt += y[j++].length));
+    }
+    // Spaces alone are no change worth marking.
+    const real = (text) => ([from, to]) => text.slice(from, to).trim();
+    return [ranges[0].filter(real(a)), ranges[1].filter(real(b))];
+  }
+
+  /// The marks of a diff as one text, `words` with the changed words too.
+  function diffMarks(text, words) {
+    const lines = diffLines(text);
+    const marks = [];
+    const starts = [];
+    let pos = 0;
+    lines.forEach((line, i) => {
+      starts[i] = pos;
+      pos += line.text.length + 1;
+      if (["add", "del", "hunk", "head"].includes(line.kind)) marks.push(CM.Decoration.line({ class: `cm-diff-${line.kind}` }).range(starts[i]));
+    });
+    if (words)
+      for (const [d, a] of pairs(lines)) {
+        const [was, is] = wordChanges(lines[d].text.slice(1), lines[a].text.slice(1));
+        for (const [from, to] of was) marks.push(CM.Decoration.mark({ class: "cm-diff-del-word" }).range(starts[d] + 1 + from, starts[d] + 1 + to));
+        for (const [from, to] of is) marks.push(CM.Decoration.mark({ class: "cm-diff-add-word" }).range(starts[a] + 1 + from, starts[a] + 1 + to));
+      }
+    return CM.EditorView.decorations.of(CM.Decoration.set(marks, true));
+  }
+
+  /// A diff as two texts side by side, lined up: each change's lines across from each other,
+  /// the shorter side filled out. Each side is shown in the language of `path`, numbered as the
+  /// file is, with the words that changed marked.
+  function sides(text, path) {
+    const lines = diffLines(text);
+    const rows = [[], []];
+    const put = (side, line, kind, number = "") => rows[side].push({ line, kind, number });
+    const across = (left, right) => (put(0, ...left), put(1, ...right));
+    for (let i = 0; i < lines.length; ) {
+      const line = lines[i];
+      if (line.kind === "del" || line.kind === "add") {
+        const dels = [];
+        while (lines[i]?.kind === "del") dels.push(lines[i++]);
+        const adds = [];
+        while (lines[i]?.kind === "add") adds.push(lines[i++]);
+        for (let k = 0; k < Math.max(dels.length, adds.length); k++) {
+          const del = dels[k];
+          const add = adds[k];
+          across(del ? [del.text.slice(1), "del", del.old] : ["", "filler"], add ? [add.text.slice(1), "add", add.now] : ["", "filler"]);
+          if (del && add) {
+            const [was, is] = wordChanges(del.text.slice(1), add.text.slice(1));
+            rows[0].at(-1).words = was;
+            rows[1].at(-1).words = is;
+          }
+        }
+        continue;
+      }
+      i++;
+      if (line.kind === "same") across([line.text.slice(1), "same", line.old], [line.text.slice(1), "same", line.now]);
+      else if (line.kind === "hunk") across([line.text, "hunk"], [line.text, "hunk"]);
+      else if (line.kind === "head" && !/^(index |\+\+\+ |--- )/.test(line.text) && line.text)
+        across([line.text, "head"], [line.text, "head"]);
+    }
+    return rows.map((side) => {
+      const marks = [];
+      let pos = 0;
+      for (const row of side) {
+        if (row.kind !== "same") marks.push(CM.Decoration.line({ class: `cm-diff-${row.kind}` }).range(pos));
+        for (const [from, to] of row.words ?? [])
+          marks.push(CM.Decoration.mark({ class: `cm-diff-${row.kind}-word` }).range(pos + from, pos + to));
+        pos += row.line.length + 1;
+      }
+      return CM.EditorState.create({
+        doc: side.map((row) => row.line).join("\n"),
+        extensions: [
+          CM.lineNumbers({ formatNumber: (n) => String(side[n - 1]?.number ?? "") }),
+          CM.drawSelection(),
+          CM.EditorState.readOnly.of(true),
+          CM.language(leaf(path)),
+          theme,
+          CM.syntaxHighlighting(colours),
+          CM.EditorView.decorations.of(CM.Decoration.set(marks, true)),
+        ],
+      });
+    });
   }
 
   function take(tab, opened, language = leaf(tab.path)) {
@@ -229,6 +427,36 @@
     if (!focus) return;
     const tab = { key, project, path: title };
     take(tab, opened, language);
+    tabs.push(tab);
+    if (!work.isOpen()) work.toggle(true);
+    show(tabs.length - 1);
+  };
+
+  /// Show a diff (`git diff` of `path`) read-only in a tab of its own, drawn in the style the
+  /// Git settings say. As `openText`, an open one is brought up to date and shown only if
+  /// `focus`, and drawn again when the style has changed.
+  work.openDiff = (key, project, title, text, path, focus = true) => {
+    problem = "";
+    const style = view?.git?.diff ?? "lines";
+    const opened = { text, read_only: true, stamp: "", note: "Read-only" };
+    const drawn = (tab) => {
+      tab.state = stateOf(opened, "x.diff", style === "lines" || style === "words" ? diffMarks(text, style === "words") : []);
+      Object.assign(tab, { named: "x.diff", saved: tab.state.doc, style, sides: style === "split" ? sides(text, path) : null });
+    };
+    const there = tabs.findIndex((tab) => tab.key === key);
+    if (there >= 0) {
+      const tab = tabs[there];
+      if (tab.state.doc.toString() !== text || tab.style !== style) {
+        drawn(tab);
+        if (tab === current()) drawTab(tab);
+      }
+      if (focus) show(there);
+      return;
+    }
+    if (!focus) return;
+    const tab = { key, project, path: title };
+    take(tab, opened, "x.diff");
+    drawn(tab);
     tabs.push(tab);
     if (!work.isOpen()) work.toggle(true);
     show(tabs.length - 1);

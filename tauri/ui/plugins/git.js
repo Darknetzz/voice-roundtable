@@ -86,7 +86,7 @@
     try {
       const text = await git("diff", { project, path, staged, untracked });
       diffs.set(key, asked);
-      work.openText(key, project, `${path} · ${staged ? "staged" : "diff"}`, text, "x.diff", focus);
+      work.openDiff(key, project, `${path} · ${staged ? "staged" : "diff"}`, text, path, focus);
     } catch (e) {
       if (focus) say(project, String(e), true);
     }
@@ -267,7 +267,41 @@
       work.repaint();
     }
     wasOn = now;
+    // Diffs are drawn again in a new style; the fetch follows its setting.
+    const style = view.git.diff;
+    if (style !== drawnAs) for (const asked of diffs.values()) show(asked, false);
+    drawnAs = style;
+    fetching(now ? view.git.fetch_mins : 0);
   });
+
+  // Fetch from the remotes of the projects on screen every so many minutes (`fetch_mins`, 0
+  // never). Those with no upstream branch are left alone. A failure is said under the project;
+  // the watch on `.git` brings the new state in.
+  let drawnAs = null;
+  let every = 0;
+  let fetcher = null;
+  function fetching(minutes) {
+    if (minutes === every) return;
+    every = minutes;
+    clearInterval(fetcher);
+    fetcher = minutes ? setInterval(fetchAll, minutes * 60_000) : null;
+  }
+  async function fetchAll() {
+    if (!on() || !view) return;
+    const count = view.projects.length;
+    await Promise.all(
+      view.projects.map(async (_, project) => {
+        if (!statuses.get(project)?.upstream || busy.has(project)) return;
+        try {
+          await git("fetch", { project });
+          if (notes.get(project)?.[2]) notes.delete(project);
+        } catch (e) {
+          if (view.projects.length === count) notes.set(project, [`Fetch: ${e}`, true, "fetch"]);
+        }
+      }),
+    );
+    paint();
+  }
 
   // Another conversation, or other projects: what was known is of other folders.
   work.resets.push(() => {

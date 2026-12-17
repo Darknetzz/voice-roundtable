@@ -129,6 +129,11 @@ impl Plugin for Git {
                 user(Op::Push)?;
                 json!(told(project, &["push"], None)?)
             }
+            "fetch" => {
+                user(Op::Fetch)?;
+                fetch(project)?;
+                Value::Null
+            }
             _ => bail!("there is no command {name}"),
         })
     }
@@ -209,6 +214,20 @@ fn exec(project: &Project, args: &[&str], paths: &[String], input: Option<&str>)
         bail!("{}", cut(said, 600));
     }
     Ok((String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned()))
+}
+
+/// Fetch from the remotes, as the page does now and then. Nothing may ask for a password: the
+/// Git Credential Manager is told not to either, and a fetch that needs one fails.
+fn fetch(project: &Project) -> Result<()> {
+    let out = git(project)?
+        .env("GCM_INTERACTIVE", "never")
+        .args(["fetch", "--quiet", "--no-write-fetch-head"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .context("starting git")?;
+    ensure!(out.status.success(), "{}", cut(String::from_utf8_lossy(&out.stderr).trim().to_string(), 600));
+    Ok(())
 }
 
 /// A path the page or a seat gave, inside a project, as git takes it: `/`, no `..`, no root,
@@ -494,6 +513,7 @@ mod tests {
         assert!(specs(&["a b".into()]).contains(&":(literal)a b".to_string()));
         assert!(commit_name("HEAD~1").is_ok() && commit_name("--output=x").is_err() && commit_name("a..b").is_err());
         assert!(workspace::allowed(Actor::Seat(crate::turns::Who::new("Claude")), Op::Commit).is_err());
+        assert!(workspace::allowed(Actor::Seat(crate::turns::Who::new("Claude")), Op::Fetch).is_err());
     }
 
     /// A repository in a temp folder with the project `app` in a folder of it.
@@ -540,6 +560,10 @@ mod tests {
         assert!(untracked.is_err());
         assert!(ask("commit", json!({ "project": 0, "message": "  " })).is_err());
         assert!(git.call(&projects, "diff", &json!({ "path": "app", "commit": "--help" })).is_err());
+        // No remote: nothing to fetch, and nothing wrong. A remote that is not there fails.
+        ask("fetch", json!({ "project": 0 })).unwrap();
+        super::run(&projects[0], &["remote", "add", "origin", "nowhere-at-all"], &[], None).unwrap();
+        assert!(ask("fetch", json!({ "project": 0 })).is_err());
         std::fs::remove_dir_all(base).unwrap();
     }
 }

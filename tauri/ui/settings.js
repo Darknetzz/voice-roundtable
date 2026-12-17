@@ -804,6 +804,7 @@ const pages = {
     ...meta.plugins.flatMap((plugin) => [
       check(() => !!draft.plugins[plugin.id], (v) => (draft.plugins[plugin.id] = v), plugin.name),
       el("p", { className: "weak" }, plugin.about),
+      ...(plugin.id === "git" && draft.plugins.git ? [gitSettings()] : []),
     ]),
   ],
   workspace: () => [
@@ -1093,6 +1094,29 @@ function choice(get, set, options) {
   const select = el("select", {}, ...options.map(([value, label]) => el("option", { value, selected: value === get() }, label)));
   select.onchange = () => (set(select.value), edited(), show());
   return select;
+}
+
+/// The Git plugin's own settings, under its switch.
+function gitSettings() {
+  const fetches = [0, 5, 15, 30, 60];
+  if (!fetches.includes(draft.git.fetch_mins)) fetches.push(draft.git.fetch_mins);
+  return grid(
+    [
+      "Diffs",
+      choice(() => draft.git.diff, (v) => (draft.git.diff = v), [
+        ["lines", "Added and removed lines in colour"],
+        ["words", "Lines, and the words that changed"],
+        ["split", "Side by side"],
+        ["plain", "Plain diff text"],
+      ]),
+      "How a file's diff is drawn in the editor.",
+    ],
+    [
+      "Fetch",
+      choice(() => String(draft.git.fetch_mins), (v) => (draft.git.fetch_mins = Number(v)), fetches.map((m) => [String(m), m ? `Every ${m} minutes` : "Never"])),
+      "Fetch from the remotes of the projects on screen, so the Changes panel shows what is new there. Nothing asks for a password: a remote that needs one fails, and says so.",
+    ],
+  );
 }
 
 // The Appearance page's own controls.
