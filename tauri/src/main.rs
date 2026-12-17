@@ -954,19 +954,72 @@ struct Peek {
     opening: bool,
 }
 
-/// Pick a scenario's folder and say what it holds. None when nothing was picked.
+/// The folder of the app's own scenarios, beside the conversations.
+fn library(call: &Call) -> PathBuf {
+    locked(&call.engine).config.path("scenarios".as_ref())
+}
+
+fn shown(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+/// The app's scenarios, by title.
 #[tauri::command(async)]
-fn scenario_pick(app: AppHandle) -> Result<Option<Peek>, String> {
+fn scenarios(call: State<Call>) -> Vec<scenario::Entry> {
+    scenario::list(&library(&call))
+}
+
+/// One of the app's scenarios, whole, for its settings page.
+#[tauri::command(async)]
+fn scenario_get(call: State<Call>, id: String) -> Result<Scenario, String> {
+    scenario::load(&library(&call), &id).map_err(shown)
+}
+
+/// Save one of the app's scenarios as the settings page has it.
+#[tauri::command(async)]
+fn scenario_save(call: State<Call>, id: String, scenario: Scenario) -> Result<(), String> {
+    scenario::save(&library(&call), &id, &scenario).map_err(shown)
+}
+
+/// A new scenario with one character to fill in. Gives back its id.
+#[tauri::command(async)]
+fn scenario_new(call: State<Call>, title: String) -> Result<String, String> {
+    scenario::create(&library(&call), &title).map_err(shown)
+}
+
+/// A copy of a scenario. Gives back its id.
+#[tauri::command(async)]
+fn scenario_copy(call: State<Call>, id: String) -> Result<String, String> {
+    scenario::copy(&library(&call), &id).map_err(shown)
+}
+
+/// Move a scenario to the recycle bin.
+#[tauri::command(async)]
+fn scenario_delete(call: State<Call>, id: String) -> Result<(), String> {
+    scenario::delete(&library(&call), &id).map_err(shown)
+}
+
+/// Pick a scenario's folder and copy it among the app's. Gives back its id, None when nothing
+/// was picked.
+#[tauri::command(async)]
+fn scenario_import(app: AppHandle) -> Result<Option<String>, String> {
     let Some(folder) = dialog(&app).set_title("A scenario's folder").pick_folder() else { return Ok(None) };
-    let read = scenario::read(&folder).map_err(|e| format!("{e:#}"))?;
+    scenario::import(&library(&app.state::<Call>()), &folder).map(Some).map_err(shown)
+}
+
+/// Read one of the app's scenarios to start, and say what it holds.
+#[tauri::command(async)]
+fn scenario_open(app: AppHandle, id: String) -> Result<Peek, String> {
+    let call = app.state::<Call>();
+    let read = scenario::load(&library(&call), &id).map_err(shown)?;
     let peek = Peek {
         title: read.title.clone(),
         characters: read.characters.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),
     };
-    *app.state::<Call>().scenario.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
-    Ok(Some(peek))
+    *call.scenario.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
+    Ok(peek)
 }
 
 /// Start a conversation from the scenario picked last, each character played by the agent at
@@ -1323,7 +1376,14 @@ fn main() -> anyhow::Result<()> {
             export_all,
             import_pick,
             import_take,
-            scenario_pick,
+            scenarios,
+            scenario_get,
+            scenario_save,
+            scenario_new,
+            scenario_copy,
+            scenario_delete,
+            scenario_import,
+            scenario_open,
             scenario_take,
             add_seat,
             edit_seats,

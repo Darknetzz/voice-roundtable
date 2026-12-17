@@ -1186,6 +1186,26 @@ body.dropping #field {
   margin: 12px 0 6px;
 }
 
+#ask .scenario .scenes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 50vh;
+  overflow-y: auto;
+  min-width: 300px;
+}
+
+#ask .scenario .scenes button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+}
+
+#ask .scenario .scenes button:hover {
+  color: var(--accent);
+}
+
 #ask .scenario .buttons {
   margin-top: 12px;
 }
@@ -1490,6 +1510,67 @@ input.missing::placeholder {
   color: var(--accent);
 }
 
+/* The app's scenarios: a title, how many characters, Start and remove. */
+.grid.scenes {
+  grid-template-columns: 1fr max-content max-content max-content;
+  align-items: center;
+}
+
+.grid.scenes button.plain {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid.scenes button.plain:hover {
+  color: var(--accent);
+}
+
+/* A scenario's characters and modifiers: a name over its text, dragged into order. */
+.scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.scene-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scene-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scene-head input {
+  flex: 1;
+}
+
+.scene-item .grip {
+  display: flex;
+  align-items: center;
+  color: var(--weak);
+  cursor: grab;
+}
+
+.scene-item.dragged {
+  opacity: 0.5;
+}
+
+.scene-item.before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.scene-item.after {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
 #page .pick.presets .adder {
   flex: none;
   width: 220px;
@@ -1521,7 +1602,7 @@ input.missing::placeholder {
   display: flex;
   align-items: center;
   align-self: stretch;
-  color: var(--muted);
+  color: var(--weak);
   cursor: grab;
 }
 

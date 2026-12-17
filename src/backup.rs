@@ -1,9 +1,11 @@
 //! A backup: the parts of the app picked under Import/Export, in one zip file. Conversations go
 //! under `conversations/`, the settings picked in `roundtable.toml`, and the servers and
-//! connectors in their own files, without their keys unless those were asked for.
+//! connectors in their own files, without their keys unless those were asked for. The app's
+//! scenarios go under `scenarios/`, one folder each.
 
 use crate::config::{self, Config, Connectors, Providers};
 use crate::history::{self, Format, Imported};
+use crate::scenario;
 use crate::turns;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,8 @@ pub struct Parts {
     pub settings: bool,
     pub servers: bool,
     pub connectors: bool,
+    /// The app's own scenarios.
+    pub scenarios: bool,
     /// Keys and header values of the servers and connectors.
     pub keys: bool,
 }
@@ -30,7 +34,13 @@ pub struct Parts {
 impl Parts {
     /// Conversations alone: exported as they always were, not as a backup.
     pub fn conversations_only(&self) -> bool {
-        !(self.presets || self.snippets || self.agents || self.settings || self.servers || self.connectors)
+        !(self.presets
+            || self.snippets
+            || self.agents
+            || self.settings
+            || self.servers
+            || self.connectors
+            || self.scenarios)
     }
 }
 
@@ -44,11 +54,13 @@ pub struct Held {
     pub settings: bool,
     pub servers: usize,
     pub connectors: usize,
+    pub scenarios: usize,
 }
 
 const SETTINGS: &str = "roundtable.toml";
 const SERVERS: &str = "providers.toml";
 const CONNECTORS: &str = "connectors.toml";
+const SCENARIOS: &str = "scenarios/";
 
 /// Keys of `roundtable.toml` that are a part of their own. `mic` and `sound` are where the
 /// switches were left, not settings to carry over.
@@ -89,6 +101,10 @@ pub fn write(config: &Config, dir: &Path, to: &Path, parts: Parts, format: Forma
     }
     if let Some(text) = settings_text(config, parts)? {
         files.push((SETTINGS.into(), text));
+    }
+    if parts.scenarios {
+        let each = scenario::export(&config.path("scenarios".as_ref()));
+        files.extend(each.into_iter().map(|(path, text)| (format!("{SCENARIOS}{path}"), text)));
     }
     for (wanted, name) in [(parts.servers, SERVERS), (parts.connectors, CONNECTORS)] {
         if let Some(text) = wanted.then(|| secret_file(&config.base, name, parts.keys)).transpose()?.flatten() {
@@ -133,6 +149,38 @@ fn settings_files(paths: &[PathBuf]) -> Vec<(String, String)> {
     found
 }
 
+/// The scenarios' files of the zip files among `paths`, as (`<id>/<path>`, text).
+fn scenario_files(paths: &[PathBuf]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for path in paths.iter().filter(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))) {
+        let Ok(mut zip) =
+            std::fs::File::open(path).map_err(anyhow::Error::from).and_then(|f| Ok(zip::ZipArchive::new(f)?))
+        else {
+            continue;
+        };
+        for i in 0..zip.len() {
+            let Ok(mut entry) = zip.by_index(i) else { continue };
+            let Some(inside) = entry.name().ok().and_then(|name| name.strip_prefix(SCENARIOS).map(str::to_string))
+            else {
+                continue;
+            };
+            let mut text = String::new();
+            if entry.size() <= 64 * 1024 && entry.read_to_string(&mut text).is_ok() {
+                found.push((inside, text));
+            }
+        }
+    }
+    found
+}
+
+/// How many scenarios those files hold.
+fn scenarios_in(files: &[(String, String)]) -> usize {
+    let mut ids: Vec<&str> = files.iter().filter_map(|(path, _)| path.split_once('/').map(|(id, _)| id)).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.len()
+}
+
 /// How many conversations the files hold: `.json` files, and those inside zip files.
 fn conversations_in(paths: &[PathBuf]) -> usize {
     let json = |name: &str| name.to_lowercase().ends_with(".json");
@@ -153,7 +201,11 @@ fn conversations_in(paths: &[PathBuf]) -> usize {
 
 /// What the picked files hold.
 pub fn peek(paths: &[PathBuf]) -> Held {
-    let mut held = Held { conversations: conversations_in(paths), ..Held::default() };
+    let mut held = Held {
+        conversations: conversations_in(paths),
+        scenarios: scenarios_in(&scenario_files(paths)),
+        ..Held::default()
+    };
     for (name, text) in settings_files(paths) {
         match name.as_str() {
             SETTINGS => {
@@ -181,7 +233,8 @@ pub struct Taken {
     pub settings: bool,
     pub servers: usize,
     pub connectors: usize,
-    /// Presets, snippets, agents, servers and connectors that were here already, by name.
+    pub scenarios: usize,
+    /// Presets, snippets, agents, servers, connectors and scenarios that were here already, by name.
     pub there: usize,
     /// The settings as they now are, when they changed.
     pub config: Option<Config>,
@@ -202,6 +255,7 @@ impl Taken {
             (self.agents, "agent"),
             (self.servers, "server"),
             (self.connectors, "connector"),
+            (self.scenarios, "scenario"),
         ]
         .into_iter()
         .filter(|(n, _)| *n > 0)
@@ -283,6 +337,10 @@ pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Re
     let mut taken = Taken::default();
     if parts.conversations {
         taken.conversations = history::import(dir, paths)?;
+    }
+    if parts.scenarios {
+        let (added, there) = scenario::adopt(&current.path("scenarios".as_ref()), scenario_files(paths));
+        (taken.scenarios, taken.there) = (added, taken.there + there);
     }
     let mut config = current.clone();
     for (name, text) in settings_files(paths) {
@@ -395,7 +453,16 @@ mod tests {
         let held = peek(std::slice::from_ref(&zip));
         assert_eq!(
             held,
-            Held { conversations: 1, presets: 7, snippets: 6, agents: 3, settings: false, servers: 2, connectors: 1 }
+            Held {
+                conversations: 1,
+                presets: 7,
+                snippets: 6,
+                agents: 3,
+                settings: false,
+                servers: 2,
+                connectors: 1,
+                scenarios: 0
+            }
         );
 
         // Into a fresh app: what is new comes in, namesakes stay as they are.
@@ -424,6 +491,32 @@ mod tests {
             taken.line(),
             "Imported 1 conversation, 1 preset, 1 snippet, 1 agent, 2 servers. 13 were already here."
         );
+    }
+
+    #[test]
+    fn scenarios_go_into_a_backup_and_come_back_once() {
+        let from = folder("scenes-from");
+        let kept = scenario::Scenario {
+            title: "Night Shift".into(),
+            characters: vec![("Ada".into(), "You work nights.".into())],
+            ..scenario::Scenario::default()
+        };
+        scenario::add(&from.join("scenarios"), &kept).unwrap();
+        let config = Config { base: from.clone(), ..Config::default() };
+        let zip = from.join("backup.zip");
+        let parts = Parts { scenarios: true, ..Parts::default() };
+        assert!(!parts.conversations_only());
+        write(&config, &from.join("conversations"), &zip, parts, Format::Json, "Ada").unwrap();
+        assert_eq!(peek(std::slice::from_ref(&zip)).scenarios, 1);
+        let to = folder("scenes-to");
+        let here = Config { base: to.clone(), ..Config::default() };
+        let taken = take(&here, &to.join("conversations"), std::slice::from_ref(&zip), parts).unwrap();
+        assert_eq!(taken.line(), "Imported 1 scenario.");
+        assert_eq!(scenario::load(&to.join("scenarios"), "Night-Shift").unwrap(), kept);
+        let again = take(&here, &to.join("conversations"), std::slice::from_ref(&zip), parts).unwrap();
+        assert_eq!(again.line(), "Nothing new imported. 1 was already here.");
+        std::fs::remove_dir_all(from).unwrap();
+        std::fs::remove_dir_all(to).unwrap();
     }
 
     #[test]

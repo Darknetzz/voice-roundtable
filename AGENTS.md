@@ -52,7 +52,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/appearance.rs` | How the window looks (`[appearance]`): themes, colours of one's own, fonts, spacing, kept in range; the fonts installed in Windows |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
-| `src/scenario.rs` | A scenario folder read for Import scenario: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation) |
+| `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
@@ -307,6 +307,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   too. A seat's colour goes through `rgb()` in `app.js`, which darkens it by the theme's
   `--seat-dim` on light themes. The window is made in `setup` (`create: false` in
   `tauri.conf.json`) so its first script holds the appearance and nothing is drawn dark first.
+- The app's scenarios (`scenario.rs`) are folders in `scenarios/`, named on the page by id
+  (`id_ok`) alone, never a path; a backup's files go through `file_ok`. A save writes a whole
+  folder beside it and swaps it in, so what the page leaves out is gone. Files are numbered
+  (`01-Ada.md`) for their order, and `unnumbered` drops that when read. A kept scenario takes
+  nothing from the folder above it (`load`, not `read`). The Scenarios settings page saves
+  through its own commands, not `apply_settings`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
 - Windows cannot replace an exe that is running. Close the app before building, and when
   testing stop only the instance you started, by process id: the user may have one open.

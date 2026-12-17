@@ -8,6 +8,9 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Scenarios in Settings: make and change scenarios in the app (title, shared rules, opening, characters and modifiers, dragged into order), duplicate, remove or start them; they are kept in `scenarios/`
+- The masks button lists your scenarios to start one, imports a folder (copied in) or opens Settings, Scenarios
+- Import/Export: scenarios are a part of their own
 - Character mode (a conversation's Instructions page, on for imported scenarios): each seat plays a character in a scene instead of being told it is an AI assistant in a call
 - Import scenario (the masks button beside New conversation): a folder of character files becomes a conversation, with an agent picked for each character, its shared rules and modifiers as the instructions and its opening in the message box; hovering a character or modifier shows the start of its file
 - Settings: Servers and Connectors have a tick on each row, as Agents do: a server turned off is hidden from Add a seat, a connector turned off starts off in new conversations

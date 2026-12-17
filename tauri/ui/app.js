@@ -961,17 +961,80 @@ document.addEventListener("click", () => {
 $("empty-settings").onclick = () => window.settingsOpen("conversation");
 $("new").onclick = () => leaving("A new conversation", () => invoke("new_conversation"));
 
-// Import scenario: the app picks a folder and reads it; the page shows the names in it and
-// asks which agent plays whom and which modifiers to add. The opening goes into the box.
+// Scenarios: the masks button lists the app's own; one picked, or a folder imported, is read and
+// the page asks which agent plays whom and which modifiers to add. The opening goes into the box.
 $("scenario").onclick = async () => {
-  let peek;
+  let list;
   try {
-    peek = await invoke("scenario_pick");
+    list = await invoke("scenarios");
   } catch (e) {
-    return scenarioBox(null, `Not imported: ${e}`);
+    return scenarioBox(null, `${e}`);
   }
-  if (peek) scenarioBox(peek);
+  scenarioPicker(list);
 };
+
+/// Start scenario `id`: ask who plays whom.
+window.scenarioStart = async (id) => {
+  try {
+    scenarioBox(await invoke("scenario_open", { id }));
+  } catch (e) {
+    scenarioBox(null, `Not started: ${e}`);
+  }
+};
+
+/// The app's scenarios to start one from, with a folder to import and the way to manage them.
+function scenarioPicker(list) {
+  unask();
+  const box = document.createElement("div");
+  box.id = "ask";
+  const panel = document.createElement("section");
+  panel.className = "scenario";
+  const make = (tag, text, className) => {
+    const made = document.createElement(tag);
+    if (text !== undefined) made.textContent = text;
+    if (className) made.className = className;
+    return made;
+  };
+  panel.append(make("h3", "Start a scenario"));
+  if (!list.length) panel.append(make("p", "No scenarios yet: import a folder, or make one in Settings, Scenarios.", "weak"));
+  const items = make("div", undefined, "scenes");
+  for (const { id, title, characters } of list) {
+    const pick = make("button", undefined, "plain");
+    pick.append(make("span", title), make("span", characters === 1 ? "1 character" : `${characters} characters`, "weak"));
+    pick.title = `Start ${title}`;
+    pick.onclick = () => window.scenarioStart(id);
+    items.append(pick);
+  }
+  if (list.length) panel.append(items);
+  const take = make("button", "Import a folder…");
+  take.title = "Copy a scenario's folder among yours and start it";
+  take.onclick = async () => {
+    try {
+      const id = await invoke("scenario_import");
+      if (id) window.scenarioStart(id);
+    } catch (e) {
+      scenarioBox(null, `Not imported: ${e}`);
+    }
+  };
+  const manage = make("button", "Manage…");
+  manage.title = "Make and change scenarios in Settings";
+  manage.onclick = () => {
+    unask();
+    window.settingsOpen("scenarios");
+  };
+  const close = make("button", "Close");
+  close.onclick = unask;
+  const buttons = make("div", undefined, "buttons");
+  buttons.append(take, manage, close);
+  panel.append(buttons);
+  box.append(panel);
+  box.onpointerdown = (e) => {
+    if (e.target === box) unask();
+  };
+  box.onclick = (e) => e.stopPropagation();
+  document.body.append(box);
+  (items.querySelector("button") ?? take).focus();
+}
 
 function scenarioBox(peek, failed) {
   unask();
@@ -1019,7 +1082,7 @@ function scenarioBox(peek, failed) {
       ticks.forEach(([row]) => panel.append(row));
     }
     if (!agents.length) panel.append(make("p", "No agents to play them: turn one on in Settings, Agents.", "weak"));
-    const go = make("button", "Import");
+    const go = make("button", "Start");
     go.disabled = !agents.length;
     go.onclick = () =>
       leaving("A new conversation", async () => {

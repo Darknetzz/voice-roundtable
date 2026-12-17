@@ -3,6 +3,7 @@ models/
 bin/
 obj/
 conversations/
+scenarios/
 connectors.toml
 providers.toml
 tauri/gen/

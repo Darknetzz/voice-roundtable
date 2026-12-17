@@ -141,14 +141,16 @@ async function settle() {
 }
 
 /// Let the seats in the conversation be dragged into another order, which is who answers first.
-/// `items` are [row, name, handle]: the handle is grabbed, a row is dropped on.
-function sortable(items) {
+/// `items` are [row, name, handle]: the handle is grabbed, a row is dropped on. With `moved`,
+/// a drop calls it with the places from and to instead.
+function sortable(items, moved = null, hint = "Drag to change who answers first") {
   const names = items.map(([, name]) => name);
+  const dropped = moved;
   let from = -1;
   const clear = () => items.forEach(([row]) => row.classList.remove("dragged", "before", "after"));
   items.forEach(([row, name, handle = row], at) => {
     handle.draggable = true;
-    handle.title = "Drag to change who answers first";
+    handle.title = hint;
     handle.ondragstart = (e) => {
       from = at;
       e.dataTransfer.effectAllowed = "move";
@@ -168,6 +170,7 @@ function sortable(items) {
       from = -1;
       clear();
       if (moved < 0 || moved === at) return;
+      if (dropped) return dropped(moved, at);
       const order = [...names];
       order.splice(at, 0, ...order.splice(moved, 1));
       if (castEdited) await applyCast();
@@ -451,11 +454,12 @@ const PARTS = [
   ["agents", "Agents", "agent"],
   ["servers", "Servers", "server"],
   ["connectors", "Connectors", "connector"],
+  ["scenarios", "Scenarios", "scenario"],
   ["settings", "Other settings", ""],
 ];
 
 /// What goes into an export. Not a setting: it lasts while the window is open.
-const outgoing = { conversations: true, presets: false, snippets: false, agents: false, settings: false, servers: false, connectors: false, keys: false };
+const outgoing = { conversations: true, presets: false, snippets: false, agents: false, settings: false, servers: false, connectors: false, scenarios: false, keys: false };
 
 /// A tick box for the page's own state, not the settings: ticking it saves nothing.
 function tick(get, set, label, disabled = false) {
@@ -768,6 +772,8 @@ const pages = {
 
   snippets: () => keptList("snippet"),
 
+  scenarios: () => scenariosPage(),
+
   you: () => {
     const { card, redraw } = profile();
     return [
@@ -816,7 +822,7 @@ const pages = {
       grid([
         "From files",
         importBox(),
-        "JSON or zip files exported here. Presets, snippets, agents, servers and connectors are added when none here has the name; other settings replace yours.",
+        "JSON or zip files exported here. Presets, snippets, agents, servers, connectors and scenarios are added when none here has the name; other settings replace yours.",
       ]),
       el("h3", {}, "Reset"),
       grid(["Defaults", defaultsButton(), "Every setting and agent as it first was. Conversations and servers are kept."]),
@@ -2368,6 +2374,260 @@ function keptPage(kind, i) {
   return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint]), remove];
 }
 
+// Scenarios: the app's own, kept as folders of Markdown and saved through their own commands,
+// not with the settings. A page names one by its id: "scenario-The-Lighthouse".
+
+let scenes = null; // the list, as the app last gave it; null to ask again
+let scene = null; // the one whose page is open: { id, data, error, timer }
+let sceneNote = ""; // what the last action on the list said
+const sceneKey = (id) => `scenario-${id}`;
+const sceneOf = (key) => (key.startsWith("scenario-") ? key.slice(9) : null);
+
+/// Save the open scenario now if a change is waiting.
+function flushScene() {
+  if (!scene?.timer) return Promise.resolve();
+  clearTimeout(scene.timer);
+  scene.timer = null;
+  return saveScene();
+}
+
+async function saveScene() {
+  const { id, data } = scene;
+  try {
+    await invoke("scenario_save", { id, scenario: data });
+    scenes = null;
+    sceneState("");
+    showSaved();
+  } catch (e) {
+    sceneState(`Not saved: ${e}`);
+  }
+}
+
+/// A line under the scenario's page, said without drawing the page again.
+function sceneState(line) {
+  const out = $("scene-state");
+  if (out) out.textContent = line;
+}
+
+function sceneEdited() {
+  clearTimeout(scene.timer);
+  const open = scene;
+  scene.timer = setTimeout(() => {
+    open.timer = null;
+    if (scene === open) saveScene();
+  }, SETTLE);
+}
+
+function sceneText(get, set, placeholder = "", max = 0) {
+  const input = el("input", { type: "text", placeholder, spellcheck: false });
+  if (max) input.maxLength = max;
+  input.value = get();
+  input.oninput = () => (set(input.value), sceneEdited());
+  return input;
+}
+
+function sceneArea(get, set, placeholder, rows = 3) {
+  const input = el("textarea", { rows, placeholder });
+  input.value = get();
+  input.oninput = () => (set(input.value), sceneEdited());
+  return input;
+}
+
+/// Open a scenario's page after the list changed under it.
+function toScene(id) {
+  scenes = null;
+  scene = null;
+  sceneNote = "";
+  page = sceneKey(id);
+  show();
+}
+
+/// Start a scenario: settings close and the window asks who plays whom.
+async function startScene(id) {
+  await flushScene();
+  settingsClose();
+  window.scenarioStart(id);
+}
+
+function scenariosPage() {
+  if (scenes === null) {
+    invoke("scenarios").then((list) => {
+      scenes = list;
+      if (page === "scenarios" && draft) show();
+    });
+  }
+  const list = el("div", { className: "grid scenes" });
+  for (const { id, title, characters } of scenes ?? []) {
+    const open = el("button", { className: "plain", title: `Edit ${title}` }, title);
+    open.onclick = () => toScene(id);
+    const count = el("span", { className: "weak" }, characters === 1 ? "1 character" : `${characters} characters`);
+    const start = el("button", { title: `Start a conversation from ${title}` }, symbol("play"), "Start");
+    start.onclick = () => startScene(id);
+    const drop = confirming(`Move ${title} to the recycle bin`, async () => {
+      sceneNote = await invoke("scenario_delete", { id }).then(() => `${title} is in the recycle bin.`, (e) => `Not removed: ${e}`);
+      scenes = null;
+      show();
+    });
+    list.append(open, count, start, drop);
+  }
+  const made = (doing) => async () => {
+    try {
+      const id = await doing();
+      if (id) toScene(id);
+    } catch (e) {
+      sceneNote = `${e}`;
+      show();
+    }
+  };
+  const add = el("button", {}, symbol("plus"), "New scenario");
+  add.onclick = made(() => invoke("scenario_new", { title: "New scenario" }));
+  const take = el("button", { title: "Copy a scenario's folder in: Personalities, System.md, Modifiers, Opening.md" }, symbol("lucide/folder-open"), "Import a folder…");
+  take.onclick = made(() => invoke("scenario_import"));
+  return [
+    el("h2", {}, "Scenarios"),
+    el(
+      "p",
+      { className: "weak" },
+      "Characters, the rules they share, modifiers to add to those and an opening. Start one with the masks button beside New conversation, or here. Each is a folder in scenarios, beside the conversations.",
+    ),
+    scenes === null ? el("p", { className: "weak" }, "Looking…") : scenes.length ? list : el("p", { className: "weak" }, "No scenarios yet."),
+    el("div", { className: "buttons ender" }, add, take),
+    sceneNote ? el("p", { className: "weak" }, sceneNote) : "",
+  ];
+}
+
+/// One scenario: its title, shared rules, opening, characters and modifiers. Saved as typed.
+function scenarioPage(id) {
+  const back = el("button", { className: "back" }, "‹ Scenarios");
+  back.onclick = () => ((page = "scenarios"), (scenes = null), show());
+  if (!scene || scene.id !== id) {
+    scene = { id, data: null, error: "", timer: null };
+    const asked = scene;
+    invoke("scenario_get", { id }).then(
+      (data) => ((asked.data = data), scene === asked && show()),
+      (e) => ((asked.error = `${e}`), scene === asked && show()),
+    );
+  }
+  if (!scene.data) return [back, el("h2", {}, "Scenario"), el("p", { className: "weak" }, scene.error || "Reading…")];
+  const data = scene.data;
+  const heading = el("span", {}, data.title || "Untitled");
+  const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
+  const shared = sceneArea(() => data.shared, (v) => (data.shared = v), "The setting and the rules of play", 6);
+  const opening = sceneArea(() => data.opening, (v) => (data.opening = v), "What you say to start it", 3);
+
+  const limit = meta.max_seats_limit;
+  const people = el("div", { className: "scene-list" });
+  const moving = [];
+  data.characters.forEach((character, i) => {
+    const grip = el("span", { className: "grip" }, data.characters.length > 1 ? symbol("grip-vertical") : "");
+    const name = sceneText(() => character[0], (v) => (character[0] = v), "Name", 24);
+    name.title = "Their name in the conversation: letters, digits and spaces";
+    const drop = confirming(`Remove ${character[0] || "this character"}`, () => {
+      data.characters.splice(i, 1);
+      sceneEdited();
+      show();
+    });
+    drop.disabled = data.characters.length < 2;
+    const words = sceneArea(() => character[1], (v) => (character[1] = v), "Who they are, what they want, how they speak", 5);
+    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, drop), words);
+    people.append(row);
+    if (data.characters.length > 1) moving.push([row, character[0], grip]);
+  });
+  sortable(
+    moving,
+    (from, to) => {
+      data.characters.splice(to, 0, ...data.characters.splice(from, 1));
+      sceneEdited();
+      show();
+    },
+    "Drag to change the order",
+  );
+  const addPerson = el("button", { disabled: data.characters.length >= limit }, symbol("plus"), "Add a character");
+  addPerson.onclick = () => {
+    data.characters.push([`Character ${data.characters.length + 1}`, ""]);
+    sceneEdited();
+    show();
+    [...$("page").querySelectorAll(".scene-list")][0]?.lastElementChild?.querySelector("input")?.select();
+  };
+
+  const rules = el("div", { className: "scene-list" });
+  const shifting = [];
+  data.modifiers.forEach((modifier, i) => {
+    const grip = el("span", { className: "grip" }, data.modifiers.length > 1 ? symbol("grip-vertical") : "");
+    const name = sceneText(() => modifier[0], (v) => (modifier[0] = v), "Name", 60);
+    const drop = confirming(`Remove ${modifier[0] || "this modifier"}`, () => {
+      data.modifiers.splice(i, 1);
+      sceneEdited();
+      show();
+    });
+    const words = sceneArea(() => modifier[1], (v) => (modifier[1] = v), "A rule added to the shared ones when ticked", 3);
+    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, drop), words);
+    rules.append(row);
+    if (data.modifiers.length > 1) shifting.push([row, modifier[0], grip]);
+  });
+  sortable(
+    shifting,
+    (from, to) => {
+      data.modifiers.splice(to, 0, ...data.modifiers.splice(from, 1));
+      sceneEdited();
+      show();
+    },
+    "Drag to change the order",
+  );
+  const addRule = el("button", {}, symbol("plus"), "Add a modifier");
+  addRule.onclick = () => {
+    data.modifiers.push([`Modifier ${data.modifiers.length + 1}`, ""]);
+    sceneEdited();
+    show();
+    [...$("page").querySelectorAll(".scene-list")][1]?.lastElementChild?.querySelector("input")?.select();
+  };
+
+  const start = el("button", {}, symbol("play"), "Start");
+  start.onclick = () => startScene(id);
+  const copy = el("button", { title: "A copy of this scenario to change" }, symbol("lucide/copy"), "Duplicate");
+  copy.onclick = async () => {
+    await flushScene();
+    try {
+      toScene(await invoke("scenario_copy", { id }));
+    } catch (e) {
+      sceneState(`Not copied: ${e}`);
+    }
+  };
+  const remove = confirming("Move this scenario to the recycle bin", async () => {
+    clearTimeout(scene.timer);
+    scene.timer = null;
+    try {
+      await invoke("scenario_delete", { id });
+      sceneNote = `${data.title} is in the recycle bin.`;
+      scene = null;
+      scenes = null;
+      page = "scenarios";
+      show();
+    } catch (e) {
+      sceneState(`Not removed: ${e}`);
+    }
+  });
+  return [
+    back,
+    el("h2", {}, heading),
+    grid(
+      ["Title", title, "The conversation's name when it starts"],
+      ["Shared rules", shared, "What every character is told"],
+      ["Opening", opening, "Put in the message box when it starts, for you to send"],
+    ),
+    el("h3", {}, "Characters"),
+    el("p", { className: "weak" }, `Each is a seat, played by the agent picked when it starts. Up to ${limit}.`),
+    people,
+    el("div", { className: "buttons" }, addPerson),
+    el("h3", {}, "Modifiers"),
+    el("p", { className: "weak" }, "Rules ticked when it starts, added to the shared ones."),
+    data.modifiers.length ? rules : el("p", { className: "weak" }, "No modifiers."),
+    el("div", { className: "buttons" }, addRule),
+    el("p", { className: "weak", id: "scene-state" }, ""),
+    el("div", { className: "buttons ender" }, start, copy, remove),
+  ];
+}
+
 function nav() {
   $("about").classList.toggle("on", page === "about");
   if (scope === "conversation") return conversationNav();
@@ -2383,10 +2643,12 @@ function nav() {
           ? KEPT[keptOf(page)[0]].list
           : pluginOf(page)
             ? "plugins"
-            : page;
+            : sceneOf(page) !== null
+              ? "scenarios"
+              : page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
-    button.onclick = () => ((page = key), show());
+    button.onclick = () => ((page = key), key === "scenarios" && (scenes = null), show());
     return button;
   };
   $("nav").replaceChildren(
@@ -2394,6 +2656,7 @@ function nav() {
     item("general", "General", "sliders-horizontal"),
     item("presets", "Presets", "scroll-text"),
     item("snippets", "Snippets", "text-quote"),
+    item("scenarios", "Scenarios", "lucide/drama"),
     item("you", "You", "user"),
     item("appearance", "Appearance", "palette"),
     item("workspace", "Workspace", "lucide/panel-right"),
@@ -2435,6 +2698,11 @@ function conversationNav() {
 
 /// Draw the page on show.
 function show() {
+  // A scenario left is saved now, not when its timer runs out.
+  if (scene && sceneOf(page) !== scene.id) {
+    flushScene();
+    scene = null;
+  }
   // A seat that has been removed leaves its page.
   const server = serverAt(page);
   if (server >= 0 && !editing) editing = meta.servers[server] ? structuredClone(meta.servers[server]) : null;
@@ -2445,6 +2713,7 @@ function show() {
     cast[castAt(page)] ||
     (scope === "app" && keptOf(page) && draft[keptOf(page)[0]][keptOf(page)[1]]) ||
     (scope === "app" && pluginOf(page)) ||
+    (scope === "app" && sceneOf(page) !== null) ||
     (server >= 0 && editing) ||
     (link >= 0 && linking);
   if (!known) page = scope === "app" ? "agents" : "people";
@@ -2460,6 +2729,8 @@ function show() {
           ? keptPage(...keptOf(page))
           : pluginOf(page)
           ? pluginPage(pluginOf(page))
+          : sceneOf(page) !== null
+          ? scenarioPage(sceneOf(page))
           : own >= 0
           ? seatPage(-1, own)
           : seatPage(seatAt(page));
@@ -2509,7 +2780,7 @@ async function open(where = "app") {
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
   // The app settings open where they were left; the conversation's on who is in it.
-  const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0 || !!keptOf(page);
+  const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0 || !!keptOf(page) || sceneOf(page) !== null;
   page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = await invoke("settings");
   editing = null;
@@ -2532,6 +2803,8 @@ function settingsClose() {
   // A volume that was tried out but never saved goes back to what it was.
   last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
   saveBrief();
+  flushScene();
+  scene = scenes = null;
   invoke("hush");
   $("settings").hidden = true;
   draft = null;

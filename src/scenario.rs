@@ -2,15 +2,19 @@
 //! and its private instructions, `System.md` the instructions every seat is given, `Modifiers/`
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
+//! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
+//! `System.md`, `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
+//! The page names one by its folder's name (its id) alone, never a path.
 
 use crate::config::{MAX_NAME_CHARS, MAX_SEATS_LIMIT, plain_name};
 use anyhow::{Context, Result, bail};
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 /// Largest file read, in bytes.
 const MAX_FILE: u64 = 64 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Scenario {
     pub title: String,
     /// What every seat is told: `System.md`. Empty when the characters' files hold it themselves.
@@ -25,7 +29,11 @@ pub struct Scenario {
 /// Read the scenario in `folder`. `System.md` and `Modifiers/` may also sit in the folder above,
 /// beside other scenarios.
 pub fn read(folder: &Path) -> Result<Scenario> {
-    let parent = folder.parent();
+    read_in(folder, folder.parent())
+}
+
+/// Read the scenario in `folder`, with `System.md` and `Modifiers/` also looked for in `parent`.
+fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
     let (characters, own) = match texts(&folder.join("Personalities"))? {
         found if !found.is_empty() => (found, false),
         _ => (texts(&folder.join("Agents"))?, true),
@@ -60,9 +68,12 @@ pub fn read(folder: &Path) -> Result<Scenario> {
     {
         modifiers = texts(&up.join("Modifiers"))?;
     }
-    let modifiers = modifiers.into_iter().map(|(stem, text)| (stem.replace(['-', '_'], " "), text)).collect();
+    let modifiers = modifiers.into_iter().map(|(stem, text)| (modifier_of(&stem), text)).collect();
     let opening = file(&folder.join("Opening.md"))?.unwrap_or_default();
-    let title = title_of(&folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let title = match file(&folder.join("Title.md"))? {
+        Some(title) if !title.is_empty() => title.lines().next().unwrap_or_default().trim().to_string(),
+        _ => title_of(&folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+    };
     Ok(Scenario { title, shared, characters: named, modifiers, opening })
 }
 
@@ -84,10 +95,24 @@ pub fn gist(text: &str) -> String {
     format!("{}…", cut.trim_end_matches([',', ';', ':', '.', ' ']))
 }
 
+/// A file's name less a number in front that orders it: `01-Ada` is `Ada`, `1984` stays.
+fn unnumbered(stem: &str) -> &str {
+    let rest = stem.trim_start_matches(|c: char| c.is_ascii_digit());
+    match rest.strip_prefix(['-', '_', ' ', '.']) {
+        Some(rest) if rest.len() < stem.len() - 1 && !rest.trim().is_empty() => rest,
+        _ => stem,
+    }
+}
+
 /// A character's name from its file's: up to the first dash. `Ada-The-Keeper` is Ada.
 fn name_of(stem: &str) -> String {
-    let first = stem.split('-').next().unwrap_or_default();
+    let first = unnumbered(stem).split('-').next().unwrap_or_default();
     plain_name(first).chars().take(MAX_NAME_CHARS).collect()
+}
+
+/// A modifier's name from its file's: `02-Short-Answers` is Short Answers.
+fn modifier_of(stem: &str) -> String {
+    unnumbered(stem).replace(['-', '_'], " ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A title from the folder's name, less a number in front: `07-The-Lighthouse` is The Lighthouse.
@@ -133,6 +158,271 @@ fn file(path: &Path) -> Result<Option<String>> {
     let bytes = std::fs::read(path).with_context(|| format!("{name} could not be read"))?;
     let text = String::from_utf8(bytes).map_err(|_| anyhow::anyhow!("{name} is not UTF-8 text"))?;
     Ok(Some(text.trim().to_string()))
+}
+
+/// Longest name of a modifier, in characters.
+const MAX_MODIFIER_CHARS: usize = 60;
+/// Longest folder name made from a title.
+const MAX_ID_CHARS: usize = 40;
+
+/// A scenario in the app's own folder, as its list shows it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Entry {
+    pub id: String,
+    pub title: String,
+    pub characters: usize,
+}
+
+/// Whether `id` may name a scenario's folder: one plain name, nothing that leads elsewhere.
+pub fn id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 100
+        && !id.starts_with('.')
+        && !id.ends_with(['.', ' '])
+        && id.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        && !windows_device(id)
+}
+
+/// Names Windows keeps for devices, which no folder can have: CON, NUL, COM1...
+fn windows_device(name: &str) -> bool {
+    let upper = name.trim().to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.len() == 4
+            && upper.as_bytes()[3].is_ascii_digit())
+}
+
+fn folder_of(dir: &Path, id: &str) -> Result<PathBuf> {
+    if !id_ok(id) {
+        bail!("not a scenario's name: {id}");
+    }
+    Ok(dir.join(id))
+}
+
+/// The scenarios in `dir`, by title. Folders that are not one are left out.
+pub fn list(dir: &Path) -> Vec<Entry> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut found: Vec<Entry> = read
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|entry| {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            let scenario = id_ok(&id).then(|| load(dir, &id).ok()).flatten()?;
+            Some(Entry { id, title: scenario.title, characters: scenario.characters.len() })
+        })
+        .collect();
+    found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
+    found
+}
+
+/// The scenario `id` in `dir`. Nothing is taken from beside it: a kept one is whole.
+pub fn load(dir: &Path, id: &str) -> Result<Scenario> {
+    read_in(&folder_of(dir, id)?, None)
+}
+
+/// The scenario as files of its folder: (path inside it, text). Names are checked first.
+pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
+    let title = scenario.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.is_empty() {
+        bail!("A scenario needs a title");
+    }
+    if scenario.characters.is_empty() {
+        bail!("A scenario needs a character");
+    }
+    if scenario.characters.len() > MAX_SEATS_LIMIT {
+        bail!("{} characters is more than a conversation holds ({MAX_SEATS_LIMIT})", scenario.characters.len());
+    }
+    let width = |n: usize| if n > 99 { 3 } else { 2 };
+    let mut out = vec![("Title.md".to_string(), title)];
+    for (name, text) in [("System.md", &scenario.shared), ("Opening.md", &scenario.opening)] {
+        if !text.trim().is_empty() {
+            out.push((name.into(), text.trim().to_string()));
+        }
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for (i, (name, text)) in scenario.characters.iter().enumerate() {
+        let plain = plain_name(name);
+        if plain.is_empty() {
+            bail!("Character {} has no name", i + 1);
+        }
+        let tag = crate::turns::tag(&plain);
+        if seen.contains(&tag) {
+            bail!("Two characters are called {plain}");
+        }
+        seen.push(tag);
+        out.push((
+            format!("Personalities/{:0w$}-{plain}.md", i + 1, w = width(scenario.characters.len())),
+            text.trim().into(),
+        ));
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for (i, (name, text)) in scenario.modifiers.iter().enumerate() {
+        let plain: String = plain_name_long(name);
+        if plain.is_empty() {
+            bail!("Modifier {} has no name", i + 1);
+        }
+        if seen.contains(&plain.to_lowercase()) {
+            bail!("Two modifiers are called {plain}");
+        }
+        seen.push(plain.to_lowercase());
+        out.push((
+            format!("Modifiers/{:0w$}-{plain}.md", i + 1, w = width(scenario.modifiers.len())),
+            text.trim().into(),
+        ));
+    }
+    for (path, text) in &out {
+        if text.len() as u64 > MAX_FILE {
+            bail!("{path} is larger than {} KB", MAX_FILE / 1024);
+        }
+    }
+    Ok(out)
+}
+
+/// A modifier's name as a file may have it: letters, digits and single spaces.
+fn plain_name_long(name: &str) -> String {
+    let plain: String = name.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    plain.chars().take(MAX_MODIFIER_CHARS).collect::<String>().trim().to_string()
+}
+
+/// Whether `path` is one a scenario's folder holds: what a backup may put there.
+pub fn file_ok(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    let md =
+        |name: &str| name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && id_ok(&name[..name.len() - 3]);
+    match parts.as_slice() {
+        [name] => matches!(*name, "Title.md" | "System.md" | "Opening.md"),
+        ["Personalities" | "Modifiers", name] => md(name),
+        _ => false,
+    }
+}
+
+/// Write `files` as the folder `id` in `dir`, in place of what it held. They go into a folder
+/// beside it first, which is read back before it is put in place.
+fn put(dir: &Path, id: &str, files: &[(String, String)]) -> Result<()> {
+    let target = folder_of(dir, id)?;
+    let new = dir.join(format!(".{id}.new"));
+    let old = dir.join(format!(".{id}.old"));
+    let _ = std::fs::remove_dir_all(&new);
+    let _ = std::fs::remove_dir_all(&old);
+    for (path, text) in files {
+        if !file_ok(path) {
+            bail!("not a scenario's file: {path}");
+        }
+        let at = new.join(path);
+        if let Some(up) = at.parent() {
+            std::fs::create_dir_all(up).with_context(|| format!("{} could not be made", up.display()))?;
+        }
+        std::fs::write(&at, text).with_context(|| format!("{path} could not be written"))?;
+    }
+    if let Err(e) = read_in(&new, None) {
+        let _ = std::fs::remove_dir_all(&new);
+        return Err(e);
+    }
+    if target.exists() {
+        std::fs::rename(&target, &old).context("the scenario's folder is in use")?;
+    }
+    if let Err(e) = std::fs::rename(&new, &target) {
+        let _ = std::fs::rename(&old, &target);
+        return Err(e).context("the scenario could not be saved");
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// Save `scenario` as `id` in `dir`, replacing what was there.
+pub fn save(dir: &Path, id: &str, scenario: &Scenario) -> Result<()> {
+    put(dir, id, &files(scenario)?)
+}
+
+/// A folder name for `title` that no scenario in `dir` has yet.
+fn new_id(dir: &Path, title: &str) -> String {
+    let words: Vec<String> = title
+        .split_whitespace()
+        .map(|word| word.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let base: String = words.join("-").chars().take(MAX_ID_CHARS).collect();
+    let base = base.trim_end_matches('-');
+    let base = if base.is_empty() || windows_device(base) { "Scenario" } else { base };
+    (1..)
+        .map(|n| if n == 1 { base.to_string() } else { format!("{base}-{n}") })
+        .find(|id| !dir.join(id).exists() && !dir.join(format!(".{id}.new")).exists())
+        .unwrap_or_else(|| base.to_string())
+}
+
+/// Keep `scenario` in `dir` under a new id, which is given back.
+pub fn add(dir: &Path, scenario: &Scenario) -> Result<String> {
+    std::fs::create_dir_all(dir).with_context(|| format!("{} could not be made", dir.display()))?;
+    let id = new_id(dir, &scenario.title);
+    save(dir, &id, scenario)?;
+    Ok(id)
+}
+
+/// A new scenario called `title`, with one character to fill in.
+pub fn create(dir: &Path, title: &str) -> Result<String> {
+    let title = if title.trim().is_empty() { "New scenario" } else { title.trim() };
+    let scenario =
+        Scenario { title: title.into(), characters: vec![("Someone".into(), String::new())], ..Scenario::default() };
+    add(dir, &scenario)
+}
+
+/// Copy the scenario in `from` into `dir`, with the rules and modifiers it takes from beside it.
+pub fn import(dir: &Path, from: &Path) -> Result<String> {
+    add(dir, &read(from)?)
+}
+
+/// A copy of scenario `id`, called "<title> copy".
+pub fn copy(dir: &Path, id: &str) -> Result<String> {
+    let mut scenario = load(dir, id)?;
+    scenario.title = format!("{} copy", scenario.title);
+    add(dir, &scenario)
+}
+
+/// Move scenario `id` to the recycle bin.
+pub fn delete(dir: &Path, id: &str) -> Result<()> {
+    let folder = folder_of(dir, id)?;
+    if !folder.is_dir() {
+        bail!("there is no scenario {id}");
+    }
+    trash::delete(crate::workspace::plain(&folder)).map_err(|e| anyhow::anyhow!("not moved to the recycle bin: {e}"))
+}
+
+/// The files of every scenario in `dir`, as (`<id>/<path>`, text), for a backup.
+pub fn export(dir: &Path) -> Vec<(String, String)> {
+    list(dir)
+        .into_iter()
+        .filter_map(|entry| Some((entry.id.clone(), files(&load(dir, &entry.id).ok()?).ok()?)))
+        .flat_map(|(id, files)| files.into_iter().map(move |(path, text)| (format!("{id}/{path}"), text)))
+        .collect()
+}
+
+/// Add scenarios from a backup's files (`<id>/<path>`, text). One whose id is here already is
+/// kept as it is. Gives back how many were added and how many were here; broken ones are skipped.
+pub fn adopt(dir: &Path, files: Vec<(String, String)>) -> (usize, usize) {
+    let mut by_id: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for (path, text) in files {
+        let Some((id, rest)) = path.split_once('/') else { continue };
+        if !id_ok(id) || !file_ok(rest) {
+            continue;
+        }
+        match by_id.iter_mut().find(|(seen, _)| seen == id) {
+            Some((_, own)) => own.push((rest.to_string(), text)),
+            None => by_id.push((id.to_string(), vec![(rest.to_string(), text)])),
+        }
+    }
+    let (mut added, mut there) = (0, 0);
+    if std::fs::create_dir_all(dir).is_err() {
+        return (0, 0);
+    }
+    for (id, own) in by_id {
+        if dir.join(&id).exists() {
+            there += 1;
+        } else if put(dir, &id, &own).is_ok() {
+            added += 1;
+        }
+    }
+    (added, there)
 }
 
 #[cfg(test)]
@@ -208,9 +498,114 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    fn lighthouse() -> Scenario {
+        Scenario {
+            title: "The Lighthouse".into(),
+            shared: "Stay in character.".into(),
+            characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
+            modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],
+            opening: "The lamp goes out.".into(),
+        }
+    }
+
+    #[test]
+    fn a_kept_scenario_is_read_back_in_its_order() {
+        let dir = folder("kept");
+        let id = add(&dir, &lighthouse()).unwrap();
+        assert_eq!(id, "The-Lighthouse");
+        assert_eq!(load(&dir, &id).unwrap(), lighthouse());
+        assert!(dir.join(&id).join("Personalities/02-Cast 2.md").is_file());
+        // Saving again replaces the folder: a character taken out is gone.
+        let mut fewer = lighthouse();
+        fewer.characters.truncate(1);
+        fewer.title = "Renamed".into();
+        save(&dir, &id, &fewer).unwrap();
+        assert_eq!(load(&dir, &id).unwrap(), fewer);
+        assert_eq!(list(&dir), [Entry { id: id.clone(), title: "Renamed".into(), characters: 1 }]);
+        assert_eq!(copy(&dir, &id).unwrap(), "Renamed-copy");
+        assert_eq!(add(&dir, &lighthouse()).unwrap(), "The-Lighthouse-2");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_kept_scenario_takes_nothing_from_beside_it() {
+        let dir = folder("whole");
+        write(&dir.join("System.md"), "Not mine.");
+        write(&dir.join("Modifiers/Other.md"), "Not mine.");
+        let mut bare = lighthouse();
+        (bare.shared, bare.modifiers) = (String::new(), Vec::new());
+        let id = add(&dir, &bare).unwrap();
+        assert_eq!(load(&dir, &id).unwrap(), bare);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_imported_folder_is_copied_whole() {
+        let root = folder("import");
+        let here = root.join("07-The-Lighthouse");
+        write(&root.join("System.md"), "Shared.");
+        write(&root.join("Modifiers/Short-Answers.md"), "Be brief.");
+        write(&here.join("Personalities/Ada-The-Keeper.md"), "You keep the light.");
+        let dir = root.join("library");
+        let id = import(&dir, &here).unwrap();
+        let kept = load(&dir, &id).unwrap();
+        assert_eq!(kept.shared, "Shared.");
+        assert_eq!(kept.modifiers, [("Short Answers".into(), "Be brief.".into())]);
+        assert_eq!(kept.characters, [("Ada".into(), "You keep the light.".into())]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ids_and_files_that_lead_elsewhere_are_refused() {
+        for bad in ["", "..", ".hidden", "a/b", "a\\b", "C:", "x.", "con", "COM1"] {
+            assert!(!id_ok(bad), "{bad}");
+        }
+        assert!(id_ok("The-Lighthouse 2"));
+        assert!(file_ok("Personalities/01-Ada.md") && file_ok("Title.md"));
+        for bad in ["../x.md", "Personalities/../x.md", "Other/a.md", "Personalities/a.txt", "x.md"] {
+            assert!(!file_ok(bad), "{bad}");
+        }
+        let dir = folder("bad-ids");
+        assert!(load(&dir, "..").is_err());
+        assert!(save(&dir, "../out", &lighthouse()).is_err());
+        let (added, there) = adopt(&dir, vec![("../x/Title.md".into(), "X".into())]);
+        assert_eq!((added, there), (0, 0));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_scenario_with_no_or_twin_or_too_many_characters_is_not_saved() {
+        let mut none = lighthouse();
+        none.characters.clear();
+        assert!(files(&none).is_err());
+        let mut twins = lighthouse();
+        twins.characters[1].0 = "cast 1".into();
+        assert!(files(&twins).unwrap_err().to_string().contains("Two characters"));
+        let mut crowd = lighthouse();
+        crowd.characters = (0..=MAX_SEATS_LIMIT).map(|i| (format!("P{i}"), String::new())).collect();
+        assert!(files(&crowd).is_err());
+    }
+
+    #[test]
+    fn a_backup_adds_scenarios_it_does_not_have() {
+        let from = folder("export");
+        add(&from, &lighthouse()).unwrap();
+        let files = export(&from);
+        assert!(files.iter().any(|(path, _)| path == "The-Lighthouse/Title.md"));
+        let to = folder("adopt");
+        assert_eq!(adopt(&to, files.clone()), (1, 0));
+        assert_eq!(load(&to, "The-Lighthouse").unwrap(), lighthouse());
+        assert_eq!(adopt(&to, files), (0, 1));
+        fs::remove_dir_all(from).unwrap();
+        fs::remove_dir_all(to).unwrap();
+    }
+
     #[test]
     fn names_and_titles_come_from_file_and_folder_names() {
         assert_eq!(name_of("Ada-The-Keeper"), "Ada");
+        assert_eq!(name_of("01-Ada-The-Keeper"), "Ada");
+        assert_eq!(name_of("1984"), "1984");
+        assert_eq!(modifier_of("02-Short-Answers"), "Short Answers");
         assert_eq!(name_of("Mary Ann-The-Cook"), "Mary Ann");
         assert_eq!(name_of("Dee"), "Dee");
         assert_eq!(title_of("07-The-Lighthouse"), "The Lighthouse");
