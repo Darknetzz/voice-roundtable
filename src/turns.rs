@@ -1032,8 +1032,8 @@ impl Turns {
     }
 
     /// What one model is shown: the transcript, its own notes, what it and the user wrote to
-    /// each other privately, then the user's latest message again. This is the only place a
-    /// prompt is put together.
+    /// each other privately, who it is, then the message it is to answer again. This is the only
+    /// place a prompt is put together.
     pub fn prompt(&self, who: Who) -> String {
         let (first, mut prompt) = self.window();
         let asides = self.asides(who);
@@ -1048,9 +1048,16 @@ impl Turns {
                 private.join("\n")
             ));
         }
+        // Said where it is read last but for the message to answer: the rules that name it are
+        // a long way up, and its lines look like everyone else's.
+        prompt.push_str(&format!(
+            "\n\nYou are {me}. Lines starting \"{me}:\" are yours; the rest are other people's. Write only \
+             {me}'s next reply, without the label.",
+            me = who.name()
+        ));
         let answering_privately = self.current.as_ref().is_some_and(|c| c.who == who && c.private);
         if !answering_privately {
-            prompt.push_str(&self.latest(first));
+            prompt.push_str(&self.cue(who, first));
         }
         if answering_privately {
             prompt.push_str(&format!(
@@ -1069,23 +1076,40 @@ impl Turns {
         prompt
     }
 
-    /// The user's latest message in the transcript from line `first` on, said again to end a
+    /// What `who` is to answer, from line `first` of the transcript on, said again to end a
     /// prompt: a small model answers what it reads last, which may be another seat's reply or a
-    /// picture. Empty if the transcript holds none.
-    fn latest(&self, first: usize) -> String {
+    /// picture. It is the report of work it handed off, the seat that gave it the turn, or else
+    /// the user's latest message. Empty if the transcript holds none of them.
+    fn cue(&self, who: Who, first: usize) -> String {
         let lines = self.lines.get(first..).unwrap_or_default();
+        let said = |line: &Line| {
+            let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
+            if said.len() < line.text.len() {
+                said.push('…');
+            }
+            format!("{said}{}", attached(line)).trim().to_string()
+        };
+        let heard = |line: &&Line| matches!(line.speaker, Speaker::Human | Speaker::Model(_) | Speaker::Worked(_));
+        match lines.iter().rev().find(heard) {
+            Some(Line { speaker: Speaker::Worked(by), project, .. }) if *by == who => {
+                let project = project.as_deref().unwrap_or("");
+                return format!(
+                    "\n\nThe code agent of {project} reported back to you, last in the transcript. Tell everyone \
+                     what came of the work, in your own words."
+                );
+            }
+            Some(line @ Line { speaker: Speaker::Model(by), to: Some(to), .. }) if *to == who && *by != who => {
+                let by = by.name();
+                return format!("\n\n{by} gave you the turn: \"{}\". Answer {by}.", said(line));
+            }
+            _ => {}
+        }
         let Some(at) = lines.iter().rposition(|line| line.speaker == Speaker::Human) else {
             return String::new();
         };
-        let line = &lines[at];
-        let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
-        if said.len() < line.text.len() {
-            said.push('…');
-        }
-        let said = format!("{said}{}", attached(line)).trim().to_string();
         let since = lines[at + 1..].iter().any(|line| matches!(line.speaker, Speaker::Model(_)));
         let after = if since { ", taking in what the others said after it" } else { "" };
-        format!("\n\nThe latest message from {}: \"{said}\". Answer that{after}.", self.me)
+        format!("\n\nThe latest message from {}: \"{}\". Answer that{after}.", self.me, said(&lines[at]))
     }
 
     /// Everything the user and this model wrote to each other privately, oldest first. All of it:
@@ -2120,6 +2144,33 @@ mod tests {
         ));
         t.heard(&"x".repeat(1_000));
         assert!(t.prompt(Claude).ends_with(&format!("\"{}…\". Answer that.", "x".repeat(MAX_LATEST_CHARS))));
+    }
+
+    #[test]
+    fn a_prompt_says_who_the_seat_is_and_who_gave_it_the_turn() {
+        let mut t = three(4);
+        assert_eq!(t.heard("Claude, ask GPT a riddle"), ask(1, Claude, true));
+        say(&mut t, 1, "GPT, what has keys but opens no lock? @gpt");
+        let shown = t.prompt(Gpt);
+        assert!(shown.contains("You are GPT. Lines starting \"GPT:\" are yours; the rest are other people's."));
+        assert!(shown.ends_with("Claude gave you the turn: \"GPT, what has keys but opens no lock?\". Answer Claude."));
+        assert!(!shown.contains("latest message"));
+        // Once it answered, the next one is back with what the user said.
+        say(&mut t, 2, "A piano.");
+        assert!(t.prompt(Grok).contains("You are Grok.") && t.prompt(Grok).contains("The latest message from Me"));
+    }
+
+    #[test]
+    fn a_prompt_for_a_report_asks_for_the_report_to_be_told() {
+        let mut t = three(4);
+        t.heard("Claude, fix the typo");
+        say(&mut t, 1, "On it. <task project=\"app\">Fix the typo in README</task>");
+        let task = t.lines.iter().position(|l| matches!(l.speaker, Speaker::Task { .. })).unwrap();
+        assert!(t.set_job(task, Job::Running));
+        t.worked(task, "Fixed it.", true);
+        assert!(t.prompt(Claude).ends_with("Tell everyone what came of the work, in your own words."));
+        assert!(t.prompt(Claude).contains("The code agent of app reported back to you"));
+        assert!(t.prompt(Gpt).contains("The latest message from Me"));
     }
 
     #[test]
