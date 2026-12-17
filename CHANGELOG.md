@@ -8,6 +8,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- The conversation list marks a conversation in the call, one with a seat thinking, and one with a seat's message you have not seen yet
+- A short sound when a seat's message comes that is not spoken (Settings, Call: Sound when a message comes)
 - `providers.example.toml` and the README show Claude, GPT and Grok reached through their APIs, as servers of your own beside the CLIs
 - Random names for added seats: 82 female and 78 male names to pick from, up from 18 and 16
 - Servers: In turns, on a server's page (`alternate = true` in `providers.toml`), sends its seats the conversation as alternating messages, a seat's own lines as the assistant's and the rest as the user's, in place of one message with the transcript. For small local models, which keep better track of which lines are theirs that way; off by default

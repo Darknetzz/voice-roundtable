@@ -712,6 +712,9 @@ function row(conversation) {
   const el = document.createElement("div");
   el.className = "kept";
   el.classList.toggle("on", id === view.current);
+  el.classList.toggle("calling", conversation.calling);
+  el.classList.toggle("working", conversation.working && !conversation.calling);
+  el.classList.toggle("unread", unread.has(id));
   const open = document.createElement("button");
   open.className = "title";
   const two = !!view.last;
@@ -925,8 +928,35 @@ function unmenu() {
   return !!box;
 }
 
+/// The conversations with a seat's message not yet seen. What was seen of each, by its
+/// `changed`, is kept in `localStorage`, which the windows share: one read in any window is read
+/// in all. The first time, everything counts as seen.
+function unseen() {
+  let marks = null;
+  try {
+    marks = JSON.parse(localStorage.getItem("seen"));
+  } catch {}
+  const first = !marks || typeof marks !== "object";
+  const kept = {};
+  const unread = new Set();
+  for (const c of view.history) {
+    const at = first ? undefined : marks[c.id];
+    const looked = first || c.id === view.current || c.elsewhere || (at === undefined && !c.from_seat);
+    // Never lowered, so two windows a tick apart do not undo each other.
+    kept[c.id] = Math.max(at ?? 0, looked ? c.changed : 0);
+    if (!looked && c.from_seat && c.changed > kept[c.id]) unread.add(c.id);
+  }
+  const now = JSON.stringify(kept);
+  if (now !== localStorage.getItem("seen")) localStorage.setItem("seen", now);
+  return unread;
+}
+let unread = new Set();
+// Another window saw one.
+addEventListener("storage", (e) => e.key === "seen" && view && conversations());
+
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, deleting, renaming, showArchived]);
+  unread = unseen();
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, deleting, renaming, showArchived, [...unread]]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;

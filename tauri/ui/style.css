@@ -2262,6 +2262,47 @@ details pre {
   background: var(--select);
 }
 
+/* In the call, a seat thinking, or a seat's message not yet seen: a bar at the left edge. */
+.kept.calling,
+.kept.working,
+.kept.unread {
+  box-shadow: inset 3px 0 0 var(--bar);
+}
+
+.kept.calling {
+  --bar: var(--good);
+}
+
+.kept.working {
+  --bar: var(--accent);
+  animation: working 1.6s ease-in-out infinite;
+}
+
+@keyframes working {
+  50% {
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+.kept.unread {
+  --bar: var(--accent);
+}
+
+.kept.unread:not(.two) .title,
+.kept.unread .title .who,
+.kept.unread .title.two .snippet {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.kept.calling .going-mark {
+  color: var(--good);
+}
+
+.kept.working .going-mark {
+  color: var(--accent);
+}
+
 .kept button {
   background: none;
 }

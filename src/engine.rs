@@ -8,7 +8,7 @@ use crate::handoff;
 use crate::history::{self, Summary};
 use crate::project::Project;
 use crate::stt::{self, Heard};
-use crate::turns::{Action, Phase, Turns, Used, Who};
+use crate::turns::{Action, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::{audio, tts};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -610,7 +610,15 @@ impl Engine {
             Event::Reply { id, result: Ok(answer), used, .. } => {
                 self.here.turns.used(id, &used);
                 let (text, files, refused) = self.files_in(id, answer.text);
+                let before = self.here.turns.lines.len();
                 let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought);
+                let said = self.here.turns.lines[before.min(self.here.turns.lines.len())..].iter().any(|line| {
+                    matches!(line.speaker, Speaker::Model(_))
+                        || matches!(line.speaker, Speaker::Aside { to, .. } if to == HUMAN)
+                });
+                if said && self.config.message_sound && !self.audible() {
+                    self.ping();
+                }
                 for why in refused {
                     self.here.turns.note(&why);
                 }
@@ -853,6 +861,14 @@ impl Engine {
     /// Play a call's chime through the voices' speaker, unless sound is muted.
     fn chime(&mut self, rising: bool) {
         if self.sound() && self.voicing.send(Voicing::Chime(audio::chime(rising))).is_ok() {
+            self.chiming += 1;
+        }
+    }
+
+    /// Play the sound of a message that is not spoken, unless sound is muted. In the call it
+    /// shuts the mic while it plays, as a chime does.
+    fn ping(&mut self) {
+        if self.sound() && self.voicing.send(Voicing::Chime(audio::ping())).is_ok() {
             self.chiming += 1;
         }
     }

@@ -176,6 +176,10 @@ struct Listed {
     ago: String,
     /// Who said its last message, and the start of it.
     last: Option<(Cast, String)>,
+    /// When it last changed, Unix milliseconds: the page marks it unread by this.
+    changed: u64,
+    /// Its last message is a seat's, to you or everyone.
+    from_seat: bool,
     /// Its projects' names.
     projects: Vec<String>,
     /// Character mode: its seats play a scenario's characters.
@@ -328,6 +332,12 @@ fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             named: s.named,
             ago: history::short_age(s.changed, now),
             last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
+            changed: s.changed,
+            from_seat: match s.last {
+                Some((Speaker::Model(_), _)) => true,
+                Some((Speaker::Aside { to, .. }, _)) => to == HUMAN,
+                _ => false,
+            },
             projects: s.projects.clone(),
             character: s.character,
             working: engine.going(s.id).0,

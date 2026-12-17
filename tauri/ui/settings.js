@@ -1001,6 +1001,10 @@ const pages = {
         // Heard while the slider moves, before the change is saved.
         onInput: (percent) => invoke("set_volume", { percent }),
       }),
+    ], [
+      "Messages",
+      check(() => draft.message_sound, (v) => (draft.message_sound = v), "Sound when a message comes"),
+      "When it is not spoken: outside the call, or in another conversation.",
     ]),
     el("h3", {}, "Replies"),
     grid(
