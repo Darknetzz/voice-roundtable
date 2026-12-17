@@ -952,6 +952,7 @@ impl Engine {
             }
         };
         self.keep();
+        self.leave_empty();
         self.new_conversation();
         if let Some(on) = on {
             self.on = on;
@@ -961,6 +962,53 @@ impl Engine {
         self.cast = seats.iter().filter_map(find).take(self.config.max_seats).collect();
         self.seat(self.cast.iter().map(Seat::who).collect());
         self.turns.set_brief(&brief);
+        self.list_now();
+    }
+
+    /// New conversation: start afresh and list it at once. One on screen that is listed with
+    /// nothing said in it yet is kept instead of a second.
+    pub fn new_listed(&mut self) {
+        if self.current.is_some() && !history::said(&self.turns.lines) {
+            return;
+        }
+        self.keep();
+        self.leave_empty();
+        self.new_conversation();
+        self.list_now();
+    }
+
+    /// Put the conversation on screen, with nothing said in it, in the list.
+    fn list_now(&mut self) {
+        self.stamp();
+        let id = history::now();
+        let kept = history::Kept {
+            lines: &self.turns.lines,
+            seats: self.turns.seats(),
+            cast: &self.cast,
+            connectors: &self.on,
+            projects: &self.projects,
+        };
+        match history::create(&self.folder(), id, kept) {
+            Ok(summary) => {
+                self.current = Some(id);
+                self.history.insert(0, summary);
+                self.saved = self.written();
+            }
+            Err(e) => self.turns.note(&format!("This conversation was not saved: {e:#}")),
+        }
+    }
+
+    /// Remove the conversation on screen from the list if nothing was said in it and it has no
+    /// name of its own, when the settings say not to keep those.
+    fn leave_empty(&mut self) {
+        let Some(id) = self.current else { return };
+        let named = self.history.iter().any(|s| s.id == id && s.named);
+        if self.config.keep_empty || named || history::said(&self.turns.lines) {
+            return;
+        }
+        if history::delete(&self.folder(), id).is_ok() {
+            self.history.retain(|s| s.id != id);
+        }
     }
 
     /// Show a saved conversation. Any call ends: resuming it takes Start call.
@@ -969,6 +1017,7 @@ impl Engine {
         self.cut();
         // A seat that came or went a moment ago is written before the conversation is left.
         self.keep();
+        self.leave_empty();
         match history::load(&self.folder(), id) {
             Ok(loaded) => {
                 let actions = self.turns.load(loaded.lines);

@@ -11,6 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const TITLE_CHARS: usize = 60;
 
+/// The title of a conversation listed before anything was said in it.
+pub const UNTITLED: &str = "New conversation";
+
 #[derive(Serialize, Deserialize)]
 struct Conversation {
     id: u64,
@@ -234,16 +237,39 @@ pub struct Kept<'a> {
     pub projects: &'a [Project],
 }
 
+/// Whether anything was said in these lines that would title a conversation.
+pub fn said(lines: &[Line]) -> bool {
+    titled(lines).is_some()
+}
+
+/// Lists a conversation before anything is said in it, under `UNTITLED`.
+pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = file(dir, id);
+    if !path.exists() {
+        write(&path, &Conversation { title: UNTITLED.into(), ..blank(id) })?;
+    }
+    save(dir, id, kept, false, None)?.with_context(|| format!("writing {}", path.display()))
+}
+
+/// A conversation with nothing in it, for `create` to fill.
+fn blank(id: u64) -> Conversation {
+    let (title, archived, named, changed) = (String::new(), false, false, id);
+    let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
+    Conversation { id, title, archived, named, seats, cast, connectors, projects, changed, lines }
+}
+
 /// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
 /// by the first thing the user said otherwise. Returns `None`, writing nothing, while nobody
-/// has said anything.
+/// has said anything, unless it is listed already (`create`): then it is `UNTITLED`.
 pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>) -> Result<Option<Summary>> {
     let lines: Vec<Line> = kept.lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
-    let Some(title) = name.map(str::to_string).or_else(|| titled(&lines)) else {
+    let path = file(dir, id);
+    let listed = || path.exists().then(|| UNTITLED.to_string());
+    let Some(title) = name.map(str::to_string).or_else(|| titled(&lines)).or_else(listed) else {
         return Ok(None);
     };
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = file(dir, id);
     // A change of seats or title is not a message: the time of the last one stays.
     let said = |lines: &[Line]| last(lines).map(|line| (line.speaker, line.text.clone()));
     let before = read(&path).ok().filter(|before| said(&before.lines) == said(&lines));
@@ -263,7 +289,7 @@ pub fn rename(dir: &Path, id: u64, title: &str) -> Result<Summary> {
     let title = title.trim();
     conversation.named = !title.is_empty();
     conversation.title =
-        if conversation.named { title.into() } else { titled(&conversation.lines).unwrap_or_default() };
+        if conversation.named { title.into() } else { titled(&conversation.lines).unwrap_or(UNTITLED.into()) };
     write(&path, &conversation)?;
     Ok(conversation.summary())
 }
@@ -721,6 +747,34 @@ mod tests {
 
         delete(&dir, 1).unwrap();
         assert_eq!(list(&dir).len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_conversation_is_listed_before_anything_is_said() {
+        let dir = std::env::temp_dir().join(format!("roundtable-create-{}", now()));
+        let gpt = Who::new("GPT");
+        let line = |speaker, text: &str| Line {
+            speaker,
+            text: text.into(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        };
+        let made = create(&dir, 7, Kept { lines: &[], seats: &[], cast: &[], connectors: &[], projects: &[] }).unwrap();
+        assert_eq!((made.title.as_str(), made.named, made.changed), (UNTITLED, false, 7));
+        assert_eq!(list(&dir), [made]);
+        // A seat coming in is kept, under the same title.
+        let joined = [line(Speaker::Joined(gpt), "")];
+        let seated = save(&dir, 7, &joined, &[gpt], &[], false, None).unwrap().unwrap();
+        assert_eq!((seated.title.as_str(), seated.who.as_slice()), (UNTITLED, &[gpt][..]));
+        assert!(!said(&joined));
+        // The first thing said titles it.
+        let hello = [joined[0].clone(), line(Speaker::Human, "hello")];
+        assert_eq!(save(&dir, 7, &hello, &[gpt], &[], false, None).unwrap().unwrap().title, "hello");
+        assert!(said(&hello));
+        assert_eq!(rename(&dir, 7, "").unwrap().title, "hello");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

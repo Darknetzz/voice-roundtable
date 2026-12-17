@@ -23,9 +23,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Git plugin: fetch from the projects' remotes every 5, 15, 30 or 60 minutes (off by default), with no password prompts
 - Conversation: a seat's failed reply, timed out or otherwise, has a Try again button; it goes once the floor is free
 - Diagnostics plugin (off by default): cargo check or clippy, tsc, eslint and ruff run on a project when a file is saved or from the Problems panel; problems are marked in the tree and under the text in the editor, and seats may read them (`diagnostics_list`)
+- Settings: Keep empty conversations (on by default); off removes a conversation from the list when it is left with nothing said in it
 
 ### Changed
 
+- New conversation puts the conversation in the list at once, as "New conversation" until something is said; pressed again on an empty one, it stays on that one
 - Settings: About moved to the bottom of the window, in place of the Close button
 - Settings: each plugin has a page of its own under Plugins; the Plugins page lists a switch and Settings for each
 

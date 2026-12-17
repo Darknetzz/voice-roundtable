@@ -13,6 +13,7 @@ zoom = 100                   # size of text and controls, percent (75-200)
 colour_messages = false      # true colours a whole message, not only the name
 list_dots = true             # coloured dots in the conversation list for who took part
 list_last = true             # the list shows the last message and its sender; false, the first words
+keep_empty = true            # false removes a conversation left with nothing said in it
 reply_quote = true           # a message's Reply buttons quote it; false only names who it is for
 name = ""                    # what the models call you; empty is your Windows account name
 picture = ""                 # an emoji for you in the window; empty shows your initials

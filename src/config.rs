@@ -34,6 +34,8 @@ pub struct Config {
     pub list_dots: bool,
     /// The conversation list shows who said the last message and its start, not the first words.
     pub list_last: bool,
+    /// A conversation left with nothing said in it stays in the list.
+    pub keep_empty: bool,
     /// A reply from a message's Reply buttons quotes it, not only names who it is for.
     pub reply_quote: bool,
     /// What the models call you. Empty is your Windows account name.
@@ -1271,6 +1273,7 @@ impl Default for Config {
             colour_messages: false,
             list_dots: true,
             list_last: true,
+            keep_empty: true,
             reply_quote: true,
             name: String::new(),
             picture: String::new(),

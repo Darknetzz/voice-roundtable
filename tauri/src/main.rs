@@ -583,7 +583,7 @@ fn unqueue(call: State<Call>, index: usize) {
 /// Start afresh. A call that is running carries on in the new conversation.
 #[tauri::command]
 fn new_conversation(call: State<Call>) {
-    call.with(Engine::new_conversation)
+    call.with(Engine::new_listed)
 }
 
 /// Start afresh with the seats and instructions of conversation `id`.

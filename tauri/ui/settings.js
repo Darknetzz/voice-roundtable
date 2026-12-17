@@ -952,6 +952,11 @@ const pages = {
         check(() => draft.list_last, (v) => (draft.list_last = v), "Last message and who sent it"),
         "Off shows the first words instead.",
       ],
+      [
+        "",
+        check(() => draft.keep_empty, (v) => (draft.keep_empty = v), "Keep empty conversations"),
+        "Off removes one from the list when it is left with nothing said in it.",
+      ],
     ),
   ];
   },
