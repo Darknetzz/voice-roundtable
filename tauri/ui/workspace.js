@@ -347,7 +347,8 @@
 
   document.addEventListener("keydown", (e) => {
     if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b" || !view?.projects.length) return;
-    if (!$("settings").hidden) return;
+    // In a terminal the key is the program's.
+    if (!$("settings").hidden || e.target.closest?.(".xterm")) return;
     e.preventDefault();
     work.toggle();
   });

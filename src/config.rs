@@ -52,6 +52,8 @@ pub struct Config {
     pub kokoro: Kokoro,
     /// Where the file tree and the terminal of a conversation's projects sit in the window.
     pub workspace: Workspace,
+    /// The shell a terminal in a project's folder runs.
+    pub terminal: Terminal,
     /// The name and voice a seat gets when it is added to a conversation.
     pub auto: Auto,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
@@ -97,6 +99,25 @@ pub struct Kokoro {
 pub struct Workspace {
     pub tree: Tree,
     pub terminal: Dock,
+}
+
+/// The terminals of a conversation's projects.
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Terminal {
+    /// The program a terminal runs. Empty is PowerShell: `pwsh` if it is installed, else
+    /// Windows' own.
+    pub shell: String,
+    /// What the program is started with. Only used with a `shell` of your own.
+    pub args: Vec<String>,
+    /// Terminals are closed, and what runs in them stopped, when another conversation opens.
+    pub close_on_switch: bool,
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        Terminal { shell: String::new(), args: Vec::new(), close_on_switch: true }
+    }
 }
 
 /// Where the file tree sits.
@@ -1179,6 +1200,7 @@ impl Default for Config {
             stt: Stt::default(),
             kokoro: Kokoro::default(),
             workspace: Workspace::default(),
+            terminal: Terminal::default(),
             auto: Auto::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),

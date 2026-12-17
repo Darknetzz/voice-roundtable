@@ -444,11 +444,8 @@ impl Cli {
         } else {
             command.args(["--system-prompt", system]);
         }
-        // A Claude Code session's own variables break a nested `claude` login.
-        for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().to_uppercase().starts_with("CLAUDE") {
-                command.env_remove(key);
-            }
+        for key in withheld() {
+            command.env_remove(key);
         }
         let mut child = command
             .current_dir(&folder)
@@ -737,6 +734,17 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<String> {
     reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))
 }
 
+/// Whether a child process is started without this environment variable: a Claude Code
+/// session's own variables break a nested `claude` login.
+pub fn withholds(name: &str) -> bool {
+    name.to_uppercase().starts_with("CLAUDE")
+}
+
+/// The variables of this process that no child gets.
+pub fn withheld() -> Vec<std::ffi::OsString> {
+    std::env::vars_os().map(|(key, _)| key).filter(|key| withholds(&key.to_string_lossy())).collect()
+}
+
 /// A command that does not flash a console window.
 pub fn quiet(exe: &Path) -> Command {
     let mut command = Command::new(exe);
@@ -748,6 +756,7 @@ pub fn quiet(exe: &Path) -> Command {
     command
 }
 
+/// A program by its file name, where the PATH or the home folder has it.
 pub(crate) fn find(exe: &str) -> Option<PathBuf> {
     let on_path = std::env::var_os("PATH")
         .into_iter()

@@ -40,6 +40,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
 | `src/handoff.rs` | Work handed to a project's code agent: Claude Code (`acceptEdits`) or Codex (`workspace-write`) run in its folder, resumed by session |
+| `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal (`portable-pty`, ConPTY), opened, typed into, resized and stopped by number (`Terminals`) |
 | `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
@@ -56,9 +57,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
 | `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table |
+| `tauri/ui/terminal.js` | The terminals: tabs of xterm.js, typed and printed through `term_*` commands and `term` events |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
-| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
+| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
 | `benchmarks/` | Local models measured for Ollama seats: speed, graphics memory, a quick quality test (`quick.py`) |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
@@ -91,6 +93,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   permissions or loosen the content security policy to make something work.
 - A seat's `icon` reaches a CSS `url()`: `Seat::icon` (and `iconOf` in `settings.js`) let only
   `lucide/<name>` or `brands/<name>` through, else the agent's logo.
+- A terminal is the user's alone (`terminal.rs`, `terminal.js`). It starts only in a folder
+  that `workspace::folder` lets through, with `Actor::User`; no seat opens one, types in one or
+  is sent what one prints, and `Terminals` lives in the window's state, not in the `Engine`.
+  A seat running a command, later, is a proposed command the user lets run and whose capped
+  output goes back, as with `Engine::run_task`: never an open shell for a model. Since the page
+  can type in a shell (`term_write`), the rule that a model's text reaches the DOM only
+  sanitised is what keeps a model out of it.
+- A terminal's child gets the app's environment less `backend::withheld` (the `CLAUDE*`
+  variables), the same list the CLIs and the hand-offs are started without.
 - A file's text reaches the page only through CodeMirror (`editor.js`), never as HTML; file
   and folder names only as `textContent`.
 - Page libraries and icons are vendored files. Check the npm registry for the current
@@ -226,6 +237,19 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   content security policy refuses. So nothing in `style.css` reaches the editor: its looks are
   the `theme` in `editor.js`, with the app's CSS variables. Events from it reach the page as
   if from `#code`.
+- xterm.js makes `<style>` elements as it runs and has no way to give them a nonce, so the
+  content security policy blocks them (the console says so, a few times per terminal). That is
+  why `terminal.js` always loads the WebGL addon, which draws on a canvas and needs none of
+  them; the scrollbar's colours come from the theme. Do not loosen the policy for it, and do
+  not drop the addon: xterm's own DOM drawing is broken without those styles.
+- Windows' pseudo-terminal asks where the cursor is (`ESC[6n`) as it starts and prints
+  nothing more until answered. xterm.js answers by itself; anything else that reads a
+  terminal (the test in `terminal.rs`) must too. So what xterm sends before `term_open` has
+  returned the number is kept (`early`) and sent after, and what the shell prints before then
+  is kept too (`waiting`).
+- `Terminals` tells the end of a shell from the thread that reads it, after the last of what
+  it printed; the thread that waits for the child only drops the pseudo-terminal, which is
+  what ends the reading. Kill before dropping, and never hold the lock while waiting.
 - `codemirror.js` is built by hand (`scripts/editor.ps1`, needs Node) and committed; the app's
   build still has no Node. A new language goes in `scripts/editor/entry.js`. Check npm before
   changing a pin in `scripts/editor/package.json`.

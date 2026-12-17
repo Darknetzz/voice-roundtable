@@ -11,7 +11,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Workspace: the files of a conversation's projects as a tree, by a click on the projects above it or Ctrl+B; new file and folder, rename, delete to the recycle bin; follows changes on disk
 - Editor: a project's files open in tabs with syntax colours; save (Ctrl+S) warns when the file changed on disk; find and replace, go to line
 - Editor: Ask the table about this puts the file, the lines and the selection in the message box
-- Settings: a Workspace page says where the files sit, right of the conversation or under the list
+- Terminal: a real shell in a project's folder, in tabs under the editor or under the conversation; PowerShell unless another is set
+- Settings: a Workspace page says where the files and terminals sit, and which shell a terminal runs
 
 ## [0.5.0] - 2026-12-17
 

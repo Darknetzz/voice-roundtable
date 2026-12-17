@@ -357,11 +357,27 @@ go to definition.
   and what you selected in the message box, as `project/src/main.rs:10-14` and a quote. Nothing
   is sent until you send it.
 
-Only you change files this way. The seats still read through their three tools and change
-nothing but through a hand-off.
+### The terminal
+
+**Open terminal here**, in the menu of a folder or a project in the tree, starts a shell in that
+folder, in a tab under the editor; the **+** beside the tabs starts one in a project's own
+folder. It is a real terminal: PowerShell (`pwsh` if it is installed, else Windows' own) with
+your profile, colours, programs that draw the whole screen, and a size that follows the pane.
+
+- Ctrl+C copies what is selected, and stops the program when nothing is. Ctrl+V pastes.
+- Closing a tab stops what runs in it. So does closing the app, and opening another
+  conversation, unless **Close terminals with the conversation** is off in the settings.
+- A terminal starts only in a folder of one of the conversation's projects.
+- The terminal is yours alone. No seat types in it, and nothing it prints is sent to a seat:
+  to show them something, copy it into a message.
+
+Only you change files and run things this way. The seats still read through their three tools
+and change nothing but through a hand-off.
 
 **Settings → Workspace** says where things sit: the files right of the conversation, beside the
-editor, or in the list on the left, under the conversations.
+editor, or in the list on the left, under the conversations; the terminals under the editor or
+under the conversation. The shell is set there too (`cmd.exe`, or the full path of another),
+and under `[terminal]` in `roundtable.toml`, where `args` says what it is started with.
 
 ## Parts
 
@@ -378,6 +394,7 @@ editor, or in the list on the left, under the conversations.
 | `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
 | `src/project.rs` | A conversation's projects: list, read and search, kept inside them; their MCP server | |
 | `src/handoff.rs` | Work handed to a project's code agent (Claude Code or Codex) | |
+| `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal, for you alone | |
 | `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |

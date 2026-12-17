@@ -2410,3 +2410,146 @@ details pre {
   flex: 1;
   min-height: 0;
 }
+
+/* The terminals: their tabs, then the one on show. Under the editor, or under the transcript. */
+#terms {
+  flex: none;
+  position: relative;
+  height: 260px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--edge);
+  background: var(--back);
+}
+
+#terms[hidden],
+#term-bottom[hidden] {
+  display: none;
+}
+
+/* With no file open it has the whole pane. */
+#terms.alone {
+  flex: 1;
+  border-top: 0;
+}
+
+#term-bottom {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+#terms-grip {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 6px;
+  cursor: row-resize;
+}
+
+#terms-grip:hover {
+  background: var(--edge);
+}
+
+#terms.alone #terms-grip {
+  display: none;
+}
+
+#term-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+}
+
+/* As the editor's tabs. */
+#term-tabs .strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#term-tabs .tab {
+  flex: none;
+  gap: 6px;
+  padding: 5px 8px 5px 10px;
+  border-radius: 0;
+  border-right: 1px solid var(--edge);
+  background: none;
+  color: var(--weak);
+  font-size: 13px;
+}
+
+#term-tabs .tab.on {
+  background: var(--back);
+  color: var(--text);
+}
+
+#term-tabs .tab.ended span {
+  text-decoration: line-through;
+}
+
+#term-tabs .tab .icon {
+  width: 13px;
+  height: 13px;
+}
+
+#term-tabs .tab .shut {
+  opacity: 0;
+}
+
+#term-tabs .tab:hover .shut,
+#term-tabs .tab.on .shut {
+  opacity: 0.6;
+}
+
+#term-tabs .tab .shut:hover {
+  opacity: 1;
+}
+
+#term-tabs .tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+#term-tabs .tools .said {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn);
+}
+
+#term-tabs .tools button {
+  padding: 4px;
+  background: none;
+}
+
+#term-tabs .tools button:hover {
+  background: var(--button);
+}
+
+#term-hosts {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+#term-hosts .term {
+  position: absolute;
+  inset: 4px 0 0 8px;
+}
+
+#term-hosts .term[hidden] {
+  display: none;
+}

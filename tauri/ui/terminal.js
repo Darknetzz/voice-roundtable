@@ -1,0 +1,237 @@
+// The terminals: shells in a project's folder, in tabs, drawn by xterm.js
+// (`vendor/xterm.js`). What is typed and printed goes through the app's own commands and
+// events (`term_open`, `term_write`, `term`, `term-exit`); a terminal starts in a folder named
+// by project index and a path inside the project. Nothing printed here is sent to the seats.
+
+(() => {
+  const work = window.work;
+  const { make, symbol, leaf } = work;
+
+  // Each open terminal: its number at the app (none until it started), xterm's own object,
+  // the element it draws in and the name on its tab.
+  const terms = [];
+  let at = -1;
+  let problem = "";
+
+  const pane = make("div");
+  pane.id = "terms";
+  const grip = make("div");
+  grip.id = "terms-grip";
+  grip.title = "Drag to resize";
+  const bar = make("div");
+  bar.id = "term-tabs";
+  const hosts = make("div");
+  hosts.id = "term-hosts";
+  pane.append(grip, bar, hosts);
+  pane.hidden = true;
+
+  // The app's colours for the window, the usual sixteen for what programs print.
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const theme = () => ({
+    background: css("--back"),
+    foreground: css("--text"),
+    cursor: css("--text"),
+    cursorAccent: css("--back"),
+    selectionBackground: "#2f4b6b",
+    selectionInactiveBackground: "#2f4b6b",
+    scrollbarSliderBackground: "rgba(255, 255, 255, 0.16)",
+    scrollbarSliderHoverBackground: "rgba(255, 255, 255, 0.28)",
+    scrollbarSliderActiveBackground: "rgba(255, 255, 255, 0.36)",
+    black: "#1b1b1b",
+    red: "#f07178",
+    green: "#a5d6a7",
+    yellow: "#ffcb6b",
+    blue: "#82aaff",
+    magenta: "#c792ea",
+    cyan: "#8fd3e8",
+    white: "#d6d6d6",
+    brightBlack: "#7d8590",
+    brightRed: "#ff8b92",
+    brightGreen: "#c3e88d",
+    brightYellow: "#ffe082",
+    brightBlue: "#9cc4ff",
+    brightMagenta: "#ddb0f6",
+    brightCyan: "#b2ebf2",
+    brightWhite: "#ffffff",
+  });
+
+  const current = () => terms[at];
+  const bytes = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+  /// Make the terminal on show as big as its place, and tell its shell.
+  function fit() {
+    const term = current();
+    if (!term || pane.hidden || !term.host.offsetWidth || !term.host.offsetHeight) return;
+    term.fitter.fit();
+  }
+
+  function show(next) {
+    at = next;
+    terms.forEach((term, i) => (term.host.hidden = i !== at));
+    paint();
+    work.place();
+    requestAnimationFrame(() => {
+      fit();
+      current()?.xterm.focus();
+    });
+  }
+
+  function close(i) {
+    const term = terms[i];
+    if (!term) return;
+    if (term.id !== null && !term.ended) invoke("term_close", { id: term.id });
+    term.watch.disconnect();
+    term.xterm.dispose();
+    term.host.remove();
+    terms.splice(i, 1);
+    show(Math.min(at > i ? at - 1 : at, terms.length - 1));
+  }
+
+  /// A terminal in a folder of a project: the project's own folder for an empty path.
+  work.openTerminal = async (project, path = "") => {
+    problem = "";
+    const host = make("div", "term");
+    hosts.append(host);
+    const xterm = new Terminal({
+      fontFamily: 'Consolas, "Cascadia Mono", monospace',
+      fontSize: 13,
+      cursorBlink: true,
+      scrollback: 5000,
+      theme: theme(),
+    });
+    const fitter = new FitAddon.FitAddon();
+    xterm.loadAddon(fitter);
+    xterm.open(host);
+    // Drawn on a canvas. xterm's other way of drawing needs <style> elements made as it runs,
+    // which the content security policy refuses.
+    const canvas = new WebglAddon.WebglAddon();
+    canvas.onContextLoss(() => canvas.dispose());
+    xterm.loadAddon(canvas);
+    const name = path ? leaf(path) : (view.projects[project]?.name ?? "terminal");
+    const term = { id: null, xterm, fitter, host, name, ended: false, early: [] };
+    // Ctrl+C copies what is selected, and stops the program when nothing is; Ctrl+V pastes.
+    xterm.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown" || !e.ctrlKey || e.altKey) return true;
+      const key = e.key.toLowerCase();
+      if (key === "c" && xterm.hasSelection()) {
+        navigator.clipboard.writeText(xterm.getSelection()).catch(() => {});
+        xterm.clearSelection();
+        return false;
+      }
+      // The paste itself arrives as a paste in xterm's own box.
+      return key !== "v";
+    });
+    xterm.onData((data) => {
+      if (term.ended) return;
+      // Typed, or answered by xterm itself, before the shell's number is known.
+      if (term.id === null) term.early.push(data);
+      else invoke("term_write", { id: term.id, data }).catch(() => {});
+    });
+    xterm.onResize(({ cols, rows }) => term.id !== null && invoke("term_resize", { id: term.id, cols, rows }));
+    term.watch = new ResizeObserver(() => term === current() && fit());
+    term.watch.observe(host);
+    terms.push(term);
+    if (!work.isOpen()) work.toggle(true);
+    show(terms.length - 1);
+    // Once it has its place and so its size.
+    await new Promise((done) => requestAnimationFrame(done));
+    fit();
+    try {
+      const id = await invoke("term_open", { project, path, cols: xterm.cols, rows: xterm.rows });
+      // What it printed before its number was known here.
+      for (const [from, data] of waiting.splice(0)) if (from === id) xterm.write(bytes(data));
+      term.id = id;
+      for (const data of term.early.splice(0)) invoke("term_write", { id, data }).catch(() => {});
+    } catch (e) {
+      problem = String(e);
+      close(terms.indexOf(term));
+    }
+  };
+
+  // Printed by a shell whose number is not known here yet: it starts printing at once.
+  const waiting = [];
+
+  function paint() {
+    const strip = make("div", "strip");
+    terms.forEach((term, i) => {
+      const button = make("button", "tab");
+      button.classList.toggle("on", i === at);
+      button.classList.toggle("ended", term.ended);
+      const name = make("span");
+      name.textContent = term.name;
+      const shut = make("i", "icon shut");
+      icon(shut, "x");
+      shut.title = "Close, and stop what runs in it";
+      shut.onclick = (e) => {
+        e.stopPropagation();
+        close(i);
+      };
+      button.append(symbol("lucide/square-terminal"), name, shut);
+      button.title = term.ended ? `${term.name} · ended` : term.name;
+      button.onclick = () => show(i);
+      button.onauxclick = (e) => e.button === 1 && close(i);
+      strip.append(button);
+    });
+    const said = make("span", "said warn");
+    said.textContent = problem;
+    const more = make("button", "square", symbol("plus"));
+    more.onclick = (e) => {
+      const list = view.projects.map((p, i) => [p.name, () => work.openTerminal(i, ""), false, "folder-code"]);
+      if (list.length === 1) return work.openTerminal(0, "");
+      e.stopPropagation();
+      popup(e, list);
+    };
+    more.title = "New terminal in a project's folder";
+    bar.replaceChildren(strip, make("div", "tools", said, more));
+  }
+
+  // In the pane right of the transcript only while the settings put it there.
+  work.parts.push(() => terms.length > 0 && view.layout.terminal === "right");
+
+  work.placed.push((open) => {
+    const bottom = view.layout.terminal === "bottom";
+    const slot = $(bottom ? "term-bottom" : "work-main");
+    if (pane.parentElement !== slot) slot.append(pane);
+    pane.hidden = !terms.length;
+    $("term-bottom").hidden = !(open && bottom && terms.length);
+    // Under the editor it has the height it was dragged to; alone it has the pane.
+    const alone = !bottom && $("editor").hidden;
+    pane.classList.toggle("alone", alone);
+    pane.style.height = alone ? "" : `${Number(localStorage.getItem("terms-height")) || 260}px`;
+    requestAnimationFrame(fit);
+  });
+
+  grip.onpointerdown = (e) => {
+    grip.setPointerCapture(e.pointerId);
+    const [from, was] = [e.clientY, pane.getBoundingClientRect().height];
+    grip.onpointermove = (m) => {
+      const most = pane.parentElement.clientHeight - 80;
+      localStorage.setItem("terms-height", Math.round(Math.min(Math.max(was + from - m.clientY, 80), Math.max(most, 80))));
+      work.place();
+    };
+    grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
+  };
+
+  // Another conversation: its terminals are closed, if the settings say so. Kept ones stay
+  // in their tabs, and show again with the workspace.
+  work.resets.push(() => {
+    if (view.close_terminals) while (terms.length) close(terms.length - 1);
+  });
+
+  listen("term", (e) => {
+    const [id, data] = e.payload;
+    const term = terms.find((term) => term.id === id);
+    if (term) term.xterm.write(bytes(data));
+    else if (terms.some((term) => term.id === null)) waiting.push([id, data]);
+  });
+
+  listen("term-exit", (e) => {
+    const term = terms.find((term) => term.id === e.payload);
+    if (!term) return;
+    term.ended = true;
+    term.xterm.write("\r\n\x1b[90m[ended]\x1b[0m");
+    paint();
+  });
+
+  paint();
+})();

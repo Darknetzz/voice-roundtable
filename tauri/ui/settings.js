@@ -816,6 +816,16 @@ const pages = {
         ]),
         "Where terminals sit.",
       ],
+      [
+        "Shell",
+        text(() => draft.terminal.shell, (v) => (draft.terminal.shell = v), "PowerShell"),
+        "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell. What it is started with is args under [terminal] in roundtable.toml.",
+      ],
+      [
+        "",
+        check(() => draft.terminal.close_on_switch, (v) => (draft.terminal.close_on_switch = v), "Close terminals with the conversation"),
+        "Off, terminals stay open when another conversation opens.",
+      ],
     ),
   ],
 

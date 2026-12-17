@@ -135,6 +135,13 @@ tree = "right"               # the file tree: "right", beside the editor, or "le
 terminal = "right"           # terminals: "right", under the editor, or "bottom", under the
                              # transcript
 
+# The terminal opened in a project's folder.
+[terminal]
+shell = ""                   # the program it runs; empty is PowerShell (pwsh if installed,
+                             # else Windows' own). "cmd.exe", or a full path
+args = []                    # what a shell of your own is started with, such as ["--login"]
+close_on_switch = true       # terminals are closed when another conversation opens
+
 # The name and voice of a seat when it is added to a conversation.
 [auto]
 when = "never"               # "never": its own, and a taken name gets a number ("Claude 2");

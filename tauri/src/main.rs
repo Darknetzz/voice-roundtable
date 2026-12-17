@@ -10,6 +10,7 @@ use roundtable::backup::{self, Held, Parts};
 use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
+use roundtable::terminal::{Terminals, Told};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::workspace::{self, Actor};
 use roundtable::{backend, history};
@@ -105,6 +106,8 @@ struct View {
     projects: Vec<Shelf>,
     /// Where the file tree and the terminals of those sit in the window.
     layout: config::Workspace,
+    /// Terminals are closed when another conversation opens.
+    close_terminals: bool,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, and
@@ -325,6 +328,7 @@ fn view(engine: &Engine) -> View {
             })
             .collect(),
         layout: config.workspace,
+        close_terminals: config.terminal.close_on_switch,
     }
 }
 
@@ -800,6 +804,49 @@ fn ws_delete(call: State<'_, Call>, project: usize, path: String) -> Result<(), 
     said(workspace::delete(&projects_of(&call), Actor::User, project, &path))
 }
 
+/// Open a terminal in a folder of a project, the size the page has room for, and say its
+/// number. What it prints reaches the page as `term` events, base64, and its end as `term-exit`.
+/// It starts nowhere but inside a project: the folder goes through the workspace's check.
+#[tauri::command(async)]
+fn term_open(
+    app: AppHandle,
+    call: State<'_, Call>,
+    terminals: State<'_, Terminals>,
+    project: usize,
+    path: String,
+    cols: u16,
+    rows: u16,
+) -> Result<u32, String> {
+    let (projects, settings) = {
+        let engine = locked(&call.engine);
+        (engine.projects.clone(), engine.config.terminal.clone())
+    };
+    let folder = said(workspace::folder(&projects, Actor::User, project, &path))?;
+    said(terminals.open(&settings, &folder, cols, rows, move |id, told| {
+        let _ = match told {
+            Told::Printed(bytes) => app.emit("term", (id, backend::base64(&bytes))),
+            Told::Ended => app.emit("term-exit", id),
+        };
+    }))
+}
+
+/// What was typed in a terminal.
+#[tauri::command]
+fn term_write(terminals: State<Terminals>, id: u32, data: String) -> Result<(), String> {
+    said(terminals.write(id, data.as_bytes()))
+}
+
+#[tauri::command]
+fn term_resize(terminals: State<Terminals>, id: u32, cols: u16, rows: u16) {
+    terminals.resize(id, cols, rows)
+}
+
+/// Close a terminal and stop what runs in it.
+#[tauri::command]
+fn term_close(terminals: State<Terminals>, id: u32) {
+    terminals.close(id)
+}
+
 /// How many files open in the editor hold changes that are not saved. While there are any,
 /// closing the window asks the page first.
 #[derive(Default)]
@@ -1096,6 +1143,7 @@ fn main() -> anyhow::Result<()> {
         .plugin(tauri_plugin_opener::init())
         .manage(Call { engine, wake, fresh, picked: Mutex::default() })
         .manage(Unsaved::default())
+        .manage(Terminals::default())
         .on_window_event(|window, event| {
             // Files with unsaved changes: the page asks what to do with them, then quits.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
@@ -1151,6 +1199,10 @@ fn main() -> anyhow::Result<()> {
             ws_delete,
             ws_unsaved,
             quit,
+            term_open,
+            term_write,
+            term_resize,
+            term_close,
             connector_tools,
             apply_settings,
             set_volume,
@@ -1178,9 +1230,11 @@ fn main() -> anyhow::Result<()> {
             snippets
         ])
         .build(tauri::generate_context!())?
-        .run(|_, event| {
-            // Ollama would hold the models for minutes after the window is gone.
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // What runs in a terminal ends with the app.
+                app.state::<Terminals>().close_all();
+                // Ollama would hold the models for minutes after the window is gone.
                 roundtable::api::unload();
             }
         });

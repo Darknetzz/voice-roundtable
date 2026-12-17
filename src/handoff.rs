@@ -60,11 +60,8 @@ pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool
     anyhow::ensure!(project.path.is_dir(), "the folder {} is gone", project.path.display());
     let mut command = quiet(&exe);
     command.args(&args).current_dir(&project.path);
-    // A Claude Code session's own variables break a nested `claude` login.
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().to_uppercase().starts_with("CLAUDE") {
-            command.env_remove(key);
-        }
+    for key in crate::backend::withheld() {
+        command.env_remove(key);
     }
     let mut child = command
         .stdin(Stdio::piped())
