@@ -616,6 +616,19 @@ fn set_coder(call: State<Call>, project: String, coder: roundtable::project::Cod
     call.with(|engine| engine.set_coder(&project, coder))
 }
 
+/// The Claude Code sessions of a project's folder, newest first: its id, what was first asked
+/// in it, and when it last changed.
+#[tauri::command]
+fn project_sessions(call: State<Call>, project: String) -> Vec<roundtable::project::Session> {
+    locked(&call.engine).sessions_of(&project)
+}
+
+/// The session work handed to a project goes on in, none for a new one; `fork` branches off it.
+#[tauri::command]
+fn tie_session(call: State<Call>, project: String, session: Option<String>, fork: bool) {
+    call.with(|engine| engine.tie(&project, session, fork))
+}
+
 /// Stop the seats of the conversation on screen reading a project.
 #[tauri::command]
 fn remove_project(call: State<Call>, name: String) {
@@ -932,6 +945,8 @@ fn main() -> anyhow::Result<()> {
             drop_task,
             hand_task,
             set_coder,
+            project_sessions,
+            tie_session,
             connector_tools,
             apply_settings,
             set_volume,

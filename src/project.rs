@@ -78,6 +78,68 @@ impl Project {
     }
 }
 
+/// A Claude Code session of a project's folder, for picking the one hand-offs go on in.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Session {
+    pub id: String,
+    /// The first thing asked in it, cut short.
+    pub label: String,
+    /// When it last changed, in Unix milliseconds.
+    pub changed: u64,
+}
+
+/// How Claude Code names a folder's sessions folder: each character but a letter or digit is `-`.
+fn mangled(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+    path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+/// The Claude Code sessions of a folder, newest first: read from `~/.claude/projects`, never
+/// changed.
+pub fn sessions(path: &Path) -> Vec<Session> {
+    let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else { return Vec::new() };
+    let name = mangled(path);
+    let all = Path::new(&home).join(".claude").join("projects");
+    let folder = std::fs::read_dir(&all)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(&name));
+    let Some(folder) = folder else { return Vec::new() };
+    let mut found: Vec<Session> = std::fs::read_dir(folder.path())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == "jsonl"))
+        .filter_map(|entry| {
+            let id = entry.path().file_stem()?.to_string_lossy().into_owned();
+            let changed = entry.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            let file = std::io::BufReader::new(std::fs::File::open(entry.path()).ok()?);
+            let label = file.lines().take(400).map_while(Result::ok).find_map(|line| asked(&line))?;
+            Some(Session { id, label, changed: changed.as_millis() as u64 })
+        })
+        .collect();
+    found.sort_by_key(|s| std::cmp::Reverse(s.changed));
+    found.truncate(30);
+    found
+}
+
+/// What was asked in a line of a session file, if it is a prompt typed in: not a tool's result,
+/// a command or a reminder.
+fn asked(line: &str) -> Option<String> {
+    let line: Value = serde_json::from_str(line).ok()?;
+    if line["type"] != "user" || line["isSidechain"] == true || line["isMeta"] == true {
+        return None;
+    }
+    let text = line["message"]["content"].as_str()?.trim();
+    if text.is_empty() || text.starts_with('<') {
+        return None;
+    }
+    let short: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(70).collect();
+    Some(if text.chars().count() > 70 { format!("{short}…") } else { short })
+}
+
 /// Files no seat may read, whatever `.gitignore` says: keys and the app's own secrets.
 fn denied(name: &str) -> bool {
     let lower = name.to_lowercase();
@@ -398,6 +460,17 @@ mod tests {
         assert!(search(&projects, "hello", "app/..").is_err());
         assert!(denied("server.PEM") && denied(".env.local") && denied("providers.toml") && !denied("main.rs"));
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn claude_codes_sessions_are_found_by_folder_and_first_question() {
+        assert_eq!(mangled(Path::new(r"D:\Kriss\Git\voice-roundtable")), "D--Kriss-Git-voice-roundtable");
+        assert_eq!(mangled(Path::new(r"\\?\C:\Program Files (x86)\x")), "C--Program-Files--x86--x");
+        let typed = r#"{"type":"user","isSidechain":false,"message":{"role":"user","content":"Can we  talk?"}}"#;
+        assert_eq!(asked(typed).as_deref(), Some("Can we talk?"));
+        let reminder = r#"{"type":"user","message":{"content":"<command-name>/clear</command-name>"}}"#;
+        let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"x"}]}}"#;
+        assert!(asked(reminder).is_none() && asked(result).is_none() && asked("{}").is_none());
     }
 
     #[test]

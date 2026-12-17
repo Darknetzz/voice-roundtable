@@ -1105,6 +1105,20 @@ impl Engine {
         }
     }
 
+    /// The Claude Code sessions of a project's folder, newest first.
+    pub fn sessions_of(&self, name: &str) -> Vec<crate::project::Session> {
+        self.projects.iter().find(|p| p.name == name).map(|p| crate::project::sessions(&p.path)).unwrap_or_default()
+    }
+
+    /// The session work handed to a project goes on in: one of Claude Code's, or none for a new
+    /// one. With `fork` the next hand-off starts a session of its own from it.
+    pub fn tie(&mut self, name: &str, session: Option<String>, fork: bool) {
+        if let Some(project) = self.projects.iter_mut().find(|p| p.name == name) {
+            project.fork = fork && session.is_some() && project.coder == crate::project::Coder::Claude;
+            project.session = session.filter(|id| !id.trim().is_empty());
+        }
+    }
+
     /// Stop the seats reading a project, by name.
     pub fn remove_project(&mut self, name: &str) {
         self.projects.retain(|p| p.name != name);

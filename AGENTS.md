@@ -159,7 +159,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Speaker::Worked` line of the report goes back to it to tell (`Turns::worked`, `reporting`).
   Lines know tasks by index, so the engine's `era` tells a result from another conversation
   apart. A running task is `Failed` once its conversation is opened again. The session a
-  hand-off ends in is kept on its `Project`, and the next one resumes it.
+  hand-off ends in is kept on its `Project`, and the next one resumes it. `project::sessions`
+  only reads Claude Code's session files (`~/.claude/projects/<folder with each non-alphanumeric
+  character as ->`); tying one (`Engine::tie`) just sets that session, and `fork` makes the next
+  hand-off `--fork-session` once.
 - The Connectors page asks a server for all its tools (`mcp::Session::offered`) only to tick
   the listed ones from; `tools` and `call` still go by the listed names alone.
 - A model's name is never guessed in code: an API seat without a model in its seat or its

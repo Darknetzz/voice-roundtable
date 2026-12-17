@@ -156,9 +156,12 @@ project's folder. Unlike a seat, it has your own settings for that CLI: edits go
 (`acceptEdits`, Codex's `workspace-write` sandbox), and anything else, such as a shell
 command, only as your settings allow. When it is done, its report is a line of its own and the
 seat that handed the work off tells everyone. The next hand-off to that project goes on in the
-same session. The Projects page can also hand work off directly. `handoff_timeout_mins` (30)
-stops work that runs too long. `roundtable-check --handoff <folder> claude|codex [session]
-"..."` runs one without the window.
+same session. With Claude Code, the Projects page can tie a project to one of the sessions
+Claude Code already has for that folder (read from `~/.claude/projects`), so the work lands in
+its history; Branch off it goes on in a copy instead, which is what to pick while that session is
+open in Claude Code. The Projects page can also hand work off directly. `handoff_timeout_mins` (30)
+stops work that runs too long. `roundtable-check --handoff [--fork] <folder> claude|codex
+[session] "..."` runs one without the window.
 
 Every reply is a fresh start, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are

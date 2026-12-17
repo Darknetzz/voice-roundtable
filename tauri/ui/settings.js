@@ -1718,7 +1718,7 @@ function plugsPage() {
 /// pick another. The app picks the folder; the page never names one.
 function projectsPage() {
   const rows = el("div", { className: "stack plugs" });
-  for (const { name, path, coder, session } of view.projects) {
+  for (const { name, path, coder, session, fork } of view.projects) {
     const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
     remove.onclick = () => invoke("remove_project", { name });
     const who = el(
@@ -1740,7 +1740,8 @@ function projectsPage() {
         { className: "plug" },
         el("div", { className: "pick" }, symbol("folder-code"), el("strong", {}, name), remove),
         el("span", { className: "weak" }, path),
-        el("div", { className: "pick" }, el("span", {}, "Work handed off goes to"), who, el("span", { className: "weak" }, session ? "· goes on in its last session" : "")),
+        el("div", { className: "pick" }, el("span", {}, "Work handed off goes to"), who),
+        ...(coder === "claude" ? sessionPicker(name, session, fork) : session ? [el("span", { className: "weak" }, "It goes on in the session of its last hand-off.")] : []),
         task,
         el("div", { className: "pick" }, hand),
       ),
@@ -1754,6 +1755,31 @@ function projectsPage() {
     el("p", { className: "weak" }, "To change code, a seat hands the work to the project's code agent, which runs once you press Run. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow."),
     view.projects.length ? rows : el("p", { className: "weak" }, "No projects yet."),
     el("div", { className: "pick add" }, add),
+  ];
+}
+
+/// Which Claude Code session work handed to a project goes on in: a new one, or one of those
+/// Claude Code has for its folder, filled in once they are read. A tick branches off it.
+function sessionPicker(name, session, fork) {
+  const fresh = el("option", { value: "" }, "A new session");
+  const own = session ? [el("option", { value: session, selected: true }, "The session of its last hand-off")] : [];
+  const pick = el("select", { title: "The Claude Code session hand-offs go on in" }, fresh, ...own);
+  const branch = el("input", { type: "checkbox", checked: fork, disabled: !session });
+  const tie = () => invoke("tie_session", { project: name, session: pick.value || null, fork: branch.checked && !!pick.value });
+  pick.onchange = () => ((branch.disabled = !pick.value), tie());
+  branch.onchange = tie;
+  invoke("project_sessions", { project: name }).then((sessions) => {
+    for (const each of sessions) {
+      if (each.id === session) {
+        own[0].textContent = `${each.label} · ${new Date(each.changed).toLocaleString()}`;
+        continue;
+      }
+      pick.append(el("option", { value: each.id }, `${each.label} · ${new Date(each.changed).toLocaleString()}`));
+    }
+  });
+  return [
+    el("div", { className: "pick" }, el("span", {}, "in"), pick, el("label", { className: "check", title: "Leave that session as it is and go on in a copy of it" }, branch, "Branch off it")),
+    el("span", { className: "weak" }, "A session that is open in Claude Code at the same time gets in the way: close it there, or branch off it."),
   ];
 }
 
