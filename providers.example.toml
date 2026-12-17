@@ -15,6 +15,8 @@
 #            it writes out as <name>{arguments}</name>, so the request is plain conversation
 #            (less dependable: a model can get the form wrong). false gives its seats no
 #            connectors at all, whatever connectors.toml says.
+#   enabled  false hides its seats from Add a seat and Add an agent; seats already in a
+#            conversation keep replying through it
 #   [table.headers]   extra headers on every request, such as a gateway's own key
 #
 # In a key or header value, ${NAME} is the environment variable NAME, read when a seat joins:

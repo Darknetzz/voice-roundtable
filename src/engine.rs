@@ -824,7 +824,9 @@ impl Engine {
     /// the settings, unless that one is hidden. If the name is taken here it gets a number,
     /// "Claude 2", or the name and voice the settings say (`config::recast`).
     pub fn add(&mut self, name: &str) {
-        let Some(seat) = self.config.seat(Who::new(name)).filter(|seat| seat.enabled).cloned() else { return };
+        let Some(seat) = self.config.seat(Who::new(name)).filter(|seat| self.providers.offered(seat)).cloned() else {
+            return;
+        };
         let mut taken: Vec<String> = crate::turns::reserved(self.turns.me());
         taken.extend(self.cast.iter().map(|seat| seat.who().tag()));
         let here: Vec<&Seat> = self.turns.seats().iter().filter_map(|who| self.seat_of(*who)).collect();
@@ -1218,6 +1220,12 @@ impl Engine {
         let mut seats = Agent::ALL.map(Seat::of).to_vec();
         seats.extend(self.providers.templates());
         seats
+    }
+
+    /// Whether a seat of the settings is offered under Add a seat: it is on, and so is its server.
+    /// `fresh_seats` keeps every one: the page uses them for icons, and hides the off ones itself.
+    pub fn offered(&self, seat: &Seat) -> bool {
+        self.providers.offered(seat)
     }
 
     /// The server a seat's replies would go to, key and all: for asking it which models it has.

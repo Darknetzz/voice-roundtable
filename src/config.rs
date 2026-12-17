@@ -775,6 +775,10 @@ pub struct Provider {
     /// How its seats are given the tools of their connectors.
     #[serde(default)]
     pub tools: Tools,
+    /// Off: its seats are hidden from Add a seat and Add an agent, as with an agent's `enabled`.
+    /// Seats already in a conversation still reply through it.
+    #[serde(default = "yes")]
+    pub enabled: bool,
 }
 
 /// How a server is offered tools: some fail on a request that carries any.
@@ -838,6 +842,11 @@ impl Providers {
         };
         self.0.iter().filter(|(key, _)| !agent(key)).map(fresh).collect()
     }
+
+    /// Whether a seat of the settings may be added: it is on, and its server is not off.
+    pub fn offered(&self, seat: &Seat) -> bool {
+        seat.enabled && self.for_seat(seat).is_none_or(|provider| provider.enabled)
+    }
 }
 
 /// "local" as "Local".
@@ -856,6 +865,7 @@ impl Provider {
             model: String::new(),
             headers: BTreeMap::new(),
             tools: Tools::default(),
+            enabled: true,
         }
     }
 }
@@ -888,6 +898,9 @@ pub struct Server {
     pub key: Option<String>,
     #[serde(default)]
     pub headers: Vec<Header>,
+    /// Offered under Add a seat, as `Provider::enabled`.
+    #[serde(default = "yes")]
+    pub enabled: bool,
 }
 
 /// An extra header of a server: its value is sent to replace the one there is, never shown.
@@ -938,6 +951,7 @@ impl Providers {
                     value: None,
                 })
                 .collect(),
+            enabled: provider.enabled,
         };
         self.0.iter().map(server).collect()
     }
@@ -962,6 +976,7 @@ impl Providers {
             model: server.model.clone(),
             headers,
             tools: Tools::parse(&server.tools).unwrap_or_default(),
+            enabled: server.enabled,
         }
     }
 
@@ -1206,6 +1221,11 @@ fn fill(entry: &mut toml_edit::Table, server: &Server, before: Option<&Provider>
         Some(Tools::Sent) | None => drop(entry.remove("tools")),
         Some(Tools::Text) => entry["tools"] = value("text"),
         Some(Tools::None) => entry["tools"] = value(false),
+    }
+    if server.enabled {
+        entry.remove("enabled");
+    } else {
+        entry["enabled"] = value(false);
     }
     let mut headers = Table::new();
     for header in &server.headers {
@@ -1871,6 +1891,20 @@ mod tests {
     }
 
     #[test]
+    fn a_server_turned_off_is_not_offered() {
+        let providers: Providers = toml::from_str(
+            "[box]\nurl = \"b\"\nenabled = false\n[local]\nurl = \"l\"\n[gemini]\nurl = \"g\"\nenabled = false",
+        )
+        .unwrap();
+        let fresh = providers.templates();
+        assert_eq!(fresh.iter().map(|seat| providers.offered(seat)).collect::<Vec<_>>(), [false, true]);
+        // A seat of an agent whose server is off is hidden too; its replies still go there.
+        assert!(!providers.offered(&Seat::of(Agent::Gemini)) && providers.for_seat(&Seat::of(Agent::Gemini)).is_some());
+        assert!(providers.offered(&Seat::of(Agent::Ollama)));
+        assert!(!providers.offered(&Seat { enabled: false, ..fresh[1].clone() }));
+    }
+
+    #[test]
     fn servers_are_written_back_with_their_secrets_and_comments() {
         let text = "# mine\n[gemini]\nurl = \"https://g\"\nkey = \"secret\"\n\n# the box\n[box]\nurl = \"http://b\"\ntools = \"text\"\n\n[box.headers]\napikey = \"hidden\"\n\n[old]\nurl = \"http://o\"\n";
         let read: Providers = toml::from_str(text).unwrap();
@@ -1897,12 +1931,14 @@ mod tests {
             key_unset: false,
             key: Some("k2".into()),
             headers: vec![],
+            enabled: false,
         });
         let written = Providers::rewrite(text, &servers).unwrap();
         assert!(written.starts_with("# mine\n[gemini]") && written.contains("# the box\n[crate]"));
         assert!(!written.contains("[old]") && !written.contains("[box"));
         let back: Providers = toml::from_str(&written).unwrap();
         assert_eq!(back.0["gemini"].key, "secret");
+        assert!(back.0["gemini"].enabled && !back.0["new"].enabled && !written.contains("enabled = true"));
         assert_eq!((back.0["crate"].headers["apikey"].as_str(), back.0["crate"].tools), ("hidden", Tools::Text));
         assert_eq!(
             (back.0["new"].key.as_str(), back.0["new"].tools, back.0["new"].name.as_str()),

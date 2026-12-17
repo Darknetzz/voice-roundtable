@@ -1364,7 +1364,7 @@ input.missing::placeholder {
 
 /* Servers: table, name, address, key, edit, remove. The address gives way when narrow. */
 .grid.servers {
-  grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content max-content;
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content max-content max-content max-content;
 }
 
 /* The seats a connector lets in: their icons in a row, names on hover. */

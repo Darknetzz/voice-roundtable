@@ -429,6 +429,20 @@ function dotsCheck() {
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
+/// A row's tick in a list that saves at once (Servers, Connectors), around the row's label.
+function listSwitch(on, label, title, save) {
+  const input = el("input", { type: "checkbox", checked: on, title });
+  input.onchange = () => ((input.disabled = true), save(input.checked));
+  return el("label", { className: "check", title }, input, label);
+}
+
+/// Whether a seat's server is turned off: its table is its provider, else its agent.
+const serverOff = (seat) => {
+  const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const table = tag(seat.provider || seat.agent);
+  return meta.servers.some((server) => !server.enabled && tag(server.table) === table);
+};
+
 /// The parts of the app that can be exported and imported, with what the page calls them.
 const PARTS = [
   ["conversations", "Conversations", "conversation"],
@@ -1062,7 +1076,7 @@ const pages = {
       else voice.classList.add("weak");
       rows.append(
         check(() => seat.enabled, (v) => (seat.enabled = v), label),
-        state(seat.enabled),
+        seat.enabled && serverOff(seat) ? el("span", { className: "state bad", title: "Its server is off under Servers" }, "Server off") : state(seat.enabled),
         voice,
         more,
         drop,
@@ -1074,7 +1088,8 @@ const pages = {
       // A bare Custom is left out: it needs a server, and each one is listed by its own name.
       meta.agents
         .map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent])
-        .filter(([at]) => meta.agents[Number(at)].agent !== "custom" || meta.agents[Number(at)].provider),
+        .filter(([at]) => meta.agents[Number(at)].agent !== "custom" || meta.agents[Number(at)].provider)
+        .filter(([at]) => !serverOff(meta.agents[Number(at)])),
       (at) => {
         const fresh = meta.agents[Number(at)];
         draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
@@ -1452,7 +1467,7 @@ async function saveServers(list) {
 }
 
 /// What of a server is sent: its key only when a new one was typed.
-const sendable = ({ table, was, name, url, model, tools, key, headers }) => ({ table, was, name, url, model, tools, key, headers });
+const sendable = ({ table, was, name, url, model, tools, key, headers, enabled }) => ({ table, was, name, url, model, tools, key, headers, enabled });
 
 /// The models of a server as it stands, saved or not. Reaching it at all is the test of it.
 const serverModels = (server) => invoke("server_models", { server: sendable(server) });
@@ -1470,6 +1485,12 @@ function serversPage() {
   const rows = el("div", { className: "grid servers" });
   meta.servers.forEach((server, i) => {
     const label = el("span", { className: "named" }, symbol(serverIcon(server.table)), `[${server.table}]`);
+    if (!server.enabled) label.classList.add("weak");
+    const on = listSwitch(server.enabled, label, `Offered under Add a seat: [${server.table}]`, async (v) => {
+      const problem = await saveServers(meta.servers.map((each, at) => (at === i ? { ...each, enabled: v } : each)));
+      if (problem) failed.textContent = problem;
+      show();
+    });
     const named = el("span", {}, server.name || "");
     const url = el("span", { className: "weak url", title: server.url }, server.url);
     // A gateway's key is often a header instead: "No key" alone would read as unset.
@@ -1503,7 +1524,7 @@ function serversPage() {
       failed.className = ok ? "good" : "bad";
       failed.textContent = `[${server.table}] ${said}`;
     };
-    rows.append(label, named, url, key, test, more, drop);
+    rows.append(on, state(server.enabled, "Hidden"), named, url, key, test, more, drop);
   });
   const failed = el("p", { className: "bad" });
   const taken = new Set(meta.servers.map((server) => server.table));
@@ -1514,7 +1535,7 @@ function serversPage() {
       let free = table;
       for (let n = 2; free && taken.has(free); n++) free = `${table}${n}`;
       const name = table && !["gemini", "deepseek", "ollama"].includes(table) ? label : "";
-      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [] });
+      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [], enabled: true });
     },
     false,
     "Add a server",
@@ -1525,7 +1546,7 @@ function serversPage() {
       "p",
       { className: "weak" },
       "Where Gemini, DeepSeek, Ollama and Custom seats send their replies' requests: any server that speaks OpenAI's chat completions. " +
-        "Kept in providers.toml. Keys are written there and never shown again.",
+        "Kept in providers.toml. Keys are written there and never shown again. An unticked one's seats are hidden from Add a seat, but keep replying where they sit.",
     ),
     meta.servers.length ? rows : el("p", { className: "weak" }, "No servers yet. An Ollama seat talks to Ollama on this computer without one."),
     el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add a server"), add),
@@ -1652,6 +1673,9 @@ function serverPage(i) {
     test.disabled = false;
   };
 
+  const offered = el("input", { type: "checkbox", checked: server.enabled });
+  offered.onchange = () => (server.enabled = offered.checked);
+
   const save = el("button", { className: "accent" }, symbol("check"), "Save");
   save.onclick = async () => {
     const list = meta.servers.map((each) => ({ ...each, key: undefined }));
@@ -1681,6 +1705,7 @@ function serverPage(i) {
       ["Model", el("div", { className: "stack" }, modelBox, modelHint), "For a seat whose own Model box is empty."],
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
       ["Headers", headers, "Sent with every request, such as a gateway's own key."],
+      ["Add a seat", el("label", { className: "check" }, offered, "Offered"), "Off hides its seats from Add a seat and Add an agent. Seats already in a conversation keep replying."],
     ),
     el("div", { className: "pick add" }, save, test, cancel),
     failed,
@@ -1767,8 +1792,13 @@ function connectorsPage() {
   const failed = el("p", { className: "bad" });
   meta.connectors.forEach((link, i) => {
     const label = el("span", { className: "named" }, symbol("plug"), `[${link.name}]`);
-    const count = `${link.tools.length} tool${link.tools.length === 1 ? "" : "s"}`;
-    const tools = el("span", { title: link.tools.join(", ") }, link.default ? count : `${count} · off in new conversations`);
+    if (!link.default) label.classList.add("weak");
+    const on = listSwitch(link.default, label, `On in new conversations: [${link.name}]`, async (v) => {
+      const problem = await saveConnectors(meta.connectors.map((each, at) => (at === i ? { ...each, default: v } : each)));
+      if (problem) failed.textContent = problem;
+      show();
+    });
+    const tools = el("span", { title: link.tools.join(", ") }, `${link.tools.length} tool${link.tools.length === 1 ? "" : "s"}`);
     const url = el("span", { className: "weak url", title: link.url }, link.url);
     const who = link.seats.map((seat) => tableLabel(seat.table));
     const empty = [
@@ -1799,7 +1829,7 @@ function connectorsPage() {
       failed.className = ok ? "good" : "bad";
       failed.textContent = `[${link.name}] ${said}`;
     };
-    rows.append(label, tools, url, open, test, more, drop);
+    rows.append(on, state(link.default, "Off by default"), tools, url, open, test, more, drop);
   });
   const add = el("button", {}, symbol("plus"), "Add a connector");
   add.onclick = () => editConnector(-1, { name: "", was: "", url: "", tools: [], default: true, headers: [], seats: [] });
@@ -1809,7 +1839,7 @@ function connectorsPage() {
       "p",
       { className: "weak" },
       "MCP servers whose tools the seats may use, such as a chess board: only the tools ticked here, and only by the seats let in. " +
-        "Kept in connectors.toml. Header values are written there and never shown again. Each conversation chooses which are on.",
+        "Kept in connectors.toml. Header values are written there and never shown again. Ticked ones start on in a new conversation; each conversation chooses which are on.",
     ),
     meta.connectors.length ? rows : el("p", { className: "weak" }, "No connectors yet."),
     el("div", { className: "buttons ender" }, add),

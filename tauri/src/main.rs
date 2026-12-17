@@ -313,7 +313,7 @@ fn view(engine: &Engine) -> View {
         history: engine.history.iter().map(listed).collect(),
         cast: cast(seated),
         absent: cast(&absent),
-        templates: config.seats.iter().filter(|seat| seat.enabled).map(drawn).collect(),
+        templates: config.seats.iter().filter(|seat| engine.offered(seat)).map(drawn).collect(),
         full: seated.len() >= config.max_seats,
         dots: config.list_dots,
         last: config.list_last,
