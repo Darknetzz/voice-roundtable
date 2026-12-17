@@ -5,6 +5,8 @@ that into the next version and publishes it.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 - Attachments: images, text files and PDFs on a message, by the paperclip, a paste or a drop; kept with the conversation
 - Projects: a conversation's seats can read code folders (list, read, search), never change them
 - Projects: seats hand code changes to Claude Code or Codex, which run once you press Run and report back
@@ -67,7 +69,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.4.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.5.0...tauri
+[0.5.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.5.0
 [0.4.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.4.0
 [0.3.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.3.0
 [0.2.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.2.0
