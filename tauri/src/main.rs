@@ -178,6 +178,8 @@ struct Listed {
     last: Option<(Cast, String)>,
     /// Its projects' names.
     projects: Vec<String>,
+    /// Character mode: its seats play a scenario's characters.
+    character: bool,
     /// Something goes on in it: a reply, seats answering each other, a task.
     working: bool,
     /// It is in the call.
@@ -327,6 +329,7 @@ fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             ago: history::short_age(s.changed, now),
             last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
             projects: s.projects.clone(),
+            character: s.character,
             working: engine.going(s.id).0,
             calling: engine.going(s.id).1,
             elsewhere: elsewhere.iter().any(|key| engine.conversation(*key).is_some_and(|c| c.current == Some(s.id))),

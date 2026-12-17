@@ -37,6 +37,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Seats can hand you files (code, notes, tables, drawings as SVG) with Files ticked on their page; off by default, as it costs a small model context
 - Images and SVG drawings on a message show as pictures in the transcript; a click shows one whole
 - Scenarios have a summary (`Summary.md`), shown under the title where they are listed and edited in Settings, Scenarios
+- Conversations started from a scenario have the scenario mark in the list
 
 ### Changed
 

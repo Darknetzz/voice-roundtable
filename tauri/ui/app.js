@@ -708,6 +708,7 @@ function row(conversation) {
   const { id, title, age, archived, cast, last } = conversation;
   // The one on screen may have projects it has not been saved with yet.
   const projects = id === view.current ? view.projects.map((p) => p.name) : conversation.projects;
+  const character = id === view.current ? view.character : conversation.character;
   const el = document.createElement("div");
   el.className = "kept";
   el.classList.toggle("on", id === view.current);
@@ -766,6 +767,7 @@ function row(conversation) {
   if (conversation.calling) mark("lucide/phone", "In the call");
   else if (conversation.working) mark("lucide/loader-circle", "Working");
   if (conversation.elsewhere) mark("lucide/app-window", "Open in another window");
+  if (character) mark("lucide/drama", "A scenario: its seats play characters", "project-mark");
   if (projects.length) mark("folder-code", `Projects: ${projects.join(", ")}`, "project-mark");
   el.append(open, ...marks, more);
   return el;
@@ -924,7 +926,7 @@ function unmenu() {
 }
 
 function conversations() {
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.dots, view.last, deleting, renaming, showArchived]);
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, deleting, renaming, showArchived]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
