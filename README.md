@@ -3,7 +3,8 @@
 # Voice Roundtable
 
 A spoken group chat: you talk; Claude, GPT and Grok answer out loud and can talk to each
-other, and Gemini, DeepSeek, Ollama or any server of your own can be given a seat too. Windows, Rust,
+other, and Gemini, DeepSeek, Ollama or any server of your own can be given a seat too. They can
+read a code project with you, and hand changes to Claude Code or Codex. Windows, Rust,
 everything except the models runs locally.
 
 The window is a webview (Tauri).
@@ -138,31 +139,6 @@ With connectors a Grok seat runs in a folder of its own that Grok is told to tru
 keeps one entry for each set of servers in `~/.grok/trusted_folders.toml`. A model that tries a
 tool the file does not list is refused, and a Grok seat's reply then fails.
 
-## Projects
-
-A conversation can let its seats read code: under Projects in its own settings, Add a folder
-picks one, and every seat in it may then list, read and search its files, and never change
-them. Files git ignores, `.env` files, keys, `connectors.toml` and `providers.toml` are never
-read, nor anything outside the folder. The CLIs get these three tools as an MCP server, the
-app's own exe run with `--serve-project`; the other seats call them in the app. Nothing else of
-a CLI's own (its file tools, a shell) is turned on. A conversation keeps its projects; one
-imported from a backup comes without them. `roundtable-check --live --project <folder> "..."`
-tries it without the window.
-
-To change code, a seat hands the work off: it writes `<task project="name">the work</task>`,
-which is not read aloud and shows in the conversation with Run and Don't run. Run gives it to
-the project's code agent, Claude Code or Codex (chosen on the Projects page), started in the
-project's folder. Unlike a seat, it has your own settings for that CLI: edits go through
-(`acceptEdits`, Codex's `workspace-write` sandbox), and anything else, such as a shell
-command, only as your settings allow. When it is done, its report is a line of its own and the
-seat that handed the work off tells everyone. The next hand-off to that project goes on in the
-same session. With Claude Code, the Projects page can tie a project to one of the sessions
-Claude Code already has for that folder (read from `~/.claude/projects`), so the work lands in
-its history; Branch off it goes on in a copy instead, which is what to pick while that session is
-open in Claude Code. The Projects page can also hand work off directly. `handoff_timeout_mins` (30)
-stops work that runs too long. `roundtable-check --handoff [--fork] <folder> claude|codex
-[session] "..."` runs one without the window.
-
 Every reply is a fresh start, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model
@@ -189,6 +165,137 @@ Try it without the window: `roundtable-check --live "Claude and GPT, play chess 
 
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
+
+## Projects
+
+A conversation can be about code. Give it a project, a folder on this computer, and every seat
+in it can read that folder to answer questions about it. When something is to be changed, a
+seat hands the work to a code agent, Claude Code or Codex, which runs in that folder once you
+let it.
+
+### Adding a project
+
+Open the conversation's settings (Conversation, above it) and go to **Projects**. **Add a
+folder** opens a folder picker. The project is named after the folder (`voice-roundtable`, or
+`app 2` when the name is taken), and the seats call it by that name. A conversation can have any
+number of projects, and keeps them in its file: open it again later and they are still there.
+**Remove** takes one away. Nothing is said in the conversation when a project comes or goes;
+each seat is told what it may read with its next reply.
+
+While a conversation has projects, their names are shown above it, beside the seats. A click
+opens the Projects page.
+
+A new conversation starts without projects. **New like this** copies them, and a conversation
+imported from a backup comes without them: a file from elsewhere never lets the seats into a
+folder here.
+
+### What the seats can read
+
+Every seat in the conversation gets three tools, and only these:
+
+| Tool | What it does |
+|---|---|
+| `project list` | The projects, or the files under a folder of one (up to 400 entries) |
+| `project read` | A file's lines, numbered: 400 at a time, from any line |
+| `project search` | The lines that hold some text, case aside, in one project, a folder of it, or all (up to 100) |
+
+Paths start with the project's name: `voice-roundtable/src/turns.rs`. The seats are told to
+look before they answer about the code, and to name files by their path. Each use is a line in
+the conversation ("Claude used project read"), as with connectors.
+
+They never read:
+
+- anything outside the project's folder, also through a link that leads out of it;
+- anything git ignores, by the `.gitignore` of each folder down from the project's own, also
+  in a folder that is not a git repository;
+- `.git`, `.env` and `.env.*`, `*.pem`, `*.key`, `*.pfx`, `*.p12`, `id_rsa*`, `id_ed25519*`,
+  `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, `connectors.toml` and `providers.toml`;
+- a file that is not text. Files over 1 MB are left out of a search.
+
+Nothing else is opened up for them. A seat's CLI still runs with no file tools and no shell of
+its own: Claude, GPT and Grok get the three tools as an MCP server, which is the app's own exe
+started with `--serve-project` and the project folders; the other seats (Gemini, DeepSeek,
+Ollama, servers of your own) are given the same tools by the app, which runs them itself. A
+server with `tools = false` in `providers.toml` gets no projects either.
+
+### Handing work off
+
+The seats cannot change the code themselves. Ask one to, and it writes the work out in full
+for the project's code agent:
+
+```text
+<task project="voice-roundtable">Add a test for parse_reply with a tag inside a sentence.</task>
+```
+
+The tag is not read aloud; the seat says in a few words what it handed off. The work shows in
+the conversation, with who asked for it, the code agent and the project, and what it is to do.
+Nothing runs yet:
+
+- **Run** starts it. While it runs the line says so, and **Stop** ends it.
+- **Don't run** leaves it as it is, marked Not run.
+
+A seat's work never runs without that click. Work you hand off yourself does: under each project
+on the Projects page there is a box for it and **Hand off**.
+
+When the code agent is done, what it said is a line of its own ("Claude Code in
+voice-roundtable"), shown to everyone, and the seat that handed the work off is asked to tell
+it, in its own voice, once the floor is free. If it failed or was stopped, the line says why and
+the seat tells that instead. A seat that left the conversation in the meantime says nothing; the
+line is there all the same.
+
+The conversation goes on meanwhile: work can take minutes, and you can talk, hand off more, or
+open another conversation. Work that ends after you opened another conversation is reported
+there in a note, without a seat telling it. Work still running when the app closes is marked
+Failed when the conversation is opened again.
+
+### The code agent
+
+Each project has its own: **Work handed off goes to** Claude Code (the default) or Codex. It is
+started in the project's folder, once for each piece of work, and is told it came from a spoken
+conversation, by whom, and to answer with a short summary to be read aloud.
+
+Unlike a seat, the code agent is the CLI as you have it set up, with your own settings,
+`CLAUDE.md` or `AGENTS.md`, and signed-in account:
+
+| | Claude Code | Codex |
+|---|---|---|
+| Started as | `claude -p --permission-mode acceptEdits --output-format json` | `codex exec --json --skip-git-repo-check --sandbox workspace-write -` |
+| Edits files in the project | yes | yes, within its sandbox |
+| Shell commands, web | only those your settings allow; others are refused, since nobody is there to approve them | as its sandbox and settings allow |
+| Goes on in | its last session (`--resume`) | its last session (`exec resume`) |
+
+So check what your settings let it do before you press Run. With Claude Code, a command your
+`permissions.allow` does not list is refused and reported. Your instructions still hold: if your
+`CLAUDE.md` says to commit and push, it will try, and say so when it cannot.
+
+Work is stopped after `handoff_timeout_mins` (30, Settings → General, "Stop handed-off work
+after").
+
+### Sessions
+
+The first piece of work handed to a project starts a session of the code agent, and every later
+one goes on in it, so the code agent knows what it did before. The session is kept with the
+project in the conversation's file. Changing the code agent forgets it.
+
+With Claude Code, the work can instead go on in a session you already have for that folder:
+the Projects page lists Claude Code's sessions of the folder, newest first, by the first thing
+asked in each (read from `~/.claude/projects`, never changed). Pick one and the work lands in
+its history, where `claude --resume` shows it; pick **A new session** to start afresh.
+
+A session that is open in Claude Code at the same time gets in the way: both would write to it.
+Close it there first, or tick **Branch off it**: the next piece of work then goes on in a copy
+(`--fork-session`), which later work keeps to, and the session you picked stays as it was.
+
+### Trying it without the window
+
+```powershell
+# The seats read this folder and answer; a task they hand off is printed, not run.
+roundtable-check --live --project . "Claude, what does src/turns.rs do?"
+# Hand work to a code agent in a folder, after listing Claude Code's sessions of it.
+roundtable-check --handoff D:\Git\app claude "Add a line to README.md"
+roundtable-check --handoff D:\Git\app codex <session> "What did you change last time?"
+roundtable-check --handoff --fork D:\Git\app claude <session> "Go on from there"
+```
 
 ## Parts
 
@@ -278,6 +385,8 @@ cargo run --release -p roundtable -- --selftest            # each voice -> WAV -
 cargo run --release -p roundtable -- --say "Hello there"   # hear both voices
 cargo run --release -p roundtable -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
 cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only, with their connectors
+cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # the seats read a folder
+cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md"   # a code agent does work there
 ```
 
 ## Limits
@@ -289,3 +398,7 @@ cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
 - The default microphone and speakers are picked at start; replugging needs a restart.
+- Projects are read with three plain tools: no symbols, references or git history. Search is a
+  plain text match, not a regular expression.
+- A code agent's own questions cannot be answered from the conversation: what its settings do
+  not allow is refused. Only Claude Code's sessions can be picked from the Projects page.

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
-and Grok (through their CLIs) and Gemini, DeepSeek, Ollama and any other server (through an API) answer out loud, each of them in one seat or several. The window is a Tauri 2 webview. `README.md` describes what the
+and Grok (through their CLIs) and Gemini, DeepSeek, Ollama and any other server (through an API) answer out loud, each of them in one seat or several. A conversation's seats can read its code projects and hand changes to Claude Code or Codex. The window is a Tauri 2 webview. `README.md` describes what the
 app does and how to build it; this file is what to know before changing the code.
 
 ## Commands
@@ -12,6 +12,8 @@ cargo test --workspace                   # turn rules, speech detector, text han
 cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
 cargo run --release                      # the app (Tauri window), `roundtable.exe`
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
+cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
+cargo run --release -p roundtable -- --handoff [--fork] <folder> claude|codex [session] "work"   # a code agent works there
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
@@ -155,6 +157,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   not `denied`. The CLIs start the exe they run in (`current_exe`) with `--serve-project`, so
   both `main.rs` call `project::serve_if_asked` before anything else. The page never sends a
   folder: `add_project` picks it. An imported conversation is given no projects.
+- Keep the projects' tools read-only. A new one goes in `project::tools` and `project::call`
+  (both the MCP server and `api.rs` use them) and in `project::TOOLS`, which the CLIs are
+  allowed by name; every path goes through `resolve`. Test it in `project.rs`.
 - A seat's `<task project="...">` becomes a `Speaker::Task` line (`Job::Asked`), and the
   `Speaker::Worked` line of the report goes back to it to tell (`Turns::worked`, `reporting`).
   Lines know tasks by index, so the engine's `era` tells a result from another conversation

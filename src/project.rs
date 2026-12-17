@@ -1,7 +1,8 @@
 //! A conversation's code projects, which its seats may read and never change: three tools
-//! (`list`, `read`, `search`) kept inside the projects' folders. `api.rs` calls them in this
-//! process; the CLIs reach them as an MCP server over stdio, the app's own exe run with
-//! `--serve-project` (`serve`).
+//! (`list`, `read`, `search`) kept inside the projects' folders by `resolve`. `api.rs` calls
+//! them in this process; the CLIs reach them as an MCP server over stdio, the app's own exe run
+//! with `--serve-project` (`serve_if_asked`). Also lists Claude Code's sessions of a project's
+//! folder, for the work handed to it (`handoff.rs`) to go on in.
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
