@@ -15,6 +15,7 @@ list_dots = true             # coloured dots in the conversation list for who to
 list_last = true             # the list shows the last message and its sender; false, the first words
 keep_empty = true            # false removes a conversation left with nothing said in it
 reply_quote = true           # a message's Reply buttons quote it; false only names who it is for
+show_thinking = false        # true shows a seat's reasoning above its reply, folded
 name = ""                    # what the models call you; empty is your Windows account name
 picture = ""                 # an emoji for you in the window; empty shows your initials
 colour = [255, 255, 255]     # your own colour: red, green, blue

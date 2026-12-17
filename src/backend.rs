@@ -18,7 +18,21 @@ use std::time::{Duration, Instant};
 pub trait Backend: Send + Sync {
     /// Blocks until the model has answered. Returns early with an error once `cancel` is set.
     /// Each tool the model uses on the way goes into `used`, there even if the reply fails.
-    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String>;
+    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer>;
+}
+
+/// A model's reply, and the reasoning it showed on the way there (empty when it showed none).
+/// The reasoning is kept for the page alone: no seat is sent it and it is never spoken.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answer {
+    pub text: String,
+    pub thought: String,
+}
+
+impl Answer {
+    pub fn text(text: impl Into<String>) -> Answer {
+        Answer { text: text.into(), thought: String::new() }
+    }
 }
 
 /// What one model is asked: the transcript as `Turns::prompt` wrote it, and the files attached
@@ -321,7 +335,7 @@ impl Cli {
         Cli { connectors, projects, plugins, ..self.tuned(&seat.model, timeout_secs) }
     }
 
-    /// Whether it has tools: then it prints events, and has longer to answer.
+    /// Whether it has tools: then it has longer to answer.
     fn tooled(&self) -> bool {
         !self.connectors.is_empty() || !self.projects.is_empty()
     }
@@ -337,7 +351,7 @@ impl Cli {
             "--setting-sources",
             "",
             "--settings",
-            r#"{"disableAllHooks":true}"#,
+            r#"{"disableAllHooks":true,"showThinkingSummaries":true}"#,
             "--no-session-persistence",
         ];
         Ok(Cli {
@@ -420,7 +434,7 @@ impl Cli {
 }
 
 impl Backend for Cli {
-    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String> {
+    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer> {
         static RUN: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "roundtable-{}-{}",
@@ -458,7 +472,7 @@ impl Cli {
         }
     }
 
-    fn run(&self, dir: &Path, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String> {
+    fn run(&self, dir: &Path, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer> {
         let exe = self.exe();
         let mut command = quiet(&exe);
         command.args(&self.args);
@@ -468,14 +482,16 @@ impl Cli {
         if !self.model.1.is_empty() {
             command.args([self.model.0, &self.model.1]);
         }
+        // Every CLI answers in events: they hold its reasoning, and the tools it used.
+        command.args(match self.kind {
+            Kind::Claude => &["--output-format", "stream-json", "--verbose"][..],
+            Kind::Codex => &["--json"],
+            Kind::Grok => &["--output-format", "stream-json"],
+        });
         let folder = self.connect(&mut command, dir)?;
-        // Claude with files reads one JSON message, and then answers in events.
-        let streamed = self.tooled() || (self.kind == Kind::Claude && !whole.is_empty());
+        // Claude with files reads one JSON message.
         if self.kind == Kind::Claude && !whole.is_empty() {
             command.args(["--input-format", "stream-json"]);
-            if !self.tooled() {
-                command.args(["--output-format", "stream-json", "--verbose"]);
-            }
             input = claude_message(&input, &whole);
         }
         // Codex reads images from files, put in the reply's own folder.
@@ -536,15 +552,14 @@ impl Cli {
         };
         let _ = writer.join();
         let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
-        // With tools each CLI prints events, which say what it used, the reply last.
-        let reply = streamed.then(|| events_of(self.kind, &out, used));
+        let reply = events_of(self.kind, &out, used);
         if !status.success() {
             let detail = if err.trim().is_empty() { out } else { err };
             let detail = detail.trim();
             let tail: String = detail.chars().skip(detail.chars().count().saturating_sub(300)).collect();
             bail!("{tail}");
         }
-        reply.unwrap_or(Ok(out))
+        reply
     }
 }
 
@@ -582,7 +597,6 @@ impl Cli {
                 }
                 let file = dir.join("mcp.json");
                 std::fs::write(&file, serde_json::json!({ "mcpServers": servers }).to_string())?;
-                command.args(["--output-format", "stream-json", "--verbose"]);
                 command.arg("--mcp-config").arg(&file).arg("--allowedTools");
                 for c in &self.connectors {
                     command.args(c.tools.iter().map(|tool| format!("mcp__{}__{tool}", c.name)));
@@ -591,7 +605,6 @@ impl Cli {
             }
             Kind::Codex => {
                 let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
-                command.arg("--json");
                 for (i, c) in self.connectors.iter().enumerate() {
                     let key = format!("mcp_servers.{}", c.name);
                     // Codex reads each header's value from the environment variable named here.
@@ -632,9 +645,9 @@ impl Cli {
                 for tool in read_tools() {
                     command.args(["--allow", &format!("MCPTool({}__{tool})", project::SERVER)]);
                 }
-                // A tool that is not allowed stops the run; as JSON it says so instead of
-                // passing for a reply. The events also say which tools it used.
-                command.args(["--trust", "--output-format", "stream-json"]);
+                // A tool that is not allowed stops the run; its events say so instead of passing
+                // for a reply.
+                command.arg("--trust");
                 // Grok reads servers only from the config of a folder it trusts, and keeps a
                 // list of those: one folder for the same servers, not one for each reply.
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -694,8 +707,10 @@ fn claude_message(text: &str, files: &[&Attachment]) -> String {
 }
 
 /// The reply in the events a CLI prints, one JSON object a line: Claude's and Grok's
-/// `stream-json`, Codex's `--json`. Each tool it used goes into `used`, with why it failed if it did.
-fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<String> {
+/// `stream-json`, Codex's `--json`, with the reasoning they show: Claude's `thinking` parts, Grok's
+/// `thinking` deltas, Codex's `reasoning` items. Each tool it used goes into `used`, with why it
+/// failed if it did.
+fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
     use serde_json::Value;
     let text = |content: &Value| match content {
         Value::String(text) => text.clone(),
@@ -708,10 +723,22 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<String> {
     // Grok's result runs together all it wrote, what it said before using a tool too: its last
     // message is the reply.
     let mut last = None;
+    let mut thoughts: Vec<String> = Vec::new();
+    // Grok streams its thinking in pieces; `completed` ends one stretch of it.
+    let mut thinking = String::new();
+    let think = |thought: &str, thoughts: &mut Vec<String>| {
+        let thought = thought.trim();
+        if !thought.is_empty() {
+            thoughts.push(thought.to_string());
+        }
+    };
     for event in out.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         let parts = event["message"]["content"].as_array().map(Vec::as_slice).unwrap_or_default();
         match (kind, event["type"].as_str().unwrap_or("")) {
             (Kind::Claude, "assistant") => {
+                for part in parts.iter().filter(|p| p["type"] == "thinking") {
+                    think(part["thinking"].as_str().unwrap_or(""), &mut thoughts);
+                }
                 for part in parts.iter().filter(|p| p["type"] == "tool_use") {
                     let id = part["id"].as_str().unwrap_or("").to_string();
                     asked.push((id, part["name"].as_str().unwrap_or("").to_string()));
@@ -748,6 +775,10 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<String> {
                 });
                 record(used, Used { server: server.into(), tool: tool.into(), failed });
             }
+            (Kind::Grok, "thinking") if event["subtype"] == "delta" => {
+                thinking.push_str(event["text"].as_str().unwrap_or(""))
+            }
+            (Kind::Grok, "thinking") => think(&std::mem::take(&mut thinking), &mut thoughts),
             (Kind::Grok, "assistant") => last = Some(text(&event["message"]["content"])),
             (Kind::Claude | Kind::Grok, "result") => {
                 let said = if kind == Kind::Grok {
@@ -780,13 +811,16 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<String> {
                         record(used, Used { server, tool, failed });
                     }
                     "agent_message" => reply = item["text"].as_str().map(|said| Ok(said.to_string())),
+                    "reasoning" => think(item["text"].as_str().unwrap_or(""), &mut thoughts),
                     _ => {}
                 }
             }
             _ => {}
         }
     }
-    reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))
+    think(&thinking, &mut thoughts);
+    let text = reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))?;
+    Ok(Answer { text, thought: thoughts.join("\n\n") })
 }
 
 /// Whether a child process is started without this environment variable: a Claude Code
@@ -1003,9 +1037,44 @@ mod tests {
     }
 
     #[test]
+    fn each_cli_s_reasoning_is_read_beside_its_reply() {
+        let answer = |kind, events: &[&str]| events_of(kind, &events.join("\n"), &Uses::default()).unwrap();
+        let claude = answer(
+            Kind::Claude,
+            &[
+                r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Twelve primes.","signature":"x"}]}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"","signature":"y"},{"type":"text","text":"12"}]}}"#,
+                r#"{"type":"result","result":"12","is_error":false}"#,
+            ],
+        );
+        assert_eq!(claude, Answer { text: "12".into(), thought: "Twelve primes.".into() });
+        let grok = answer(
+            Kind::Grok,
+            &[
+                r#"{"type":"thinking","subtype":"delta","text":"The"}"#,
+                r#"{"type":"thinking","subtype":"delta","text":" user asks."}"#,
+                r#"{"type":"thinking","subtype":"completed"}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"No."}]}}"#,
+                r#"{"type":"result","result":"No.","is_error":false}"#,
+            ],
+        );
+        assert_eq!(grok, Answer { text: "No.".into(), thought: "The user asks.".into() });
+        let codex = answer(
+            Kind::Codex,
+            &[
+                r#"{"type":"item.completed","item":{"type":"reasoning","text":"**Counting**"}}"#,
+                r#"{"type":"item.completed","item":{"type":"agent_message","text":"12"}}"#,
+            ],
+        );
+        assert_eq!(codex, Answer { text: "12".into(), thought: "**Counting**".into() });
+        let plain = answer(Kind::Codex, &[r#"{"type":"item.completed","item":{"type":"agent_message","text":"12"}}"#]);
+        assert_eq!(plain, Answer::text("12"));
+    }
+
+    #[test]
     fn a_grok_run_that_was_stopped_is_no_reply() {
         let reply = |out: &str| events_of(Kind::Grok, out, &Uses::default());
-        assert_eq!(reply(r#"{"type":"result","result":"Hello.","is_error":false}"#).unwrap(), "Hello.");
+        assert_eq!(reply(r#"{"type":"result","result":"Hello.","is_error":false}"#).unwrap().text, "Hello.");
         assert!(reply(r#"{"type":"result","result":"I'll look it up.","is_error":true}"#).is_err());
         assert!(reply("permission required").is_err());
     }
@@ -1014,7 +1083,7 @@ mod tests {
     fn the_tools_each_cli_used_are_found_in_its_events() {
         let used = |kind, out: &str| {
             let uses = Uses::default();
-            let reply = events_of(kind, out, &uses).unwrap();
+            let reply = events_of(kind, out, &uses).unwrap().text;
             let uses = uses.lock().unwrap().clone();
             (reply, uses)
         };

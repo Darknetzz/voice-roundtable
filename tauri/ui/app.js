@@ -291,9 +291,30 @@ function line(shown, tags, whole, picture) {
     const last = text.lastElementChild?.tagName === "P" ? text.lastElementChild : text;
     last.append(" ", tag(shown.to[0], shown.to[1]));
   }
-  el.append(name, text);
+  el.append(name);
+  if (shown.thought) el.append(thought(shown));
+  el.append(text);
   if (shown.files?.length) el.append(files(shown.files));
   return el;
+}
+
+/// The reasoning a seat showed before its reply, folded. Which are open is kept by the line's
+/// time and speaker, so a redraw leaves them so.
+const thoughtsOpen = new Set();
+function thought(shown) {
+  const key = `${shown.at}:${shown.name}`;
+  const fold = document.createElement("details");
+  fold.className = "thought";
+  fold.open = thoughtsOpen.has(key);
+  fold.ontoggle = () => (fold.open ? thoughtsOpen.add(key) : thoughtsOpen.delete(key));
+  const summary = document.createElement("summary");
+  summary.textContent = "Thinking";
+  // A model's text: through markdown(), as its reply is.
+  const body = document.createElement("div");
+  body.className = "text";
+  body.innerHTML = markdown(shown.thought);
+  fold.append(summary, body);
+  return fold;
 }
 
 /// The icon a file is shown with, by what it is or by its name.

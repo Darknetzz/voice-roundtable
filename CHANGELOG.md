@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Reasoning: a seat's thinking is kept with its reply, and Settings, Show what a seat thought shows it folded above the reply (Claude, Grok, and servers that send it, such as DeepSeek and Ollama). It is never spoken or sent to other seats
 - Scenarios in Settings: make and change scenarios in the app (title, shared rules, opening, characters and modifiers, dragged into order), duplicate, remove or start them; they are kept in `scenarios/`
 - The masks button lists your scenarios to start one, imports a folder (copied in) or opens Settings, Scenarios
 - Import/Export: scenarios are a part of their own
@@ -46,6 +47,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- A `<think>` block a local model leaves in its reply is no longer spoken
 - Conversation: a note that is only `...` (a model copying the example) is no longer kept as an empty private message or note
 
 ## [0.6.0] - 2026-12-17

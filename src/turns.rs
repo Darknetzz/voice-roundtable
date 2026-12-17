@@ -173,6 +173,10 @@ pub struct Line {
     /// conversation's folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The reasoning a seat showed before this reply. Shown on the page if the user wants it,
+    /// never spoken and never put in a prompt.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub thought: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -369,6 +373,7 @@ impl Turns {
                 at: None,
                 project: None,
                 files: Vec::new(),
+                thought: String::new(),
             });
         }
     }
@@ -390,6 +395,7 @@ impl Turns {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
@@ -427,7 +433,15 @@ impl Turns {
         if text == self.brief() {
             return false;
         }
-        self.lines.push(Line { speaker: Speaker::Brief, text, to: None, at: None, project: None, files: Vec::new() });
+        self.lines.push(Line {
+            speaker: Speaker::Brief,
+            text,
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+            thought: String::new(),
+        });
         true
     }
 
@@ -501,6 +515,7 @@ impl Turns {
             at: None,
             project: None,
             files,
+            thought: String::new(),
         });
         if !answer {
             return Vec::new();
@@ -577,6 +592,7 @@ impl Turns {
             at: None,
             project: None,
             files,
+            thought: String::new(),
         }));
 
         match to {
@@ -620,7 +636,15 @@ impl Turns {
                 let why: String = squash(why).chars().take(MAX_FAILURE_CHARS).collect();
                 text.push_str(&format!(" (failed: {why})"));
             }
-            self.lines.push(Line { speaker, text, to: None, at: None, project: None, files: Vec::new() });
+            self.lines.push(Line {
+                speaker,
+                text,
+                to: None,
+                at: None,
+                project: None,
+                files: Vec::new(),
+                thought: String::new(),
+            });
         }
     }
 
@@ -632,6 +656,21 @@ impl Turns {
     /// A model's reply arrived.
     pub fn replied(&mut self, id: u64, raw: &str) -> Vec<Action> {
         self.replied_with(id, raw, Vec::new())
+    }
+
+    /// The same, with the reasoning it showed: kept on its reply's line, or on the first thing it
+    /// wrote to someone when it said nothing aloud.
+    pub fn replied_thinking(&mut self, id: u64, raw: &str, files: Vec<String>, thought: &str) -> Vec<Action> {
+        let start = self.lines.len();
+        let actions = self.replied_with(id, raw, files);
+        let end = self.lines.len();
+        let new = &mut self.lines[start.min(end)..];
+        let model = new.iter().position(|l| matches!(l.speaker, Speaker::Model(_)));
+        let aside = new.iter().position(|l| matches!(l.speaker, Speaker::Aside { .. }));
+        if let Some(i) = model.or(aside) {
+            new[i].thought = thought.trim().to_string();
+        }
+        actions
     }
 
     /// A model's reply arrived, with the names of the files it handed over (kept already).
@@ -653,6 +692,7 @@ impl Turns {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -662,6 +702,7 @@ impl Turns {
             at: None,
             project: Some(project),
             files: Vec::new(),
+            thought: String::new(),
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -674,6 +715,7 @@ impl Turns {
                     at: None,
                     project: None,
                     files,
+                    thought: String::new(),
                 });
             } else if !confided {
                 return self.failed(id, "empty reply");
@@ -686,7 +728,15 @@ impl Turns {
                 return self.failed(id, "empty reply");
             }
             if !files.is_empty() {
-                self.lines.push(Line { speaker: Speaker::Model(who), text, to: None, at: None, project: None, files });
+                self.lines.push(Line {
+                    speaker: Speaker::Model(who),
+                    text,
+                    to: None,
+                    at: None,
+                    project: None,
+                    files,
+                    thought: String::new(),
+                });
             }
             // It wrote to the user alone, or only handed over files: its turn is over without a word.
             self.current = None;
@@ -704,6 +754,7 @@ impl Turns {
             at: None,
             project: None,
             files,
+            thought: String::new(),
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -747,6 +798,7 @@ impl Turns {
                 at: None,
                 project: None,
                 files: Vec::new(),
+                thought: String::new(),
             }
         } else {
             Line {
@@ -756,6 +808,7 @@ impl Turns {
                 at: None,
                 project: None,
                 files: Vec::new(),
+                thought: String::new(),
             }
         };
         self.lines.push(line);
@@ -857,7 +910,15 @@ impl Turns {
         }
         let speaker = Speaker::Task { by: HUMAN, job: Job::Running };
         let project = Some(project.to_string());
-        self.lines.push(Line { speaker, text: text.into(), to: None, at: None, project, files: Vec::new() });
+        self.lines.push(Line {
+            speaker,
+            text: text.into(),
+            to: None,
+            at: None,
+            project,
+            files: Vec::new(),
+            thought: String::new(),
+        });
         Some(self.lines.len() - 1)
     }
 
@@ -877,6 +938,7 @@ impl Turns {
             at: None,
             project,
             files: Vec::new(),
+            thought: String::new(),
         });
         if !self.seats.contains(&by) {
             return Vec::new();
@@ -896,6 +958,7 @@ impl Turns {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         });
     }
 
@@ -1354,6 +1417,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         });
         assert!(!t.names(claude));
         t.lines.push(Line {
@@ -1363,6 +1427,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -1371,6 +1436,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -1719,6 +1785,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -1924,6 +1991,26 @@ mod tests {
     }
 
     #[test]
+    fn reasoning_is_kept_on_the_reply_but_never_spoken_or_sent() {
+        let mut t = two(4);
+        t.heard("Claude, is 391 prime?");
+        let spoke = t.replied_thinking(1, "No, it is 17 times 23. @me", vec![], " SECRETSUM 17*23 ");
+        assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "No, it is 17 times 23.".into() }]);
+        assert_eq!(t.lines.last().unwrap().thought, "SECRETSUM 17*23");
+        t.spoken(1);
+        // Only a note for the user: the thought goes with it.
+        t.heard("Claude, tell me alone");
+        t.replied_thinking(2, "<note to=\"me\">It is 391.</note>", vec![], "WHISPERED");
+        let note = t.lines.iter().find(|l| l.text == "It is 391.").unwrap();
+        assert_eq!(note.thought, "WHISPERED");
+        for who in [Claude, Gpt] {
+            let prompt = t.prompt(who);
+            assert!(!prompt.contains("SECRETSUM") && !prompt.contains("WHISPERED"), "{prompt}");
+        }
+        assert!(!t.transcript().contains("SECRETSUM"));
+    }
+
+    #[test]
     fn files_a_model_hands_over_go_to_it_and_to_those_that_send_files() {
         let mut t = two(4);
         t.heard("Claude, draw a house");
@@ -2011,6 +2098,7 @@ mod tests {
             at: None,
             project: None,
             files: vec!["old.png".into()],
+            thought: String::new(),
         });
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
@@ -2113,6 +2201,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
@@ -2124,6 +2213,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

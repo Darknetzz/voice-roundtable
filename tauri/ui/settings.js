@@ -954,6 +954,11 @@ const pages = {
         "Off only names who it is for.",
       ],
       [
+        "Reasoning",
+        check(() => draft.show_thinking, (v) => (draft.show_thinking = v), "Show what a seat thought"),
+        "Folded above its reply. Never spoken or sent to other seats.",
+      ],
+      [
         "Conversations",
         dotsCheck(),
         "In the list on the left, when it shows the first words.",

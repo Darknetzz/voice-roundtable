@@ -238,6 +238,12 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     }
                     tools = turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).count();
                     let before = turns.lines.len();
+                    if let Ok(answer) = &reply
+                        && !answer.thought.is_empty()
+                    {
+                        println!("  [thought] {}", answer.thought);
+                    }
+                    let reply = reply.map(|answer| answer.text);
                     let next = match reply {
                         Ok(text) if config.seat(who).is_some_and(|seat| seat.files) => {
                             // Shown, not kept: there is no conversation folder here.

@@ -21,7 +21,7 @@ enum Event {
     Mic(Heard),
     Reply {
         id: u64,
-        result: Result<String, String>,
+        result: Result<backend::Answer, String>,
         /// The tools it used on the way.
         used: Vec<Used>,
     },
@@ -433,10 +433,10 @@ impl Engine {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Reply { id, result: Ok(text), used } => {
+            Event::Reply { id, result: Ok(answer), used } => {
                 self.turns.used(id, &used);
-                let (text, files, refused) = self.files_in(id, text);
-                let actions = self.turns.replied_with(id, &text, files);
+                let (text, files, refused) = self.files_in(id, answer.text);
+                let actions = self.turns.replied_thinking(id, &text, files, &answer.thought);
                 for why in refused {
                     self.turns.note(&why);
                 }

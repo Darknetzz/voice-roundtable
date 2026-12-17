@@ -38,6 +38,8 @@ pub struct Config {
     pub keep_empty: bool,
     /// A reply from a message's Reply buttons quotes it, not only names who it is for.
     pub reply_quote: bool,
+    /// The reasoning a seat showed before a reply is shown above it, folded.
+    pub show_thinking: bool,
     /// What the models call you. Empty is your Windows account name.
     pub name: String,
     /// An emoji drawn for you in the window. Empty draws your initials.
@@ -1279,6 +1281,7 @@ impl Default for Config {
             list_last: true,
             keep_empty: true,
             reply_quote: true,
+            show_thinking: false,
             name: String::new(),
             picture: String::new(),
             colour: [255, 255, 255],
@@ -1678,6 +1681,7 @@ mod tests {
         config.list_dots = false;
         config.list_last = false;
         config.reply_quote = false;
+        config.show_thinking = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.seats[2].instructions = "Be the sceptic.".into();

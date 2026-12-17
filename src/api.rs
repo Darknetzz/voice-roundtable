@@ -2,7 +2,7 @@
 //! `providers.toml` points a seat at. No process is started; the key travels in a header.
 
 use crate::attach::Kind;
-use crate::backend::{Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record};
+use crate::backend::{Answer, Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record};
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
 use crate::project::{self, Project};
@@ -96,7 +96,7 @@ impl Api {
 
     /// Asks the model, and runs the tools it asks for until it answers in words. `stop` is
     /// set once nobody waits for the reply: no tool is called after that.
-    fn converse(&self, system: &str, prompt: &Prompt, stop: &AtomicBool, used: &Uses) -> Result<String> {
+    fn converse(&self, system: &str, prompt: &Prompt, stop: &AtomicBool, used: &Uses) -> Result<Answer> {
         let agent = agent(self.limit());
         // Each tool is offered as `server__tool`, and found again by that name. The project
         // tools have no session: they run here.
@@ -122,6 +122,8 @@ impl Api {
         let system = if text { format!("{system}\n\n{}", manual(&tools)) } else { system.to_string() };
         let sent = if text { Vec::new() } else { tools };
         let mut messages = vec![json!({ "role": "system", "content": system }), user_content(prompt, true)];
+        // What it thought before each round of tools, and before its answer.
+        let mut thoughts = Vec::new();
         for round in 0..=ROUNDS {
             let message = match self.ask(&agent, &messages, &sent) {
                 // A server that takes no pictures refuses the request: it is asked again with them
@@ -133,6 +135,7 @@ impl Api {
                 asked => asked?,
             };
             let names: Vec<&str> = offered.iter().map(|(name, ..)| name.as_str()).collect();
+            thoughts.extend(Some(thought(&message)).filter(|t| !t.is_empty()));
             let content = message["content"].as_str().unwrap_or("");
             let mut calls = if text { written(content, &names) } else { calls(&message) };
             // A call left in the text is run all the same, and answered in words like a written one.
@@ -142,7 +145,7 @@ impl Api {
                 calls = leaked(content);
             }
             if calls.is_empty() {
-                return said(&message);
+                return Ok(Answer { text: said(&message)?, thought: thoughts.join("\n\n") });
             }
             // The whole message goes back, with whatever the server wants to see again.
             messages.push(message);
@@ -177,7 +180,7 @@ impl Api {
 }
 
 impl Backend for Api {
-    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String> {
+    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer> {
         // The request blocks, so it runs beside this thread, which watches the clock and `cancel`.
         let (done, result) = mpsc::channel();
         let (api, system, prompt, used) = (self.clone(), system.to_string(), prompt.clone(), used.clone());
@@ -493,11 +496,29 @@ fn message(status: u16, text: &str) -> Result<Value> {
     Ok(message)
 }
 
-/// What a message says.
+/// What a message says, less any `<think>` block at its start.
 fn said(message: &Value) -> Result<String> {
-    let text = message["content"].as_str().unwrap_or("").trim();
+    let text = split_think(message["content"].as_str().unwrap_or("")).1.trim();
     anyhow::ensure!(!text.is_empty(), "the model said nothing");
     Ok(text.to_string())
+}
+
+/// The reasoning a message shows: DeepSeek's `reasoning_content`, the `reasoning` of Ollama and
+/// OpenRouter, or a `<think>` block its text starts with.
+fn thought(message: &Value) -> String {
+    let field = [&message["reasoning_content"], &message["reasoning"]].into_iter().find_map(|r| r.as_str());
+    let tagged = split_think(message["content"].as_str().unwrap_or("")).0;
+    [field.unwrap_or(""), tagged].iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Text split into the `<think>` block it starts with and the rest. Some models leave out the
+/// opening tag, and an unclosed block is all thinking.
+fn split_think(text: &str) -> (&str, &str) {
+    let trimmed = text.trim_start();
+    if let Some(inside) = trimmed.strip_prefix("<think>") {
+        return inside.split_once("</think>").unwrap_or((inside, ""));
+    }
+    text.split_once("</think>").unwrap_or(("", text))
 }
 
 #[cfg(test)]
@@ -540,6 +561,21 @@ mod tests {
         assert_eq!(said(&message(200, answer).unwrap()).unwrap(), "Hi Ada. @ada");
         assert!(said(&message(200, r#"{"choices":[{"message":{"content":null}}]}"#).unwrap()).is_err());
         assert!(message(200, "{}").is_err());
+    }
+
+    #[test]
+    fn reasoning_is_read_from_its_field_or_a_think_block_and_kept_out_of_the_reply() {
+        let deepseek = json!({ "content": "Twelve.", "reasoning_content": "Count them." });
+        assert_eq!((said(&deepseek).unwrap().as_str(), thought(&deepseek).as_str()), ("Twelve.", "Count them."));
+        let ollama = json!({ "content": "Twelve.", "reasoning": " Count. " });
+        assert_eq!(thought(&ollama), "Count.");
+        let tagged = json!({ "content": "<think>\nCount them.\n</think>\n\nTwelve." });
+        assert_eq!((said(&tagged).unwrap().as_str(), thought(&tagged).as_str()), ("Twelve.", "Count them."));
+        let unopened = json!({ "content": "Count them.</think>Twelve." });
+        assert_eq!((said(&unopened).unwrap().as_str(), thought(&unopened).as_str()), ("Twelve.", "Count them."));
+        assert!(said(&json!({ "content": "<think>Still counting" })).is_err());
+        let plain = json!({ "content": "I think 2 < 3." });
+        assert_eq!((said(&plain).unwrap().as_str(), thought(&plain).as_str()), ("I think 2 < 3.", ""));
     }
 
     #[test]

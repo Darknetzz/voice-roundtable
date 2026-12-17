@@ -192,6 +192,8 @@ struct Shown {
     files: Vec<String>,
     /// A failed turn that may be tried again.
     retry: bool,
+    /// The reasoning shown before it, when the setting is on.
+    thought: Option<String>,
 }
 
 fn view(engine: &Engine) -> View {
@@ -257,7 +259,24 @@ fn view(engine: &Engine) -> View {
         };
         let (project, files) = (line.project.clone(), line.files.clone());
         let retry = engine.turns.retryable(index);
-        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat, job, project, files, retry }
+        let thought = (config.show_thinking && !line.thought.is_empty()).then(|| line.thought.clone());
+        Shown {
+            kind,
+            locked,
+            name,
+            icon,
+            colour,
+            text,
+            to,
+            at: line.at,
+            who,
+            seat,
+            job,
+            project,
+            files,
+            retry,
+            thought,
+        }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));

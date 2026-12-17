@@ -708,6 +708,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let long = "word ".repeat(40);
         let said =
@@ -775,6 +776,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let made = create(
             &dir,
@@ -808,6 +810,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
@@ -860,6 +863,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let said = [
             line(Speaker::Human, "What: is <this>?", None),
@@ -904,6 +908,7 @@ mod tests {
             at,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
@@ -925,6 +930,7 @@ mod tests {
             at: None,
             project: None,
             files: Vec::new(),
+            thought: String::new(),
         }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
@@ -961,6 +967,7 @@ mod tests {
             at: None,
             project: None,
             files: vec!["shot.png".into()],
+            thought: String::new(),
         }];
         let a = 1_765_584_000_000;
         save(&from, a, &said, &[], &[], false, None).unwrap();

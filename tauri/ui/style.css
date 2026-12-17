@@ -468,6 +468,24 @@ button.danger:hover:not(:disabled) {
   background: none;
 }
 
+/* What a seat thought before its reply: folded, small and grey. */
+.line details.thought {
+  margin: 2px 0 6px;
+  font-size: 0.9em;
+  color: var(--weak);
+}
+
+.line details.thought summary {
+  user-select: none;
+}
+
+.line details.thought .text {
+  margin-top: 4px;
+  padding-left: 9px;
+  border-left: 2px solid var(--edge);
+  color: var(--weak);
+}
+
 /* A private message between you and one model: where it would be if said aloud, but dashed
    and unfilled like a note, with a Private pill after the name. */
 .line.locked {
