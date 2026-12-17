@@ -52,6 +52,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/appearance.rs` | How the window looks (`[appearance]`): themes, colours of one's own, fonts, spacing, kept in range; the fonts installed in Windows |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
+| `src/scenario.rs` | A scenario folder read for Import scenario: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation) |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |

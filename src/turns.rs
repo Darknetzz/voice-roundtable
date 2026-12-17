@@ -239,7 +239,8 @@ const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
 const MAX_ASIDES_CHARS: usize = 16_000;
-const MAX_BRIEF_CHARS: usize = 2_000;
+/// Room for a scenario's shared rules and a few modifiers.
+const MAX_BRIEF_CHARS: usize = 8_000;
 const MAX_TASK_CHARS: usize = 4_000;
 const MAX_REPORT_CHARS: usize = 4_000;
 
@@ -2095,7 +2096,7 @@ mod tests {
             "(Me changed the instructions for this call)\nMe: hello\n(Me changed the instructions \
              for this call)\n(Me took away the instructions for this call)"
         );
-        assert!(t.set_brief(&"x".repeat(5_000)));
+        assert!(t.set_brief(&"x".repeat(MAX_BRIEF_CHARS + 1_000)));
         assert_eq!(t.brief().len(), MAX_BRIEF_CHARS);
         let saved = serde_json::to_string(t.lines.last().unwrap()).unwrap();
         assert!(saved.starts_with(r#"{"speaker":"Brief","#));

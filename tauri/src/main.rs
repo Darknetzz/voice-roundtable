@@ -10,6 +10,7 @@ use roundtable::backup::{self, Held, Parts};
 use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
 use roundtable::history::Format;
+use roundtable::scenario::{self, Scenario};
 use roundtable::terminal::{Terminals, Told};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::workspace::{self, Actor};
@@ -35,6 +36,8 @@ struct Call {
     /// Files picked to import from, kept here until the page says which parts to take: the
     /// page never names a file for the app to read.
     picked: Mutex<Vec<PathBuf>>,
+    /// The scenario read from the folder picked last, until the page says who plays whom.
+    scenario: Mutex<Option<Scenario>>,
 }
 
 impl Call {
@@ -938,6 +941,40 @@ fn import_take(app: AppHandle, parts: Parts) -> Result<String, String> {
     Ok(taken.line())
 }
 
+/// What the page is shown of a scenario before it is imported: names only.
+#[derive(Serialize)]
+struct Peek {
+    title: String,
+    characters: Vec<String>,
+    modifiers: Vec<String>,
+    opening: bool,
+}
+
+/// Pick a scenario's folder and say what it holds. None when nothing was picked.
+#[tauri::command(async)]
+fn scenario_pick(app: AppHandle) -> Result<Option<Peek>, String> {
+    let Some(folder) = dialog(&app).set_title("A scenario's folder").pick_folder() else { return Ok(None) };
+    let read = scenario::read(&folder).map_err(|e| format!("{e:#}"))?;
+    let peek = Peek {
+        title: read.title.clone(),
+        characters: read.characters.iter().map(|(name, _)| name.clone()).collect(),
+        modifiers: read.modifiers.iter().map(|(name, _)| name.clone()).collect(),
+        opening: !read.opening.is_empty(),
+    };
+    *app.state::<Call>().scenario.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
+    Ok(Some(peek))
+}
+
+/// Start a conversation from the scenario picked last, each character played by the agent at
+/// its place in `agents`. Gives back its opening, for the message box.
+#[tauri::command]
+fn scenario_take(call: State<Call>, agents: Vec<String>, modifiers: Vec<usize>) -> Result<String, String> {
+    let taken = call.scenario.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let read = taken.ok_or("no scenario picked")?;
+    call.with(|engine| engine.scenario(&read, &agents, &modifiers));
+    Ok(read.opening)
+}
+
 /// Give the conversation on screen a seat of its own, copied from one in the settings.
 #[tauri::command]
 fn add_seat(call: State<Call>, name: String) {
@@ -1191,7 +1228,7 @@ fn main() -> anyhow::Result<()> {
     let (pumped, again) = (engine.clone(), fresh.clone());
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Call { engine, wake, fresh, picked: Mutex::default() })
+        .manage(Call { engine, wake, fresh, picked: Mutex::default(), scenario: Mutex::default() })
         .manage(Unsaved::default())
         .manage(Terminals::default())
         .on_window_event(|window, event| {
@@ -1275,6 +1312,8 @@ fn main() -> anyhow::Result<()> {
             export_all,
             import_pick,
             import_take,
+            scenario_pick,
+            scenario_take,
             add_seat,
             edit_seats,
             order_seats,

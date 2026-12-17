@@ -28,6 +28,7 @@ pub mod markdown;
 pub mod mcp;
 pub mod plugin;
 pub mod project;
+pub mod scenario;
 pub mod stt;
 pub mod terminal;
 pub mod tts;

@@ -711,7 +711,7 @@ const pages = {
   },
 
   brief: () => {
-    const box = el("textarea", { rows: 6, maxLength: 2000 });
+    const box = el("textarea", { rows: 6, maxLength: 8000 });
     box.placeholder = "Such as: this is a debate, Claude argues for and Grok against";
     box.value = brief;
     const save = el("button", { className: "accent", title: "Ctrl+Enter", disabled: !briefEdited }, symbol("check"), "Save");

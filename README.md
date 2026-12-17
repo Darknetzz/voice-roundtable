@@ -197,6 +197,27 @@ those written to that seat alone:
 
 An API server that refuses pictures is asked again with them named in words.
 
+## Scenarios
+
+The masks button beside New conversation imports a scenario, such as a roleplay: a folder of
+Markdown that becomes a new conversation. You pick the folder, then which agent plays each
+character and which modifiers to add.
+
+```text
+Scenarios/
+  System.md               shared rules: the conversation's instructions
+  Modifiers/*.md          extra rules, ticked at import, added to those
+  07-The-Lighthouse/      the folder you pick; its title is "The Lighthouse"
+    Opening.md            put in the message box for you to send
+    Personalities/
+      Ada-The-Keeper.md   a seat named Ada, this text its own instructions
+      ...
+```
+
+`System.md` and `Modifiers/` may also sit in the scenario's own folder. Without `Personalities/`,
+the files of `Agents/` are taken whole and nothing is shared. The text is copied in: changing the
+files later changes nothing in the conversation.
+
 ## Projects
 
 A conversation can be about code. Give it a project, a folder on this computer, and every seat

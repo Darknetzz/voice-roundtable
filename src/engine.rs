@@ -965,6 +965,56 @@ impl Engine {
         self.list_now();
     }
 
+    /// Start afresh with a scenario's characters as its seats: each a copy of the seat in the
+    /// settings named in `agents`, at the same place, with the character's name and text as its
+    /// instructions. The shared rules and the `modifiers` ticked become the conversation's.
+    pub fn scenario(&mut self, scenario: &crate::scenario::Scenario, agents: &[String], modifiers: &[usize]) {
+        let me = self.turns.me().to_owned();
+        let reserved = crate::turns::reserved(&me);
+        if let Some((name, _)) =
+            scenario.characters.iter().find(|(name, _)| reserved.contains(&crate::turns::tag(name)))
+        {
+            return self.turns.note(&format!("Not imported: {name} is your own name"));
+        }
+        if scenario.characters.len() > self.config.max_seats {
+            return self.turns.note(&format!(
+                "Not imported: {} characters, and a conversation holds {} seats (see Settings)",
+                scenario.characters.len(),
+                self.config.max_seats
+            ));
+        }
+        let mut cast: Vec<Seat> = Vec::new();
+        let voices = self.config.voices();
+        let keep = config::Auto { when: config::Recast::Clash, ..self.config.auto.clone() };
+        for (i, (name, text)) in scenario.characters.iter().enumerate() {
+            let agent = agents.get(i).map(String::as_str).unwrap_or_default();
+            let Some(seat) = self.config.seat(Who::new(agent)).filter(|seat| self.providers.offered(seat)).cloned()
+            else {
+                return self.turns.note(&format!("Not imported: there is no agent {agent} for {name}"));
+            };
+            let here: Vec<&Seat> = cast.iter().collect();
+            let roll = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), i);
+            // Only the voice is picked: the character keeps its name.
+            let (_, voice) = config::recast(&seat, &here, &[], &voices, &keep, roll);
+            let colour = if self.config.auto.colour { config::random_colour(&here, roll) } else { seat.colour };
+            cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions: text.clone(), ..seat });
+        }
+        let brief: Vec<&str> = std::iter::once(scenario.shared.as_str())
+            .chain(modifiers.iter().filter_map(|i| scenario.modifiers.get(*i)).map(|(_, text)| text.as_str()))
+            .filter(|text| !text.trim().is_empty())
+            .collect();
+        self.keep();
+        self.leave_empty();
+        self.new_conversation();
+        self.cast = cast;
+        self.seat(self.cast.iter().map(Seat::who).collect());
+        self.turns.set_brief(&brief.join("\n\n"));
+        self.list_now();
+        if let Some(id) = self.current {
+            self.rename(id, &scenario.title);
+        }
+    }
+
     /// New conversation: start afresh and list it at once. One on screen that is listed with
     /// nothing said in it yet is kept instead of a second.
     pub fn new_listed(&mut self) {

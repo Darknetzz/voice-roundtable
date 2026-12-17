@@ -1156,6 +1156,42 @@ body.dropping #field {
   gap: 8px;
 }
 
+/* Import scenario: who plays each character, and the modifiers to add. */
+#ask .scenario {
+  width: 340px;
+}
+
+#ask .scenario h3 {
+  margin: 0 0 10px;
+}
+
+#ask .scenario .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+#ask .scenario .row select {
+  width: 170px;
+}
+
+#ask .scenario .tick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+#ask .scenario p.weak {
+  margin: 12px 0 6px;
+}
+
+#ask .scenario .buttons {
+  margin-top: 12px;
+}
+
 @keyframes fade {
   from {
     opacity: 0;
@@ -1971,6 +2007,7 @@ details pre {
 }
 
 #history.folded #new,
+#history.folded #scenario,
 #history.folded #open-settings {
   flex: none;
   padding: 7px;

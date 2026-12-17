@@ -960,6 +960,86 @@ document.addEventListener("click", () => {
 $("empty-settings").onclick = () => window.settingsOpen("conversation");
 $("new").onclick = () => leaving("A new conversation", () => invoke("new_conversation"));
 
+// Import scenario: the app picks a folder and reads it; the page shows the names in it and
+// asks which agent plays whom and which modifiers to add. The opening goes into the box.
+$("scenario").onclick = async () => {
+  let peek;
+  try {
+    peek = await invoke("scenario_pick");
+  } catch (e) {
+    return scenarioBox(null, `Not imported: ${e}`);
+  }
+  if (peek) scenarioBox(peek);
+};
+
+function scenarioBox(peek, failed) {
+  unask();
+  const box = document.createElement("div");
+  box.id = "ask";
+  const panel = document.createElement("section");
+  panel.className = "scenario";
+  const make = (tag, text, className) => {
+    const made = document.createElement(tag);
+    if (text !== undefined) made.textContent = text;
+    if (className) made.className = className;
+    return made;
+  };
+  const buttons = make("div", undefined, "buttons");
+  const close = make("button", peek ? "Cancel" : "Close");
+  close.onclick = unask;
+  if (!peek) {
+    buttons.append(close);
+    panel.append(make("p", failed), buttons);
+  } else {
+    const agents = (view?.templates ?? []).map(([name]) => name);
+    panel.append(make("h3", peek.title || "Scenario"));
+    const picks = peek.characters.map((name, i) => {
+      const row = make("label", undefined, "row");
+      const pick = document.createElement("select");
+      for (const agent of agents) pick.append(make("option", agent));
+      if (agents.length) pick.value = agents[i % agents.length];
+      row.append(make("span", name), pick);
+      panel.append(row);
+      return pick;
+    });
+    const ticks = peek.modifiers.map((name) => {
+      const row = make("label", undefined, "tick");
+      const tick = document.createElement("input");
+      tick.type = "checkbox";
+      row.append(tick, make("span", name));
+      return [row, tick];
+    });
+    if (ticks.length) {
+      panel.append(make("p", "Add to everyone's instructions", "weak"));
+      ticks.forEach(([row]) => panel.append(row));
+    }
+    if (!agents.length) panel.append(make("p", "No agents to play them: turn one on in Settings, Agents.", "weak"));
+    const go = make("button", "Import");
+    go.disabled = !agents.length;
+    go.onclick = () =>
+      leaving("A new conversation", async () => {
+        unask();
+        const modifiers = ticks.flatMap(([, tick], i) => (tick.checked ? [i] : []));
+        const opening = await invoke("scenario_take", { agents: picks.map((pick) => pick.value), modifiers });
+        if (opening) {
+          const typed = $("typed");
+          typed.value = opening;
+          sendable();
+          typed.focus();
+        }
+      });
+    buttons.append(go, close);
+    panel.append(buttons);
+  }
+  box.append(panel);
+  box.onpointerdown = (e) => {
+    if (e.target === box) unask();
+  };
+  box.onclick = (e) => e.stopPropagation();
+  document.body.append(box);
+  close.focus();
+}
+
 // The list of conversations: folded to a strip of buttons, or as wide as it was dragged.
 // Both are kept in the page's own storage.
 const LIST_WIDTH = [170, 480];
