@@ -36,7 +36,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
-| `src/attach.rs` | Files on a message: checked by their bytes, kept in `conversations/<id>/`, written out for a reply |
+| `src/attach.rs` | Files on a message, yours or a seat's (`<file>`): checked by their bytes, kept in `conversations/<id>/`, written out for a reply |
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
 | `src/handoff.rs` | Work handed to a project's code agent: Claude Code (`acceptEdits`) or Codex (`workspace-write`) run in its folder, resumed by session |
@@ -95,8 +95,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - What the call does goes in `engine.rs`. The window only draws the engine's state and
   calls its methods.
 - A model's text is untrusted in the page: it reaches the DOM only through `markdown()` in
-  `app.js` (marked, then DOMPurify), or as `textContent`. No pictures, no remote resources,
-  and links only through the `open_link` command, which takes web addresses alone.
+  `app.js` (marked, then DOMPurify), or as `textContent`. No pictures from its text, no remote
+  resources, and links only through the `open_link` command, which takes web addresses alone.
 - The page gets no more than `core:default` and the app's own commands. Do not add plugin
   permissions or loosen the content security policy to make something work.
 - A seat's `icon` reaches a CSS `url()`: `Seat::icon` (and `iconOf` in `settings.js`) let only
@@ -155,7 +155,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   through a flag that opens file access. `turns.rs` knows them by name only (`Line::files`,
   `Turns::files_for`); `Engine::ask` reads them off the window's thread. The page sends bytes
   (`attach_bytes`) or has the app pick them (`attach_pick`), never a path, and shows them as chips
-  through `textContent`, never as pictures: the content security policy stays as it is.
+  through `textContent`. The one picture the page shows is of a file kept in the conversation's
+  folder: an image by its bytes or an SVG (`attach::is_svg`), fetched by name with `picture` and
+  drawn from a `blob:` URL in an `<img>` (`img-src 'self' blob:`, nothing more), where an SVG
+  runs no script and loads nothing.
+- A seat hands over files only with `Seat::files` on (off by default: a small model's context
+  goes to what it writes): `<file name="...">` blocks, taken out by `attach::take_files` (text
+  only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
+  reply's line (`Turns::replied_with`). Their text goes back to the seat that wrote them and to
+  seats with `files` on (`Turns::files_for`'s `reads`); the others see the name alone.
 
 ## Traps
 

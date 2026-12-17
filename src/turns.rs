@@ -169,7 +169,8 @@ pub struct Line {
     /// The project a task or its report is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-    /// Files the user attached, by the names they are kept under in the conversation's folder.
+    /// Files the user attached or a seat handed over, by the names they are kept under in the
+    /// conversation's folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
 }
@@ -623,8 +624,18 @@ impl Turns {
         }
     }
 
+    /// Who is asked for the reply with this id, while it is awaited.
+    pub fn asked(&self, id: u64) -> Option<Who> {
+        self.current.as_ref().filter(|c| c.id == id && !c.speaking).map(|c| c.who)
+    }
+
     /// A model's reply arrived.
     pub fn replied(&mut self, id: u64, raw: &str) -> Vec<Action> {
+        self.replied_with(id, raw, Vec::new())
+    }
+
+    /// A model's reply arrived, with the names of the files it handed over (kept already).
+    pub fn replied_with(&mut self, id: u64, raw: &str, files: Vec<String>) -> Vec<Action> {
         let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) else {
             return Vec::new();
         };
@@ -655,14 +666,14 @@ impl Turns {
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away.
-            if !text.is_empty() {
+            if !text.is_empty() || !files.is_empty() {
                 self.lines.push(Line {
                     speaker: Speaker::Aside { from: who, to: HUMAN },
                     text,
                     to: None,
                     at: None,
                     project: None,
-                    files: Vec::new(),
+                    files,
                 });
             } else if !confided {
                 return self.failed(id, "empty reply");
@@ -671,10 +682,13 @@ impl Turns {
             return self.after();
         }
         if text.is_empty() {
-            if !confided {
+            if !confided && files.is_empty() {
                 return self.failed(id, "empty reply");
             }
-            // It wrote to the user alone: its turn is over without a word.
+            if !files.is_empty() {
+                self.lines.push(Line { speaker: Speaker::Model(who), text, to: None, at: None, project: None, files });
+            }
+            // It wrote to the user alone, or only handed over files: its turn is over without a word.
             self.current = None;
             self.left = self.left.saturating_sub(1);
             return self.after();
@@ -689,7 +703,7 @@ impl Turns {
             to: hands_to,
             at: None,
             project: None,
-            files: Vec::new(),
+            files,
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -898,7 +912,7 @@ impl Turns {
         for (index, line) in self.lines.iter().enumerate().rev() {
             let entry = match line.speaker {
                 Speaker::Human => format!("{}: {}{}", self.me, line.text, attached(line)),
-                Speaker::Model(who) => format!("{}: {}", who.name(), line.text),
+                Speaker::Model(who) => format!("{}: {}{}", who.name(), line.text, attached(line)),
                 Speaker::Joined(who) => format!("({} joined the call)", who.name()),
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
                 Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
@@ -931,14 +945,17 @@ impl Turns {
     }
 
     /// The files one model is sent, oldest first: those on the user's lines its transcript
-    /// still shows, and on what the user wrote to it alone. At most `max`, the newest.
-    pub fn files_for(&self, who: Who, max: usize) -> Vec<String> {
+    /// still shows, and on what the user wrote to it alone; and those a model handed over, to
+    /// that model, and with `reads` (it may send files itself) to it from the others too. At
+    /// most `max`, the newest.
+    pub fn files_for(&self, who: Who, max: usize, reads: bool) -> Vec<String> {
         let (first, _) = self.window();
         let mut files: Vec<String> = Vec::new();
         for (index, line) in self.lines.iter().enumerate() {
             let shown = match line.speaker {
                 Speaker::Human => index >= first,
-                Speaker::Aside { from, to } => from == HUMAN && to == who,
+                Speaker::Model(by) => index >= first && (by == who || reads),
+                Speaker::Aside { from, to } => (from == HUMAN && to == who) || (from == who && to == HUMAN),
                 _ => false,
             };
             if shown {
@@ -992,7 +1009,7 @@ impl Turns {
                     Some(format!("{} to you: {}{}", self.me, line.text, attached(line)))
                 }
                 Speaker::Aside { from, to } if from == who && to == HUMAN => {
-                    Some(format!("You to {}: {}", self.me, line.text))
+                    Some(format!("You to {}: {}{}", self.me, line.text, attached(line)))
                 }
                 _ => None,
             })
@@ -1907,6 +1924,28 @@ mod tests {
     }
 
     #[test]
+    fn files_a_model_hands_over_go_to_it_and_to_those_that_send_files() {
+        let mut t = two(4);
+        t.heard("Claude, draw a house");
+        let spoke = t.replied_with(1, "Here you go. @me", vec!["house.svg".into()]);
+        assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "Here you go.".into() }]);
+        assert_eq!(t.lines.last().unwrap().files, ["house.svg"]);
+        assert!(t.transcript().ends_with("Claude: Here you go. [attached: house.svg]"), "{}", t.transcript());
+        t.spoken(1);
+        assert_eq!(t.files_for(Claude, 8, false), ["house.svg"]);
+        assert!(t.files_for(Gpt, 8, false).is_empty());
+        assert_eq!(t.files_for(Gpt, 8, true), ["house.svg"]);
+        // Only files, no words: a line, nothing spoken, and the turn passes.
+        t.heard("Claude, and a tree");
+        assert_eq!(t.replied_with(2, "", vec!["tree.svg".into()]), vec![]);
+        let last = t.lines.last().unwrap();
+        assert_eq!(
+            (last.speaker, last.text.as_str(), last.files.clone()),
+            (Speaker::Model(Claude), "", vec!["tree.svg".into()])
+        );
+    }
+
+    #[test]
     fn line_breaks_are_kept() {
         assert_eq!(tidy("  one  two \r\n\n\n\nthree\n- four\n\n"), "one two\n\nthree\n- four");
         assert_eq!(input("\n hi \n there \n", Vec::new()).unwrap().text, "hi\nthere");
@@ -1947,8 +1986,8 @@ mod tests {
         assert!(
             t.transcript().starts_with("Me: [attached: shot.png]\nClaude: Looking.\nMe: and this [attached: notes.md]")
         );
-        assert_eq!(t.files_for(Gpt, 8), ["shot.png", "notes.md"]);
-        assert_eq!(t.files_for(Gpt, 1), ["notes.md"]);
+        assert_eq!(t.files_for(Gpt, 8, false), ["shot.png", "notes.md"]);
+        assert_eq!(t.files_for(Gpt, 1, false), ["notes.md"]);
         assert!(t.typed_with("  ", Vec::new()).is_empty());
     }
 
@@ -1956,8 +1995,8 @@ mod tests {
     fn a_file_sent_privately_reaches_that_model_alone() {
         let mut t = three(4);
         t.tell_with(Grok, "", false, vec!["secret.pdf".into()]);
-        assert_eq!(t.files_for(Grok, 8), ["secret.pdf"]);
-        assert!(t.files_for(Claude, 8).is_empty());
+        assert_eq!(t.files_for(Grok, 8, false), ["secret.pdf"]);
+        assert!(t.files_for(Claude, 8, false).is_empty());
         assert!(!t.transcript().contains("secret.pdf"));
         assert!(t.prompt(Grok).contains("Me to you: [attached: secret.pdf]"));
     }
@@ -1976,7 +2015,7 @@ mod tests {
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
         }
-        assert!(t.files_for(Claude, 8).is_empty());
+        assert!(t.files_for(Claude, 8, false).is_empty());
     }
 
     #[test]

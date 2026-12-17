@@ -562,6 +562,19 @@ fn open_file(app: AppHandle, name: String) -> Result<(), String> {
     }
 }
 
+/// The bytes of a picture attached in the conversation on screen, to be shown in the page:
+/// an image by its first bytes, or an SVG drawing. Anything else is refused.
+#[tauri::command]
+fn picture(call: State<Call>, name: String) -> Result<tauri::ipc::Response, String> {
+    let path = locked(&call.engine).file_path(&name).ok_or("that file is gone")?;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    match attach::kind_of(&bytes) {
+        Some(attach::Kind::Image(_)) => Ok(tauri::ipc::Response::new(bytes)),
+        Some(attach::Kind::Text) if attach::is_svg(&bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        _ => Err("not a picture".into()),
+    }
+}
+
 /// Write to one seat alone. With `answer` it is asked to answer, privately.
 #[tauri::command]
 fn tell(call: State<Call>, name: String, text: String, answer: bool) {
@@ -1252,6 +1265,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         "",
         &config.instructions_for(who),
         false,
+        seat.files,
     ))
 }
 
@@ -1325,6 +1339,7 @@ fn main() -> anyhow::Result<()> {
             attach_bytes,
             unattach,
             open_file,
+            picture,
             send_now,
             retry,
             unqueue,

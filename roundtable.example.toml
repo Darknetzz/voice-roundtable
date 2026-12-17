@@ -42,6 +42,8 @@ instructions = ""            # your own words for this seat alone
 colour = [224, 138, 92]      # its name and tag in the window
                              # icon = "lucide/cat" or "brands/openai" picks another icon
                              # from tauri/ui/icons; left out, it is its agent's logo
+                             # files = true lets it hand you files (<file> tags): code,
+                             # notes, drawings as SVG; it costs a small model context
 
 [[seat]]
 name = "GPT"

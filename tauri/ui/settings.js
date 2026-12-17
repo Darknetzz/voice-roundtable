@@ -2262,6 +2262,11 @@ function seatPage(i, own = -1) {
     ["Icon", glyph, "Before its name. Default is its agent's logo."],
     ...(plugs.length ? [["Connectors", el("div", { className: "pick who" }, ...plugs), "What it may use in this conversation. Unticked, it goes without."]] : []),
     [
+      "Files",
+      check(() => !!seat.files, (v) => (seat.files = v), "May hand you files"),
+      "Code, notes, tables, drawings as SVG, shown in the transcript. Leave it off for small models: what it writes costs them context.",
+    ],
+    [
       "Instructions",
       instructions(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
       "For this seat alone, after the ones under General.",

@@ -29,6 +29,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Conversation: a seat's failed reply, timed out or otherwise, has a Try again button; it goes once the floor is free
 - Diagnostics plugin (off by default): cargo check or clippy, tsc, eslint and ruff run on a project when a file is saved or from the Problems panel; problems are marked in the tree and under the text in the editor, and seats may read them (`diagnostics_list`)
 - Settings: Keep empty conversations (on by default); off removes a conversation from the list when it is left with nothing said in it
+- Seats can hand you files (code, notes, tables, drawings as SVG) with Files ticked on their page; off by default, as it costs a small model context
+- Images and SVG drawings on a message show as pictures in the transcript; a click shows one whole
 
 ### Changed
 

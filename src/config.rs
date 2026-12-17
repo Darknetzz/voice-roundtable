@@ -384,6 +384,10 @@ pub struct Seat {
     /// The connectors this seat does not use, though there is a table for it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
+    /// Whether it may hand the user files in its replies (`<file>` tags). Off by default: a small
+    /// model's context goes to what it writes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
 }
 
 /// Longest name a seat may have, in characters.
@@ -1359,6 +1363,7 @@ impl Seat {
             colour,
             icon: String::new(),
             without: Vec::new(),
+            files: false,
         }
     }
 

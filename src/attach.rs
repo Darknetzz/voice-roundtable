@@ -2,7 +2,9 @@
 //! conversation's own folder, and read again for each reply that still shows the line.
 
 use anyhow::{Result, bail};
+use regex::Regex;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 /// Most files one message may carry.
 pub const MAX_FILES: usize = 8;
@@ -104,6 +106,51 @@ pub fn upload(name: &str, bytes: Vec<u8>) -> Result<Upload> {
         bail!("{name} is empty");
     }
     Ok(Upload { name, kind, bytes })
+}
+
+static FILE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)<file\s+name\s*=\s*["']([^"'>]*)["']\s*>(.*?)(?:</file>|$)"#).unwrap());
+
+/// Take the `<file name="...">` blocks a seat wrote out of its reply. Returns the rest, the
+/// files as if uploaded (text only, checked as `upload` checks), and why any was left out.
+pub fn take_files(raw: &str) -> (String, Vec<Upload>, Vec<String>) {
+    let (mut files, mut refused) = (Vec::new(), Vec::new());
+    for found in FILE.captures_iter(raw) {
+        let text = found[2].strip_prefix("\r\n").or_else(|| found[2].strip_prefix('\n')).unwrap_or(&found[2]);
+        let text = text.trim_end_matches([' ', '\t']).trim_end_matches(['\r', '\n']);
+        let name = clean_name(&found[1]);
+        if files.len() == MAX_FILES {
+            refused.push(format!("{name} left out: more than {MAX_FILES} files"));
+            continue;
+        }
+        match upload(&name, format!("{text}\n").into_bytes()) {
+            Ok(file) if file.kind == Kind::Text => files.push(file),
+            Ok(_) => refused.push(format!("{name} left out: not text")),
+            Err(why) => refused.push(format!("{why:#}")),
+        }
+    }
+    (FILE.replace_all(raw, " ").into_owned(), files, refused)
+}
+
+/// Whether a text file is an SVG drawing: its first element, after any declaration, comments
+/// or doctype, is `<svg`.
+pub fn is_svg(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)) else {
+        return false;
+    };
+    let mut rest = text.trim_start();
+    loop {
+        let skip = [("<?", "?>"), ("<!--", "-->"), ("<!", ">")].iter().find(|(open, _)| rest.starts_with(open));
+        match skip {
+            Some((_, close)) => match rest.find(close) {
+                Some(at) => rest = rest[at + close.len()..].trim_start(),
+                None => return false,
+            },
+            None => break,
+        }
+    }
+    rest.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("<svg"))
+        && rest[4..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/')
 }
 
 /// A size the way people read it.
@@ -236,6 +283,34 @@ mod tests {
         assert!(upload("empty.txt", Vec::new()).is_err());
         let ok = upload("dir/notes.md", b"# Hi".to_vec()).unwrap();
         assert_eq!((ok.name.as_str(), ok.kind), ("notes.md", Kind::Text));
+    }
+
+    #[test]
+    fn a_seats_files_are_taken_out_of_its_reply() {
+        let raw = "Here it is. <file name=\"../house.svg\">\n<svg></svg>\n</file> And <file name='a.md'>\n# A";
+        let (rest, files, refused) = take_files(raw);
+        assert_eq!(rest, "Here it is.   And  ");
+        assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["house.svg", "a.md"]);
+        assert_eq!(files[0].bytes, b"<svg></svg>\n");
+        assert_eq!(files[1].bytes, b"# A\n");
+        assert!(refused.is_empty());
+        let big = format!("<file name=\"big.txt\">{}</file>", "a".repeat(MAX_TEXT_BYTES + 1));
+        let (_, files, refused) = take_files(&big);
+        assert!(files.is_empty() && refused[0].starts_with("big.txt is over"), "{refused:?}");
+        let many = "<file name=\"x.txt\">x</file>".repeat(MAX_FILES + 1);
+        let (_, files, refused) = take_files(&many);
+        assert_eq!((files.len(), refused.len()), (MAX_FILES, 1));
+        assert_eq!(take_files("No files.").0, "No files.");
+    }
+
+    #[test]
+    fn svg_goes_by_its_first_element() {
+        assert!(is_svg(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"));
+        assert!(is_svg(b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- drawn -->\n<!DOCTYPE svg>\n<SVG>"));
+        assert!(!is_svg(b"<svgx>"));
+        assert!(!is_svg(b"<html><svg></svg></html>"));
+        assert!(!is_svg(b"<!-- never closed <svg>"));
+        assert!(!is_svg(b"\x89PNG"));
     }
 
     #[test]

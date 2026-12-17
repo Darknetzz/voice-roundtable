@@ -66,7 +66,8 @@ pub fn record(used: &Uses, one: Used) {
 /// model; `brief` is what the user set for this conversation, which
 /// every model in it is given; `extra` is what the user wrote under Instructions in the
 /// settings, for everyone and for this model. With `character` (character mode) each seat
-/// plays a character in a scene instead of being an AI assistant in a call.
+/// plays a character in a scene instead of being an AI assistant in a call. With `files` it is
+/// told how to hand the user a file.
 #[allow(clippy::too_many_arguments)]
 pub fn system_prompt(
     who: Who,
@@ -80,6 +81,7 @@ pub fn system_prompt(
     brief: &str,
     extra: &str,
     character: bool,
+    files: bool,
 ) -> String {
     let me = who.name();
     let (h, back) = (human, crate::turns::tag(human));
@@ -174,6 +176,15 @@ pub fn system_prompt(
             projects.join(" and ")
         )
     };
+    let files = if files {
+        format!(
+            " To give {h} a file, such as code, notes, a table or a drawing, write <file \
+             name=\"name.ext\">its full text</file>: it is shown to {h} as a file and never read aloud, so say \
+             in a few words what you sent. A drawing written as SVG (name.svg) is shown as a picture."
+        )
+    } else {
+        String::new()
+    };
     // Every model is told about notes, and about each of the others it may write to.
     let pass = if others.is_empty() {
         String::new()
@@ -216,7 +227,7 @@ pub fn system_prompt(
          language; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. {h} also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, never spell an \
-         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools}{code} {notes}{about}{brief}{extra}"
+         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools}{code}{files} {notes}{about}{brief}{extra}"
     )
 }
 
@@ -863,6 +874,7 @@ mod tests {
                     "",
                     "",
                     false,
+                    false,
                 );
                 assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
                 assert!(told.contains("inside <note>what to remember</note>"), "{told}");
@@ -875,22 +887,33 @@ mod tests {
     #[test]
     fn every_model_is_told_who_the_user_is() {
         let claude = Who::new("Claude");
-        let told = system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "", false);
+        let told =
+            system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "", false, false);
         assert!(told.contains(" About Ada, in their own words: Writes code."), "{told}");
-        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "", false);
+        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "", false, false);
         assert!(!told.contains("in their own words"), "{told}");
+    }
+
+    #[test]
+    fn only_a_seat_with_files_on_is_told_about_them() {
+        let claude = Who::new("Claude");
+        let off = system_prompt(claude, "Ada", &[], false, "English", "", &[], &[], "", "", false, false);
+        assert!(!off.contains("<file"), "{off}");
+        let on = system_prompt(claude, "Ada", &[], false, "English", "", &[], &[], "", "", false, true);
+        assert!(on.contains(r#"<file name="name.ext">"#) && on.contains("SVG"), "{on}");
     }
 
     #[test]
     fn in_character_mode_a_seat_plays_a_character_not_an_assistant() {
         let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
         for others in [vec![], vec![bo]] {
-            let told = system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "Rules.", "Be dry.", true);
+            let told =
+                system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "Rules.", "Be dry.", true, false);
             assert!(told.starts_with("You play Ada, "), "{told}");
             assert!(!told.contains("assistant"), "{told}");
             assert!(told.contains("Stay in character"), "{told}");
             assert!(told.ends_with("Kim's own instructions for you: Be dry."), "{told}");
-            let plain = system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "", "", false);
+            let plain = system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "", "", false, false);
             assert!(plain.contains("AI assistant"), "{plain}");
         }
     }
@@ -959,8 +982,20 @@ mod tests {
                 "{line}"
             );
         }
-        let told =
-            system_prompt(Who::new("Claude"), "Ada", &[], false, "English", "", &[], &["app".into()], "", "", false);
+        let told = system_prompt(
+            Who::new("Claude"),
+            "Ada",
+            &[],
+            false,
+            "English",
+            "",
+            &[],
+            &["app".into()],
+            "",
+            "",
+            false,
+            false,
+        );
         assert!(told.contains("the project tools") && told.contains("You cannot change it"), "{told}");
         assert!(told.contains("You may use the project tools"), "{told}");
         let _ = std::fs::remove_dir_all(&dir);

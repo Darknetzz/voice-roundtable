@@ -224,10 +224,11 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         turns.brief(),
                         &config.instructions_for(who),
                         false,
+                        config.seat(who).is_some_and(|seat| seat.files),
                     );
                     let started = Instant::now();
                     let uses = backend::Uses::default();
-                    let sent = turns.files_for(who, attach::MAX_SENT);
+                    let sent = turns.files_for(who, attach::MAX_SENT, false);
                     let files = files.iter().filter(|f| sent.contains(&f.name)).cloned().collect();
                     let prompt = backend::Prompt { text: turns.prompt(who), files };
                     let reply = backend.reply(&system, &prompt, &never, &uses);
@@ -238,6 +239,22 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     tools = turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).count();
                     let before = turns.lines.len();
                     let next = match reply {
+                        Ok(text) if config.seat(who).is_some_and(|seat| seat.files) => {
+                            // Shown, not kept: there is no conversation folder here.
+                            let (text, files, refused) = attach::take_files(&text);
+                            for file in &files {
+                                println!(
+                                    "  [file {}, {}]\n{}",
+                                    file.name,
+                                    attach::size(file.bytes.len() as u64),
+                                    String::from_utf8_lossy(&file.bytes).trim_end()
+                                );
+                            }
+                            for why in refused {
+                                println!("  [file refused] {why}");
+                            }
+                            turns.replied_with(id, &text, files.into_iter().map(|f| f.name).collect())
+                        }
                         Ok(text) => turns.replied(id, &text),
                         Err(e) => turns.failed(id, &format!("{e:#}")),
                     };

@@ -319,18 +319,88 @@ function chip(name, kind) {
   return el;
 }
 
-/// The files attached to a line: a click opens one.
+/// The files attached to a line: pictures shown small, the rest as chips. A click opens one.
 function files(names) {
   const row = document.createElement("div");
   row.className = "files";
   row.append(
     ...names.map((name) => {
       const el = chip(name);
-      el.onclick = () => invoke("open_file", { name }).catch((e) => (el.title = String(e)));
+      const open = () => invoke("open_file", { name }).catch((e) => (el.title = String(e)));
+      el.onclick = open;
+      if (PICTURE.test(name)) {
+        pictureOf(name).then((url) => {
+          if (!url) return;
+          // A picture that comes in at the bottom keeps the transcript scrolled to the end.
+          const box = $("transcript");
+          const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+          const img = document.createElement("img");
+          img.onload = () => atBottom && (box.scrollTop = box.scrollHeight);
+          img.className = "picture";
+          img.src = url;
+          img.alt = name;
+          img.title = name;
+          img.onclick = () => enlarge(url, name, open);
+          el.replaceWith(img);
+        });
+      }
       return el;
     }),
   );
   return row;
+}
+
+/// Pictures the page shows: the app's own copy of an image or an SVG drawing, as a blob URL,
+/// never anything a model's text names. One fetch per file and conversation.
+const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
+const pictures = new Map();
+let picturesOf = null;
+function pictureOf(name) {
+  if (!pictures.has(name)) {
+    const type = /\.svg$/i.test(name) ? "image/svg+xml" : "";
+    pictures.set(
+      name,
+      invoke("picture", { name }).then(
+        (bytes) => URL.createObjectURL(new Blob([bytes], { type })),
+        () => null,
+      ),
+    );
+  }
+  return pictures.get(name);
+}
+
+/// Another conversation's pictures go: their URLs are let go.
+function forgetPictures() {
+  if (picturesOf === view.current) return;
+  for (const url of pictures.values()) url.then((u) => u && URL.revokeObjectURL(u));
+  pictures.clear();
+  picturesOf = view.current;
+}
+
+/// A picture at full size over the window: Esc or a click closes it, Open opens the file.
+function enlarge(url, name, open) {
+  unask();
+  const box = document.createElement("div");
+  box.id = "ask";
+  box.className = "enlarged";
+  const img = document.createElement("img");
+  img.src = url;
+  img.alt = name;
+  if (/\.svg$/i.test(name)) img.className = "svg";
+  const label = document.createElement("span");
+  label.textContent = name;
+  const button = document.createElement("button");
+  button.textContent = "Open";
+  button.onclick = (e) => (e.stopPropagation(), open(), unask());
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  bar.append(label, button);
+  const frame = document.createElement("figure");
+  frame.append(img, bar);
+  frame.onclick = (e) => e.stopPropagation();
+  box.append(frame);
+  box.onclick = unask;
+  document.body.append(box);
 }
 
 // The files attached to the message being typed. A paste or drop that is refused says why
@@ -468,6 +538,7 @@ function draw(next) {
   const tags = new Map(view.tags);
   // The colours are part of what a line was drawn from: a new setting redraws them all.
   const style = JSON.stringify([view.tags, view.whole, view.picture]);
+  forgetPictures();
   view.lines.forEach((shown, i) => {
     const key = JSON.stringify(shown) + style;
     if (drawn[i] === key) return;

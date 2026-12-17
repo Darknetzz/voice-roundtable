@@ -984,12 +984,65 @@ button.square {
 .line .files {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 6px;
   margin-top: 6px;
 }
 
 .line .files .chip {
   cursor: pointer;
+}
+
+/* A picture on a line, small; a click shows it whole. */
+.line .files img.picture {
+  max-width: 240px;
+  max-height: 180px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--back);
+  cursor: zoom-in;
+}
+
+#ask.enlarged figure {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 90vw;
+  max-height: 90vh;
+  margin: 0;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px var(--shadow);
+}
+
+#ask.enlarged img {
+  min-height: 0;
+  max-width: calc(90vw - 20px);
+  max-height: calc(90vh - 64px);
+  object-fit: contain;
+  background: var(--back);
+}
+
+/* A drawing has no size of its own worth keeping: it fills the view. */
+#ask.enlarged img.svg {
+  width: min(calc(90vw - 20px), 900px);
+  height: auto;
+}
+
+#ask.enlarged .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#ask.enlarged .bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--weak);
 }
 
 .line .files .chip:hover {

@@ -410,9 +410,11 @@ impl Engine {
             self.turns.brief(),
             &self.instructions_for(who),
             self.character,
+            self.seat_of(who).is_some_and(|seat| seat.files),
         );
         let text = self.turns.prompt(who);
-        let names = self.turns.files_for(who, attach::MAX_SENT);
+        let reads = self.seat_of(who).is_some_and(|seat| seat.files);
+        let names = self.turns.files_for(who, attach::MAX_SENT, reads);
         let files = self.current.map(|id| attach::folder(&self.folder(), id));
         let (send, wake, cancel) = (self.send.clone(), self.wake.clone(), self.cancel.clone());
         std::thread::spawn(move || {
@@ -433,7 +435,11 @@ impl Engine {
         match event {
             Event::Reply { id, result: Ok(text), used } => {
                 self.turns.used(id, &used);
-                let actions = self.turns.replied(id, &text);
+                let (text, files, refused) = self.files_in(id, text);
+                let actions = self.turns.replied_with(id, &text, files);
+                for why in refused {
+                    self.turns.note(&why);
+                }
                 self.act(actions);
             }
             Event::Reply { id, result: Err(why), used } => {
@@ -583,6 +589,27 @@ impl Engine {
                 None
             }
         }
+    }
+
+    /// The files a reply hands over, from a seat that may: taken out of its text and kept with
+    /// the conversation. Returns the rest of the text, the kept names, and notes on any left out.
+    fn files_in(&mut self, id: u64, text: String) -> (String, Vec<String>, Vec<String>) {
+        let Some(who) = self.turns.asked(id).filter(|who| self.seat_of(*who).is_some_and(|seat| seat.files)) else {
+            return (text, Vec::new(), Vec::new());
+        };
+        let (rest, files, mut refused) = attach::take_files(&text);
+        if files.is_empty() {
+            return (rest, Vec::new(), refused);
+        }
+        let id = *self.current.get_or_insert_with(history::now);
+        let names = match attach::store(&attach::folder(&self.folder(), id), &files) {
+            Ok(names) => names,
+            Err(e) => {
+                refused.push(format!("{}'s files were not kept: {e:#}", who.name()));
+                Vec::new()
+            }
+        };
+        (rest, names, refused)
     }
 
     /// Where a file of the conversation on screen is kept, if it is.
@@ -823,6 +850,7 @@ impl Engine {
             self.turns.brief(),
             &self.instructions_with(Some(draft)),
             self.character,
+            draft.files,
         ))
     }
 
