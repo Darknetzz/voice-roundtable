@@ -8,6 +8,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Conversations keep going in the background: leaving one no longer stops its reply, its seats answering each other or a hand-off. The list marks the ones working and the one in the call
+- Conversations in windows of their own: Open in new window in a conversation's menu, a middle or Ctrl+click in the list, or the new-window button beside New conversation (Ctrl+Shift+N). One call at a time: starting a call in another conversation ends the first one's
 - Settings, a conversation's Instructions: a Scenarios button opens the list of scenarios to start one
 - Reasoning: a seat's thinking is kept with its reply, and Settings, Show what a seat thought shows it folded above the reply (Claude, Grok, and servers that send it, such as DeepSeek and Ollama). It is never spoken or sent to other seats
 - Settings, Fold the seats' notes: a seat's note shows only who wrote it until it is opened

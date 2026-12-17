@@ -55,10 +55,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
-| `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`) |
+| `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
-| `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
+| `tauri/src/main.rs` | The Tauri windows: owns the `Engine`, ticks it, sends each window `state` and `level` for its conversation, takes their commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
@@ -224,10 +224,20 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   tool of a seat. A new one goes in `project::tools` and `project::call`
   (both the MCP server and `api.rs` use them) and in `project::TOOLS`, which the CLIs are
   allowed by name; every path goes through `resolve`. Test it in `project.rs`.
+- Several conversations are open at once (`Engine::here` and `parked`, told apart by `Key`):
+  the engine works on one at a time, and `focus` swaps another in. Everything that is about a
+  conversation reads `engine.here`; each window shows one (`Call::windows`, by label) and its
+  commands go through `Call::with` / `Call::lock`, which focus it first. Events carry the key of
+  the conversation they are for (`Engine::route`); one for a conversation closed is dropped.
+  A conversation left keeps going (replies, turns, tasks) and is closed by `close_idle` once
+  idle and shown in no window. Only the one in the call (`Engine::calling`) is heard and spoken;
+  the others' `Speak` counts as spoken at once. A conversation is in one window at most:
+  `raise` brings that window forward instead.
 - A seat's `<task project="...">` becomes a `Speaker::Task` line (`Job::Asked`), and the
   `Speaker::Worked` line of the report goes back to it to tell (`Turns::worked`, `reporting`).
-  Lines know tasks by index, so the engine's `era` tells a result from another conversation
-  apart. A running task is `Failed` once its conversation is opened again. The session a
+  Lines know tasks by index, and `Event::Worked` by the conversation's key: a conversation with
+  a task running is never closed. A running task is `Failed` once its file is opened again
+  after the app was closed. The session a
   hand-off ends in is kept on its `Project`, and the next one resumes it. `project::sessions`
   only reads Claude Code's session files (`~/.claude/projects/<folder with each non-alphanumeric
   character as ->`); tying one (`Engine::tie`) just sets that session, and `fork` makes the next
@@ -299,9 +309,13 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The page's `<aside id="work">` makes `window.work` that element until `workspace.js` has
   run: `app.js` calls `window.work?.place?.()`, with both question marks.
 - Leaving the conversation on screen closes its files in the editor, so `app.js` does it
-  through `leaving`, which asks about unsaved changes (`work.unsaved`) and then about a reply
-  in progress. The window does the same on close: the page tells it how many files are unsaved
-  (`ws_unsaved`), and with any it sends `closing` instead of closing, and the page calls `quit`.
+  through `leaving`, which asks about unsaved changes (`work.unsaved`); a reply in progress
+  carries on. Each window does the same on close: the page tells it how many files are unsaved
+  (`ws_unsaved`, by window), and with any it sends `closing` instead of closing, and the page
+  calls `quit`, which closes that window. The app ends with the last one.
+- Windows are `main` and `conv-<key>` (`open_window`, `make_window`), and the capability names
+  both. What is for one window (`state`, `level`, `files`, `term`) goes with `emit_to` its
+  label; a terminal ends with its window (`Owners`).
 - `workspace.js` keeps the tree's state by project index: `work.seen` drops it when the
   conversation changes or a project other than the last is removed.
 - The settings window opens for the app or for the conversation on screen (`scope` in
@@ -310,7 +324,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
-  the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
+  the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`, which
+  looks at the conversation in the call.
 - Claude reads images and PDFs only with `--input-format stream-json`, which needs
   `--output-format stream-json --verbose`: then its reply is read from events, as with tools.
   Codex's `--image` takes several values, so each goes as `--image=<path>`, or it would eat the

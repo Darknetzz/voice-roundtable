@@ -2221,6 +2221,7 @@ details pre {
 }
 
 #history.folded #new,
+#history.folded #new-window,
 #history.folded #scenario {
   flex: none;
   padding: 7px;
@@ -2387,8 +2388,9 @@ details pre {
   text-align: left;
 }
 
-/* It has projects to work on. */
-.kept .project-mark {
+/* It has projects to work on; something goes on in it; it is in the call; another window shows it. */
+.kept .project-mark,
+.kept .going-mark {
   flex: none;
   width: 14px;
   height: 14px;

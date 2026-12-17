@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "The page may listen for events and call the app's own commands. Nothing else.",
-  "windows": ["main"],
+  "windows": ["main", "conv-*"],
   "permissions": ["core:default"]
 }

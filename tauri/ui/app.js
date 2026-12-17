@@ -1,7 +1,8 @@
 // The page: draws what the engine reports (`state`, `level`) and sends back what is clicked.
 
 const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+// Events for this window alone: each window shows a conversation of its own.
+const listen = (name, run) => window.__TAURI__.webviewWindow.getCurrentWebviewWindow().listen(name, run);
 
 const $ = (id) => document.getElementById(id);
 // A seat's colour, darkened as much as the theme asks (`--seat-dim`) to be read on light ones.
@@ -720,8 +721,15 @@ function row(conversation) {
     open.append(title);
   }
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
-  open.onclick = () =>
-    id !== view.current && leaving("Opening another conversation", () => invoke("open_conversation", { id }));
+  open.onclick = (e) => {
+    if (e.ctrlKey) return invoke("open_window", { id });
+    // One shown in another window brings that window forward.
+    if (conversation.elsewhere) return invoke("open_conversation", { id });
+    if (id !== view.current) leaving("Opening another conversation", () => invoke("open_conversation", { id }));
+  };
+  // The middle button opens it in a window of its own, and does not scroll.
+  open.onmousedown = (e) => e.button === 1 && e.preventDefault();
+  open.onauxclick = (e) => e.button === 1 && invoke("open_window", { id });
   el.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -734,8 +742,9 @@ function row(conversation) {
   if (deleting === id) {
     const bin = rowButton("trash", "", () => {
       deleting = null;
-      if (id === view.current) leaving("Deleting this conversation", () => invoke("delete_conversation", { id }));
-      else invoke("delete_conversation", { id });
+      const gone = () => invoke("delete_conversation", { id });
+      if (id === view.current) leaving("Deleting this conversation", () => interrupting("Deleting this conversation", gone));
+      else gone();
     });
     bin.classList.add("danger", "off");
     bin.append("Delete?");
@@ -746,13 +755,19 @@ function row(conversation) {
     const at = e.currentTarget.getBoundingClientRect();
     menu({ clientX: at.left, clientY: at.bottom }, { id, archived });
   });
-  if (projects.length) {
-    const mark = document.createElement("i");
-    mark.className = "icon project-mark";
-    icon(mark, "folder-code");
-    mark.title = `Projects: ${projects.join(", ")}`;
-    el.append(open, mark, more);
-  } else el.append(open, more);
+  const marks = [];
+  const mark = (name, tip, kind = "going-mark") => {
+    const el = document.createElement("i");
+    el.className = `icon ${kind}`;
+    icon(el, name);
+    el.title = tip;
+    marks.push(el);
+  };
+  if (conversation.calling) mark("lucide/phone", "In the call");
+  else if (conversation.working) mark("lucide/loader-circle", "Working");
+  if (conversation.elsewhere) mark("lucide/app-window", "Open in another window");
+  if (projects.length) mark("folder-code", `Projects: ${projects.join(", ")}`, "project-mark");
+  el.append(open, ...marks, more);
   return el;
 }
 
@@ -869,6 +884,7 @@ function menu(at, { id, archived }) {
       "pencil",
     ],
     ["Settings", () => conversationSettings(id), false, "settings"],
+    ["Open in new window", () => invoke("open_window", { id }), false, "lucide/app-window"],
     null,
     [
       "New conversation, same seats",
@@ -1066,6 +1082,7 @@ document.addEventListener("click", () => {
 });
 $("empty-settings").onclick = () => window.settingsOpen("conversation");
 $("new").onclick = () => leaving("A new conversation", () => invoke("new_conversation"));
+$("new-window").onclick = () => invoke("open_window", { id: null });
 
 // Scenarios: the masks button lists the app's own; one picked, or a folder imported, is read and
 // the page asks which agent plays whom and which modifiers to add. The opening goes into the box.
@@ -1339,9 +1356,9 @@ window.interrupting = interrupting;
 
 /// Leaving the conversation on screen closes the files open in its editor: changes there that
 /// are not saved are asked about first, then a reply in progress.
+/// Leaving a conversation asks about unsaved files only: what goes on in it carries on.
 function leaving(what, run) {
-  const go = () => interrupting(what, run);
-  if (!window.work?.unsaved?.(what, go)) go();
+  if (!window.work?.unsaved?.(what, run)) run();
 }
 window.leaving = leaving;
 
@@ -1641,6 +1658,10 @@ $("typed").addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
+    e.preventDefault();
+    return invoke("open_window", { id: null });
+  }
   // In the editor and the terminals Esc is theirs.
   if (e.key !== "Escape" || e.target.closest?.("#work-main, #term-bottom")) return;
   // Esc closes the question, the menu or the settings if one is open, and cuts a model off otherwise.
@@ -1664,6 +1685,8 @@ document.addEventListener("contextmenu", (e) => {
 
 (async () => {
   await listen("state", (e) => draw(e.payload));
+  // Appearance changed in another window's settings.
+  await listen("look", (e) => window.appearance(e.payload));
   await listen("level", (e) => {
     level = e.payload;
     $("bars").style.color = tone(level.tone);

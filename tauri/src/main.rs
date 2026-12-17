@@ -8,7 +8,7 @@
 use roundtable::attach;
 use roundtable::backup::{self, Held, Parts};
 use roundtable::config::{self, Config, Seat};
-use roundtable::engine::{Activity, Engine, Mic};
+use roundtable::engine::{Activity, Engine, Key, Mic};
 use roundtable::history::Format;
 use roundtable::scenario::{self, Scenario};
 use roundtable::terminal::{Terminals, Told};
@@ -16,20 +16,25 @@ use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::workspace::{self, Actor};
 use roundtable::{appearance, backend, history, plugin};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
 /// How often the activity bars are told the level, at most.
 const FRAME: Duration = Duration::from_millis(33);
 
+/// Which conversation each window shows, by the window's label.
+type Windows = Arc<Mutex<HashMap<String, Key>>>;
+
 /// The engine, and the way to make the pump look at it again.
 struct Call {
     engine: Arc<Mutex<Engine>>,
+    windows: Windows,
     wake: Sender<()>,
     /// The page has just loaded: send it everything again.
     fresh: Arc<AtomicBool>,
@@ -41,16 +46,29 @@ struct Call {
 }
 
 impl Call {
-    /// Do something to the engine and have the page hear about it.
-    fn with<T>(&self, change: impl FnOnce(&mut Engine) -> T) -> T {
-        let out = change(&mut locked(&self.engine));
+    /// The engine, working on the conversation this window shows.
+    fn lock(&self, window: &WebviewWindow) -> MutexGuard<'_, Engine> {
+        let mut engine = locked(&self.engine);
+        let mut windows = locked(&self.windows);
+        let key = windows.get(window.label()).copied().unwrap_or_default();
+        windows.insert(window.label().to_string(), engine.show(key));
+        engine
+    }
+
+    /// Do something to the conversation this window shows and have the page hear about it. The
+    /// window shows the conversation the engine is working on after: another, if it opened one.
+    fn with<T>(&self, window: &WebviewWindow, change: impl FnOnce(&mut Engine) -> T) -> T {
+        let mut engine = self.lock(window);
+        let out = change(&mut engine);
+        locked(&self.windows).insert(window.label().to_string(), engine.here.key);
+        drop(engine);
         let _ = self.wake.send(());
         out
     }
 }
 
-fn locked(engine: &Mutex<Engine>) -> MutexGuard<'_, Engine> {
-    engine.lock().unwrap_or_else(PoisonError::into_inner)
+fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Everything the page shows but the activity bars.
@@ -160,6 +178,12 @@ struct Listed {
     last: Option<(Cast, String)>,
     /// Its projects' names.
     projects: Vec<String>,
+    /// Something goes on in it: a reply, seats answering each other, a task.
+    working: bool,
+    /// It is in the call.
+    calling: bool,
+    /// Another window shows it.
+    elsewhere: bool,
 }
 
 /// A model by name, its colour, and its icon: none for one nobody knows.
@@ -198,13 +222,15 @@ struct Shown {
     thought: Option<String>,
 }
 
-fn view(engine: &Engine) -> View {
+/// The view of the conversation the engine is working on, for its window. `elsewhere` are the
+/// conversations other windows show.
+fn view(engine: &Engine, elsewhere: &[Key]) -> View {
     let config = &engine.config;
     let agent = |who| engine.seat_of(who).map(|seat| seat.icon().to_owned());
     let colour_of = |who| engine.colour_of(who);
-    let lines = engine.turns.lines.iter().enumerate().map(|(index, line)| {
+    let lines = engine.here.turns.lines.iter().enumerate().map(|(index, line)| {
         let (kind, name, colour) = match line.speaker {
-            Speaker::Human => ("me", engine.turns.me().to_string(), Some(config.colour)),
+            Speaker::Human => ("me", engine.here.turns.me().to_string(), Some(config.colour)),
             Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
             Speaker::Note | Speaker::Failed(_) => ("note", String::new(), None),
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
@@ -214,7 +240,7 @@ fn view(engine: &Engine) -> View {
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
             Speaker::Worked(_) => {
-                let project = engine.projects.iter().find(|p| Some(&p.name) == line.project.as_ref());
+                let project = engine.here.projects.iter().find(|p| Some(&p.name) == line.project.as_ref());
                 ("worked", project.map_or("The code agent", |p| p.coder.name()).to_string(), None)
             }
             Speaker::Aside { from, to } if from == HUMAN => ("me", format!("You → {}", to.name()), Some(config.colour)),
@@ -254,13 +280,13 @@ fn view(engine: &Engine) -> View {
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
             _ => who.map(|who| who.name()),
         };
-        let who = who.filter(|who| engine.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
+        let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
         let job = match line.speaker {
             Speaker::Task { job, .. } => Some(job),
             _ => None,
         };
         let (project, files) = (line.project.clone(), line.files.clone());
-        let retry = engine.turns.retryable(index);
+        let retry = engine.here.turns.retryable(index);
         let thought = (config.show_thinking && !line.thought.is_empty()).then(|| line.thought.clone());
         Shown {
             kind,
@@ -301,25 +327,28 @@ fn view(engine: &Engine) -> View {
             ago: history::short_age(s.changed, now),
             last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
             projects: s.projects.clone(),
+            working: engine.going(s.id).0,
+            calling: engine.going(s.id).1,
+            elsewhere: elsewhere.iter().any(|key| engine.conversation(*key).is_some_and(|c| c.current == Some(s.id))),
         }
     };
-    let seated = engine.turns.seats();
-    let absent: Vec<Who> = engine.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
-    let mut tags: Vec<_> = engine.cast.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
-    tags.push((turns::tag(engine.turns.me()), config.colour));
+    let seated = engine.here.turns.seats();
+    let absent: Vec<Who> = engine.here.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
+    let mut tags: Vec<_> = engine.here.cast.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
+    tags.push((turns::tag(engine.here.turns.me()), config.colour));
     View {
         status: engine.status(),
-        live: engine.live(),
+        live: engine.calling(),
         mic_on: engine.mic_on,
         sound_on: engine.sound(),
         mic_broken: engine.mic == Mic::Broken,
         mic_loading: engine.mic == Mic::Loading,
-        busy: engine.turns.phase() != Phase::Idle,
-        holder: match engine.turns.phase() {
+        busy: engine.here.turns.phase() != Phase::Idle,
+        holder: match engine.here.turns.phase() {
             Phase::Thinking(who) | Phase::Speaking(who) => Some(who.name()),
             Phase::Idle => None,
         },
-        floor: match engine.turns.phase() {
+        floor: match engine.here.turns.phase() {
             Phase::Thinking(who) | Phase::Speaking(who) => Some((agent(who), colour_of(who))),
             Phase::Idle => None,
         },
@@ -328,11 +357,12 @@ fn view(engine: &Engine) -> View {
         fold_notes: config.fold_notes,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
-        me: (engine.turns.me().to_owned(), config.colour),
+        me: (engine.here.turns.me().to_owned(), config.colour),
         picture: config.picture.clone(),
         lines: lines.collect(),
-        queued: engine.turns.held().into_iter().map(String::from).collect(),
+        queued: engine.here.turns.held().into_iter().map(String::from).collect(),
         attached: engine
+            .here
             .attached
             .iter()
             .map(|file| (file.name.clone(), file.kind.label(), attach::size(file.bytes.len() as u64)))
@@ -344,9 +374,9 @@ fn view(engine: &Engine) -> View {
         full: seated.len() >= config.max_seats,
         dots: config.list_dots,
         last: config.list_last,
-        current: engine.current,
-        brief: engine.turns.brief().to_string(),
-        character: engine.character,
+        current: engine.here.current,
+        brief: engine.here.turns.brief().to_string(),
+        character: engine.here.character,
         connectors: engine
             .connected()
             .into_iter()
@@ -357,6 +387,7 @@ fn view(engine: &Engine) -> View {
             })
             .collect(),
         projects: engine
+            .here
             .projects
             .iter()
             .map(|p| Shelf {
@@ -412,19 +443,31 @@ struct Settings {
 
 /// Text and controls at the size in the settings.
 fn zoom(app: &AppHandle, percent: u32) {
-    if let Some(window) = app.get_webview_window("main") {
+    for window in app.webview_windows().values() {
         let _ = window.set_zoom(percent as f64 / 100.0);
     }
+}
+
+/// What a window was last sent, and the watch on its projects' folders.
+#[derive(Default)]
+struct Sent {
+    view: Option<View>,
+    bars: Option<Activity>,
+    watched: Vec<PathBuf>,
+    watch: Option<workspace::Watch>,
+}
+
+/// The conversations shown in windows other than this one.
+fn elsewhere(windows: &HashMap<String, Key>, label: &str) -> Vec<Key> {
+    windows.iter().filter(|(other, _)| *other != label).map(|(_, key)| *key).collect()
 }
 
 /// Ticks the engine whenever something happened, and while the bars move, and sends the page
 /// what changed: `state` for the view, `level` for the activity bars (the loudness at the mic
 /// or the speaker).
-fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: Arc<AtomicBool>) {
-    let (mut shown, mut bars) = (None::<View>, None::<Activity>);
+fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Receiver<()>, fresh: Arc<AtomicBool>) {
+    let mut sent: HashMap<String, Sent> = HashMap::new();
     let (mut meter, mut metered) = (0.0, Instant::now());
-    // The folders watched for changes, and the watch on them: those of the projects on screen.
-    let mut watched: (Vec<PathBuf>, Option<workspace::Watch>) = Default::default();
     let mut wait = FRAME;
     loop {
         if woken.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
@@ -432,91 +475,106 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, woken: Receiver<()>, fresh: 
         }
         while woken.try_recv().is_ok() {}
         if fresh.swap(false, Ordering::Relaxed) {
-            (shown, bars) = (None, None);
+            sent.values_mut().for_each(|s| (s.view, s.bars) = (None, None));
         }
-        let (view, activity, quiet, moving, projects) = {
+        let (frames, quiet, mut moving) = {
             let mut engine = locked(&engine);
-            let quiet = engine.tick();
+            let mut windows = locked(&windows);
+            let shown: Vec<Key> = windows.values().copied().collect();
+            let quiet = engine.tick(&shown);
             // The meter falls a step a frame: a burst of events must not make it fall faster.
             if metered.elapsed() >= FRAME {
                 meter = engine.meter(meter);
                 metered = Instant::now();
             }
-            let activity = engine.activity(meter);
-            let folders: Vec<PathBuf> = engine.projects.iter().map(|p| p.path.clone()).collect();
-            let projects = (folders != watched.0).then(|| engine.projects.clone());
-            (view(&engine), activity, quiet, engine.mic_open() || activity.moving, projects)
+            let labels: Vec<String> = windows.keys().cloned().collect();
+            let mut frames = Vec::new();
+            for label in labels {
+                let key = engine.show(windows[&label]);
+                windows.insert(label.clone(), key);
+                let activity = engine.activity(meter);
+                let view = view(&engine, &elsewhere(&windows, &label));
+                frames.push((label, view, activity, engine.here.projects.clone()));
+            }
+            (frames, quiet, engine.mic_open())
         };
-        if let Some(projects) = projects {
-            let page = app.clone();
-            // The page hears which folders changed, each by its project's place and a path in it.
-            let watch = workspace::watch(&projects, move |changes| drop(page.emit("files", changes)));
-            watched = (projects.into_iter().map(|p| p.path).collect(), watch.ok());
-        }
-        if shown.as_ref() != Some(&view) {
-            let _ = app.emit("state", &view);
-            shown = Some(view);
-        }
-        if bars != Some(activity) {
-            let _ = app.emit("level", activity);
-            bars = Some(activity);
+        sent.retain(|label, _| frames.iter().any(|(shown, ..)| shown == label));
+        for (label, view, activity, projects) in frames {
+            moving |= activity.moving;
+            let was = sent.entry(label.clone()).or_default();
+            let folders: Vec<PathBuf> = projects.iter().map(|p| p.path.clone()).collect();
+            if folders != was.watched {
+                let (page, to) = (app.clone(), label.clone());
+                // The page hears which folders changed, each by its project's place and a path in it.
+                let watch = workspace::watch(&projects, move |changes| drop(page.emit_to(&to, "files", changes)));
+                (was.watched, was.watch) = (folders, watch.ok());
+            }
+            if was.view.as_ref() != Some(&view) {
+                let _ = app.emit_to(&label, "state", &view);
+                was.view = Some(view);
+            }
+            if was.bars != Some(activity) {
+                let _ = app.emit_to(&label, "level", activity);
+                was.bars = Some(activity);
+            }
         }
         wait = if moving { FRAME } else { quiet.unwrap_or(Duration::from_secs(1)) };
     }
 }
 
 #[tauri::command]
-fn state(call: State<Call>) -> View {
+fn state(window: WebviewWindow, call: State<Call>) -> View {
     call.fresh.store(true, Ordering::Relaxed);
-    call.with(|engine| view(engine))
+    let engine = call.lock(&window);
+    view(&engine, &elsewhere(&locked(&call.windows), window.label()))
 }
 
 #[tauri::command]
-fn start_call(call: State<Call>) {
-    call.with(Engine::start_call)
+fn start_call(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::start_call)
 }
 
 #[tauri::command]
-fn end_call(call: State<Call>) {
-    call.with(Engine::end_call)
+fn end_call(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::end_call)
 }
 
 #[tauri::command]
-fn set_mic(call: State<Call>, on: bool) {
-    call.with(|engine| engine.set_mic(on))
+fn set_mic(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_mic(on))
 }
 
 #[tauri::command]
-fn set_sound(call: State<Call>, on: bool) {
-    call.with(|engine| engine.set_sound(on))
+fn set_sound(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_sound(on))
 }
 
 #[tauri::command]
-fn cut(call: State<Call>) {
-    call.with(Engine::cut)
+fn cut(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::cut)
 }
 
 #[tauri::command]
-fn say(call: State<Call>, text: String) {
-    call.with(|engine| engine.say(&text))
+fn say(window: WebviewWindow, call: State<Call>, text: String) {
+    call.with(&window, |engine| engine.say(&text))
 }
 
 /// Pick files to attach to the message being typed. What cannot be attached is said in a note.
 #[tauri::command(async)]
-fn attach_pick(app: AppHandle) {
-    let picked = dialog(&app)
+fn attach_pick(window: WebviewWindow) {
+    let picked = dialog(&window)
         .set_title("Attach")
         .add_filter("Images, text and PDFs", &["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "json"])
         .add_filter("All files", &["*"])
         .pick_files()
         .unwrap_or_default();
-    let call = app.state::<Call>();
+    let call = window.state::<Call>();
     for path in picked {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let taken = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|bytes| attach::upload(&name, bytes));
-        call.with(|engine| {
+        call.with(&window, |engine| {
             if let Err(why) = taken.map_err(|e| format!("{e:#}")).and_then(|upload| engine.attach(upload)) {
-                engine.turns.note(&format!("Not attached: {why}"));
+                engine.here.turns.note(&format!("Not attached: {why}"));
             }
         });
     }
@@ -524,14 +582,14 @@ fn attach_pick(app: AppHandle) {
 
 /// Attach a pasted or dropped file: its bytes are the body, its name the `name` header.
 #[tauri::command]
-fn attach_bytes(call: State<Call>, request: tauri::ipc::Request) -> Result<(), String> {
+fn attach_bytes(window: WebviewWindow, call: State<Call>, request: tauri::ipc::Request) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("no file".into());
     };
     let name = request.headers().get("name").and_then(|v| v.to_str().ok()).unwrap_or("pasted");
     let name = percent_decoded(name);
     let upload = attach::upload(&name, bytes.clone()).map_err(|e| format!("{e:#}"))?;
-    call.with(|engine| engine.attach(upload))
+    call.with(&window, |engine| engine.attach(upload))
 }
 
 /// A header value the page wrote with `encodeURIComponent`.
@@ -557,10 +615,10 @@ fn percent_decoded(text: &str) -> String {
 
 /// Take a file off the message being typed.
 #[tauri::command]
-fn unattach(call: State<Call>, index: usize) {
-    call.with(|engine| {
-        if index < engine.attached.len() {
-            engine.attached.remove(index);
+fn unattach(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| {
+        if index < engine.here.attached.len() {
+            engine.here.attached.remove(index);
         }
     })
 }
@@ -568,8 +626,8 @@ fn unattach(call: State<Call>, index: usize) {
 /// Open a file attached in the conversation on screen. Images and PDFs open in their viewer;
 /// anything else is shown in Explorer, so a file named `.bat` is never run.
 #[tauri::command]
-fn open_file(app: AppHandle, name: String) -> Result<(), String> {
-    let path = locked(&app.state::<Call>().engine).file_path(&name).ok_or("that file is gone")?;
+fn open_file(window: WebviewWindow, app: AppHandle, name: String) -> Result<(), String> {
+    let path = app.state::<Call>().lock(&window).file_path(&name).ok_or("that file is gone")?;
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let kind = std::fs::read(&path).ok().and_then(|bytes| attach::kind_of(&bytes));
     let viewable = match kind {
@@ -587,8 +645,8 @@ fn open_file(app: AppHandle, name: String) -> Result<(), String> {
 /// The bytes of a picture attached in the conversation on screen, to be shown in the page:
 /// an image by its first bytes, or an SVG drawing. Anything else is refused.
 #[tauri::command]
-fn picture(call: State<Call>, name: String) -> Result<tauri::ipc::Response, String> {
-    let path = locked(&call.engine).file_path(&name).ok_or("that file is gone")?;
+fn picture(window: WebviewWindow, call: State<Call>, name: String) -> Result<tauri::ipc::Response, String> {
+    let path = call.lock(&window).file_path(&name).ok_or("that file is gone")?;
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     match attach::kind_of(&bytes) {
         Some(attach::Kind::Image(_)) => Ok(tauri::ipc::Response::new(bytes)),
@@ -599,77 +657,126 @@ fn picture(call: State<Call>, name: String) -> Result<tauri::ipc::Response, Stri
 
 /// Write to one seat alone. With `answer` it is asked to answer, privately.
 #[tauri::command]
-fn tell(call: State<Call>, name: String, text: String, answer: bool) {
-    call.with(|engine| engine.tell(&name, &text, answer))
+fn tell(window: WebviewWindow, call: State<Call>, name: String, text: String, answer: bool) {
+    call.with(&window, |engine| engine.tell(&name, &text, answer))
 }
 
 /// Send a waiting message now, cutting off whoever has the floor.
 #[tauri::command]
-fn send_now(call: State<Call>, index: usize) {
-    call.with(|engine| engine.send_now(index))
+fn send_now(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.send_now(index))
 }
 
 /// Try a failed turn again, by its line.
 #[tauri::command]
-fn retry(call: State<Call>, index: usize) {
-    call.with(|engine| engine.retry(index))
+fn retry(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.retry(index))
 }
 
 /// Throw a waiting message away.
 #[tauri::command]
-fn unqueue(call: State<Call>, index: usize) {
-    call.with(|engine| engine.turns.unhold(index))
+fn unqueue(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.here.turns.unhold(index))
 }
 
 /// Start afresh. A call that is running carries on in the new conversation.
 #[tauri::command]
-fn new_conversation(call: State<Call>) {
-    call.with(Engine::new_listed)
+fn new_conversation(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::new_listed)
 }
 
 /// Start afresh with the seats and instructions of conversation `id`.
 #[tauri::command]
-fn new_like(call: State<Call>, id: u64) {
-    call.with(|engine| engine.new_like(id))
+fn new_like(window: WebviewWindow, call: State<Call>, id: u64) {
+    call.with(&window, |engine| engine.new_like(id))
 }
 
 /// Show a saved conversation. Any call ends: resuming it takes Start call.
 #[tauri::command]
-fn open_conversation(call: State<Call>, id: u64) {
-    call.with(|engine| engine.open(id))
+fn open_conversation(window: WebviewWindow, call: State<Call>, id: u64) {
+    if !raise(&window, &call, id) {
+        call.with(&window, |engine| engine.open(id))
+    }
+}
+
+/// Bring forward the window that shows conversation `id`, if one does. False if none does.
+fn raise(window: &WebviewWindow, call: &Call, id: u64) -> bool {
+    let engine = locked(&call.engine);
+    let windows = locked(&call.windows);
+    let shows = |key: &Key| engine.conversation(*key).is_some_and(|c| c.current == Some(id));
+    let Some(label) = windows.iter().find(|(_, key)| shows(key)).map(|(label, _)| label.clone()) else {
+        return false;
+    };
+    if let Some(other) = window.get_webview_window(&label) {
+        let _ = other.unminimize();
+        let _ = other.set_focus();
+    }
+    true
+}
+
+/// Show conversation `id` in a window of its own, or with none a new conversation. One shown
+/// already brings its window forward. Async: a window made on the main thread would wait on
+/// it forever (Windows).
+#[tauri::command(async)]
+fn open_window(window: WebviewWindow, call: State<Call>, id: Option<u64>) -> Result<(), String> {
+    if id.is_some_and(|id| raise(&window, &call, id)) {
+        return Ok(());
+    }
+    let (label, appearance, size) = {
+        let mut engine = locked(&call.engine);
+        let key = engine.open_aside(id);
+        // Shown before the engine is let go, or the next tick would close it as idle.
+        let label = format!("conv-{key}");
+        locked(&call.windows).insert(label.clone(), key);
+        (label, engine.config.appearance.clone(), engine.config.zoom)
+    };
+    let made = make_window(window.app_handle(), &label, &appearance).map_err(|e| format!("{e:#}"));
+    if made.is_err() {
+        locked(&call.windows).remove(&label);
+    }
+    zoom(window.app_handle(), size);
+    let _ = call.wake.send(());
+    made
+}
+
+/// A window from the one in `tauri.conf.json`, drawn in the theme from the start, not dark
+/// first: the page reads it as it loads.
+fn make_window(app: &AppHandle, label: &str, appearance: &appearance::Appearance) -> anyhow::Result<()> {
+    let mut made =
+        app.config().app.windows.first().ok_or_else(|| anyhow::anyhow!("no window in tauri.conf.json"))?.clone();
+    made.label = label.to_string();
+    let look = format!("window.appearanceAtStart = {};", serde_json::to_string(appearance)?);
+    tauri::WebviewWindowBuilder::from_config(app, &made)?.initialization_script(&look).build()?;
+    Ok(())
 }
 
 #[tauri::command]
-fn delete_conversation(call: State<Call>, id: u64) {
-    call.with(|engine| engine.delete(id))
+fn delete_conversation(window: WebviewWindow, call: State<Call>, id: u64) {
+    call.with(&window, |engine| engine.delete(id))
 }
 
 /// Move a conversation out of the main list, or back into it.
 #[tauri::command]
-fn archive_conversation(call: State<Call>, id: u64, archived: bool) {
-    call.with(|engine| engine.archive(id, archived))
+fn archive_conversation(window: WebviewWindow, call: State<Call>, id: u64, archived: bool) {
+    call.with(&window, |engine| engine.archive(id, archived))
 }
 
 /// Give a conversation a title. An empty one gives it back the title it had by itself.
 #[tauri::command]
-fn rename_conversation(call: State<Call>, id: u64, title: String) {
-    call.with(|engine| engine.rename(id, &title))
+fn rename_conversation(window: WebviewWindow, call: State<Call>, id: u64, title: String) {
+    call.with(&window, |engine| engine.rename(id, &title))
 }
 
-/// A file dialog over the app's window.
-fn dialog(app: &AppHandle) -> rfd::FileDialog {
-    let dialog = rfd::FileDialog::new();
-    match app.get_webview_window("main") {
-        Some(window) => dialog.set_parent(&window),
-        None => dialog,
-    }
+/// A file dialog over the window that asked for it.
+fn dialog(window: &WebviewWindow) -> rfd::FileDialog {
+    rfd::FileDialog::new().set_parent(window)
 }
 
 /// Show what was exported in Explorer, or say in the window why it was not.
-fn exported(app: &AppHandle, done: anyhow::Result<PathBuf>) {
+fn exported(window: &WebviewWindow, done: anyhow::Result<PathBuf>) {
     match done {
-        Ok(path) => drop(app.opener().reveal_item_in_dir(path)),
-        Err(e) => app.state::<Call>().with(|engine| engine.turns.note(&format!("Not exported: {e:#}"))),
+        Ok(path) => drop(window.opener().reveal_item_in_dir(path)),
+        Err(e) => window.state::<Call>().with(window, |engine| engine.here.turns.note(&format!("Not exported: {e:#}"))),
     }
 }
 
@@ -695,41 +802,41 @@ fn downloads(app: &AppHandle) -> anyhow::Result<PathBuf> {
 
 /// Save a conversation to a file you pick, or to Downloads. Not on the main thread: the dialog waits.
 #[tauri::command(async)]
-fn export_conversation(app: AppHandle, id: u64, format: Format) {
-    let call = app.state::<Call>();
+fn export_conversation(window: WebviewWindow, id: u64, format: Format) {
+    let call = window.state::<Call>();
     let (folder, name, me, ask) = {
-        let engine = locked(&call.engine);
+        let engine = call.lock(&window);
         let listed = engine.history.iter().find(|s| s.id == id);
         let name = listed.map(|s| history::export_name(s, format));
-        (engine.folder(), name, engine.turns.me().to_owned(), engine.config.ask_where)
+        (engine.folder(), name, engine.here.turns.me().to_owned(), engine.config.ask_where)
     };
     let Some(name) = name else { return };
     if !ask {
-        let to = downloads(&app).map(|dir| untaken(&dir, &name));
-        return exported(&app, to.and_then(|to| history::export(&folder, id, &to, format, &me).map(|()| to)));
+        let to = downloads(window.app_handle()).map(|dir| untaken(&dir, &name));
+        return exported(&window, to.and_then(|to| history::export(&folder, id, &to, format, &me).map(|()| to)));
     }
-    let picked = dialog(&app).set_file_name(name).add_filter(format.label(), &[format.ext()]).save_file();
+    let picked = dialog(&window).set_file_name(name).add_filter(format.label(), &[format.ext()]).save_file();
     if let Some(to) = picked {
-        exported(&app, history::export(&folder, id, &to, format, &me).map(|()| to));
+        exported(&window, history::export(&folder, id, &to, format, &me).map(|()| to));
     }
 }
 
 /// A conversation as it is exported, for the page to put on the clipboard.
 #[tauri::command]
-fn export_text(call: State<Call>, id: u64, format: Format) -> Result<String, String> {
-    let engine = locked(&call.engine);
-    history::export_text(&engine.folder(), id, format, engine.turns.me()).map_err(|e| format!("{e:#}"))
+fn export_text(window: WebviewWindow, call: State<Call>, id: u64, format: Format) -> Result<String, String> {
+    let engine = call.lock(&window);
+    history::export_text(&engine.folder(), id, format, engine.here.turns.me()).map_err(|e| format!("{e:#}"))
 }
 
 /// Save every conversation into a folder or a zip file you pick, or into a new one in
 /// Downloads, one file each. With more than conversations picked, everything goes into one
 /// backup zip. `ask` and `zip` come from the settings window, which may not have saved them yet.
 #[tauri::command(async)]
-fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts) {
-    let call = app.state::<Call>();
+fn export_all(window: WebviewWindow, format: Format, ask: bool, zip: bool, parts: Parts) {
+    let call = window.state::<Call>();
     let (folder, me, config) = {
-        let engine = locked(&call.engine);
-        (engine.folder(), engine.turns.me().to_owned(), engine.config.clone())
+        let engine = call.lock(&window);
+        (engine.folder(), engine.here.turns.me().to_owned(), engine.config.clone())
     };
     let backup = !parts.conversations_only();
     let zip = zip || backup;
@@ -738,10 +845,10 @@ fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts
         false => format!("Roundtable conversations {}", history::today()),
     };
     let to = match (ask, zip) {
-        (true, true) => dialog(&app).set_file_name(format!("{name}.zip")).add_filter("Zip", &["zip"]).save_file(),
-        (true, false) => dialog(&app).set_title("Export all conversations to").pick_folder(),
+        (true, true) => dialog(&window).set_file_name(format!("{name}.zip")).add_filter("Zip", &["zip"]).save_file(),
+        (true, false) => dialog(&window).set_title("Export all conversations to").pick_folder(),
         (false, _) => {
-            let made = downloads(&app).and_then(|dir| match zip {
+            let made = downloads(window.app_handle()).and_then(|dir| match zip {
                 true => Ok(untaken(&dir, &format!("{name}.zip"))),
                 false => {
                     let into = untaken(&dir, &name);
@@ -750,7 +857,7 @@ fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts
             });
             match made {
                 Ok(to) => Some(to),
-                Err(e) => return exported(&app, Err(e)),
+                Err(e) => return exported(&window, Err(e)),
             }
         }
     };
@@ -760,62 +867,62 @@ fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts
         (false, true) => history::export_zip(&folder, &to, format, &me),
         (false, false) => history::export_all(&folder, &to, format, &me),
     };
-    exported(&app, done.map(|_| to));
+    exported(&window, done.map(|_| to));
 }
 
 /// Pick a folder for the seats of the conversation on screen to read. The page never names one.
 #[tauri::command(async)]
-fn add_project(app: AppHandle) {
-    let Some(folder) = dialog(&app).set_title("A project the seats may read").pick_folder() else { return };
-    app.state::<Call>().with(|engine| engine.add_project(&folder));
+fn add_project(window: WebviewWindow) {
+    let Some(folder) = dialog(&window).set_title("A project the seats may read").pick_folder() else { return };
+    window.state::<Call>().with(&window, |engine| engine.add_project(&folder));
 }
 
 /// Let the task at this line of the conversation on screen run.
 #[tauri::command]
-fn run_task(call: State<Call>, index: usize) {
-    call.with(|engine| engine.run_task(index))
+fn run_task(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.run_task(index))
 }
 
 /// Do not run the task at this line, or stop it.
 #[tauri::command]
-fn drop_task(call: State<Call>, index: usize) {
-    call.with(|engine| engine.drop_task(index))
+fn drop_task(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.drop_task(index))
 }
 
 /// Hand work to a project's code agent yourself.
 #[tauri::command]
-fn hand_task(call: State<Call>, project: String, text: String) {
-    call.with(|engine| engine.hand(&project, &text))
+fn hand_task(window: WebviewWindow, call: State<Call>, project: String, text: String) {
+    call.with(&window, |engine| engine.hand(&project, &text))
 }
 
 /// Who does the work handed to a project.
 #[tauri::command]
-fn set_coder(call: State<Call>, project: String, coder: roundtable::project::Coder) {
-    call.with(|engine| engine.set_coder(&project, coder))
+fn set_coder(window: WebviewWindow, call: State<Call>, project: String, coder: roundtable::project::Coder) {
+    call.with(&window, |engine| engine.set_coder(&project, coder))
 }
 
 /// The Claude Code sessions of a project's folder, newest first: its id, what was first asked
 /// in it, and when it last changed.
 #[tauri::command]
-fn project_sessions(call: State<Call>, project: String) -> Vec<roundtable::project::Session> {
-    locked(&call.engine).sessions_of(&project)
+fn project_sessions(window: WebviewWindow, call: State<Call>, project: String) -> Vec<roundtable::project::Session> {
+    call.lock(&window).sessions_of(&project)
 }
 
 /// The session work handed to a project goes on in, none for a new one; `fork` branches off it.
 #[tauri::command]
-fn tie_session(call: State<Call>, project: String, session: Option<String>, fork: bool) {
-    call.with(|engine| engine.tie(&project, session, fork))
+fn tie_session(window: WebviewWindow, call: State<Call>, project: String, session: Option<String>, fork: bool) {
+    call.with(&window, |engine| engine.tie(&project, session, fork))
 }
 
 /// Stop the seats of the conversation on screen reading a project.
 #[tauri::command]
-fn remove_project(call: State<Call>, name: String) {
-    call.with(|engine| engine.remove_project(&name))
+fn remove_project(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.remove_project(&name))
 }
 
 /// The projects of the conversation on screen, to work on without holding the engine.
-fn projects_of(call: &Call) -> Vec<roundtable::project::Project> {
-    locked(&call.engine).projects.clone()
+fn projects_of(call: &Call, window: &WebviewWindow) -> Vec<roundtable::project::Project> {
+    call.lock(window).here.projects.clone()
 }
 
 /// An error as the page shows it.
@@ -826,25 +933,36 @@ fn said<T>(done: anyhow::Result<T>) -> Result<T, String> {
 /// What is in a folder of a project: the project by its place in the list, the folder by its
 /// path inside it. The page never names a path of the disk, here or in the commands below.
 #[tauri::command(async)]
-fn ws_list(call: State<'_, Call>, project: usize, path: String) -> Result<Vec<workspace::Entry>, String> {
-    said(workspace::list(&projects_of(&call), Actor::User, project, &path))
+fn ws_list(
+    window: WebviewWindow,
+    call: State<'_, Call>,
+    project: usize,
+    path: String,
+) -> Result<Vec<workspace::Entry>, String> {
+    said(workspace::list(&projects_of(&call, &window), Actor::User, project, &path))
 }
 
 /// A file's text, for the editor.
 #[tauri::command(async)]
-fn ws_read(call: State<'_, Call>, project: usize, path: String) -> Result<workspace::Opened, String> {
-    said(workspace::read(&projects_of(&call), Actor::User, project, &path))
+fn ws_read(
+    window: WebviewWindow,
+    call: State<'_, Call>,
+    project: usize,
+    path: String,
+) -> Result<workspace::Opened, String> {
+    said(workspace::read(&projects_of(&call, &window), Actor::User, project, &path))
 }
 
 /// What a file is like on disk now, to tell whether one that is open changed.
 #[tauri::command(async)]
-fn ws_stamp(call: State<'_, Call>, project: usize, path: String) -> Result<String, String> {
-    said(workspace::stamp_of(&projects_of(&call), Actor::User, project, &path))
+fn ws_stamp(window: WebviewWindow, call: State<'_, Call>, project: usize, path: String) -> Result<String, String> {
+    said(workspace::stamp_of(&projects_of(&call, &window), Actor::User, project, &path))
 }
 
 /// Save a file: only if it is as it was when read (`since`), unless `force`.
 #[tauri::command(async)]
 fn ws_write(
+    window: WebviewWindow,
     call: State<'_, Call>,
     project: usize,
     path: String,
@@ -852,24 +970,36 @@ fn ws_write(
     since: Option<String>,
     force: bool,
 ) -> Result<workspace::Saved, String> {
-    said(workspace::write(&projects_of(&call), Actor::User, project, &path, &text, since.as_deref(), force))
+    said(workspace::write(&projects_of(&call, &window), Actor::User, project, &path, &text, since.as_deref(), force))
 }
 
 /// Make an empty file, or a folder.
 #[tauri::command(async)]
-fn ws_create(call: State<'_, Call>, project: usize, path: String, dir: bool) -> Result<(), String> {
-    said(workspace::create(&projects_of(&call), Actor::User, project, &path, dir))
+fn ws_create(
+    window: WebviewWindow,
+    call: State<'_, Call>,
+    project: usize,
+    path: String,
+    dir: bool,
+) -> Result<(), String> {
+    said(workspace::create(&projects_of(&call, &window), Actor::User, project, &path, dir))
 }
 
 #[tauri::command(async)]
-fn ws_rename(call: State<'_, Call>, project: usize, path: String, to: String) -> Result<(), String> {
-    said(workspace::rename(&projects_of(&call), Actor::User, project, &path, &to))
+fn ws_rename(
+    window: WebviewWindow,
+    call: State<'_, Call>,
+    project: usize,
+    path: String,
+    to: String,
+) -> Result<(), String> {
+    said(workspace::rename(&projects_of(&call, &window), Actor::User, project, &path, &to))
 }
 
 /// Move a file or folder to the recycle bin.
 #[tauri::command(async)]
-fn ws_delete(call: State<'_, Call>, project: usize, path: String) -> Result<(), String> {
-    said(workspace::delete(&projects_of(&call), Actor::User, project, &path))
+fn ws_delete(window: WebviewWindow, call: State<'_, Call>, project: usize, path: String) -> Result<(), String> {
+    said(workspace::delete(&projects_of(&call, &window), Actor::User, project, &path))
 }
 
 /// Open a terminal in a folder of a project, the size the page has room for, and say its
@@ -877,7 +1007,7 @@ fn ws_delete(call: State<'_, Call>, project: usize, path: String) -> Result<(), 
 /// It starts nowhere but inside a project: the folder goes through the workspace's check.
 #[tauri::command(async)]
 fn term_open(
-    app: AppHandle,
+    window: WebviewWindow,
     call: State<'_, Call>,
     terminals: State<'_, Terminals>,
     project: usize,
@@ -886,17 +1016,26 @@ fn term_open(
     rows: u16,
 ) -> Result<u32, String> {
     let (projects, settings) = {
-        let engine = locked(&call.engine);
-        (engine.projects.clone(), engine.config.terminal.clone())
+        let engine = call.lock(&window);
+        (engine.here.projects.clone(), engine.config.terminal.clone())
     };
     let folder = said(workspace::folder(&projects, Actor::User, project, &path))?;
-    said(terminals.open(&settings, &folder, cols, rows, move |id, told| {
+    // What it prints goes to the window that opened it alone, and it ends with that window.
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
+    let to = label.clone();
+    let id = said(terminals.open(&settings, &folder, cols, rows, move |id, told| {
         let _ = match told {
-            Told::Printed(bytes) => app.emit("term", (id, backend::base64(&bytes))),
-            Told::Ended => app.emit("term-exit", id),
+            Told::Printed(bytes) => app.emit_to(&to, "term", (id, backend::base64(&bytes))),
+            Told::Ended => app.emit_to(&to, "term-exit", id),
         };
-    }))
+    }))?;
+    locked(&window.state::<Owners>().0).push((id, label));
+    Ok(id)
 }
+
+/// The terminals open, each with the label of the window it is in.
+#[derive(Default)]
+struct Owners(Mutex<Vec<(u32, String)>>);
 
 /// What was typed in a terminal.
 #[tauri::command]
@@ -919,14 +1058,15 @@ fn term_close(terminals: State<Terminals>, id: u32) {
 /// the conversation on screen. The lock is not held meanwhile: git may take a while to push.
 #[tauri::command(async)]
 fn plugin(
+    window: WebviewWindow,
     call: State<'_, Call>,
     id: String,
     name: String,
     args: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let (projects, on, config) = {
-        let engine = locked(&call.engine);
-        (engine.projects.clone(), plugin::on(&engine.config), engine.config.clone())
+        let engine = call.lock(&window);
+        (engine.here.projects.clone(), plugin::on(&engine.config), engine.config.clone())
     };
     let plugin = plugin::by_id(&id).filter(|_| on.contains(&id)).ok_or_else(|| format!("the {id} plugin is off"))?;
     said(plugin.command(&config, &projects, &name, args))
@@ -935,47 +1075,48 @@ fn plugin(
 /// How many files open in the editor hold changes that are not saved. While there are any,
 /// closing the window asks the page first.
 #[derive(Default)]
-struct Unsaved(AtomicUsize);
+struct Unsaved(Mutex<HashMap<String, usize>>);
 
 #[tauri::command]
-fn ws_unsaved(unsaved: State<Unsaved>, count: usize) {
-    unsaved.0.store(count, Ordering::Relaxed);
+fn ws_unsaved(window: WebviewWindow, unsaved: State<Unsaved>, count: usize) {
+    locked(&unsaved.0).insert(window.label().to_string(), count);
 }
 
-/// Close the app: the page calls this once it has asked about unsaved files.
+/// Close the window that asks: its page calls this once it has asked about unsaved files. The
+/// app ends with the last window.
 #[tauri::command]
-fn quit(app: AppHandle) {
-    app.exit(0);
+fn quit(window: WebviewWindow) {
+    let _ = window.destroy();
 }
 
 /// Pick files to import from, and say what they hold. None when nothing was picked.
 #[tauri::command(async)]
-fn import_pick(app: AppHandle) -> Option<Held> {
-    let picked = dialog(&app).set_title("Import").add_filter("Exports", &["json", "zip"]).pick_files()?;
+fn import_pick(window: WebviewWindow) -> Option<Held> {
+    let picked = dialog(&window).set_title("Import").add_filter("Exports", &["json", "zip"]).pick_files()?;
     let held = backup::peek(&picked);
-    *app.state::<Call>().picked.lock().unwrap_or_else(PoisonError::into_inner) = picked;
+    *window.state::<Call>().picked.lock().unwrap_or_else(PoisonError::into_inner) = picked;
     Some(held)
 }
 
 /// Take the parts ticked from the files picked last, and say in a line what was added.
 #[tauri::command(async)]
-fn import_take(app: AppHandle, parts: Parts) -> Result<String, String> {
-    let call = app.state::<Call>();
+fn import_take(window: WebviewWindow, parts: Parts) -> Result<String, String> {
+    let call = window.state::<Call>();
     let paths = std::mem::take(&mut *call.picked.lock().unwrap_or_else(PoisonError::into_inner));
     if paths.is_empty() {
         return Err("no files picked".into());
     }
     let (config, folder) = {
-        let engine = locked(&call.engine);
+        let engine = call.lock(&window);
         (engine.config.clone(), engine.folder())
     };
     // What was taken before a part failed is there all the same: look at it again either way.
     let mut taken = backup::take(&config, &folder, &paths, parts).map_err(|e| {
-        call.with(|engine| engine.restored(None));
+        call.with(&window, |engine| engine.restored(None));
         format!("{e:#}")
     })?;
     let changed = taken.config.take();
-    call.with(|engine| engine.restored(changed));
+    call.with(&window, |engine| engine.restored(changed));
     Ok(taken.line())
 }
 
@@ -1038,15 +1179,15 @@ fn scenario_delete(call: State<Call>, id: String) -> Result<(), String> {
 /// Pick a scenario's folder and copy it among the app's. Gives back its id, None when nothing
 /// was picked.
 #[tauri::command(async)]
-fn scenario_import(app: AppHandle) -> Result<Option<String>, String> {
-    let Some(folder) = dialog(&app).set_title("A scenario's folder").pick_folder() else { return Ok(None) };
-    scenario::import(&library(&app.state::<Call>()), &folder).map(Some).map_err(shown)
+fn scenario_import(window: WebviewWindow) -> Result<Option<String>, String> {
+    let Some(folder) = dialog(&window).set_title("A scenario's folder").pick_folder() else { return Ok(None) };
+    scenario::import(&library(&window.state::<Call>()), &folder).map(Some).map_err(shown)
 }
 
 /// Read one of the app's scenarios to start, and say what it holds.
 #[tauri::command(async)]
-fn scenario_open(app: AppHandle, id: String) -> Result<Peek, String> {
-    let call = app.state::<Call>();
+fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> {
+    let call = window.state::<Call>();
     let read = scenario::load(&library(&call), &id).map_err(shown)?;
     let peek = Peek {
         title: read.title.clone(),
@@ -1062,68 +1203,73 @@ fn scenario_open(app: AppHandle, id: String) -> Result<Peek, String> {
 /// Start a conversation from the scenario picked last, each character played by the agent at
 /// its place in `agents`. Gives back its opening, for the message box.
 #[tauri::command]
-fn scenario_take(call: State<Call>, agents: Vec<String>, modifiers: Vec<usize>) -> Result<String, String> {
+fn scenario_take(
+    window: WebviewWindow,
+    call: State<Call>,
+    agents: Vec<String>,
+    modifiers: Vec<usize>,
+) -> Result<String, String> {
     let taken = call.scenario.lock().unwrap_or_else(PoisonError::into_inner).take();
     let read = taken.ok_or("no scenario picked")?;
-    call.with(|engine| engine.scenario(&read, &agents, &modifiers));
+    call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers));
     Ok(read.opening)
 }
 
 /// Give the conversation on screen a seat of its own, copied from one in the settings.
 #[tauri::command]
-fn add_seat(call: State<Call>, name: String) {
-    call.with(|engine| engine.add(&name))
+fn add_seat(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.add(&name))
 }
 
 /// Change the seats of the conversation on screen. Returns their names as they now are.
 #[tauri::command]
-fn edit_seats(call: State<Call>, seats: Vec<Seat>) -> Vec<String> {
-    call.with(|engine| engine.edit(seats))
+fn edit_seats(window: WebviewWindow, call: State<Call>, seats: Vec<Seat>) -> Vec<String> {
+    call.with(&window, |engine| engine.edit(seats))
 }
 
 /// Seat those in the conversation on screen in this order.
 #[tauri::command]
-fn order_seats(call: State<Call>, names: Vec<String>) {
-    call.with(|engine| engine.order(&names))
+fn order_seats(window: WebviewWindow, call: State<Call>, names: Vec<String>) {
+    call.with(&window, |engine| engine.order(&names))
 }
 
 /// Bring back somebody who left the conversation on screen.
 #[tauri::command]
-fn join_conversation(call: State<Call>, name: String) {
-    call.with(|engine| engine.join(&name))
+fn join_conversation(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.join(&name))
 }
 
 /// Take a seat out of the conversation on screen.
 #[tauri::command]
-fn leave_conversation(call: State<Call>, name: String) {
-    call.with(|engine| engine.leave(&name))
+fn leave_conversation(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.leave(&name))
 }
 
 /// Set the instructions for the conversation on screen.
 #[tauri::command]
-fn set_brief(call: State<Call>, text: String) {
-    call.with(|engine| engine.brief(&text))
+fn set_brief(window: WebviewWindow, call: State<Call>, text: String) {
+    call.with(&window, |engine| engine.brief(&text))
 }
 
 /// Turn character mode on or off for the conversation on screen.
 #[tauri::command]
-fn set_character(call: State<Call>, on: bool) {
-    call.with(|engine| engine.set_character(on))
+fn set_character(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_character(on))
 }
 
 /// The snippets, for the message box's menu.
 #[tauri::command]
-fn snippets(call: State<Call>) -> Vec<config::Snippet> {
-    locked(&call.engine).config.snippets.clone()
+fn snippets(window: WebviewWindow, call: State<Call>) -> Vec<config::Snippet> {
+    call.lock(&window).config.snippets.clone()
 }
 
 #[tauri::command]
-fn settings(call: State<Call>) -> Settings {
-    let engine = locked(&call.engine);
+fn settings(window: WebviewWindow, call: State<Call>) -> Settings {
+    let engine = call.lock(&window);
     let config = engine.config.clone();
-    let named = engine.cast.iter().filter(|seat| engine.turns.names(seat.who()));
+    let named = engine.here.cast.iter().filter(|seat| engine.here.turns.names(seat.who()));
     Settings {
-        cast: engine.cast.clone(),
+        cast: engine.here.cast.clone(),
         fixed: named.map(|seat| seat.name.clone()).collect(),
         voices: config.voices(),
         names: [&config::FEMALE_NAMES, &config::MALE_NAMES],
@@ -1147,8 +1293,8 @@ fn settings(call: State<Call>) -> Settings {
 
 /// Write the servers to `providers.toml`. Their keys are sent only to be written, never back.
 #[tauri::command]
-fn save_servers(call: State<Call>, servers: Vec<config::Server>) -> Result<(), String> {
-    call.with(|engine| engine.save_servers(&servers))
+fn save_servers(window: WebviewWindow, call: State<Call>, servers: Vec<config::Server>) -> Result<(), String> {
+    call.with(&window, |engine| engine.save_servers(&servers))
 }
 
 /// The models offered by the server a seat (as drafted on the page) talks to. The lock is not
@@ -1174,14 +1320,14 @@ fn models_of(provider: config::Provider) -> Result<Vec<String>, String> {
 /// Write the connectors to `connectors.toml`. Header values are sent only to be written, never
 /// back.
 #[tauri::command]
-fn save_connectors(call: State<Call>, connectors: Vec<config::Link>) -> Result<(), String> {
-    call.with(|engine| engine.save_connectors(&connectors))
+fn save_connectors(window: WebviewWindow, call: State<Call>, connectors: Vec<config::Link>) -> Result<(), String> {
+    call.with(&window, |engine| engine.save_connectors(&connectors))
 }
 
 /// Turn these connectors on in the conversation on screen, and the others off.
 #[tauri::command]
-fn set_connectors(call: State<Call>, on: Vec<String>) {
-    call.with(|engine| engine.set_connectors(&on))
+fn set_connectors(window: WebviewWindow, call: State<Call>, on: Vec<String>) {
+    call.with(&window, |engine| engine.set_connectors(&on))
 }
 
 /// What asking a connector's server for its tools found.
@@ -1238,11 +1384,22 @@ struct Applied {
 
 /// Put edited settings into effect and write them to `roundtable.toml`.
 #[tauri::command]
-fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Result<Applied, String> {
+fn apply_settings(
+    window: WebviewWindow,
+    app: AppHandle,
+    call: State<Call>,
+    mut config: Config,
+) -> Result<Applied, String> {
     config.zoom = config.zoom.clamp(*config::ZOOM.start(), *config::ZOOM.end());
     config.volume = config.volume.min(100);
     zoom(&app, config.zoom);
-    Ok(call.with(|engine| {
+    // The other windows look the same at once; this one's page has done it already.
+    for (label, other) in app.webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, "look", &config.appearance);
+        }
+    }
+    Ok(call.with(&window, |engine| {
         // The page never sees the folder the settings live in.
         config.base = engine.config.base.clone();
         let saved = engine.apply(config);
@@ -1252,31 +1409,31 @@ fn apply_settings(app: AppHandle, call: State<Call>, mut config: Config) -> Resu
 
 /// Volume is heard while the slider moves, before the change is saved.
 #[tauri::command]
-fn set_volume(call: State<Call>, percent: u32) {
-    locked(&call.engine).set_volume(percent.min(100))
+fn set_volume(window: WebviewWindow, call: State<Call>, percent: u32) {
+    call.lock(&window).set_volume(percent.min(100))
 }
 
 /// Play a sample of a voice as set up in the settings window.
 #[tauri::command]
-fn preview(call: State<Call>, key: String, voice: Seat) {
-    call.with(|engine| engine.preview(key, voice))
+fn preview(window: WebviewWindow, call: State<Call>, key: String, voice: Seat) {
+    call.with(&window, |engine| engine.preview(key, voice))
 }
 
 #[tauri::command]
-fn hush(call: State<Call>) {
-    call.with(Engine::hush)
+fn hush(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::hush)
 }
 
 /// What the agent at this place in the settings would be told with these settings, as asked
 /// when you name nobody, in a call with every agent offered under Add a seat. No
 /// conversation's instructions: it is in none.
 #[tauri::command]
-fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, String> {
+fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: Config) -> Result<String, String> {
     config.tidy();
     let seat = config.seats.get(seat).ok_or("no such seat")?;
     let who = seat.who();
     let others: Vec<Who> = config.enabled().into_iter().filter(|w| *w != who).collect();
-    let engine = locked(&call.engine);
+    let engine = call.lock(&window);
     Ok(backend::system_prompt(
         who,
         &config.me(),
@@ -1296,8 +1453,8 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
 /// What the seat at this place in the conversation on screen is told, with `draft` as its
 /// settings, as asked when you name nobody.
 #[tauri::command]
-fn told_here(call: State<Call>, seat: usize, draft: Seat) -> Result<String, String> {
-    locked(&call.engine).told(seat, &draft).ok_or_else(|| "no such seat".into())
+fn told_here(window: WebviewWindow, call: State<Call>, seat: usize, draft: Seat) -> Result<String, String> {
+    call.lock(&window).told(seat, &draft).ok_or_else(|| "no such seat".into())
 }
 
 /// Open a link from a message in the browser. Web addresses only: the text is a model's.
@@ -1316,8 +1473,7 @@ fn main() -> anyhow::Result<()> {
     }
     let config = Config::load()?;
     let size = config.zoom;
-    // The page is drawn in the theme from the start, not dark first: it reads this as it loads.
-    let look = format!("window.appearanceAtStart = {};", serde_json::to_string(&config.appearance)?);
+    let appearance = config.appearance.clone();
     let (wake, woken) = mpsc::channel();
     let notify = wake.clone();
     let engine = Arc::new(Mutex::new(Engine::new(
@@ -1327,27 +1483,44 @@ fn main() -> anyhow::Result<()> {
         }),
     )));
     let fresh = Arc::new(AtomicBool::new(false));
-    let (pumped, again) = (engine.clone(), fresh.clone());
+    // The first window shows the conversation the engine starts with.
+    let windows: Windows = Arc::new(Mutex::new(HashMap::from([("main".to_string(), locked(&engine).here.key)])));
+    let (pumped, again, shown) = (engine.clone(), fresh.clone(), windows.clone());
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Call { engine, wake, fresh, picked: Mutex::default(), scenario: Mutex::default() })
+        .manage(Call { engine, windows, wake, fresh, picked: Mutex::default(), scenario: Mutex::default() })
         .manage(Unsaved::default())
         .manage(Terminals::default())
-        .on_window_event(|window, event| {
-            // Files with unsaved changes: the page asks what to do with them, then quits.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window.state::<Unsaved>().0.load(Ordering::Relaxed) > 0
+        .manage(Owners::default())
+        .on_window_event(|window, event| match event {
+            // Files with unsaved changes: the page asks what to do with them, then closes.
+            tauri::WindowEvent::CloseRequested { api, .. }
+                if locked(&window.state::<Unsaved>().0).get(window.label()).is_some_and(|n| *n > 0) =>
             {
                 api.prevent_close();
-                let _ = window.emit("closing", ());
+                let _ = window.emit_to(window.label(), "closing", ());
             }
+            // Its conversation carries on until idle; what runs in its terminals ends.
+            tauri::WindowEvent::Destroyed => {
+                let label = window.label();
+                locked(&window.state::<Call>().windows).remove(label);
+                locked(&window.state::<Unsaved>().0).remove(label);
+                let terminals = window.state::<Terminals>();
+                locked(&window.state::<Owners>().0).retain(|(id, owner)| {
+                    if owner == label {
+                        terminals.close(*id);
+                    }
+                    owner != label
+                });
+                let _ = window.state::<Call>().wake.send(());
+            }
+            _ => {}
         })
         .setup(move |app| {
-            let made = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?.clone();
-            tauri::WebviewWindowBuilder::from_config(app, &made)?.initialization_script(&look).build()?;
+            make_window(app.handle(), "main", &appearance)?;
             let app = app.handle().clone();
             zoom(&app, size);
-            std::thread::spawn(move || pump(app, pumped, woken, again));
+            std::thread::spawn(move || pump(app, pumped, shown, woken, again));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1407,6 +1580,7 @@ fn main() -> anyhow::Result<()> {
             new_conversation,
             new_like,
             open_conversation,
+            open_window,
             delete_conversation,
             archive_conversation,
             rename_conversation,
