@@ -8,6 +8,8 @@
 //! file with the first thing said.
 //! `--handoff [--fork] <folder> claude|codex [session] "..."` hands work to a project's code
 //! agent, after listing Claude Code's sessions of the folder.
+//! `--probe <seat> [--runs N] [--show]` sends one seat's model a few fixed scenes and counts how
+//! often its replies break the form; `--show` prints what it would be sent instead.
 
 use crate::attach;
 use crate::audio::MIC_RATE;
@@ -16,7 +18,7 @@ use crate::config::{Agent, Config, Connectors, Providers};
 use crate::project::Project;
 use crate::stt;
 use crate::tts::{self, Audio};
-use crate::turns::{Action, Speaker, Turns, Who};
+use crate::turns::{self, Action, Speaker, Turns, Who};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
@@ -32,8 +34,9 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--say" if !args.is_empty() => say(config, &args.join(" ")),
         "--handoff" if args.len() >= 3 => handoff(config, &args),
         "--hear" if !args.is_empty() => hear(config, &args),
+        "--probe" if !args.is_empty() => probe(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\"]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show]]"
         ),
     }
 }
@@ -294,6 +297,244 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
         }
         if turns.capped() {
             println!("(reply cap of {} reached)", turns.cap);
+        }
+    }
+    Ok(())
+}
+
+/// A scene of `probe`: a conversation between the user (Kim), the seat and two others (Ada and
+/// Bram), which ends with the seat asked for a reply.
+struct Scene {
+    name: &'static str,
+    /// Character mode, with these instructions for the conversation.
+    character: bool,
+    brief: String,
+    /// What Kim says, in order, each with a text file or none.
+    said: Vec<(String, Option<(&'static str, &'static str)>)>,
+    /// What the seats answer, in the order they are asked. Once these run out, a seat asked
+    /// before Kim's last line says little, and the first asked after it is the seat probed.
+    canned: Vec<String>,
+    /// What a right answer holds, as a pattern, where the scene has one.
+    wants: Option<&'static str>,
+}
+
+/// The scenes: each is a way a small model loses the thread.
+fn scenes(p: &str) -> Vec<Scene> {
+    let tag = turns::tag(p);
+    let plain = |text: String| (text, None);
+    let mut long = vec![plain("My dog is called Biscuit, by the way.".to_string())];
+    for n in 1..=24 {
+        long.push(plain(match n % 3 {
+            0 => format!("{p}, say a word that has {} letters.", 3 + n % 5),
+            1 => format!("Ada, what is {n} plus {n}?"),
+            _ => format!("Bram, name a town that starts with {}.", (b'A' + n as u8) as char),
+        }));
+    }
+    long.push(plain(format!("{p}, what is my dog called?")));
+    vec![
+        Scene {
+            name: "asked",
+            character: false,
+            brief: String::new(),
+            said: vec![plain(format!("Ada and {p}, name one fruit each, in one word."))],
+            canned: vec!["Mango.".into()],
+            wants: None,
+        },
+        Scene {
+            name: "handed",
+            character: false,
+            brief: String::new(),
+            said: vec![plain(format!("Ada, ask {p} a riddle."))],
+            canned: vec![format!("Here is one. {p}, what has keys but cannot open a single lock? @{tag}")],
+            wants: Some(r"(?i)piano|keyboard"),
+        },
+        Scene {
+            name: "settle",
+            character: false,
+            brief: String::new(),
+            said: vec![
+                plain("Ada and Bram, what is the capital of Australia? One sentence each.".to_string()),
+                plain(format!("{p}, which of them is right? Name them, in one sentence.")),
+            ],
+            canned: vec![
+                "It is Canberra, which was built to be the capital.".into(),
+                "Sydney, surely: it is the biggest city there.".into(),
+            ],
+            wants: Some(r"(?i)\bada\b"),
+        },
+        Scene {
+            name: "file",
+            character: false,
+            brief: String::new(),
+            said: vec![
+                (
+                    format!("{p}, what is in this recipe?"),
+                    Some((
+                        "recipe.md",
+                        "Pancakes\n\n200 g flour, 2 eggs, 3 dl milk, a pinch of salt. Fry in butter.\n",
+                    )),
+                ),
+                plain(format!("Thanks. {p}, what is two plus three?")),
+            ],
+            canned: vec!["Flour, eggs, milk and a pinch of salt, fried in butter. @kim".into()],
+            wants: Some(r"(?i)\b(five|5)\b"),
+        },
+        Scene {
+            name: "long",
+            character: false,
+            brief: String::new(),
+            said: long,
+            canned: Vec::new(),
+            wants: Some(r"(?i)biscuit"),
+        },
+        Scene {
+            name: "character",
+            character: true,
+            brief: format!(
+                "A tavern at night. {p} is the gruff innkeeper, short of words. Ada is a cheerful bard. Bram is a \
+                 tired knight. Kim is a traveller who just walked in."
+            ),
+            said: vec![plain(format!("Ada and {p}, what news is there in these parts?"))],
+            canned: vec!["They say a dragon was seen over the hills last night!".into()],
+            wants: None,
+        },
+    ]
+}
+
+/// Play a scene up to the reply asked of `seat`: the conversation, that reply's id, whether the
+/// seat alone was addressed, and the files attached on the way.
+fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachment>)> {
+    let mut turns = Turns::new(8, vec![Who::new("Ada"), seat, Who::new("Bram")]);
+    turns.set_me("Kim");
+    turns.set_brief(&scene.brief);
+    let (mut canned, mut files) = (VecDeque::from(scene.canned.clone()), Vec::new());
+    for (at, (text, file)) in scene.said.iter().enumerate() {
+        let last = at + 1 == scene.said.len();
+        let mut names = Vec::new();
+        if let Some((name, text)) = file {
+            let upload = attach::upload(name, text.as_bytes().to_vec())?;
+            names.push(upload.name.clone());
+            files.push(attach::Attachment { name: upload.name, kind: upload.kind, bytes: upload.bytes });
+        }
+        let mut actions = VecDeque::from(turns.typed_with(text, names));
+        while let Some(action) = actions.pop_front() {
+            match action {
+                Action::Silence => {}
+                Action::Speak { id, .. } => actions.extend(turns.spoken(id)),
+                Action::Ask { id, who, solo } => match canned.pop_front() {
+                    Some(reply) => actions.extend(turns.replied(id, &reply)),
+                    None if last => {
+                        ensure!(who == seat, "the scene {} ends with {} asked", scene.name, who.name());
+                        return Ok((turns, solo, files));
+                    }
+                    None => actions.extend(turns.replied(id, "Sure thing. @kim")),
+                },
+            }
+        }
+    }
+    bail!("the scene {} never asks {}", scene.name, seat.name())
+}
+
+/// Send one seat's model each scene a few times and count how its replies break the form. The
+/// seat is asked without connectors or projects: this is about the prompt alone.
+fn probe(config: &Config, args: &[String]) -> Result<()> {
+    let seat = config.seats.iter().find(|seat| seat.who().tag() == turns::tag(&args[0]));
+    let seat = seat.with_context(|| format!("no seat {} in the settings", args[0]))?;
+    let (mut runs, mut show) = (3, false);
+    let mut rest = args[1..].iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "--show" => show = true,
+            "--runs" => runs = rest.next().and_then(|n| n.parse().ok()).context("--runs takes a number")?,
+            other => bail!("--probe does not know {other}"),
+        }
+    }
+    let who = seat.who();
+    ensure!(!["ada", "bram", "kim"].contains(&who.tag().as_str()), "the scenes have a {} already", who.name());
+    let providers = Providers::load(&config.base)?;
+    let backend =
+        Source::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, Vec::new(), &[], &[], &providers)?;
+    let names = format!("{}|Ada|Bram|Kim", regex::escape(who.name()));
+    let label = regex::Regex::new(&format!(r"(?i)^\s*[*_]*({names})[*_]*\s*:"))?;
+    let tagged = regex::Regex::new(r"(?i)@(\w+)[.!?]*$")?;
+    let sentence = regex::Regex::new(r"[.!?]+(\s|$)")?;
+    let never = AtomicBool::new(false);
+    println!("{} ({}), {runs} of each scene", who.name(), seat.model);
+    let mut table = Vec::new();
+    for scene in scenes(who.name()) {
+        let (turns, solo, files) = stage(&scene, who)?;
+        let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
+        let language = &config.reply_language;
+        let system = backend::system_prompt(
+            who,
+            turns.me(),
+            &others,
+            solo,
+            language,
+            "",
+            &[],
+            &[],
+            turns.brief(),
+            "",
+            scene.character,
+            false,
+        );
+        let sent = turns.files_for(who, attach::MAX_SENT, false);
+        let files = files.into_iter().filter(|f| sent.contains(&f.name)).collect();
+        let prompt = backend::Prompt { text: turns.prompt(who), files };
+        println!("\n== {} ==", scene.name);
+        if show {
+            println!("{system}\n--\n{}", prompt.written(|_| false));
+            continue;
+        }
+        let wants = scene.wants.map(regex::Regex::new).transpose()?;
+        // Failed, began with a label, wrote for someone else, gave the turn back to Kim, gave it
+        // to a seat nobody asked it to, wrote a note, wrote a link, right, too long.
+        let mut counts = [0usize; 9];
+        for run in 1..=runs {
+            let started = Instant::now();
+            let reply = backend.reply(&system, &prompt, &never, &backend::Uses::default());
+            let secs = started.elapsed().as_secs_f32();
+            let raw = match reply {
+                Ok(answer) => answer.text.trim().to_string(),
+                Err(e) => {
+                    counts[0] += 1;
+                    println!("{run} [{secs:.1}s] failed: {e:#}");
+                    continue;
+                }
+            };
+            let begins = label.captures(&raw).map(|c| turns::tag(&c[1]));
+            let script = raw.lines().skip(1).any(|line| label.is_match(line))
+                || begins.as_ref().is_some_and(|b| *b != who.tag());
+            let to = tagged.captures(&raw).map(|c| c[1].to_lowercase());
+            let checks = [
+                false,
+                begins.is_some(),
+                script,
+                to.as_deref() == Some("kim"),
+                to.as_deref().is_some_and(|to| to != "kim"),
+                raw.contains("<note"),
+                raw.contains("]("),
+                wants.as_ref().is_some_and(|w| w.is_match(&raw)),
+                sentence.find_iter(&raw).count() > 3,
+            ];
+            for (count, hit) in counts.iter_mut().zip(checks) {
+                *count += hit as usize;
+            }
+            println!("{run} [{secs:.1}s] {}", raw.replace('\n', " / "));
+        }
+        table.push((scene.name, wants.is_some(), counts));
+    }
+    if !show {
+        let heads = ["failed", "label", "script", "@kim", "@seat", "note", "link", "right", "long"];
+        println!("\n{:<10}{}", "scene", heads.map(|head| format!(" {head:>6}")).concat());
+        for (name, graded, counts) in table {
+            let cell = |(at, count): (usize, &usize)| match at {
+                7 if !graded => format!(" {:>6}", "-"),
+                7 => format!(" {:>6}", format!("{count}/{runs}")),
+                _ => format!(" {count:>6}"),
+            };
+            println!("{name:<10}{}", counts.iter().enumerate().map(cell).collect::<String>());
         }
     }
     Ok(())

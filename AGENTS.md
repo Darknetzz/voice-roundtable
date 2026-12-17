@@ -14,6 +14,7 @@ cargo run --release                      # the app (Tauri window), `roundtable.e
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] <folder> claude|codex [session] "work"   # a code agent works there
+cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
@@ -26,7 +27,8 @@ whisper.cpp and takes several minutes.
 
 `--selftest`, `--say` and `--hear` need the files in `models/` (git-ignored, about 2 GB).
 `--live` and the app need the `claude`, `codex` and `grok` CLIs signed in, and for Gemini or
-DeepSeek seats a `providers.toml`. The checks are
+DeepSeek seats a `providers.toml`. `--probe` is how a change to the prompts is measured: run it on a
+small model's seat before and after. The checks are
 a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 
 ## Layout
