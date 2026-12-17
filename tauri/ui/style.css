@@ -1276,6 +1276,7 @@ body.dropping #field {
 #ask .scenario .scenes button {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 2px;
   text-align: left;
   max-width: 420px;

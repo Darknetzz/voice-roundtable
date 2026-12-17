@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Settings, a conversation's Instructions: a Scenarios button opens the list of scenarios to start one
 - Reasoning: a seat's thinking is kept with its reply, and Settings, Show what a seat thought shows it folded above the reply (Claude, Grok, and servers that send it, such as DeepSeek and Ollama). It is never spoken or sent to other seats
 - Settings, Fold the seats' notes: a seat's note shows only who wrote it until it is opened
 - Scenarios in Settings: make and change scenarios in the app (title, shared rules, opening, characters and modifiers, dragged into order), duplicate, remove or start them; they are kept in `scenarios/`

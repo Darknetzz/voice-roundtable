@@ -737,6 +737,13 @@ const pages = {
       saveBrief();
       save.disabled = true;
     };
+    // The masks button's list: closing saves the instructions first, as it always does.
+    const scenes = el("button", { className: "plain link", title: "Start a scenario: a new conversation with its characters" }, symbol("lucide/drama"), "Scenarios…");
+    scenes.onclick = () => {
+      settingsClose();
+      $("scenario").click();
+    };
+    picker.append(scenes);
     setTimeout(() => box.focus());
     // Takes effect at once, from the next reply: it leaves no line.
     const character = el("input", { type: "checkbox", checked: !!view?.character });
