@@ -12,6 +12,7 @@ cargo test --workspace                   # turn rules, speech detector, text han
 cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
 cargo run --release                      # the app (Tauri window), `roundtable.exe`
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
+scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
 There is no Node, bundler or `tauri-cli`: the page in `tauri/ui/` is plain files that
@@ -181,6 +182,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   (`Config::parse` lays the file over `Config::default()`), so do not read settings with
   `toml::from_str` directly: a `[[seat]]` would lose its agent's voice and colour, and a
   file from before seats were a list (`[claude]`, `[gpt]`, `[grok]`) would be refused.
+
+## Releases
+
+`CHANGELOG.md` gets a line under Unreleased for each change worth telling a user about, in the
+commit that makes it. `scripts/release.ps1 <version>` moves those lines under the version, bumps
+`Cargo.toml`, `tauri/Cargo.toml` and `tauri.conf.json`, runs fmt, clippy and the tests, builds,
+commits and tags `v<version>`, pushes, and creates the release with `roundtable.exe` on GitLab
+(`glab`) and then on GitHub (`gh`, once the mirror has the tag). Run with a tag that exists, it
+only publishes what is missing. A release is published: ask before running it.
 
 ## Git
 

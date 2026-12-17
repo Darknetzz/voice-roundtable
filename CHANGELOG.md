@@ -1,0 +1,68 @@
+# Changelog
+
+What changed in each version. New work goes under Unreleased; `scripts/release.ps1` turns
+that into the next version and publishes it.
+
+## [Unreleased]
+
+- Snippets: messages kept under a name, put in the message box
+- Settings: the You page is a profile, with your avatar and a bio every model is told
+- Seats: pick an icon from Lucide and the AI brands' logos; a seat's name opens its settings
+- Seat page in a conversation: back to People, take a seat out or bring it back
+- Connectors: one seat per line, with its icon and colour; a seat's server table goes before its agent's
+- Servers: show the variable a key or header comes from, and when it is unset
+- `${NAME}` falls back to the saved user and system variables
+- API: DeepSeek's DSML tool calls run with `tools = "text"` too; a written tool call with a stray quote in its tag runs
+- Seats can be dragged again (the native file drop is off)
+- Experiments: prompts for roundtable games and tests
+
+## [0.4.0] - 2026-12-16
+
+- Messages: time, Copy, Reply and Reply privately
+- Seats: drag to change the order they answer in
+- Connectors in the settings, chosen per conversation and per seat
+- Import/Export: pick what goes in a backup and what comes back
+- Instruction presets, a list of names with a page each
+- Any number of agents; seats per conversation is a setting (8 by default)
+- Servers: model list and Test button; a seat's Model box lists the server's models
+- Thinking setting for server seats (`reasoning_effort`)
+- Open WebUI server preset; Ollama models unloaded on close
+- Show what a conversation's seat is really told
+- You and Call settings pages; automatic names, voices and colours for added seats
+- Voices to pick from: Recommended and Others
+- Whisper q8_0 model by default, with flash attention
+- Benchmarks of local models for Ollama seats
+- Build time in About; typed smileys become emoji
+
+## [0.3.0] - 2026-12-16
+
+- Gemini, DeepSeek, Ollama and any OpenAI-style server as seats, from `providers.toml`,
+  with a Servers page to edit it
+- Connectors for server seats through the app's own MCP client; Grok seats can use connectors
+- `tools = "text"` and `tools = false` for servers that cannot take a tools field
+- Each conversation owns its seats and its instructions; new conversations start empty
+- Private messages between you and one seat
+- A line for each tool a seat uses, and whether it failed
+- Typed messages queue behind the reply in progress
+- Export conversations as Markdown or JSON; Import/Export page with a zip of everything
+- Keys and headers from environment variables, `${NAME}`
+- Conversation list with the last message, the faces of who is in it, and a menu per row
+- Call buttons by the message box; chimes; activity bars follow the mic and speaker
+- About page; your own name and picture in the settings
+
+## [0.2.0] - 2026-12-13
+
+First tagged version: the Tauri window.
+
+- Claude, GPT and Grok through their CLIs, answering out loud with Kokoro voices
+- Speech to text with whisper.cpp on the GPU
+- Seats are a list: the same agent can sit more than once; each conversation has its own table
+- `@tags` pick who answers; the last speaker answers first
+- Conversation history, archive, rename and delete
+- MCP connectors per model, private notes
+- Settings window with a page per section, saved as you type
+
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.4.0...tauri
+[0.4.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.4.0
+[0.3.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.3.0
+[0.2.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.2.0
