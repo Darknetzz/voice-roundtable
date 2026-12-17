@@ -164,6 +164,8 @@ message_width = 860          # width of the messages' column, pixels (560-1600);
 [plugins]
 git = true                   # changed files in the tree, a Changes panel to stage, commit and
                              # push; seats may read the status, log and diffs
+diagnostics = false          # runs the projects' compiler and linters on save, marks what they
+                             # find; seats may read it. Checking runs the project's own code
 
 # The Git plugin.
 [git]
@@ -171,6 +173,15 @@ diff = "lines"               # how a diff is drawn: "plain" (the text, coloured)
                              # and removed lines on green and red), "words" (and the words that
                              # changed marked) or "split" (before and after side by side)
 fetch_mins = 0               # minutes between fetches from the projects' remotes; 0 never
+
+# The Diagnostics plugin: which checkers run, where a project has what they need.
+[diagnostics]
+on_save = true               # check a project when one of its files is saved in the editor
+clippy = false               # cargo clippy in place of cargo check
+cargo = true                 # by Cargo.toml
+tsc = true                   # by tsconfig.json, with tsc in node_modules
+eslint = true                # by an eslint config, with eslint in node_modules
+ruff = true                  # by ruff.toml or [tool.ruff] in pyproject.toml, with ruff on PATH
 
 # The name and voice of a seat when it is added to a conversation.
 [auto]

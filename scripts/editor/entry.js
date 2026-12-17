@@ -6,6 +6,7 @@ import { Decoration, EditorView, drawSelection, keymap, lineNumbers } from "@cod
 import { Compartment, EditorState } from "@codemirror/state";
 import { indentWithTab } from "@codemirror/commands";
 import { gotoLine, openSearchPanel } from "@codemirror/search";
+import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { HighlightStyle, StreamLanguage, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 
@@ -109,7 +110,9 @@ export {
   keymap,
   language,
   lineNumbers,
+  lintGutter,
   openSearchPanel,
+  setDiagnostics,
   syntaxHighlighting,
   tags,
 };

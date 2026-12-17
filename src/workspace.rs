@@ -42,6 +42,8 @@ pub enum Op {
     Commit,
     Push,
     Fetch,
+    /// Diagnostics (`plugin::diagnostics`): run a project's compiler and linters, which run its code.
+    Check,
 }
 
 /// The one policy: the user may do anything in a project, a seat may only look.
@@ -87,7 +89,7 @@ fn guard(projects: &[Project], actor: Actor, op: Op, index: usize, path: &str) -
             let (_, folder) = project::inside(project, folder, shown)?;
             Place { root, full: folder.join(name) }
         }
-        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push | Op::Fetch => {
+        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push | Op::Fetch | Op::Check => {
             let (root, full) = project::inside(project, path, shown)?;
             Place { root, full }
         }

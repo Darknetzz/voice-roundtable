@@ -68,6 +68,22 @@
       ".cm-foldPlaceholder": { backgroundColor: "var(--button)", border: "none", color: "var(--weak)" },
       ".cm-tooltip": { backgroundColor: "var(--panel)", border: "1px solid var(--edge)", color: "var(--text)" },
       ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--select)", color: "var(--text)" },
+      // Problems from Diagnostics (`work.lints`): wavy lines under the text, a bar by each message.
+      ".cm-diagnostic": { whiteSpace: "pre-wrap", fontFamily: "var(--code-font)" },
+      ".cm-diagnostic-error": { borderLeftColor: "var(--bad)" },
+      ".cm-diagnostic-warning": { borderLeftColor: "var(--warn)" },
+      ".cm-diagnostic-info": { borderLeftColor: "var(--weak)" },
+      ".cm-diagnosticSource": { color: "var(--weak)", opacity: "1" },
+      // CodeMirror draws the waves as pictures, in colours of its own: lines in the theme's.
+      ".cm-lintRange": { backgroundImage: "none", textDecoration: "underline wavy", textUnderlineOffset: "3px" },
+      ".cm-lintRange-error": { textDecorationColor: "var(--bad)" },
+      ".cm-lintRange-warning": { textDecorationColor: "var(--warn)" },
+      ".cm-lintRange-info, .cm-lintRange-hint": { textDecorationColor: "var(--weak)" },
+      // Its gutter marks are pictures too, which the content security policy refuses: dots.
+      ".cm-lint-marker": { content: "normal", width: "0.55em", height: "0.55em", margin: "0.3em auto 0", borderRadius: "50%" },
+      ".cm-lint-marker-error": { backgroundColor: "var(--bad)" },
+      ".cm-lint-marker-warning": { backgroundColor: "var(--warn)" },
+      ".cm-lint-marker-info": { backgroundColor: "var(--weak)" },
       ".cm-textfield": {
         backgroundColor: "var(--back)",
         color: "var(--text)",
@@ -165,6 +181,7 @@
           CM.indentWithTab,
         ]),
         CM.basicSetup,
+        CM.lintGutter(),
         CM.indentUnit.of("    "),
         CM.EditorState.readOnly.of(opened.read_only),
         tongue.of(CM.language(name)),
@@ -405,6 +422,41 @@
     tab.saved = tab.state.doc;
     tab.savedEol = tab.eol;
     if (tab.picked) tab.state = tab.state.update({ effects: tongue.reconfigure(CM.language(spokenAs(tab))) }).state;
+    lint(tab);
+  }
+
+  /// Put the plugins' problems in a file's tab (`work.lints`). CodeMirror moves them along as
+  /// the text is typed in. Their messages are shown as text, never HTML.
+  function lint(tab) {
+    if (!tab || tab.key) return;
+    const live = tab === current() && !tab.sides && cm.state.doc === tab.state.doc;
+    const state = live ? cm.state : tab.state;
+    const doc = state.doc;
+    const at = (line, col) => {
+      const row = doc.line(Math.min(Math.max(line || 1, 1), doc.lines));
+      return Math.min(row.from + Math.max(col || 1, 1) - 1, row.to);
+    };
+    const found = work.lints.flatMap((give) => give(tab.project, tab.path) ?? []).map((p) => {
+      const from = at(p.line, p.col);
+      return { from, to: Math.max(from, at(p.end_line ?? p.line, p.end_col ?? p.col)), severity: p.severity, message: p.message, source: p.source };
+    });
+    const spec = CM.setDiagnostics(state, found);
+    if (live) {
+      cm.dispatch(spec);
+      tab.state = cm.state;
+    } else tab.state = state.update(spec).state;
+  }
+  work.relint = () => tabs.forEach(lint);
+
+  /// Put the cursor at a line and column of the file shown, counted from 1, and scroll to it.
+  function goTo(line, col = 1) {
+    const tab = current();
+    if (!line || !tab || tab.key || tab.sides) return;
+    const doc = cm.state.doc;
+    const row = doc.line(Math.min(Math.max(line, 1), doc.lines));
+    const pos = Math.min(row.from + Math.max(col, 1) - 1, row.to);
+    cm.dispatch({ selection: { anchor: pos }, effects: CM.EditorView.scrollIntoView(pos, { y: "center" }) });
+    cm.focus();
   }
 
   /// Show text a plugin made, read-only, in a tab of its own: `key` finds it again, `title` is
@@ -465,16 +517,18 @@
   /// Whether a plugin's text tab is open, by its key.
   work.textOpen = (key) => tabs.some((tab) => tab.key === key);
 
-  work.openFile = async (project, path) => {
+  /// Open a file in a tab, or show the open one; at a line and column if given.
+  work.openFile = async (project, path, line = 0, col = 1) => {
     problem = "";
     const there = tabs.findIndex((tab) => !tab.key && tab.project === project && tab.path === path);
-    if (there >= 0) return show(there);
+    if (there >= 0) return show(there), goTo(line, col);
     try {
       const tab = { project, path };
       take(tab, await invoke("ws_read", { project, path }));
       tabs.push(tab);
       if (!work.isOpen()) work.toggle(true);
       show(tabs.length - 1);
+      goTo(line, col);
     } catch (e) {
       problem = `${leaf(path)}: ${e}`;
       paint();
@@ -514,6 +568,7 @@
         return false;
       }
       Object.assign(tab, { saved: doc, savedEol: tab.eol, stamp: done.stamp, stale: false, gone: false });
+      for (const told of work.saved) told(tab.project, tab.path);
       return true;
     } catch (e) {
       problem = `Not saved: ${e}`;

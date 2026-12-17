@@ -68,7 +68,7 @@ const pluginKey = (id) => `plugin-${id}`;
 /// The plugin whose page `key` is, or null.
 const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => pluginKey(p.id) === key) ?? null : null);
 /// What is on a plugin's page below its switch, by plugin; one not here has no settings.
-const PLUGIN_PAGES = { git: () => gitSettings() };
+const PLUGIN_PAGES = { git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
 /// What a preset or snippet is listed as: its name, or its first words when it has none.
 const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
 const symbol = (name) => {
@@ -1147,6 +1147,20 @@ function gitSettings() {
       choice(() => String(draft.git.fetch_mins), (v) => (draft.git.fetch_mins = Number(v)), fetches.map((m) => [String(m), m ? `Every ${m} minutes` : "Never"])),
       "Fetch from the remotes of the projects on screen, so the Changes panel shows what is new there. Nothing asks for a password: a remote that needs one fails, and says so.",
     ],
+  );
+}
+
+/// The Diagnostics plugin's own settings, on its page.
+function diagnosticsSettings() {
+  const d = draft.diagnostics;
+  const flag = (key, label) => check(() => d[key], (v) => (d[key] = v), label);
+  return grid(
+    ["Check", flag("on_save", "When a file is saved"), "Check a project when one of its files is saved in the editor. The Problems panel has a button to check at any time."],
+    ["Rust", flag("cargo", "cargo check"), "Where the project has a Cargo.toml."],
+    ["", flag("clippy", "clippy in its place"), "Clippy's lints too. Slower."],
+    ["TypeScript", flag("tsc", "tsc --noEmit"), "Where the project has a tsconfig.json and tsc in node_modules."],
+    ["JavaScript", flag("eslint", "eslint"), "Where the project has an eslint config and eslint in node_modules."],
+    ["Python", flag("ruff", "ruff check"), "Where the project has ruff.toml or [tool.ruff] in pyproject.toml, and ruff is on PATH."],
   );
 }
 

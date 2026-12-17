@@ -21,6 +21,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Git plugin: diffs drawn as added and removed lines in colour (the default), with the words that changed marked, side by side, or as plain diff text, under Settings, Plugins
 - Git plugin: fetch from the projects' remotes every 5, 15, 30 or 60 minutes (off by default), with no password prompts
 - Conversation: a seat's failed reply, timed out or otherwise, has a Try again button; it goes once the floor is free
+- Diagnostics plugin (off by default): cargo check or clippy, tsc, eslint and ruff run on a project when a file is saved or from the Problems panel; problems are marked in the tree and under the text in the editor, and seats may read them (`diagnostics_list`)
 
 ### Changed
 

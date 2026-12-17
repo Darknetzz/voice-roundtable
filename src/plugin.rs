@@ -9,6 +9,7 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use serde_json::Value;
 
+pub mod diagnostics;
 pub mod git;
 
 pub trait Plugin: Send + Sync {
@@ -28,15 +29,15 @@ pub trait Plugin: Send + Sync {
         bail!("there is no tool {tool}")
     }
     /// Do what the page asks: always the user's doing.
-    fn command(&self, projects: &[Project], name: &str, arguments: Value) -> Result<Value> {
-        let _ = (projects, arguments);
+    fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> {
+        let _ = (config, projects, arguments);
         bail!("there is no command {name}")
     }
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 1] {
-    [&git::Git]
+pub fn all() -> [&'static dyn Plugin; 2] {
+    [&git::Git, &diagnostics::Diagnostics]
 }
 
 pub fn by_id(id: &str) -> Option<&'static dyn Plugin> {

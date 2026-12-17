@@ -123,6 +123,13 @@
     /// Each says how a file or folder of the tree is marked: `(project, path, dir)` gives
     /// `{ className, letter, title }` or nothing.
     marks: [],
+    /// Each is told a file was saved in the editor: `(project, path)`.
+    saved: [],
+    /// Each gives the problems in a file to mark in the editor: `(project, path)` gives
+    /// `[{ line, col, end_line, end_col, severity, message, source }]`, counted from 1.
+    lints: [],
+    /// Put the `lints` in the open files again: set by `editor.js`.
+    relint: null,
     /// Draw the tree again, as when a plugin's marks changed.
     repaint: () => paint(),
     /// Show the tree (`files`) or a plugin's panel by its id.
@@ -405,7 +412,7 @@
       const marked = mark(project, path, dir);
       if (!marked) continue;
       row.classList.add(marked.className);
-      const letter = make("span", "mark");
+      const letter = make("span", `mark ${marked.className}`);
       letter.textContent = marked.letter;
       row.append(letter);
       row.title = [row.title, marked.title].filter(Boolean).join(" · ");

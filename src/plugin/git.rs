@@ -4,6 +4,7 @@
 
 use super::Plugin;
 use crate::backend;
+use crate::config::Config;
 use crate::project::{self, Project};
 use crate::workspace::{self, Actor, Op};
 use anyhow::{Context, Result, bail, ensure};
@@ -83,7 +84,7 @@ impl Plugin for Git {
         Ok(cut(said, MAX_CHARS))
     }
 
-    fn command(&self, projects: &[Project], name: &str, arguments: Value) -> Result<Value> {
+    fn command(&self, _: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> {
         let user = |op| workspace::allowed(Actor::User, op);
         let project =
             projects.get(arguments["project"].as_u64().unwrap_or(u64::MAX) as usize).context("that project is gone")?;
@@ -232,7 +233,7 @@ fn fetch(project: &Project) -> Result<()> {
 
 /// A path the page or a seat gave, inside a project, as git takes it: `/`, no `..`, no root,
 /// nothing denied. Empty is the project's own folder.
-fn checked(path: &str) -> Result<String> {
+pub(super) fn checked(path: &str) -> Result<String> {
     let path = path.trim().replace('\\', "/");
     let mut parts = Vec::new();
     for part in Path::new(path.trim_matches('/')).components() {
@@ -251,7 +252,7 @@ fn checked(path: &str) -> Result<String> {
 }
 
 /// The project a seat's path names, by its name first as in `project.rs`, and the rest.
-fn named<'a>(projects: &'a [Project], path: &str) -> Result<(&'a Project, String)> {
+pub(super) fn named<'a>(projects: &'a [Project], path: &str) -> Result<(&'a Project, String)> {
     let path = path.trim().replace('\\', "/");
     let path = path.trim_matches('/');
     let (name, rest) = path.split_once('/').unwrap_or((path, ""));
@@ -454,7 +455,7 @@ fn untracked(project: &Project, path: &str) -> Result<String> {
 }
 
 /// At most `most` characters, and a line saying so if there was more.
-fn cut(text: String, most: usize) -> String {
+pub(super) fn cut(text: String, most: usize) -> String {
     match text.char_indices().nth(most) {
         Some((at, _)) => format!("{}\n… cut short", &text[..at]),
         None => text,
@@ -543,7 +544,7 @@ mod tests {
         let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, ["main.rs"], "outside.txt is not the project's and .env is denied");
         assert_eq!(status.branch.as_deref(), Some("main"));
-        let ask = |name: &str, args: Value| git.command(&projects, name, args);
+        let ask = |name: &str, args: Value| git.command(&Config::default(), &projects, name, args);
         ask("stage", json!({ "project": 0, "paths": [""] })).unwrap();
         assert_eq!(super::status(&projects[0]).unwrap().files[0].staged, 'A');
         assert!(git.call(&projects, "diff", &json!({ "path": "app", "staged": true })).unwrap().contains("+fn main"));

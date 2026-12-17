@@ -112,6 +112,8 @@ struct View {
     plugins: Vec<String>,
     /// How Git draws diffs and how often it fetches.
     git: config::Git,
+    /// When Diagnostics checks.
+    diagnostics: config::Diagnostics,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, and
@@ -341,6 +343,7 @@ fn view(engine: &Engine) -> View {
         close_terminals: config.terminal.close_on_switch,
         plugins: plugin::on(config),
         git: config.git,
+        diagnostics: config.diagnostics,
     }
 }
 
@@ -880,12 +883,12 @@ fn plugin(
     name: String,
     args: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let (projects, on) = {
+    let (projects, on, config) = {
         let engine = locked(&call.engine);
-        (engine.projects.clone(), plugin::on(&engine.config))
+        (engine.projects.clone(), plugin::on(&engine.config), engine.config.clone())
     };
     let plugin = plugin::by_id(&id).filter(|_| on.contains(&id)).ok_or_else(|| format!("the {id} plugin is off"))?;
-    said(plugin.command(&projects, &name, args))
+    said(plugin.command(&config, &projects, &name, args))
 }
 
 /// How many files open in the editor hold changes that are not saved. While there are any,

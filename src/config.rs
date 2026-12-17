@@ -62,6 +62,8 @@ pub struct Config {
     pub plugins: BTreeMap<String, bool>,
     /// The Git plugin's own settings.
     pub git: Git,
+    /// The Diagnostics plugin's own settings.
+    pub diagnostics: Diagnostics,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
     pub seats: Vec<Seat>,
@@ -138,6 +140,26 @@ pub struct Git {
 impl Default for Git {
     fn default() -> Self {
         Git { diff: DiffStyle::Lines, fetch_mins: 0 }
+    }
+}
+
+/// When the Diagnostics plugin checks a project, and with what.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Diagnostics {
+    /// Check a project when a file of it is saved in the editor.
+    pub on_save: bool,
+    /// Run clippy in place of cargo check.
+    pub clippy: bool,
+    pub cargo: bool,
+    pub tsc: bool,
+    pub eslint: bool,
+    pub ruff: bool,
+}
+
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Diagnostics { on_save: true, clippy: false, cargo: true, tsc: true, eslint: true, ruff: true }
     }
 }
 
@@ -1242,8 +1264,9 @@ impl Default for Config {
             workspace: Workspace::default(),
             terminal: Terminal::default(),
             auto: Auto::default(),
-            plugins: BTreeMap::from([("git".into(), true)]),
+            plugins: BTreeMap::from([("git".into(), true), ("diagnostics".into(), false)]),
             git: Git::default(),
+            diagnostics: Diagnostics::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
             snippets: SNIPPETS.map(|(name, text)| Snippet { name: name.into(), text: text.into() }).to_vec(),
