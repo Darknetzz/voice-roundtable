@@ -142,7 +142,10 @@ function line(shown, tags, whole, picture) {
     if (shown.retry) {
       const again = document.createElement("button");
       again.className = "retry";
-      again.textContent = "Try again";
+      const symbol = document.createElement("i");
+      symbol.className = "icon";
+      icon(symbol, "lucide/rotate-ccw");
+      again.append(symbol, "Try again");
       const index = view.lines.indexOf(shown);
       again.onclick = () => invoke("retry", { index });
       el.append(again);

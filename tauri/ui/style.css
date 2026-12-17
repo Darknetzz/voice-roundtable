@@ -499,8 +499,17 @@ button.danger:hover:not(:disabled) {
 }
 
 .line.note .retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-left: 10px;
   padding: 1px 8px;
+  vertical-align: middle;
+}
+
+.line.note .retry .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .line.joined,
