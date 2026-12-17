@@ -3,11 +3,13 @@
 //! `--selftest` speaks a line with each voice and has Whisper transcribe it back.
 //! `--say "..."` plays the line in every voice and saves it as WAV files, for trying voices out.
 //! `--hear file.wav` transcribes recordings.
-//! `--live "..."` runs what you say through the real turn rules and the real models, as text.
+//! `--live "..."` runs what you say through the real turn rules and the real models, as text;
+//! `--live --project <folder> "..."` lets them read that folder.
 
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
 use crate::config::{Agent, Config, Connectors, Providers};
+use crate::project::Project;
 use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{Action, Speaker, Turns, Who};
@@ -26,7 +28,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--say" if !args.is_empty() => say(config, &args.join(" ")),
         "--hear" if !args.is_empty() => hear(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live \"what you say\" ...]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] \"what you say\" ...]"
         ),
     }
 }
@@ -137,14 +139,24 @@ fn everyone(config: &Config) -> Config {
 }
 
 fn live(config: &Config, said: &[String]) -> Result<()> {
+    let (mut projects, mut said) = (Vec::new(), said);
+    while let [flag, folder, rest @ ..] = said
+        && flag == "--project"
+    {
+        let folder = std::path::Path::new(folder).canonicalize().with_context(|| format!("no folder {folder}"))?;
+        projects.push(Project::of(&folder, &projects));
+        said = rest;
+    }
     let connectors = Connectors::load(&config.base)?;
     let providers = Providers::load(&config.base)?;
     let mut backends = HashMap::new();
     let on = connectors.defaults();
+    let read: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
     for seat in config.seats.iter().filter(|seat| seat.enabled) {
         let mcp = connectors.for_seat(seat, &on);
         let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
-        let backend = Source::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, mcp, &providers)?;
+        let source = Source::of(seat.agent)?;
+        let backend = source.for_seat(seat, config.request_timeout_secs, mcp, &projects, &providers)?;
         backends.insert(seat.who(), (backend, names));
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
@@ -168,6 +180,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         &config.reply_language,
                         &config.about,
                         names,
+                        &read,
                         turns.brief(),
                         &config.instructions_for(who),
                     );

@@ -4,6 +4,7 @@
 use crate::backend::{Backend, TOOL_TIMEOUT, Uses, record};
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
+use crate::project::{self, Project};
 use crate::turns::Used;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -22,8 +23,10 @@ pub struct Api {
     /// Sent as `reasoning_effort` when set; empty leaves it to the model.
     thinking: String,
     timeout: Duration,
-    /// The MCP servers this model may use. Empty means plain conversation.
+    /// The MCP servers this model may use. Empty, with no projects, means plain conversation.
     connectors: Vec<Mcp>,
+    /// The code projects it may read, with the tools of `project.rs`.
+    projects: Vec<Project>,
 }
 
 impl Api {
@@ -40,6 +43,7 @@ impl Api {
             thinking: String::new(),
             timeout: Duration::from_secs(timeout_secs.max(5)),
             connectors,
+            projects: Vec::new(),
         })
     }
 
@@ -51,13 +55,23 @@ impl Api {
         Api { thinking: if known { thinking } else { String::new() }, ..self }
     }
 
+    /// The same, able to read these projects; a server that takes no tools is not.
+    pub fn projects(self, projects: &[Project]) -> Api {
+        let projects = if self.provider.tools == Tools::None { Vec::new() } else { projects.to_vec() };
+        Api { projects, ..self }
+    }
+
     /// Names of the MCP servers this model may use.
     pub fn connectors(&self) -> Vec<String> {
         self.connectors.iter().map(|c| c.name.clone()).collect()
     }
 
     fn limit(&self) -> Duration {
-        if self.connectors.is_empty() { self.timeout } else { self.timeout.max(TOOL_TIMEOUT) }
+        if self.connectors.is_empty() && self.projects.is_empty() {
+            self.timeout
+        } else {
+            self.timeout.max(TOOL_TIMEOUT)
+        }
     }
 
     /// One request to the model: what it is sent, and its message back.
@@ -80,16 +94,24 @@ impl Api {
     /// set once nobody waits for the reply: no tool is called after that.
     fn converse(&self, system: &str, transcript: &str, stop: &AtomicBool, used: &Uses) -> Result<String> {
         let agent = agent(self.limit());
-        // Each tool is offered as `server__tool`, and found again by that name.
+        // Each tool is offered as `server__tool`, and found again by that name. The project
+        // tools have no session: they run here.
         let (mut sessions, mut tools, mut offered) = (Vec::new(), Vec::new(), Vec::new());
         for server in &self.connectors {
             let mut session = Session::open(server, self.limit())?;
             for tool in session.tools()? {
                 let name = format!("{}__{}", server.name, tool.name);
                 tools.push(function(&name, &tool.description, tool.schema));
-                offered.push((name, sessions.len(), tool.name));
+                offered.push((name, Some(sessions.len()), tool.name));
             }
             sessions.push(session);
+        }
+        if !self.projects.is_empty() {
+            for (tool, description, schema) in project::tools() {
+                let name = format!("{}__{tool}", project::SERVER);
+                tools.push(function(&name, description, schema));
+                offered.push((name, None, tool.to_string()));
+            }
         }
         // A server that cannot take tools is told of them in words, and sent none.
         let text = self.provider.tools == Tools::Text && !tools.is_empty();
@@ -119,7 +141,8 @@ impl Api {
             for (id, name, arguments) in calls {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "cancelled");
                 let answer = match (offered.iter().find(|(offered, ..)| *offered == name), arguments) {
-                    (Some((_, session, tool)), Ok(arguments)) => sessions[*session].call(tool, arguments),
+                    (Some((_, Some(session), tool)), Ok(arguments)) => sessions[*session].call(tool, arguments),
+                    (Some((_, None, tool)), Ok(arguments)) => project::call(&self.projects, tool, &arguments),
                     (Some(_), Err(wrong)) => Err(anyhow::anyhow!("{wrong}")),
                     (None, _) => Err(anyhow::anyhow!("there is no tool {name}")),
                 };

@@ -1,0 +1,400 @@
+//! A conversation's code projects, which its seats may read and never change: three tools
+//! (`list`, `read`, `search`) kept inside the projects' folders. `api.rs` calls them in this
+//! process; the CLIs reach them as an MCP server over stdio, the app's own exe run with
+//! `--serve-project` (`serve`).
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+use std::path::{Component, Path, PathBuf};
+
+/// What the MCP server and its tools are called: `project__read` and so on.
+pub const SERVER: &str = "project";
+/// The flag that makes the exe serve the tools instead of opening a window.
+pub const FLAG: &str = "--serve-project";
+/// Its tools, as the models are offered them.
+pub const TOOLS: [&str; 3] = ["list", "read", "search"];
+
+const PROTOCOL: &str = "2025-06-18";
+/// The most a tool's answer holds, in characters.
+const MAX_CHARS: usize = 20_000;
+const READ_LINES: usize = 400;
+const MAX_READ_LINES: usize = 2_000;
+const MAX_LISTED: usize = 400;
+const MAX_FOUND: usize = 100;
+/// Files bigger than this are not searched.
+const MAX_SEARCHED_BYTES: u64 = 1_000_000;
+
+/// A folder a conversation's seats may read, and the name they know it by.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Project {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+impl Project {
+    /// A project for this folder, named after it, with a number if `taken` has that name.
+    pub fn of(path: &Path, taken: &[Project]) -> Project {
+        let base: String = path
+            .file_name()
+            .map(|name| name.to_string_lossy().chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\').collect())
+            .filter(|name: &String| !name.trim().is_empty())
+            .unwrap_or_else(|| "project".into());
+        let free = |name: &str| !taken.iter().any(|p| p.name.eq_ignore_ascii_case(name));
+        let name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") }).find(|n| free(n));
+        Project { name: name.unwrap_or(base), path: path.to_path_buf() }
+    }
+}
+
+/// Files no seat may read, whatever `.gitignore` says: keys and the app's own secrets.
+fn denied(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower == ".git"
+        || lower.starts_with(".env")
+        || lower.starts_with("id_rsa")
+        || lower.starts_with("id_ed25519")
+        || [".pem", ".key", ".pfx", ".p12"].iter().any(|end| lower.ends_with(end))
+        || ["connectors.toml", "providers.toml", ".npmrc", ".pypirc", ".netrc", "credentials.json"]
+            .contains(&lower.as_str())
+}
+
+/// A walk of a folder that leaves out what git ignores and what is denied.
+fn walk(dir: &Path) -> ignore::Walk {
+    ignore::WalkBuilder::new(dir)
+        .hidden(false)
+        .require_git(false)
+        .git_global(false)
+        .filter_entry(|entry| !denied(&entry.file_name().to_string_lossy()))
+        .build()
+}
+
+/// Whether git ignores `path` in `root`, by the `.gitignore` of each folder from the root down.
+fn ignored(root: &Path, path: &Path, is_dir: bool) -> bool {
+    let Ok(inside) = path.strip_prefix(root) else { return true };
+    let mut dir = root.to_path_buf();
+    let mut folders = vec![dir.clone()];
+    for part in inside.parent().into_iter().flat_map(Path::components) {
+        dir.push(part);
+        folders.push(dir.clone());
+    }
+    folders.iter().any(|folder| {
+        let file = folder.join(".gitignore");
+        if !file.is_file() {
+            return false;
+        }
+        let mut builder = ignore::gitignore::GitignoreBuilder::new(folder);
+        builder.add(&file);
+        builder.build().is_ok_and(|rules| rules.matched_path_or_any_parents(path, is_dir).is_ignore())
+    })
+}
+
+/// The project and the file or folder a path names: its project's name, then a path inside it.
+/// Nothing outside the project, ignored by git or denied is found.
+fn resolve<'a>(projects: &'a [Project], path: &str) -> Result<(&'a Project, PathBuf, PathBuf)> {
+    let path = path.trim().replace('\\', "/");
+    let path = path.trim_matches('/');
+    let (name, rest) = path.split_once('/').unwrap_or((path, ""));
+    let Some(project) = projects.iter().find(|p| p.name.eq_ignore_ascii_case(name)) else {
+        let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+        bail!("no project {name:?}: paths start with one of {}", names.join(", "));
+    };
+    let mut inside = PathBuf::new();
+    for part in Path::new(rest).components() {
+        match part {
+            Component::Normal(part) if denied(&part.to_string_lossy()) => bail!("{path} may not be read"),
+            Component::Normal(part) => inside.push(part),
+            Component::CurDir => {}
+            _ => bail!("{path} is outside the project"),
+        }
+    }
+    let root = project.path.canonicalize().with_context(|| format!("the project {} is gone", project.name))?;
+    let full = root.join(&inside).canonicalize().map_err(|_| anyhow::anyhow!("there is no {path}"))?;
+    // A link may lead out of the project.
+    anyhow::ensure!(full.starts_with(&root), "{path} is outside the project");
+    anyhow::ensure!(!ignored(&root, &full, full.is_dir()), "{path} is ignored by git and may not be read");
+    Ok((project, root, full))
+}
+
+/// How a file or folder is named to the models: its project's name, then its path in it.
+fn shown(project: &Project, root: &Path, path: &Path) -> String {
+    let inside = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    if inside.is_empty() { project.name.clone() } else { format!("{}/{inside}", project.name) }
+}
+
+fn cut(mut text: String) -> String {
+    if text.chars().count() > MAX_CHARS {
+        text = text.chars().take(MAX_CHARS).collect();
+        text.push_str("\n… (cut short)");
+    }
+    text
+}
+
+/// The projects, or the files under a folder of one.
+fn list(projects: &[Project], path: &str) -> Result<String> {
+    if path.trim().trim_matches('/').is_empty() {
+        let all: Vec<String> = projects.iter().map(|p| format!("{}/", p.name)).collect();
+        return Ok(all.join("\n"));
+    }
+    let (project, root, dir) = resolve(projects, path)?;
+    anyhow::ensure!(dir.is_dir(), "{path} is a file: read it");
+    let mut out = Vec::new();
+    for entry in walk(&dir).flatten().skip(1) {
+        if out.len() == MAX_LISTED {
+            out.push("… and more: list a folder further down".to_string());
+            break;
+        }
+        let slash = if entry.file_type().is_some_and(|t| t.is_dir()) { "/" } else { "" };
+        out.push(format!("{}{slash}", shown(project, &root, entry.path())));
+    }
+    Ok(cut(out.join("\n")))
+}
+
+/// Lines of a file, numbered from 1: `limit` of them from `offset`.
+fn read(projects: &[Project], path: &str, offset: usize, limit: usize) -> Result<String> {
+    let (_, _, file) = resolve(projects, path)?;
+    anyhow::ensure!(file.is_file(), "{path} is a folder: list it");
+    let bytes = std::fs::read(&file).with_context(|| format!("reading {path}"))?;
+    anyhow::ensure!(!bytes.contains(&0), "{path} is not text");
+    let text = String::from_utf8_lossy(&bytes);
+    let (offset, limit) = (offset.max(1), limit.clamp(1, MAX_READ_LINES));
+    let total = text.lines().count();
+    let mut out: Vec<String> = text
+        .lines()
+        .enumerate()
+        .skip(offset - 1)
+        .take(limit)
+        .map(|(n, line)| format!("{:>5}  {line}", n + 1))
+        .collect();
+    if offset - 1 + limit < total {
+        out.push(format!("… {total} lines in all: read on from line {}", offset + limit));
+    }
+    Ok(cut(out.join("\n")))
+}
+
+/// Lines that hold `query`, case aside, in the files under a path (all projects for none).
+fn search(projects: &[Project], query: &str, path: &str) -> Result<String> {
+    let query = query.trim().to_lowercase();
+    anyhow::ensure!(!query.is_empty(), "nothing to search for");
+    let places: Vec<(&Project, PathBuf, PathBuf)> = if path.trim().trim_matches('/').is_empty() {
+        let root = |p: &Project| p.path.canonicalize().ok();
+        projects.iter().filter_map(|p| root(p).map(|r| (p, r.clone(), r))).collect()
+    } else {
+        vec![resolve(projects, path)?]
+    };
+    let mut found = Vec::new();
+    'all: for (project, root, place) in places {
+        for entry in walk(&place).flatten() {
+            let file = entry.path();
+            if !entry.file_type().is_some_and(|t| t.is_file())
+                || entry.metadata().is_ok_and(|m| m.len() > MAX_SEARCHED_BYTES)
+            {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(file) else { continue };
+            if bytes.contains(&0) {
+                continue;
+            }
+            for (n, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                if line.to_lowercase().contains(&query) {
+                    if found.len() == MAX_FOUND {
+                        found.push("… and more: search a folder further down".to_string());
+                        break 'all;
+                    }
+                    let line: String = line.trim().chars().take(200).collect();
+                    found.push(format!("{}:{}: {line}", shown(project, &root, file), n + 1));
+                }
+            }
+        }
+    }
+    Ok(if found.is_empty() { "Nothing found.".into() } else { cut(found.join("\n")) })
+}
+
+/// Each tool's description and JSON Schema of its arguments.
+pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
+    let path = |what: &str| json!({ "type": "string", "description": what });
+    vec![
+        (
+            "list",
+            "Lists the projects, or the files under a folder of one. Paths start with the project's name.",
+            json!({ "type": "object", "properties": { "path": path("Folder, such as myapp/src; empty for the projects") } }),
+        ),
+        (
+            "read",
+            "Reads a file of a project, its lines numbered.",
+            json!({ "type": "object", "required": ["path"], "properties": {
+                "path": path("File, such as myapp/src/main.rs"),
+                "offset": { "type": "integer", "description": "First line, from 1" },
+                "limit": { "type": "integer", "description": "How many lines, 400 if left out" },
+            } }),
+        ),
+        (
+            "search",
+            "Finds the lines that hold some text, case aside, in a project's files.",
+            json!({ "type": "object", "required": ["query"], "properties": {
+                "query": { "type": "string", "description": "Text to look for" },
+                "path": path("Folder or file to look in; empty for every project"),
+            } }),
+        ),
+    ]
+}
+
+/// Run one of the tools. An error is the tool's answer, for the model to read.
+pub fn call(projects: &[Project], tool: &str, arguments: &Value) -> Result<String> {
+    let text = |key: &str| arguments[key].as_str().unwrap_or("").to_string();
+    let number = |key: &str, or: usize| arguments[key].as_u64().map_or(or, |n| n as usize);
+    match tool {
+        "list" => list(projects, &text("path")),
+        "read" => read(projects, &text("path"), number("offset", 1), number("limit", READ_LINES)),
+        "search" => search(projects, &text("query"), &text("path")),
+        _ => bail!("there is no tool {tool}"),
+    }
+}
+
+/// The command line that serves these projects' tools: the exe running now, with `FLAG` and
+/// each project's name and folder.
+pub fn command(projects: &[Project]) -> Result<(PathBuf, Vec<String>)> {
+    let exe = std::env::current_exe().context("finding the app's own exe")?;
+    let mut args = vec![FLAG.to_string()];
+    for project in projects {
+        args.push(project.name.clone());
+        args.push(project.path.to_string_lossy().into_owned());
+    }
+    Ok((exe, args))
+}
+
+/// If the exe was started with `FLAG`, serve the tools over stdio until stdin closes and say
+/// so: the caller then exits. Otherwise false, and nothing happens.
+pub fn serve_if_asked() -> bool {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) != Some(FLAG) {
+        return false;
+    }
+    let projects: Vec<Project> = args[1..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[name, path]| Project { name: name.clone(), path: PathBuf::from(path) })
+        .collect();
+    let (stdin, mut stdout) = (std::io::stdin().lock(), std::io::stdout().lock());
+    for line in stdin.lines() {
+        let Ok(line) = line else { break };
+        let Ok(request) = serde_json::from_str::<Value>(&line) else { continue };
+        if let Some(answer) = answer(&projects, &request)
+            && writeln!(stdout, "{answer}").and_then(|()| stdout.flush()).is_err()
+        {
+            break;
+        }
+    }
+    true
+}
+
+/// The server's answer to one message: none to a notification.
+fn answer(projects: &[Project], request: &Value) -> Option<Value> {
+    let id = request.get("id")?.clone();
+    let result = match request["method"].as_str().unwrap_or("") {
+        "initialize" => json!({
+            "protocolVersion": request["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "roundtable-project", "version": env!("CARGO_PKG_VERSION") },
+        }),
+        "ping" => json!({}),
+        "tools/list" => {
+            let tools: Vec<Value> = tools()
+                .into_iter()
+                .map(|(name, description, schema)| json!({ "name": name, "description": description, "inputSchema": schema }))
+                .collect();
+            json!({ "tools": tools })
+        }
+        "tools/call" => {
+            let params = &request["params"];
+            let done = call(projects, params["name"].as_str().unwrap_or(""), &params["arguments"]);
+            let (text, failed) = match done {
+                Ok(text) => (text, false),
+                Err(e) => (format!("{e:#}"), true),
+            };
+            json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+        }
+        method => {
+            let error = json!({ "code": -32601, "message": format!("no method {method}") });
+            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+        }
+    };
+    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder() -> (PathBuf, Vec<Project>) {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!("roundtable-project-{}-{n}", std::process::id()));
+        let root = base.join("app");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {\n    println!(\"Hello\");\n}\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\nlocal.toml\n").unwrap();
+        std::fs::write(root.join("target/out.txt"), "hello built").unwrap();
+        std::fs::write(root.join("local.toml"), "hello = 1").unwrap();
+        std::fs::write(root.join(".env"), "KEY=hello").unwrap();
+        std::fs::write(base.join("outside.txt"), "hello outside").unwrap();
+        (base, vec![Project { name: "app".into(), path: root }])
+    }
+
+    #[test]
+    fn files_are_listed_read_and_searched() {
+        let (base, projects) = folder();
+        assert_eq!(list(&projects, "").unwrap(), "app/");
+        let listed = list(&projects, "app").unwrap();
+        assert!(listed.contains("app/src/main.rs") && listed.contains("app/.gitignore"), "{listed}");
+        assert!(!listed.contains("target") && !listed.contains("local.toml") && !listed.contains(".env"), "{listed}");
+        assert_eq!(
+            read(&projects, "app/src/main.rs", 2, 1).unwrap(),
+            "    2      println!(\"Hello\");\n… 3 lines in all: read on from line 3"
+        );
+        let found = search(&projects, "HELLO", "").unwrap();
+        assert_eq!(found, "app/src/main.rs:2: println!(\"Hello\");");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn nothing_outside_ignored_or_secret_is_read() {
+        let (base, projects) = folder();
+        for path in
+            ["app/../outside.txt", "app/target/out.txt", "app/local.toml", "app/.env", "other/x", "/etc/passwd", "C:/x"]
+        {
+            assert!(read(&projects, path, 1, 10).is_err(), "{path}");
+        }
+        assert!(list(&projects, "app/target").is_err());
+        assert!(search(&projects, "hello", "app/..").is_err());
+        assert!(denied("server.PEM") && denied(".env.local") && denied("providers.toml") && !denied("main.rs"));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_project_is_named_after_its_folder() {
+        let one = Project::of(Path::new("D:/Git/app"), &[]);
+        assert_eq!(one.name, "app");
+        assert_eq!(Project::of(Path::new("E:/other/App"), &[one]).name, "App 2");
+    }
+
+    #[test]
+    fn the_server_answers_as_mcp() {
+        let (base, projects) = folder();
+        let ask = |method: &str, params: Value| {
+            answer(&projects, &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+        };
+        assert_eq!(
+            ask("initialize", json!({ "protocolVersion": "2025-03-26" })).unwrap()["result"]["protocolVersion"],
+            "2025-03-26"
+        );
+        assert_eq!(ask("tools/list", json!({})).unwrap()["result"]["tools"][1]["name"], "read");
+        let read = ask("tools/call", json!({ "name": "read", "arguments": { "path": "app/.env" } })).unwrap();
+        assert_eq!(read["result"]["isError"], true);
+        assert!(answer(&projects, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+        assert!(ask("resources/list", json!({})).unwrap()["error"].is_object());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+}

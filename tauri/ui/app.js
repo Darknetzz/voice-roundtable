@@ -653,7 +653,7 @@ function seatName([name, colour, agent]) {
 /// settings: who is in it, its instructions and each seat's voice and model.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.brief, view.connectors]);
+  const key = JSON.stringify([view.cast, view.brief, view.connectors, view.projects]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
@@ -676,7 +676,7 @@ function cast() {
     open.onclick = () => window.settingsOpen("conversation");
   }
   const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
-  $("cast").replaceChildren(label, ...seats, ...plugs(), open);
+  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open);
 }
 
 /// A seat's name that opens its page in the conversation's settings.
@@ -713,6 +713,21 @@ function plugs() {
   button.append(symbol, used.map(([name]) => name).join(", "));
   button.title = `Connectors on in this conversation · ${used.map(([name, seats]) => `${name}: ${seats.join(", ")}`).join(" · ")}`;
   button.onclick = () => window.settingsOpen("conversation:connectors");
+  return [button];
+}
+
+/// The projects the seats may read, as one small button that opens them. Nothing while there
+/// are none.
+function projects() {
+  if (!view.projects.length) return [];
+  const button = document.createElement("button");
+  button.id = "projects";
+  const symbol = document.createElement("i");
+  symbol.className = "icon";
+  icon(symbol, "folder-code");
+  button.append(symbol, view.projects.map(([name]) => name).join(", "));
+  button.title = `Projects the seats may read · ${view.projects.map(([name, path]) => `${name}: ${path}`).join(" · ")}`;
+  button.onclick = () => window.settingsOpen("conversation:projects");
   return [button];
 }
 

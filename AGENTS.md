@@ -35,6 +35,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
+| `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -87,7 +88,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   version before adding or bumping one, and keep the versions in the table above right.
 - The models run as CLI processes with no tools, no project files and no user config, or
   (`api.rs`) as chat requests whose only tools are the listed ones `mcp.rs` offers. Keep it that way: a new flag must not open file, shell or web access. Tools come only from
-  `connectors.toml`, restricted to the listed tool names.
+  `connectors.toml`, restricted to the listed tool names, and from `project.rs`: reading the
+  conversation's projects, never writing. A CLI's own file tools and shell stay off; it reads a
+  project only through the `project` MCP server.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
   are git-ignored; never commit them and never print their values, in an error message either.
@@ -143,6 +146,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   values blanked (`config::redact`; `${NAME}` stays) unless Include keys is ticked. Importing
   adds presets, snippets, agents, servers and connectors by name only; one here with the name is kept.
   The page never names a file to read: `import_pick` keeps the picked paths in `Call`.
+- A conversation owns its projects (`Engine::projects`, saved in its file). Every seat in it
+  may read them, but one at a server with `tools = false`. `project::resolve` is the one place
+  that decides what may be read: inside the folder (after following links), not ignored by git,
+  not `denied`. The CLIs start the exe they run in (`current_exe`) with `--serve-project`, so
+  both `main.rs` call `project::serve_if_asked` before anything else. The page never sends a
+  folder: `add_project` picks it. An imported conversation is given no projects.
 - The Connectors page asks a server for all its tools (`mcp::Session::offered`) only to tick
   the listed ones from; `tools` and `call` still go by the listed names alone.
 - A model's name is never guessed in code: an API seat without a model in its seat or its

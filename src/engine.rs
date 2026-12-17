@@ -4,6 +4,7 @@
 use crate::backend::{self, Backend, Source, Uses};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::history::{self, Summary};
+use crate::project::Project;
 use crate::stt::{self, Heard};
 use crate::turns::{Action, Phase, Turns, Used, Who};
 use crate::{audio, tts};
@@ -111,6 +112,8 @@ pub struct Engine {
     /// The connectors that are on in the conversation on screen, by name. A seat uses those of
     /// them it has a table for, unless it goes without (`Seat::without`).
     pub on: Vec<String>,
+    /// The code projects the seats in the conversation on screen may read.
+    pub projects: Vec<Project>,
     voicing: Sender<Voicing>,
     listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -161,9 +164,9 @@ const SPEAKER_FULL: f32 = 0.2;
 /// speed, and where Kokoro's files are.
 type Voiced = (Vec<(String, String, String, f32)>, config::Kokoro);
 
-/// Lines, the last line's length, who is in the conversation, what they are there and the
-/// connectors that are on, as last written to its file.
-type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>);
+/// Lines, the last line's length, who is in the conversation, what they are there, the
+/// connectors that are on and the projects, as last written to its file.
+type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>);
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -185,12 +188,13 @@ fn voiced(voicing: &Config) -> Voiced {
     (voicing.seats.iter().filter(|s| s.enabled).map(seat).collect(), voicing.kokoro.clone())
 }
 
-/// A seat taking part: where its replies come from, or why they cannot, and the names of the
-/// MCP servers it may use.
+/// A seat taking part: where its replies come from, or why they cannot, the names of the
+/// MCP servers it may use and of the projects it may read.
 struct Seated {
     who: Who,
     backend: Result<Arc<dyn Backend>, String>,
     connectors: Vec<String>,
+    projects: Vec<String>,
 }
 
 /// What the seats' backends are made from.
@@ -200,6 +204,7 @@ struct Tables<'a> {
     providers: &'a Providers,
     /// The connectors that are on in the conversation.
     on: &'a [String],
+    projects: &'a [Project],
 }
 
 impl Tables<'_> {
@@ -217,6 +222,14 @@ impl Tables<'_> {
         self.connectors.for_seat(seat, self.on).into_iter().map(|c| c.name).collect()
     }
 
+    /// Names of the projects a seat may read, and is told of: none at a server that takes no tools.
+    fn readable(&self, seat: &Seat) -> Vec<String> {
+        if self.toolless(seat) {
+            return Vec::new();
+        }
+        self.projects.iter().map(|p| p.name.clone()).collect()
+    }
+
     /// Names of the MCP servers a seat could use: those with a table for it, on or not.
     fn open(&self, seat: &Seat) -> Vec<String> {
         if self.toolless(seat) {
@@ -229,12 +242,12 @@ impl Tables<'_> {
 fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
         let mcp = tables.connectors.for_seat(seat, tables.on);
-        let connectors = tables.allowed(seat);
+        let (connectors, projects) = (tables.allowed(seat), tables.readable(seat));
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
-            let backend = source.for_seat(seat, config.request_timeout_secs, mcp, tables.providers);
+            let backend = source.for_seat(seat, config.request_timeout_secs, mcp, tables.projects, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
-        Seated { who: seat.who(), connectors, backend }
+        Seated { who: seat.who(), connectors, projects, backend }
     };
     roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
 }
@@ -282,7 +295,8 @@ impl Engine {
         });
         let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
         let on = connectors.defaults();
-        let tables = Tables { sources: &sources, connectors: &connectors, providers: &providers, on: &on };
+        let tables =
+            Tables { sources: &sources, connectors: &connectors, providers: &providers, on: &on, projects: &[] };
         let cast: Vec<Seat> = Vec::new();
         let seated = seated(tables, &config, &cast, turns.seats());
         let folder = config.path("conversations".as_ref());
@@ -295,10 +309,11 @@ impl Engine {
         Engine {
             history: history::list(&folder),
             current: None,
-            saved: written(&turns, &cast, &on),
+            saved: written(&turns, &cast, &on, &[]),
             stamped: 0,
             cast,
             on,
+            projects: Vec::new(),
             previewing: None,
             previews: 0,
             chiming: 0,
@@ -348,9 +363,9 @@ impl Engine {
 
     fn ask(&mut self, id: u64, who: Who, solo: bool) {
         let seat = self.seated.iter().find(|seat| seat.who == who);
-        let (backend, connectors) = match seat.map(|seat| (&seat.backend, &seat.connectors)) {
-            Some((Ok(backend), connectors)) => (backend.clone(), connectors),
-            Some((Err(why), _)) => {
+        let (backend, connectors, projects) = match seat.map(|seat| (&seat.backend, &seat.connectors, &seat.projects)) {
+            Some((Ok(backend), connectors, projects)) => (backend.clone(), connectors, projects),
+            Some((Err(why), ..)) => {
                 let _ = self.send.send(Event::Reply { id, result: Err(why.clone()), used: Vec::new() });
                 return;
             }
@@ -368,6 +383,7 @@ impl Engine {
             &self.config.reply_language,
             &self.config.about,
             connectors,
+            projects,
             self.turns.brief(),
             &self.instructions_for(who),
         );
@@ -600,7 +616,7 @@ impl Engine {
     /// Write the conversation to its file if it changed since it was last written.
     pub fn keep(&mut self) {
         self.stamp();
-        let now = written(&self.turns, &self.cast, &self.on);
+        let now = self.written();
         if now == self.saved {
             return;
         }
@@ -614,6 +630,7 @@ impl Engine {
             seats: self.turns.seats(),
             cast: &self.cast,
             connectors: &self.on,
+            projects: &self.projects,
         };
         match history::save(&self.folder(), id, kept, archived, name.as_deref()) {
             Ok(Some(summary)) => {
@@ -626,13 +643,18 @@ impl Engine {
             Ok(None) => {}
             Err(e) => {
                 self.turns.note(&format!("This conversation was not saved: {e:#}"));
-                self.saved = written(&self.turns, &self.cast, &self.on);
+                self.saved = self.written();
             }
         }
     }
 
     fn tables(&self) -> Tables<'_> {
-        Tables { sources: &self.sources, connectors: &self.connectors, providers: &self.providers, on: &self.on }
+        let (sources, connectors, providers) = (&self.sources, &self.connectors, &self.providers);
+        Tables { sources, connectors, providers, on: &self.on, projects: &self.projects }
+    }
+
+    fn written(&self) -> Written {
+        written(&self.turns, &self.cast, &self.on, &self.projects)
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -699,6 +721,7 @@ impl Engine {
             &self.config.reply_language,
             &self.config.about,
             &self.connectors_for(draft),
+            &self.tables().readable(draft),
             self.turns.brief(),
             &self.instructions_with(Some(draft)),
         ))
@@ -807,23 +830,26 @@ impl Engine {
         self.act(actions);
         self.cast.clear();
         self.on = self.connectors.defaults();
+        self.projects.clear();
         self.seat(Vec::new());
         self.current = None;
-        self.saved = written(&self.turns, &self.cast, &self.on);
+        self.saved = self.written();
     }
 
     /// Start afresh with the seats that are in conversation `id` now, its instructions and its
     /// connectors, copied: nothing said in it comes along. A call that is running carries on.
     pub fn new_like(&mut self, id: u64) {
-        let (cast, seats, brief, on) = if self.current == Some(id) {
+        let (cast, seats, brief, on, projects) = if self.current == Some(id) {
             let seats = self.turns.seats().to_vec();
-            (self.cast.clone(), seats, self.turns.brief().to_owned(), Some(self.on.clone()))
+            let brief = self.turns.brief().to_owned();
+            (self.cast.clone(), seats, brief, Some(self.on.clone()), self.projects.clone())
         } else {
             match history::load(&self.folder(), id) {
-                Ok((lines, seats, cast, on)) => {
+                Ok(loaded) => {
                     let mut turns = Turns::new(self.config.reply_cap, Vec::new());
-                    let _ = turns.load(lines);
-                    (cast, seats.unwrap_or_default(), turns.brief().to_owned(), on)
+                    let _ = turns.load(loaded.lines);
+                    let brief = turns.brief().to_owned();
+                    (loaded.cast, loaded.seats.unwrap_or_default(), brief, loaded.connectors, loaded.projects)
                 }
                 Err(e) => return self.turns.note(&format!("{e:#}")),
             }
@@ -833,6 +859,7 @@ impl Engine {
         if let Some(on) = on {
             self.on = on;
         }
+        self.projects = projects;
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
         self.cast = seats.iter().filter_map(find).take(self.config.max_seats).collect();
         self.seat(self.cast.iter().map(Seat::who).collect());
@@ -846,21 +873,22 @@ impl Engine {
         // A seat that came or went a moment ago is written before the conversation is left.
         self.keep();
         match history::load(&self.folder(), id) {
-            Ok((lines, seats, cast, on)) => {
-                let actions = self.turns.load(lines);
+            Ok(loaded) => {
+                let actions = self.turns.load(loaded.lines);
                 self.act(actions);
                 // Its own seats: one that has none opens with nobody in it.
-                self.cast = cast;
+                self.cast = loaded.cast;
                 // A file that does not say (an imported one) has what a new conversation has.
-                self.on = on.unwrap_or_else(|| self.connectors.defaults());
-                let seats = seats.unwrap_or_default();
+                self.on = loaded.connectors.unwrap_or_else(|| self.connectors.defaults());
+                self.projects = loaded.projects;
+                let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.current = Some(id);
             }
             Err(e) => self.turns.note(&format!("{e:#}")),
         }
         self.stamped = self.turns.lines.len();
-        self.saved = written(&self.turns, &self.cast, &self.on);
+        self.saved = self.written();
     }
 
     /// Read the conversation list again, after conversations were added to the folder.
@@ -960,6 +988,24 @@ impl Engine {
     /// the conversation says so: each seat is told what it may use with its next reply.
     pub fn set_connectors(&mut self, on: &[String]) {
         self.on = self.connectors.names().into_iter().filter(|name| on.contains(name)).collect();
+        let was = self.turns.seats().to_vec();
+        self.reseat(&was);
+    }
+
+    /// Let the seats in the conversation on screen read this folder. Nothing in the conversation
+    /// says so: each seat is told what it may read with its next reply.
+    pub fn add_project(&mut self, path: &std::path::Path) {
+        if self.projects.iter().any(|p| p.path == path) {
+            return;
+        }
+        self.projects.push(Project::of(path, &self.projects));
+        let was = self.turns.seats().to_vec();
+        self.reseat(&was);
+    }
+
+    /// Stop the seats reading a project, by name.
+    pub fn remove_project(&mut self, name: &str) {
+        self.projects.retain(|p| p.name != name);
         let was = self.turns.seats().to_vec();
         self.reseat(&was);
     }
@@ -1135,10 +1181,10 @@ impl Engine {
 }
 
 /// What `Engine::saved` compares: changes whenever a line is added or cut off, somebody comes
-/// or goes, or a connector is turned on or off.
-fn written(turns: &Turns, cast: &[Seat], on: &[String]) -> Written {
+/// or goes, a connector is turned on or off, or a project is added or removed.
+fn written(turns: &Turns, cast: &[Seat], on: &[String], projects: &[Project]) -> Written {
     let last = turns.lines.last().map_or(0, |line| line.text.len());
-    (turns.lines.len(), last, turns.seats().to_vec(), cast.to_vec(), on.to_vec())
+    (turns.lines.len(), last, turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec())
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before

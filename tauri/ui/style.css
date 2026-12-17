@@ -1871,7 +1871,8 @@ details pre {
 }
 
 /* The connectors in use in this conversation: quiet, beside the button for its settings. */
-#plugs {
+#plugs,
+#projects {
   gap: 5px;
   padding: 3px 8px;
   background: none;
@@ -1881,7 +1882,8 @@ details pre {
   text-overflow: ellipsis;
 }
 
-#plugs:hover {
+#plugs:hover,
+#projects:hover {
   color: var(--voice);
 }
 

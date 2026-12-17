@@ -2,6 +2,7 @@
 
 use crate::config::Seat;
 use crate::markdown;
+use crate::project::Project;
 use crate::turns::{HUMAN, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,9 @@ struct Conversation {
     /// The connectors that are on in it. Not in files from before a conversation chose its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     connectors: Option<Vec<String>>,
+    /// The code projects its seats may read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    projects: Vec<Project>,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -153,12 +157,22 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let conversation = read(&file(dir, id))?;
     let spoke = || Some(participants(&conversation.lines)).filter(|who| !who.is_empty());
     let seats = conversation.seats.clone().or_else(spoke);
-    Ok((conversation.lines, seats, conversation.cast.unwrap_or_default(), conversation.connectors))
+    let cast = conversation.cast.unwrap_or_default();
+    let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
+    Ok(Loaded { lines, seats, cast, connectors, projects })
 }
 
-/// A conversation as it is opened: its lines, who is in it if it says, its own seats, and the
-/// connectors that are on in it if it says.
-pub type Loaded = (Vec<Line>, Option<Vec<Who>>, Vec<Seat>, Option<Vec<String>>);
+/// A conversation as it is opened.
+pub struct Loaded {
+    pub lines: Vec<Line>,
+    /// Who is in it, if it says.
+    pub seats: Option<Vec<Who>>,
+    /// Its own seats.
+    pub cast: Vec<Seat>,
+    /// The connectors that are on in it, if it says.
+    pub connectors: Option<Vec<String>>,
+    pub projects: Vec<Project>,
+}
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
 fn named(conversation: &Conversation) -> Vec<Who> {
@@ -206,12 +220,13 @@ fn titled(lines: &[Line]) -> Option<String> {
 }
 
 /// What a conversation's file is written from: what was said, who is in it (`seats`), what
-/// they are there (`cast`) and the connectors that are on in it.
+/// they are there (`cast`), the connectors that are on in it and the projects its seats may read.
 pub struct Kept<'a> {
     pub lines: &'a [Line],
     pub seats: &'a [Who],
     pub cast: &'a [Seat],
     pub connectors: &'a [String],
+    pub projects: &'a [Project],
 }
 
 /// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
@@ -229,9 +244,9 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let before = read(&path).ok().filter(|before| said(&before.lines) == said(&lines));
     let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
-    let connectors = Some(kept.connectors.to_vec());
+    let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
     let named = name.is_some();
-    let conversation = Conversation { id, title, archived, named, seats, cast, connectors, changed, lines };
+    let conversation = Conversation { id, title, archived, named, seats, cast, connectors, projects, changed, lines };
     write(&path, &conversation)?;
     Ok(Some(conversation.summary()))
 }
@@ -445,7 +460,12 @@ impl Imported {
         if conversation.changed == 0 {
             conversation.changed = conversation.id;
         }
-        let same = |id| read(&file(dir, id)).ok().map(|there| serde_json::to_value(there).ok());
+        // A file from elsewhere does not let the seats into folders here.
+        conversation.projects.clear();
+        let same = |id| {
+            let there = read(&file(dir, id)).ok()?;
+            Some(serde_json::to_value(Conversation { projects: Vec::new(), ..there }).ok())
+        };
         let mine = serde_json::to_value(&conversation).ok();
         while let Some(there) = same(conversation.id) {
             if there == mine {
@@ -537,7 +557,7 @@ mod tests {
         archived: bool,
         name: Option<&str>,
     ) -> Result<Option<Summary>> {
-        super::save(dir, id, Kept { lines, seats, cast, connectors: &[] }, archived, name)
+        super::save(dir, id, Kept { lines, seats, cast, connectors: &[], projects: &[] }, archived, name)
     }
 
     #[test]
@@ -553,19 +573,19 @@ mod tests {
         let settings = [seat("Finch", Agent::Grok), seat("Other", Agent::Gpt), seat("Ash", Agent::Claude)];
         assert_eq!(adopt(&dir, &settings, &["chess".to_string()]), 1);
         // Who is in it, then who spoke; nobody for a name the settings do not know.
-        let cast = load(&dir, 5).unwrap().2;
+        let cast = load(&dir, 5).unwrap().cast;
         assert_eq!(cast, [settings[2].clone(), settings[0].clone()]);
         assert_eq!(list(&dir)[0].cast, cast);
         // Its seats are its own from then on.
         assert_eq!(adopt(&dir, &[seat("Ash", Agent::Gpt)], &[]), 0);
-        assert_eq!(load(&dir, 5).unwrap().2, cast);
-        assert_eq!(load(&dir, 5).unwrap().3.as_deref(), Some(&["chess".to_string()][..]));
+        assert_eq!(load(&dir, 5).unwrap().cast, cast);
+        assert_eq!(load(&dir, 5).unwrap().connectors.as_deref(), Some(&["chess".to_string()][..]));
         // One that has its seats but not its connectors is given those alone.
         let seated = r#"{"id":6,"title":"hi","seats":[],"cast":[],"lines":[{"speaker":"Human","text":"hi"}]}"#;
         std::fs::write(file(&dir, 6), seated).unwrap();
-        assert_eq!(load(&dir, 6).unwrap().3, None);
+        assert_eq!(load(&dir, 6).unwrap().connectors, None);
         assert_eq!(adopt(&dir, &settings, &[]), 1);
-        assert_eq!((load(&dir, 6).unwrap().2, load(&dir, 6).unwrap().3), (vec![], Some(vec![])));
+        assert_eq!((load(&dir, 6).unwrap().cast, load(&dir, 6).unwrap().connectors), (vec![], Some(vec![])));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -612,15 +632,15 @@ mod tests {
         assert_eq!(rename(&dir, 2, " ").unwrap(), second);
 
         // Renaming and archiving keep who is in it.
-        let (lines, kept, ..) = load(&dir, 1).unwrap();
+        let Loaded { lines, seats: kept, .. } = load(&dir, 1).unwrap();
         assert_eq!(kept.as_deref(), Some(&seats[..]));
         assert_eq!(lines.len(), 2);
         std::fs::write(file(&dir, 3), r#"{"id":3,"title":"old","lines":[]}"#).unwrap();
-        assert_eq!(load(&dir, 3).unwrap().1, None);
+        assert_eq!(load(&dir, 3).unwrap().seats, None);
         // A file from before conversations had their own seats: the ones that spoke.
         let old = r#"{"id":3,"title":"old","lines":[{"speaker":"Human","text":"hi"},{"speaker":{"Model":"GPT"},"text":"Hi."}]}"#;
         std::fs::write(file(&dir, 3), old).unwrap();
-        assert_eq!(load(&dir, 3).unwrap().1.as_deref(), Some(&[gpt][..]));
+        assert_eq!(load(&dir, 3).unwrap().seats.as_deref(), Some(&[gpt][..]));
         delete(&dir, 3).unwrap();
         assert_eq!((lines[1].speaker, lines[1].text.as_str()), (Speaker::Model(gpt), "Hi."));
 
@@ -718,7 +738,7 @@ mod tests {
         let line = |text: &str, at| Line { speaker: Speaker::Human, text: text.into(), to: None, at };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
-        let times: Vec<_> = load(&dir, 1).unwrap().0.iter().map(|line| line.at).collect();
+        let times: Vec<_> = load(&dir, 1).unwrap().lines.iter().map(|line| line.at).collect();
         assert_eq!(times, [None, Some(1_765_584_000_000)]);
         let text = std::fs::read_to_string(file(&dir, 1)).unwrap();
         assert_eq!(text.matches("\"at\"").count(), 1);

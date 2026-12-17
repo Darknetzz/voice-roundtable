@@ -633,6 +633,7 @@ function saveBrief() {
 const pages = {
   servers: () => serversPage(),
   connectors: () => (scope === "app" ? connectorsPage() : plugsPage()),
+  projects: () => projectsPage(),
   people: () => {
     const rows = el("div", { className: "grid people" });
     const here = new Set(view.cast.map(([name]) => name));
@@ -1704,6 +1705,32 @@ function plugsPage() {
   ];
 }
 
+/// The folders the conversation's seats may read: each with a button to take it away, and one to
+/// pick another. The app picks the folder; the page never names one.
+function projectsPage() {
+  const rows = el("div", { className: "stack plugs" });
+  for (const [name, path] of view.projects) {
+    const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
+    remove.onclick = () => invoke("remove_project", { name });
+    rows.append(
+      el(
+        "div",
+        { className: "plug" },
+        el("div", { className: "pick" }, symbol("folder-code"), el("strong", {}, name), remove),
+        el("span", { className: "weak" }, path),
+      ),
+    );
+  }
+  const add = el("button", {}, symbol("plus"), "Add a folder…");
+  add.onclick = () => invoke("add_project");
+  return [
+    el("h2", {}, "Projects"),
+    el("p", { className: "weak" }, "Code the seats may read in this conversation, to talk about it. They can list, read and search its files, and cannot change them. Files git ignores, .env files and keys are never read."),
+    view.projects.length ? rows : el("p", { className: "weak" }, "No projects yet."),
+    el("div", { className: "pick add" }, add),
+  ];
+}
+
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
 /// no switch and is not removed here, and its name stays once a line names it.
@@ -2023,6 +2050,7 @@ function conversationNav() {
     item("people", "People", "users"),
     item("brief", "Instructions", "scroll-text"),
     item("connectors", "Connectors", "plug"),
+    item("projects", "Projects", "folder-code"),
     ...(seats.length ? [el("small", {}, "Seats"), ...seats.map(([button]) => button)] : []),
   );
 }
@@ -2077,7 +2105,7 @@ async function follow(view) {
   // A new conversation gets its number when it is first saved.
   if (openedFor !== null && view.current !== openedFor) return settingsClose();
   openedFor = view.current;
-  const key = JSON.stringify([view.cast, view.absent, view.templates, view.full, view.connectors]);
+  const key = JSON.stringify([view.cast, view.absent, view.templates, view.full, view.connectors, view.projects]);
   if (key === seen) return;
   seen = key;
   if (castEdited) await applyCast();
@@ -2095,7 +2123,7 @@ async function open(where = "app") {
   settingsClose();
   scope = where;
   openedFor = view?.current ?? null;
-  seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full, view?.connectors]);
+  seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full, view?.connectors, view?.projects]);
   brief = view?.brief ?? "";
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
@@ -2143,7 +2171,8 @@ window.settingsSeen = settingsSeen;
 /// Open the settings on a page of them, such as "agents".
 /// "seat:Name" opens the page of that seat of the conversation on screen.
 /// "conversation" opens the conversation's own settings, "conversation:brief" one page of them.
-/// "connectors" is the app's list of them, "conversation:connectors" the switches of this one.
+/// "connectors" is the app's list of them, "conversation:connectors" the switches of this one,
+/// "conversation:projects" the folders its seats may read.
 window.settingsOpen = async (to) => {
   const mine = to.startsWith("seat:") || to.startsWith("conversation");
   await open(mine ? "conversation" : "app");

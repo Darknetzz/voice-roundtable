@@ -97,6 +97,8 @@ struct View {
     brief: String,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
+    /// The code projects its seats may read: name and folder.
+    projects: Vec<(String, String)>,
 }
 
 /// A connector in the conversation on screen: whether it is on, and each seat with a table for
@@ -268,6 +270,7 @@ fn view(engine: &Engine) -> View {
                 seats: c.seats.into_iter().map(|(who, uses)| (who.name(), uses)).collect(),
             })
             .collect(),
+        projects: engine.projects.iter().map(|p| (p.name.clone(), p.path.display().to_string())).collect(),
     }
 }
 
@@ -543,6 +546,19 @@ fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts
     exported(&app, done.map(|_| to));
 }
 
+/// Pick a folder for the seats of the conversation on screen to read. The page never names one.
+#[tauri::command(async)]
+fn add_project(app: AppHandle) {
+    let Some(folder) = dialog(&app).set_title("A project the seats may read").pick_folder() else { return };
+    app.state::<Call>().with(|engine| engine.add_project(&folder));
+}
+
+/// Stop the seats of the conversation on screen reading a project.
+#[tauri::command]
+fn remove_project(call: State<Call>, name: String) {
+    call.with(|engine| engine.remove_project(&name))
+}
+
 /// Pick files to import from, and say what they hold. None when nothing was picked.
 #[tauri::command(async)]
 fn import_pick(app: AppHandle) -> Option<Held> {
@@ -780,6 +796,7 @@ fn told(call: State<Call>, seat: usize, mut config: Config) -> Result<String, St
         &config.reply_language,
         &config.about,
         &engine.connectors_new(seat),
+        &[],
         "",
         &config.instructions_for(who),
     ))
@@ -802,6 +819,10 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 fn main() -> anyhow::Result<()> {
+    // Started by a seat's CLI to serve the project tools: no window then.
+    if roundtable::project::serve_if_asked() {
+        return Ok(());
+    }
     let config = Config::load()?;
     let size = config.zoom;
     let (wake, woken) = mpsc::channel();
@@ -842,6 +863,8 @@ fn main() -> anyhow::Result<()> {
             server_models,
             save_connectors,
             set_connectors,
+            add_project,
+            remove_project,
             connector_tools,
             apply_settings,
             set_volume,

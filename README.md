@@ -138,6 +138,17 @@ With connectors a Grok seat runs in a folder of its own that Grok is told to tru
 keeps one entry for each set of servers in `~/.grok/trusted_folders.toml`. A model that tries a
 tool the file does not list is refused, and a Grok seat's reply then fails.
 
+## Projects
+
+A conversation can let its seats read code: under Projects in its own settings, Add a folder
+picks one, and every seat in it may then list, read and search its files, and never change
+them. Files git ignores, `.env` files, keys, `connectors.toml` and `providers.toml` are never
+read, nor anything outside the folder. The CLIs get these three tools as an MCP server, the
+app's own exe run with `--serve-project`; the other seats call them in the app. Nothing else of
+a CLI's own (its file tools, a shell) is turned on. A conversation keeps its projects; one
+imported from a backup comes without them. `roundtable-check --live --project <folder> "..."`
+tries it without the window.
+
 Every reply is a fresh start, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model
@@ -177,6 +188,7 @@ covered by its unit tests.
 | `src/markdown.rs` | Inline markdown: what the voice says of a message | |
 | `src/audio.rs` | Speaker and microphone devices | |
 | `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
+| `src/project.rs` | A conversation's projects: list, read and search, kept inside them; their MCP server | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |

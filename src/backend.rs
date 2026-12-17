@@ -3,6 +3,7 @@
 
 use crate::api::Api;
 use crate::config::{Agent, Mcp, Providers, Seat};
+use crate::project::{self, Project};
 use crate::turns::{Used, Who};
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
@@ -29,7 +30,8 @@ pub fn record(used: &Uses, one: Used) {
 
 /// The instructions each model gets. `human` is what the user is called; `others` are the
 /// other models in the call; `solo` means the user addressed only this model; `connectors`
-/// names the MCP servers it may use; `about` is who the user says they are, told to every
+/// names the MCP servers it may use; `projects` the code projects it may read; `about` is who
+/// the user says they are, told to every
 /// model; `brief` is what the user set for this conversation, which
 /// every model in it is given; `extra` is what the user wrote under Instructions in the
 /// settings, for everyone and for this model.
@@ -42,6 +44,7 @@ pub fn system_prompt(
     language: &str,
     about: &str,
     connectors: &[String],
+    projects: &[String],
     brief: &str,
     extra: &str,
 ) -> String {
@@ -85,15 +88,29 @@ pub fn system_prompt(
             tags.join(" or ")
         )
     };
-    let tools = if connectors.is_empty() {
+    let tools = if connectors.is_empty() && projects.is_empty() {
         "Conversation only: never use tools or take actions.".to_string()
     } else {
+        let mut servers = connectors.to_vec();
+        if !projects.is_empty() {
+            servers.push(project::SERVER.to_string());
+        }
         format!(
             "You may use the {} tools when the conversation calls for it, and no others: use them \
              without announcing it, and write only what is to be said once they have answered. In a turn-based \
              game against another assistant, make one move per reply, say it in a few words and tag that \
              assistant.",
-            connectors.join(" and ")
+            servers.join(" and ")
+        )
+    };
+    let code = if projects.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " You may read the code of {} with the project tools (list, read, search), whose paths start \
+             with the project's name. You cannot change it: say what you would change. Look before you \
+             answer about the code, and name files by their path.",
+            projects.join(" and ")
         )
     };
     // Every model is told about notes, and about each of the others it may write to.
@@ -138,7 +155,7 @@ pub fn system_prompt(
          language; always reply in {language}. Use one to three short spoken sentences: no lists, \
          headings, emojis or stage directions. {h} also sees your reply as text: give a link as \
          [short label](https://...), of which only the label is read aloud, never spell an \
-         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools} {notes}{about}{brief}{extra}"
+         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools}{code} {notes}{about}{brief}{extra}"
     )
 }
 
@@ -155,8 +172,10 @@ pub struct Cli {
     model: (&'static str, String),
     kind: Kind,
     timeout: Duration,
-    /// The MCP servers this model may use. Empty means plain conversation.
+    /// The MCP servers this model may use. Empty, with no projects, means plain conversation.
     connectors: Vec<Mcp>,
+    /// The code projects it may read, through the app's own `project` server.
+    projects: Vec<Project>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -188,31 +207,40 @@ impl Source {
         })
     }
 
-    /// The backend of one seat: its model, and no tools but those of its connectors.
+    /// The backend of one seat: its model, and no tools but those of its connectors and the
+    /// reading of its projects.
     pub fn for_seat(
         &self,
         seat: &Seat,
         timeout_secs: u64,
         connectors: Vec<Mcp>,
+        projects: &[Project],
         providers: &Providers,
     ) -> Result<Arc<dyn Backend>> {
         let connectors = connectors.into_iter().map(Mcp::expanded).collect::<Result<Vec<_>>>()?;
         Ok(match self {
-            Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors)),
+            Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors, projects)),
             Source::Api => {
                 let key = if seat.provider.is_empty() { seat.agent.key() } else { &seat.provider };
                 let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
                 let provider = provider.expanded().with_context(|| format!("[{key}] in providers.toml"))?;
-                Arc::new(Api::new(provider, &seat.model, timeout_secs, connectors)?.thinking(&seat.thinking))
+                let api = Api::new(provider, &seat.model, timeout_secs, connectors)?;
+                Arc::new(api.thinking(&seat.thinking).projects(projects))
             }
         })
     }
 }
 
 impl Cli {
-    /// The same CLI for one seat: its model, and no tools but those of its connectors.
-    fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>) -> Cli {
-        Cli { connectors, ..self.tuned(&seat.model, timeout_secs) }
+    /// The same CLI for one seat: its model, and no tools but those of its connectors and the
+    /// reading of its projects.
+    fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>, projects: &[Project]) -> Cli {
+        Cli { connectors, projects: projects.to_vec(), ..self.tuned(&seat.model, timeout_secs) }
+    }
+
+    /// Whether it has tools: then it prints events, and has longer to answer.
+    fn tooled(&self) -> bool {
+        !self.connectors.is_empty() || !self.projects.is_empty()
     }
 
     fn claude() -> Result<Cli> {
@@ -236,6 +264,7 @@ impl Cli {
             kind: Kind::Claude,
             timeout: Duration::ZERO,
             connectors: Vec::new(),
+            projects: Vec::new(),
         })
     }
 
@@ -275,6 +304,7 @@ impl Cli {
             kind: Kind::Codex,
             timeout: Duration::ZERO,
             connectors: Vec::new(),
+            projects: Vec::new(),
         })
     }
 
@@ -289,6 +319,7 @@ impl Cli {
             kind: Kind::Grok,
             timeout: Duration::ZERO,
             connectors: Vec::new(),
+            projects: Vec::new(),
         })
     }
 
@@ -379,7 +410,7 @@ impl Cli {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
-            let limit = if self.connectors.is_empty() { self.timeout } else { self.timeout.max(TOOL_TIMEOUT) };
+            let limit = if self.tooled() { self.timeout.max(TOOL_TIMEOUT) } else { self.timeout };
             let timed_out = started.elapsed() > limit;
             if timed_out || cancel.load(Ordering::Relaxed) {
                 let _ = child.kill();
@@ -391,7 +422,7 @@ impl Cli {
         let _ = writer.join();
         let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
         // With tools each CLI prints events, which say what it used, the reply last.
-        let reply = (!self.connectors.is_empty()).then(|| events_of(self.kind, &out, used));
+        let reply = self.tooled().then(|| events_of(self.kind, &out, used));
         if !status.success() {
             let detail = if err.trim().is_empty() { out } else { err };
             let detail = detail.trim();
@@ -403,27 +434,35 @@ impl Cli {
 }
 
 impl Cli {
-    /// Give the command this model's MCP servers, with only the listed tools allowed. Keys
-    /// travel in a file in the reply's own folder or in the environment, never on the
-    /// command line. Returns the folder to run in: the reply's own, but for Grok with tools.
+    /// Give the command this model's MCP servers, with only the listed tools allowed, and the
+    /// app's own `project` server when it may read projects. Keys travel in a file in the
+    /// reply's own folder or in the environment, never on the command line. Returns the folder
+    /// to run in: the reply's own, but for Grok with tools.
     fn connect(&self, command: &mut Command, dir: &Path) -> Result<PathBuf> {
         if self.kind == Kind::Grok {
             // The user's own Claude and Cursor servers are none of a seat's business.
             command.env("GROK_CLAUDE_MCPS_ENABLED", "false").env("GROK_CURSOR_MCPS_ENABLED", "false");
-            command.args(["--tools", if self.connectors.is_empty() { "" } else { "search_tool,use_tool" }]);
+            command.args(["--tools", if self.tooled() { "search_tool,use_tool" } else { "" }]);
         }
-        if self.connectors.is_empty() {
+        if !self.tooled() {
             return Ok(dir.to_path_buf());
         }
+        // The project server's command line holds names and folders, no secrets.
+        let reader = if self.projects.is_empty() { None } else { Some(project::command(&self.projects)?) };
+        let read_tools = || project::TOOLS.iter().filter(|_| reader.is_some());
         match self.kind {
             Kind::Claude => {
-                let servers: serde_json::Map<String, serde_json::Value> = self
+                let mut servers: serde_json::Map<String, serde_json::Value> = self
                     .connectors
                     .iter()
                     .map(|c| {
                         (c.name.clone(), serde_json::json!({ "type": "http", "url": c.url, "headers": c.headers }))
                     })
                     .collect();
+                if let Some((exe, args)) = &reader {
+                    let server = serde_json::json!({ "type": "stdio", "command": exe, "args": args });
+                    servers.insert(project::SERVER.into(), server);
+                }
                 let file = dir.join("mcp.json");
                 std::fs::write(&file, serde_json::json!({ "mcpServers": servers }).to_string())?;
                 command.args(["--output-format", "stream-json", "--verbose"]);
@@ -431,6 +470,7 @@ impl Cli {
                 for c in &self.connectors {
                     command.args(c.tools.iter().map(|tool| format!("mcp__{}__{tool}", c.name)));
                 }
+                command.args(read_tools().map(|tool| format!("mcp__{}__{tool}", project::SERVER)));
             }
             Kind::Codex => {
                 let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
@@ -452,14 +492,28 @@ impl Cli {
                         command.args(["-c", &format!("{key}.tools.{tool}.approval_mode=\"approve\"")]);
                     }
                 }
+                if let Some((exe, args)) = &reader {
+                    let key = format!("mcp_servers.{}", project::SERVER);
+                    let args: Vec<String> = args.iter().map(|arg| quoted(arg)).collect();
+                    let tools: Vec<String> = project::TOOLS.iter().map(|tool| quoted(tool)).collect();
+                    command.args(["-c", &format!("{key}.command={}", quoted(&exe.to_string_lossy()))]);
+                    command.args(["-c", &format!("{key}.args=[{}]", args.join(", "))]);
+                    command.args(["-c", &format!("{key}.enabled_tools=[{}]", tools.join(", "))]);
+                    for tool in project::TOOLS {
+                        command.args(["-c", &format!("{key}.tools.{tool}.approval_mode=\"approve\"")]);
+                    }
+                }
             }
             Kind::Grok => {
-                let (config, keys) = grok_config(&self.connectors);
+                let (config, keys) = grok_config(&self.connectors, reader.as_ref());
                 command.envs(keys);
                 for c in &self.connectors {
                     for tool in &c.tools {
                         command.args(["--allow", &format!("MCPTool({}__{tool})", c.name)]);
                     }
+                }
+                for tool in read_tools() {
+                    command.args(["--allow", &format!("MCPTool({}__{tool})", project::SERVER)]);
                 }
                 // A tool that is not allowed stops the run; as JSON it says so instead of
                 // passing for a reply. The events also say which tools it used.
@@ -480,7 +534,7 @@ impl Cli {
 
 /// Grok's config for these servers, and the environment variables its header values are read
 /// from: the file itself holds no keys.
-fn grok_config(connectors: &[Mcp]) -> (String, Vec<(String, String)>) {
+fn grok_config(connectors: &[Mcp], reader: Option<&(PathBuf, Vec<String>)>) -> (String, Vec<(String, String)>) {
     let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
     let (mut config, mut keys) = (String::new(), Vec::new());
     for (i, c) in connectors.iter().enumerate() {
@@ -492,6 +546,11 @@ fn grok_config(connectors: &[Mcp]) -> (String, Vec<(String, String)>) {
         }
         config += &format!("[mcp_servers.{}]\nurl = {}\n", c.name, quoted(&c.url));
         config += &format!("headers = {{ {} }}\n", headers.join(", "));
+    }
+    if let Some((exe, args)) = reader {
+        let args: Vec<String> = args.iter().map(|arg| quoted(arg)).collect();
+        config += &format!("[mcp_servers.{}]\ncommand = {}\n", project::SERVER, quoted(&exe.to_string_lossy()));
+        config += &format!("args = [{}]\n", args.join(", "));
     }
     (config, keys)
 }
@@ -638,7 +697,8 @@ mod tests {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
         for connectors in [vec![], vec!["chess".to_string()]] {
             for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
-                let told = system_prompt(claude, "Ada Lovelace", &others, false, "English", "", &connectors, "", "");
+                let told =
+                    system_prompt(claude, "Ada Lovelace", &others, false, "English", "", &connectors, &[], "", "");
                 assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
                 assert!(told.contains("inside <note>...</note>"), "{told}");
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
@@ -650,9 +710,9 @@ mod tests {
     #[test]
     fn every_model_is_told_who_the_user_is() {
         let claude = Who::new("Claude");
-        let told = system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], "", "");
+        let told = system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "");
         assert!(told.contains(" About Ada, in their own words: Writes code."), "{told}");
-        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], "", "");
+        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "");
         assert!(!told.contains("in their own words"), "{told}");
     }
 
@@ -664,13 +724,60 @@ mod tests {
             tools: vec!["make_move".into()],
             headers: [("X-Api-Key".to_string(), "secret".to_string())].into(),
         };
-        let (config, keys) = grok_config(&[chess]);
+        let (config, keys) = grok_config(&[chess], None);
         assert!(!config.contains("secret"), "{config}");
         assert_eq!(keys, [("ROUNDTABLE_MCP_0_0".to_string(), "secret".to_string())]);
         let read: toml::Table = config.parse().unwrap();
         let server = &read["mcp_servers"]["chess"];
         assert_eq!(server["url"].as_str(), Some("https://chess.example/mcp"));
         assert_eq!(server["headers"]["X-Api-Key"].as_str(), Some("${ROUNDTABLE_MCP_0_0}"));
+    }
+
+    #[test]
+    fn a_seat_with_projects_reads_them_through_the_project_server_alone() {
+        let projects = [Project { name: "app".into(), path: "D:/Git/app".into() }];
+        let dir = std::env::temp_dir().join(format!("roundtable-flags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cli = |kind| Cli {
+            exe: PathBuf::from("x.exe"),
+            args: Vec::new(),
+            model: ("-m", String::new()),
+            kind,
+            timeout: Duration::ZERO,
+            connectors: Vec::new(),
+            projects: projects.to_vec(),
+        };
+        let args = |kind| {
+            let mut command = Command::new("x");
+            let folder = cli(kind).connect(&mut command, &dir).unwrap();
+            let args: Vec<String> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            (folder, args.join(" "))
+        };
+        let (_, claude) = args(Kind::Claude);
+        assert!(
+            claude.contains("--allowedTools mcp__project__list mcp__project__read mcp__project__search"),
+            "{claude}"
+        );
+        let config = std::fs::read_to_string(dir.join("mcp.json")).unwrap();
+        assert!(config.contains(r#""type":"stdio""#) && config.contains("--serve-project"), "{config}");
+        let (_, codex) = args(Kind::Codex);
+        assert!(codex.contains("mcp_servers.project.enabled_tools=[\"list\", \"read\", \"search\"]"), "{codex}");
+        let (folder, grok) = args(Kind::Grok);
+        assert!(grok.contains("--tools search_tool,use_tool") && grok.contains("MCPTool(project__read)"), "{grok}");
+        let config = std::fs::read_to_string(folder.join(".grok").join("config.toml")).unwrap();
+        assert!(config.contains("[mcp_servers.project]") && config.contains("D:/Git/app"), "{config}");
+        // No built-in tool of any CLI is let in.
+        for line in [&claude, &codex, &grok] {
+            assert!(
+                !["Read", "Edit", "Write", "Bash", "shell"].iter().any(|t| line.split(' ').any(|w| w == *t)),
+                "{line}"
+            );
+        }
+        let told = system_prompt(Who::new("Claude"), "Ada", &[], false, "English", "", &[], &["app".into()], "", "");
+        assert!(told.contains("the project tools") && told.contains("You cannot change it"), "{told}");
+        assert!(told.contains("You may use the project tools"), "{told}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

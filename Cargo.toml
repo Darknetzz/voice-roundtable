@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.105"
 cpal = "0.18.2"
+ignore = "0.4.35"
 ndarray = "0.17.2"
 ort = "2.0.0-rc.15"
 regex = "1.13.2"

@@ -5,6 +5,8 @@ that into the next version and publishes it.
 
 ## [Unreleased]
 
+- Projects: a conversation's seats can read code folders (list, read, search), never change them
+
 - Snippets: messages kept under a name, put in the message box
 - Settings: the You page is a profile, with your avatar and a bio every model is told
 - Seats: pick an icon from Lucide and the AI brands' logos; a seat's name opens its settings
