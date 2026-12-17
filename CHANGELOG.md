@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
 ### Added
 
 - Workspace: the files of a conversation's projects as a tree, by a click on the projects above it or Ctrl+B; new file and folder, rename, delete to the recycle bin; follows changes on disk
@@ -105,7 +107,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.5.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.6.0...tauri
+[0.6.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.6.0
 [0.5.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.5.0
 [0.4.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.4.0
 [0.3.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.3.0
