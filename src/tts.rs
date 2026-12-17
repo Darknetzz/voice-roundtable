@@ -9,7 +9,7 @@ use ort::session::Session;
 use ort::value::Tensor;
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
@@ -79,6 +79,48 @@ pub fn sentences(text: &str) -> Vec<String> {
 const KOKORO_RATE: u32 = 24_000;
 const STYLE_WIDTH: usize = 256;
 const MAX_TOKENS: usize = 510;
+
+/// Voices of the app's own, mixed from two of Kokoro's: the name, then each voice with its share.
+/// Offered beside Kokoro's when both are in the voices folder and no file has the name.
+pub const BLENDS: &[(&str, &[(&str, f32)])] = &[
+    ("af_wren", &[("af_heart", 0.5), ("af_bella", 0.5)]),
+    ("af_poppy", &[("af_bella", 0.6), ("af_sky", 0.4)]),
+    ("af_meadow", &[("af_heart", 0.6), ("af_nicole", 0.4)]),
+    ("af_autumn", &[("af_kore", 0.5), ("af_aoede", 0.5)]),
+    ("af_harper", &[("af_sarah", 0.6), ("af_nova", 0.4)]),
+    ("af_sage", &[("af_aoede", 0.6), ("af_nicole", 0.4)]),
+    ("af_tessa", &[("af_nova", 0.5), ("af_kore", 0.5)]),
+    ("af_quinn", &[("af_heart", 0.5), ("af_sarah", 0.5)]),
+    ("af_marlo", &[("af_bella", 0.5), ("af_kore", 0.5)]),
+    ("af_lark", &[("af_sky", 0.5), ("af_heart", 0.5)]),
+];
+
+/// A voice's style vectors: its file in `folder`, or else the mix `BLENDS` names it for.
+pub fn styles(folder: &Path, voice: &str) -> Result<Vec<f32>> {
+    let file = folder.join(format!("{voice}.bin"));
+    if !file.exists()
+        && let Some((_, parts)) = BLENDS.iter().find(|(name, _)| *name == voice)
+    {
+        let read = parts.iter().map(|(part, share)| Ok((styles(folder, part)?, *share)));
+        return blend(&read.collect::<Result<Vec<_>>>()?).with_context(|| format!("mixing voice {voice}"));
+    }
+    let bytes = std::fs::read(&file).with_context(|| format!("reading voice {}", file.display()))?;
+    ensure!(
+        bytes.len() >= STYLE_WIDTH * 4 && bytes.len() % (STYLE_WIDTH * 4) == 0,
+        "{} is not a Kokoro voice file",
+        file.display()
+    );
+    Ok(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
+}
+
+/// The voices' style vectors weighed by their shares, which need not add up to one.
+fn blend(parts: &[(Vec<f32>, f32)]) -> Result<Vec<f32>> {
+    let Some((first, _)) = parts.first() else { bail!("no voices to mix") };
+    ensure!(parts.iter().all(|(styles, _)| styles.len() == first.len()), "the voices are of different sizes");
+    let total: f32 = parts.iter().map(|(_, share)| share).sum();
+    ensure!(total > 0.0, "the shares add up to nothing");
+    Ok((0..first.len()).map(|i| parts.iter().map(|(styles, share)| styles[i] * share).sum::<f32>() / total).collect())
+}
 
 /// The Kokoro model, shared by every Kokoro voice.
 struct Kokoro {
@@ -226,14 +268,7 @@ struct KokoroVoice {
 
 impl KokoroVoice {
     fn new(model: Arc<Kokoro>, config: &Config, seat: &Seat) -> Result<KokoroVoice> {
-        let file = config.path(&config.kokoro.voices).join(format!("{}.bin", seat.voice));
-        let bytes = std::fs::read(&file).with_context(|| format!("reading voice {}", file.display()))?;
-        ensure!(
-            bytes.len() >= STYLE_WIDTH * 4 && bytes.len() % (STYLE_WIDTH * 4) == 0,
-            "{} is not a Kokoro voice file",
-            file.display()
-        );
-        let styles = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let styles = styles(&config.path(&config.kokoro.voices), &seat.voice)?;
         // Kokoro voice names start with the accent: a = American, b = British.
         Ok(KokoroVoice { model, styles, british: seat.voice.starts_with('b'), speed: seat.speed })
     }
@@ -249,6 +284,27 @@ impl Voice for KokoroVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blends_mix_voices_by_their_shares() {
+        let mixed = blend(&[(vec![1.0, 2.0], 3.0), (vec![5.0, 6.0], 1.0)]).unwrap();
+        assert_eq!(mixed, vec![2.0, 3.0]);
+        assert!(blend(&[(vec![1.0], 1.0), (vec![1.0, 2.0], 1.0)]).is_err());
+        assert!(blend(&[]).is_err());
+
+        let folder = std::env::temp_dir().join(format!("roundtable-blend-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (name, parts) = BLENDS[0];
+        for (i, (part, _)) in parts.iter().enumerate() {
+            let bytes: Vec<u8> = (0..STYLE_WIDTH).flat_map(|_| (i as f32).to_le_bytes()).collect();
+            std::fs::write(folder.join(format!("{part}.bin")), bytes).unwrap();
+        }
+        let mixed = styles(&folder, name).unwrap();
+        assert_eq!(mixed.len(), STYLE_WIDTH);
+        assert!((mixed[0] - parts[1].1 / (parts[0].1 + parts[1].1)).abs() < 1e-6);
+        assert!(styles(&folder, BLENDS[1].0).is_err(), "a blend without its voices is not made");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn a_voice_model_that_failed_to_load_can_be_tried_again() {

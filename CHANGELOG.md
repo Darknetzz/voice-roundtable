@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Ten more American female voices, mixed from two of Kokoro's each: Wren, Poppy, Meadow, Autumn, Harper, Sage, Tessa, Quinn, Marlo and Lark. They need no download
 - The conversation list marks a conversation in the call, one with a seat thinking, and one with a seat's message you have not seen yet
 - A short sound when a seat's message comes that is not spoken (Settings, Call: Sound when a message comes)
 - `providers.example.toml` and the README show Claude, GPT and Grok reached through their APIs, as servers of your own beside the CLIs

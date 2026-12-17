@@ -48,7 +48,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push and fetch for the user |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
-| `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
+| `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait); the app's own voices mixed from two (`BLENDS`) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |

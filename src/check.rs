@@ -1,7 +1,8 @@
 //! Checks that run without a window, microphone or speakers.
 //!
 //! `--selftest` speaks a line with each voice and has Whisper transcribe it back.
-//! `--say "..."` plays the line in every voice and saves it as WAV files, for trying voices out.
+//! `--say [--voice a,b] "..."` plays the line in every seat's voice, or in the voices named, and
+//! saves it as WAV files, for trying voices out.
 //! `--hear file.wav` transcribes recordings.
 //! `--live "..."` runs what you say through the real turn rules and the real models, as text;
 //! `--live --project <folder> "..."` lets them read that folder; `--attach <file>` sends a
@@ -15,7 +16,7 @@
 use crate::attach;
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
-use crate::config::{Agent, Config, Connectors, Providers};
+use crate::config::{Agent, Config, Connectors, Providers, Seat};
 use crate::project::Project;
 use crate::stt;
 use crate::tts::{self, Audio};
@@ -32,12 +33,12 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
     match mode {
         "--selftest" => selftest(config),
         "--live" if !args.is_empty() => live(config, &args),
-        "--say" if !args.is_empty() => say(config, &args.join(" ")),
+        "--say" if !args.is_empty() => say(config, &args),
         "--handoff" if args.len() >= 3 => handoff(config, &args),
         "--hear" if !args.is_empty() => hear(config, &args),
         "--probe" if !args.is_empty() => probe(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off]]"
         ),
     }
 }
@@ -117,8 +118,19 @@ fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32)> {
     Ok((samples.chunks(channels).map(|f| f.iter().sum::<f32>() / channels as f32).collect(), rate))
 }
 
-fn say(config: &Config, line: &str) -> Result<()> {
-    let voices = tts::voices(&everyone(config))?;
+fn say(config: &Config, args: &[String]) -> Result<()> {
+    let mut all = everyone(config);
+    let mut args = args;
+    if let [flag, named, rest @ ..] = args
+        && flag == "--voice"
+    {
+        let seat = |voice: &str| Seat { name: voice.into(), voice: voice.into(), ..Seat::of(Agent::Claude) };
+        all.seats = named.split(',').map(seat).collect();
+        args = rest;
+    }
+    ensure!(!args.is_empty(), "--say [--voice a,b] \"text\"");
+    let line = &args.join(" ");
+    let voices = tts::voices(&all)?;
     let mut whisper = stt::transcriber(config)?;
     let player = crate::audio::Player::open(Arc::new(AtomicU32::new(config.volume)), Arc::default())?;
     let folder = std::env::temp_dir().join("roundtable-selftest");

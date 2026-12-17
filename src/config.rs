@@ -1661,7 +1661,8 @@ impl Config {
         std::fs::write(&file, toml::to_string(self)?).with_context(|| format!("writing {}", file.display()))
     }
 
-    /// Names of the voice files in the voices folder.
+    /// Names of the voice files in the voices folder, and of the app's blends (`tts::BLENDS`)
+    /// whose voices are there.
     pub fn voices(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(self.path(&self.kokoro.voices))
             .into_iter()
@@ -1671,6 +1672,12 @@ impl Config {
             .filter(|path| path.extension().is_some_and(|e| e == "bin"))
             .filter_map(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
             .collect();
+        let blends = crate::tts::BLENDS
+            .iter()
+            .filter(|(_, parts)| parts.iter().all(|(part, _)| names.iter().any(|n| n == part)));
+        let blends: Vec<String> =
+            blends.map(|(name, _)| name.to_string()).filter(|name| !names.contains(name)).collect();
+        names.extend(blends);
         names.sort();
         names
     }

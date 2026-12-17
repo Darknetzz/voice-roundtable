@@ -545,7 +545,10 @@ no better in tests and takes about 1.9 GB; point `model` under `[stt]` in `round
 to use it.
 
 Settings offers every voice in `models/voices`; `af_` is American female, `bm_` British male
-and so on. Kokoro rates `af_heart` and `af_bella` best.
+and so on. Kokoro rates `af_heart` and `af_bella` best. Ten more American female voices are the
+app's own, mixed from two of those (`tts::BLENDS`: `af_wren` is half `af_heart`, half `af_bella`);
+each is offered once both of its voices are there. A file of the same name takes its place.
+`--say --voice af_wren,af_lark "Hello"` tries voices out.
 
 Then, from this folder:
 
@@ -564,7 +567,7 @@ The checks are a program of their own, `roundtable-check`, and open no window.
 ```powershell
 cargo test --workspace                       # turn rules, speech detector, text handling
 cargo run --release -p roundtable -- --selftest            # each voice -> WAV -> Whisper, plus Norwegian
-cargo run --release -p roundtable -- --say "Hello there"   # hear both voices
+cargo run --release -p roundtable -- --say "Hello there"   # hear both voices; --voice a,b for others
 cargo run --release -p roundtable -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
 cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only, with their connectors
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # the seats read a folder
