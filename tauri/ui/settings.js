@@ -959,6 +959,11 @@ const pages = {
         "Folded above its reply. Never spoken or sent to other seats.",
       ],
       [
+        "Notes",
+        check(() => draft.fold_notes, (v) => (draft.fold_notes = v), "Fold the seats' notes"),
+        "Only who wrote one shows until it is opened.",
+      ],
+      [
         "Conversations",
         dotsCheck(),
         "In the list on the left, when it shows the first words.",

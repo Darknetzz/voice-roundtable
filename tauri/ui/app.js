@@ -293,27 +293,34 @@ function line(shown, tags, whole, picture) {
   }
   el.append(name);
   if (shown.thought) el.append(thought(shown));
-  el.append(text);
+  el.append(shown.kind === "aside" && view.fold_notes ? folded(shown, "Note", text) : text);
   if (shown.files?.length) el.append(files(shown.files));
   return el;
 }
 
-/// The reasoning a seat showed before its reply, folded. Which are open is kept by the line's
-/// time and speaker, so a redraw leaves them so.
-const thoughtsOpen = new Set();
-function thought(shown) {
-  const key = `${shown.at}:${shown.name}`;
+/// Folded text under a line's name. Which are open is kept by the line's time, speaker and
+/// label, so a redraw leaves them so.
+const unfolded = new Set();
+function folded(shown, label, body) {
+  const key = `${shown.at}:${shown.name}:${label}`;
   const fold = document.createElement("details");
-  fold.className = "thought";
-  fold.open = thoughtsOpen.has(key);
-  fold.ontoggle = () => (fold.open ? thoughtsOpen.add(key) : thoughtsOpen.delete(key));
+  fold.className = "fold";
+  fold.open = unfolded.has(key);
+  fold.ontoggle = () => (fold.open ? unfolded.add(key) : unfolded.delete(key));
   const summary = document.createElement("summary");
-  summary.textContent = "Thinking";
+  summary.textContent = label;
+  fold.append(summary, body);
+  return fold;
+}
+
+/// The reasoning a seat showed before its reply, folded.
+function thought(shown) {
   // A model's text: through markdown(), as its reply is.
   const body = document.createElement("div");
   body.className = "text";
   body.innerHTML = markdown(shown.thought);
-  fold.append(summary, body);
+  const fold = folded(shown, "Thinking", body);
+  fold.classList.add("thought");
   return fold;
 }
 

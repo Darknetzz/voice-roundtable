@@ -468,6 +468,13 @@ button.danger:hover:not(:disabled) {
   background: none;
 }
 
+/* Text folded under a line's name: a seat's note, with the setting on. */
+.line details.fold summary {
+  user-select: none;
+  color: var(--weak);
+  font-size: 0.9em;
+}
+
 /* What a seat thought before its reply: folded, small and grey. */
 .line details.thought {
   margin: 2px 0 6px;
@@ -476,7 +483,7 @@ button.danger:hover:not(:disabled) {
 }
 
 .line details.thought summary {
-  user-select: none;
+  font-size: 1em;
 }
 
 .line details.thought .text {

@@ -72,6 +72,8 @@ struct View {
     whole: bool,
     /// Reply buttons quote the message.
     reply_quote: bool,
+    /// Seats' notes are folded.
+    fold_notes: bool,
     /// What the page calls the seat whose voice preview is playing.
     previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
@@ -323,6 +325,7 @@ fn view(engine: &Engine) -> View {
         },
         whole: config.colour_messages,
         reply_quote: config.reply_quote,
+        fold_notes: config.fold_notes,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
         me: (engine.turns.me().to_owned(), config.colour),
