@@ -224,16 +224,22 @@ function line(shown, tags, whole, picture) {
     el.append(head, text);
     return el;
   }
-  // You set the instructions for the conversation, or took them away.
+  // You set the instructions for the conversation, or took them away. Their text is folded
+  // away: the panel above the transcript shows the ones in force.
   if (shown.kind === "brief") {
     const label = document.createElement("strong");
-    label.textContent = shown.text ? "Instructions for everyone" : "Instructions taken away";
-    el.append(label);
-    if (shown.text) {
-      const text = document.createElement("div");
-      text.textContent = shown.text;
-      el.append(text);
+    label.textContent = shown.text ? "Instructions set" : "Instructions taken away";
+    if (!shown.text) {
+      el.append(label);
+      return el;
     }
+    const fold = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.append(label);
+    const text = document.createElement("div");
+    text.textContent = shown.text;
+    fold.append(summary, text);
+    el.append(fold);
     return el;
   }
   const name = document.createElement("div");

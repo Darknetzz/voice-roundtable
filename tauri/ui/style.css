@@ -2663,6 +2663,10 @@ details pre {
 }
 
 #brief .said {
+  max-height: 30vh;
+  overflow: auto;
+  color: var(--weak);
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2700,7 +2704,17 @@ details pre {
 .line.brief {
   max-width: 85%;
   text-align: center;
+}
+
+.line.brief summary {
+  cursor: pointer;
+}
+
+.line.brief details > div {
+  margin-top: 4px;
+  text-align: left;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 #cast small {
