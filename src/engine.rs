@@ -1,7 +1,8 @@
 //! The call without a window: the turn rules wired to the microphone, the models and the
 //! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
 
-use crate::backend::{self, Backend, Source, Uses};
+use crate::attach::{self, Upload};
+use crate::backend::{self, Backend, Prompt, Source, Uses};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Summary};
@@ -105,6 +106,8 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub struct Engine {
     pub config: Config,
     pub turns: Turns,
+    /// Files attached to the message being typed, sent with it.
+    pub attached: Vec<Upload>,
     events: Receiver<Event>,
     send: Sender<Event>,
     wake: Wake,
@@ -323,6 +326,7 @@ impl Engine {
             current: None,
             saved: written(&turns, &cast, &on, &[]),
             stamped: 0,
+            attached: Vec::new(),
             cast,
             on,
             projects: Vec::new(),
@@ -401,11 +405,16 @@ impl Engine {
             self.turns.brief(),
             &self.instructions_for(who),
         );
-        let transcript = self.turns.prompt(who);
+        let text = self.turns.prompt(who);
+        let names = self.turns.files_for(who, attach::MAX_SENT);
+        let files = self.current.map(|id| attach::folder(&self.folder(), id));
         let (send, wake, cancel) = (self.send.clone(), self.wake.clone(), self.cancel.clone());
         std::thread::spawn(move || {
             let uses = Uses::default();
-            let result = backend.reply(&system, &transcript, &cancel, &uses).map_err(|e| format!("{e:#}"));
+            // Read here, off the window's thread: images and PDFs can be large.
+            let files = files.map(|dir| attach::load(&dir, &names)).unwrap_or_default();
+            let prompt = Prompt { text, files };
+            let result = backend.reply(&system, &prompt, &cancel, &uses).map_err(|e| format!("{e:#}"));
             if !cancel.load(Ordering::Relaxed) {
                 let used = std::mem::take(&mut *uses.lock().unwrap_or_else(|e| e.into_inner()));
                 let _ = send.send(Event::Reply { id, result, used });
@@ -527,16 +536,53 @@ impl Engine {
         self.gate()
     }
 
-    /// You said or typed something.
+    /// You typed something, with the files attached to it.
     pub fn say(&mut self, text: &str) {
-        let actions = self.turns.typed(text);
+        let Some(names) = self.keep_files() else { return };
+        let actions = self.turns.typed_with(text, names);
         self.act(actions);
     }
 
-    /// You wrote to one seat alone. With `answer` it is asked to answer, privately.
+    /// You wrote to one seat alone, with the files attached: only that seat is sent them. With
+    /// `answer` it is asked to answer, privately.
     pub fn tell(&mut self, name: &str, text: &str, answer: bool) {
-        let actions = self.turns.tell(Who::new(name), text, answer);
+        let Some(names) = self.keep_files() else { return };
+        let actions = self.turns.tell_with(Who::new(name), text, answer, names);
         self.act(actions);
+    }
+
+    /// Attach a file to the message being typed. Refused past `attach::MAX_FILES`.
+    pub fn attach(&mut self, upload: Upload) -> Result<(), String> {
+        if self.attached.len() >= attach::MAX_FILES {
+            return Err(format!("A message takes {} files at most", attach::MAX_FILES));
+        }
+        self.attached.push(upload);
+        Ok(())
+    }
+
+    /// Keep the attached files with the conversation, which gets its id now if it had none.
+    /// None if that failed: the files stay attached, and the note says why.
+    fn keep_files(&mut self) -> Option<Vec<String>> {
+        if self.attached.is_empty() {
+            return Some(Vec::new());
+        }
+        let id = *self.current.get_or_insert_with(history::now);
+        match attach::store(&attach::folder(&self.folder(), id), &self.attached) {
+            Ok(names) => {
+                self.attached.clear();
+                Some(names)
+            }
+            Err(e) => {
+                self.turns.note(&format!("The files were not attached: {e:#}"));
+                None
+            }
+        }
+    }
+
+    /// Where a file of the conversation on screen is kept, if it is.
+    pub fn file_path(&self, name: &str) -> Option<PathBuf> {
+        let path = attach::folder(&self.folder(), self.current?).join(attach::clean_name(name));
+        path.is_file().then_some(path)
     }
 
     /// Send a waiting message now, cutting off whoever has the floor.

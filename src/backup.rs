@@ -102,6 +102,12 @@ pub fn write(config: &Config, dir: &Path, to: &Path, parts: Parts, format: Forma
         zip.start_file(name.as_str(), options)?;
         zip.write_all(text.as_bytes())?;
     }
+    // Attached files, with conversations kept as they are: a transcript has no lines to show them.
+    let attached = if parts.conversations && format == Format::Json { history::attachments(dir) } else { Vec::new() };
+    for (name, path) in &attached {
+        zip.start_file(format!("conversations/{name}"), options)?;
+        zip.write_all(&std::fs::read(path)?)?;
+    }
     zip.finish().with_context(|| format!("writing {}", to.display()))?;
     Ok(files.len())
 }

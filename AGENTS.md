@@ -36,6 +36,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
+| `src/attach.rs` | Files on a message: checked by their bytes, kept in `conversations/<id>/`, written out for a reply |
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
 | `src/handoff.rs` | Work handed to a project's code agent: Claude Code (`acceptEdits`) or Codex (`workspace-write`) run in its folder, resumed by session |
@@ -106,6 +107,13 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Text shown in the window is plain and short. Doc comments say what and why in one or two
   lines; match the existing tone.
 - Check crates.io for the current version before adding or bumping a dependency.
+
+- Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
+  folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never
+  through a flag that opens file access. `turns.rs` knows them by name only (`Line::files`,
+  `Turns::files_for`); `Engine::ask` reads them off the window's thread. The page sends bytes
+  (`attach_bytes`) or has the app pick them (`attach_pick`), never a path, and shows them as chips
+  through `textContent`, never as pictures: the content security policy stays as it is.
 
 ## Traps
 
@@ -198,6 +206,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   saved with a button or on close, never while typed.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`.
+- Claude reads images and PDFs only with `--input-format stream-json`, which needs
+  `--output-format stream-json --verbose`: then its reply is read from events, as with tools.
+  Codex's `--image` takes several values, so each goes as `--image=<path>`, or it would eat the
+  `-` that puts the prompt on stdin. Grok's CLI takes no files: its images are only named.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
 - Windows cannot replace an exe that is running. Close the app before building, and when
   testing stop only the instance you started, by process id: the user may have one open.

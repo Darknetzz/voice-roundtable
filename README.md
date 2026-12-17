@@ -166,6 +166,26 @@ Try it without the window: `roundtable-check --live "Claude and GPT, play chess 
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
 covered by its unit tests.
 
+## Attachments
+
+A typed message can carry files: images (PNG, JPEG, GIF, WebP, up to 5 MB), text and code files
+(up to 200 KB) and PDFs (up to 20 MB), at most 8 at a time. Attach them with the paperclip by the
+message box, or paste or drop them on the window; send with or without text. They are kept with
+the conversation in `conversations/<id>/`, shown as chips on the line (a click opens an image or
+PDF, and shows anything else in Explorer), and go with it into a JSON export or backup.
+
+Each reply is sent the files on the lines its transcript still shows, the newest 8 at most, and
+those written to that seat alone:
+
+| Seat | Images | PDFs | Text files |
+|---|---|---|---|
+| Claude | seen | read whole | as text |
+| GPT (Codex) | seen | as text | as text |
+| Grok | named only: its CLI takes none | as text | as text |
+| API seats | seen, if the server takes them | as text | as text |
+
+An API server that refuses pictures is asked again with them named in words.
+
 ## Projects
 
 A conversation can be about code. Give it a project, a folder on this computer, and every seat
@@ -304,6 +324,7 @@ roundtable-check --handoff --fork D:\Git\app claude <session> "Go on from there"
 | `src/turns.rs` | Who answers, in what order, the cap | |
 | `src/backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
 | `src/api.rs` | Gets replies from Gemini, DeepSeek or another OpenAI-style server | `Backend` trait |
+| `src/attach.rs` | Files on a message: checked, kept with the conversation, written out for a reply | |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `src/tts.rs` | Kokoro voices, one per seat | `Voice` trait |
 | `src/markdown.rs` | Inline markdown: what the voice says of a message | |
@@ -386,6 +407,7 @@ cargo run --release -p roundtable -- --say "Hello there"   # hear both voices
 cargo run --release -p roundtable -- --hear clip.wav        # what Whisper makes of a 16-bit WAV
 cargo run --release -p roundtable -- --live "Claude, hi" "GPT, do you agree?"   # real models, text only, with their connectors
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # the seats read a folder
+cargo run --release -p roundtable -- --live --attach shot.png "GPT, what is in the picture?"   # a file on the first message
 cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md"   # a code agent does work there
 ```
 

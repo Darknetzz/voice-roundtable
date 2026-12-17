@@ -169,6 +169,9 @@ pub struct Line {
     /// The project a task or its report is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Files the user attached, by the names they are kept under in the conversation's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -219,7 +222,7 @@ pub struct Turns {
     /// The model that last gave the floor back to the user, until the user speaks again.
     handed_back: Option<Who>,
     /// What the user typed while a model had the floor, waiting for the reply to end.
-    held: Vec<String>,
+    held: Vec<Said>,
     /// The models the user wrote to privately that have still to answer, oldest first.
     asked: VecDeque<Who>,
     /// The models whose handed-off work came back, to tell everyone, oldest first.
@@ -251,10 +254,27 @@ impl Job {
     }
 }
 
-/// What the user said or typed, tidied and cut to length; nothing if it was empty.
-fn input(text: &str) -> Option<String> {
+/// One message of the user's: what was said or typed, and the files attached to it.
+#[derive(Clone, Debug, PartialEq)]
+struct Said {
+    text: String,
+    files: Vec<String>,
+}
+
+/// What the user said or typed, tidied and cut to length; nothing if it was empty and came
+/// with no files.
+fn input(text: &str, files: Vec<String>) -> Option<Said> {
     let text: String = squash(text).chars().take(MAX_INPUT_CHARS).collect();
-    (!text.is_empty()).then_some(text)
+    (!text.is_empty() || !files.is_empty()).then_some(Said { text, files })
+}
+
+/// `[attached: a.png, notes.md]` after a line's text, for the models.
+fn attached(line: &Line) -> String {
+    if line.files.is_empty() {
+        return String::new();
+    }
+    let space = if line.text.is_empty() { "" } else { " " };
+    format!("{space}[attached: {}]", line.files.join(", "))
 }
 
 impl Turns {
@@ -343,6 +363,7 @@ impl Turns {
                 to: None,
                 at: None,
                 project: None,
+                files: Vec::new(),
             });
         }
     }
@@ -357,7 +378,14 @@ impl Turns {
         self.queue.retain(|seat| *seat != who);
         self.asked.retain(|seat| *seat != who);
         let mut out = Vec::new();
-        let gone = Line { speaker: Speaker::Left(who), text: String::new(), to: None, at: None, project: None };
+        let gone = Line {
+            speaker: Speaker::Left(who),
+            text: String::new(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
                 if cur.speaking
@@ -394,7 +422,7 @@ impl Turns {
         if text == self.brief() {
             return false;
         }
-        self.lines.push(Line { speaker: Speaker::Brief, text, to: None, at: None, project: None });
+        self.lines.push(Line { speaker: Speaker::Brief, text, to: None, at: None, project: None, files: Vec::new() });
         true
     }
 
@@ -419,21 +447,31 @@ impl Turns {
     /// the user said something, or typed it with the floor free. Whoever has the floor is cut
     /// off, and what was waiting goes in ahead of it.
     pub fn heard(&mut self, text: &str) -> Vec<Action> {
-        let Some(text) = input(text) else {
+        self.hear(input(text, Vec::new()))
+    }
+
+    fn hear(&mut self, said: Option<Said>) -> Vec<Action> {
+        let Some(said) = said else {
             return Vec::new();
         };
         let mut texts = std::mem::take(&mut self.held);
-        texts.push(text);
+        texts.push(said);
         self.take(texts)
     }
 
     /// the user typed something. While a model thinks or speaks it waits for that reply to end;
     /// otherwise it is heard at once.
     pub fn typed(&mut self, text: &str) -> Vec<Action> {
+        self.typed_with(text, Vec::new())
+    }
+
+    /// the user typed something with files attached, by the names they are kept under.
+    pub fn typed_with(&mut self, text: &str, files: Vec<String>) -> Vec<Action> {
+        let said = input(text, files);
         if self.current.is_none() {
-            return self.heard(text);
+            return self.hear(said);
         }
-        self.held.extend(input(text));
+        self.held.extend(said);
         Vec::new()
     }
 
@@ -441,8 +479,13 @@ impl Turns {
     /// With `answer` that model gets a private turn once the floor is free, outside the reply
     /// cap; otherwise it reads the message on its next turn.
     pub fn tell(&mut self, to: Who, text: &str, answer: bool) -> Vec<Action> {
+        self.tell_with(to, text, answer, Vec::new())
+    }
+
+    /// `tell`, with files attached: only that model is sent them.
+    pub fn tell_with(&mut self, to: Who, text: &str, answer: bool, files: Vec<String>) -> Vec<Action> {
         let text = text.trim();
-        if text.is_empty() || !self.seats.contains(&to) {
+        if (text.is_empty() && files.is_empty()) || !self.seats.contains(&to) {
             return Vec::new();
         }
         // Not cut to length, and its line breaks are kept: a brief may be long.
@@ -452,6 +495,7 @@ impl Turns {
             to: None,
             at: None,
             project: None,
+            files,
         });
         if !answer {
             return Vec::new();
@@ -463,8 +507,8 @@ impl Turns {
     }
 
     /// What the user typed that is still waiting, oldest first.
-    pub fn held(&self) -> &[String] {
-        &self.held
+    pub fn held(&self) -> Vec<&str> {
+        self.held.iter().map(|said| said.text.as_str()).collect()
     }
 
     /// Send one waiting message now, cutting off whoever has the floor. The others keep waiting.
@@ -504,24 +548,25 @@ impl Turns {
 
     /// the user's messages reach the table, a line each, answered as one. This is the only place
     /// the reply budget is refilled.
-    fn take(&mut self, texts: Vec<String>) -> Vec<Action> {
+    fn take(&mut self, texts: Vec<Said>) -> Vec<Action> {
         // A pause mid-sentence arrives as two pieces. If the second lands while the first is
         // still being answered and names nobody, it inherits who the first was addressed to.
         let continues = matches!(self.phase(), Phase::Thinking(_))
             && self.lines.last().is_some_and(|l| l.speaker == Speaker::Human);
         let mut out = self.cut();
-        let text = texts.join(" ");
+        let text = texts.iter().map(|said| said.text.as_str()).collect::<Vec<_>>().join(" ");
         let mut to = addressed(&text, &self.seats);
         if to == Addressed::Nobody && continues {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.extend(texts.into_iter().map(|text| Line {
+        self.lines.extend(texts.into_iter().map(|Said { text, files }| Line {
             speaker: Speaker::Human,
             text,
             to: None,
             at: None,
             project: None,
+            files,
         }));
 
         match to {
@@ -565,7 +610,7 @@ impl Turns {
                 let why: String = squash(why).chars().take(MAX_FAILURE_CHARS).collect();
                 text.push_str(&format!(" (failed: {why})"));
             }
-            self.lines.push(Line { speaker, text, to: None, at: None, project: None });
+            self.lines.push(Line { speaker, text, to: None, at: None, project: None, files: Vec::new() });
         }
     }
 
@@ -587,6 +632,7 @@ impl Turns {
             to: None,
             at: None,
             project: None,
+            files: Vec::new(),
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -595,6 +641,7 @@ impl Turns {
             to: None,
             at: None,
             project: Some(project),
+            files: Vec::new(),
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -606,6 +653,7 @@ impl Turns {
                     to: None,
                     at: None,
                     project: None,
+                    files: Vec::new(),
                 });
             } else if !confided {
                 return self.failed(id, "empty reply");
@@ -632,6 +680,7 @@ impl Turns {
             to: hands_to,
             at: None,
             project: None,
+            files: Vec::new(),
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -674,9 +723,17 @@ impl Turns {
                 to: None,
                 at: None,
                 project: None,
+                files: Vec::new(),
             }
         } else {
-            Line { speaker: Speaker::Failed(cur.who), text: squash(why), to: None, at: None, project: None }
+            Line {
+                speaker: Speaker::Failed(cur.who),
+                text: squash(why),
+                to: None,
+                at: None,
+                project: None,
+                files: Vec::new(),
+            }
         };
         self.lines.push(line);
         self.after()
@@ -751,7 +808,7 @@ impl Turns {
         }
         let speaker = Speaker::Task { by: HUMAN, job: Job::Running };
         let project = Some(project.to_string());
-        self.lines.push(Line { speaker, text: text.into(), to: None, at: None, project });
+        self.lines.push(Line { speaker, text: text.into(), to: None, at: None, project, files: Vec::new() });
         Some(self.lines.len() - 1)
     }
 
@@ -764,7 +821,14 @@ impl Turns {
         let (by, project) = (*by, line.project.clone());
         let report: String = report.trim().chars().take(MAX_REPORT_CHARS).collect();
         let report = if report.is_empty() { "(it said nothing)".to_string() } else { report };
-        self.lines.push(Line { speaker: Speaker::Worked(by), text: report, to: None, at: None, project });
+        self.lines.push(Line {
+            speaker: Speaker::Worked(by),
+            text: report,
+            to: None,
+            at: None,
+            project,
+            files: Vec::new(),
+        });
         if !self.seats.contains(&by) {
             return Vec::new();
         }
@@ -776,16 +840,29 @@ impl Turns {
 
     /// Add an app message to the window.
     pub fn note(&mut self, text: &str) {
-        self.lines.push(Line { speaker: Speaker::Note, text: squash(text), to: None, at: None, project: None });
+        self.lines.push(Line {
+            speaker: Speaker::Note,
+            text: squash(text),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        });
     }
 
     /// What the models are shown: the recent conversation, bounded in lines and characters.
     pub fn transcript(&self) -> String {
+        self.window().1
+    }
+
+    /// The transcript, and the index of the oldest line it reaches back to.
+    fn window(&self) -> (usize, String) {
         let mut kept: Vec<String> = Vec::new();
         let mut chars = 0;
-        for line in self.lines.iter().rev() {
+        let mut first = self.lines.len();
+        for (index, line) in self.lines.iter().enumerate().rev() {
             let entry = match line.speaker {
-                Speaker::Human => format!("{}: {}", self.me, line.text),
+                Speaker::Human => format!("{}: {}{}", self.me, line.text, attached(line)),
                 Speaker::Model(who) => format!("{}: {}", who.name(), line.text),
                 Speaker::Joined(who) => format!("({} joined the call)", who.name()),
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
@@ -812,9 +889,29 @@ impl Turns {
                 break;
             }
             kept.push(entry);
+            first = index;
         }
         kept.reverse();
-        kept.join("\n")
+        (first, kept.join("\n"))
+    }
+
+    /// The files one model is sent, oldest first: those on the user's lines its transcript
+    /// still shows, and on what the user wrote to it alone. At most `max`, the newest.
+    pub fn files_for(&self, who: Who, max: usize) -> Vec<String> {
+        let (first, _) = self.window();
+        let mut files: Vec<String> = Vec::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            let shown = match line.speaker {
+                Speaker::Human => index >= first,
+                Speaker::Aside { from, to } => from == HUMAN && to == who,
+                _ => false,
+            };
+            if shown {
+                files.retain(|name| !line.files.contains(name));
+                files.extend(line.files.iter().cloned());
+            }
+        }
+        files.split_off(files.len().saturating_sub(max))
     }
 
     /// What one model is shown: the transcript, its own notes, then what it and the user wrote to
@@ -857,7 +954,7 @@ impl Turns {
             .iter()
             .filter_map(|line| match line.speaker {
                 Speaker::Aside { from, to } if from == HUMAN && to == who => {
-                    Some(format!("{} to you: {}", self.me, line.text))
+                    Some(format!("{} to you: {}{}", self.me, line.text, attached(line)))
                 }
                 Speaker::Aside { from, to } if from == who && to == HUMAN => {
                     Some(format!("You to {}: {}", self.me, line.text))
@@ -1182,7 +1279,14 @@ mod tests {
         let (claude, gpt, grok) = (Who::new("Claude"), Who::new("GPT"), Who::new("Grok"));
         let mut t = Turns::new(4, vec![claude, gpt, grok]);
         assert!(!t.names(claude));
-        t.lines.push(Line { speaker: Speaker::Human, text: "Claude, hi".into(), to: None, at: None, project: None });
+        t.lines.push(Line {
+            speaker: Speaker::Human,
+            text: "Claude, hi".into(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        });
         assert!(!t.names(claude));
         t.lines.push(Line {
             speaker: Speaker::Model(claude),
@@ -1190,6 +1294,7 @@ mod tests {
             to: Some(gpt),
             at: None,
             project: None,
+            files: Vec::new(),
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -1197,6 +1302,7 @@ mod tests {
             to: None,
             at: None,
             project: None,
+            files: Vec::new(),
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -1513,6 +1619,7 @@ mod tests {
             to: None,
             at: None,
             project: None,
+            files: Vec::new(),
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -1727,6 +1834,51 @@ mod tests {
     }
 
     #[test]
+    fn attached_files_are_named_in_the_transcript_and_sent_while_shown() {
+        let mut t = three(4);
+        let files = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(t.typed_with("", files(&["shot.png"])), ask(1, Claude, false));
+        // Typed while Claude thinks, so it waits, files and all.
+        assert_eq!(t.typed_with("and this", files(&["notes.md"])), vec![]);
+        assert_eq!(t.held(), ["and this"]);
+        t.replied(1, "Looking.");
+        t.spoken(1);
+        assert!(
+            t.transcript().starts_with("Me: [attached: shot.png]\nClaude: Looking.\nMe: and this [attached: notes.md]")
+        );
+        assert_eq!(t.files_for(Gpt, 8), ["shot.png", "notes.md"]);
+        assert_eq!(t.files_for(Gpt, 1), ["notes.md"]);
+        assert!(t.typed_with("  ", Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_file_sent_privately_reaches_that_model_alone() {
+        let mut t = three(4);
+        t.tell_with(Grok, "", false, vec!["secret.pdf".into()]);
+        assert_eq!(t.files_for(Grok, 8), ["secret.pdf"]);
+        assert!(t.files_for(Claude, 8).is_empty());
+        assert!(!t.transcript().contains("secret.pdf"));
+        assert!(t.prompt(Grok).contains("Me to you: [attached: secret.pdf]"));
+    }
+
+    #[test]
+    fn files_scrolled_out_of_the_transcript_are_not_sent() {
+        let mut t = two(1);
+        t.lines.push(Line {
+            speaker: Speaker::Human,
+            text: "old".into(),
+            to: None,
+            at: None,
+            project: None,
+            files: vec!["old.png".into()],
+        });
+        for i in 0..100 {
+            t.heard(&format!("Claude {i} {}", "x".repeat(500)));
+        }
+        assert!(t.files_for(Claude, 8).is_empty());
+    }
+
+    #[test]
     fn transcript_is_bounded() {
         let mut t = two(1);
         for i in 0..100 {
@@ -1814,7 +1966,14 @@ mod tests {
 
     #[test]
     fn a_seat_is_saved_by_its_name() {
-        let joined = Line { speaker: Speaker::Joined(Grok), text: String::new(), to: None, at: None, project: None };
+        let joined = Line {
+            speaker: Speaker::Joined(Grok),
+            text: String::new(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
         assert_eq!(serde_json::from_str::<Line>(&saved).unwrap().speaker, joined.speaker);
@@ -1824,6 +1983,7 @@ mod tests {
             to: Some(Gpt),
             at: None,
             project: None,
+            files: Vec::new(),
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

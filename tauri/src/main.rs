@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use roundtable::attach;
 use roundtable::backup::{self, Held, Parts};
 use roundtable::config::{self, Config, Seat};
 use roundtable::engine::{Activity, Engine, Mic};
@@ -77,6 +78,8 @@ struct View {
     lines: Vec<Shown>,
     /// What you typed that waits for the reply in progress to end.
     queued: Vec<String>,
+    /// The files attached to the message being typed: name, kind and size.
+    attached: Vec<(String, &'static str, String)>,
     /// The saved conversations, newest first.
     history: Vec<Listed>,
     /// The models in the conversation on screen, in seating order.
@@ -166,6 +169,8 @@ struct Shown {
     job: Option<turns::Job>,
     /// The project a task or report is about.
     project: Option<String>,
+    /// The files attached to it, by name.
+    files: Vec<String>,
 }
 
 fn view(engine: &Engine) -> View {
@@ -229,7 +234,8 @@ fn view(engine: &Engine) -> View {
             Speaker::Task { job, .. } => Some(job),
             _ => None,
         };
-        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat, job, project: line.project.clone() }
+        let (project, files) = (line.project.clone(), line.files.clone());
+        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat, job, project, files }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
@@ -280,7 +286,12 @@ fn view(engine: &Engine) -> View {
         me: (engine.turns.me().to_owned(), config.colour),
         picture: config.picture.clone(),
         lines: lines.collect(),
-        queued: engine.turns.held().to_vec(),
+        queued: engine.turns.held().into_iter().map(String::from).collect(),
+        attached: engine
+            .attached
+            .iter()
+            .map(|file| (file.name.clone(), file.kind.label(), attach::size(file.bytes.len() as u64)))
+            .collect(),
         history: engine.history.iter().map(listed).collect(),
         cast: cast(seated),
         absent: cast(&absent),
@@ -420,8 +431,89 @@ fn cut(call: State<Call>) {
 
 #[tauri::command]
 fn say(call: State<Call>, text: String) {
-    if !text.trim().is_empty() {
-        call.with(|engine| engine.say(&text))
+    call.with(|engine| engine.say(&text))
+}
+
+/// Pick files to attach to the message being typed. What cannot be attached is said in a note.
+#[tauri::command(async)]
+fn attach_pick(app: AppHandle) {
+    let picked = dialog(&app)
+        .set_title("Attach")
+        .add_filter("Images, text and PDFs", &["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "json"])
+        .add_filter("All files", &["*"])
+        .pick_files()
+        .unwrap_or_default();
+    let call = app.state::<Call>();
+    for path in picked {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let taken = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|bytes| attach::upload(&name, bytes));
+        call.with(|engine| {
+            if let Err(why) = taken.map_err(|e| format!("{e:#}")).and_then(|upload| engine.attach(upload)) {
+                engine.turns.note(&format!("Not attached: {why}"));
+            }
+        });
+    }
+}
+
+/// Attach a pasted or dropped file: its bytes are the body, its name the `name` header.
+#[tauri::command]
+fn attach_bytes(call: State<Call>, request: tauri::ipc::Request) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("no file".into());
+    };
+    let name = request.headers().get("name").and_then(|v| v.to_str().ok()).unwrap_or("pasted");
+    let name = percent_decoded(name);
+    let upload = attach::upload(&name, bytes.clone()).map_err(|e| format!("{e:#}"))?;
+    call.with(|engine| engine.attach(upload))
+}
+
+/// A header value the page wrote with `encodeURIComponent`.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+        match (bytes[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Take a file off the message being typed.
+#[tauri::command]
+fn unattach(call: State<Call>, index: usize) {
+    call.with(|engine| {
+        if index < engine.attached.len() {
+            engine.attached.remove(index);
+        }
+    })
+}
+
+/// Open a file attached in the conversation on screen. Images and PDFs open in their viewer;
+/// anything else is shown in Explorer, so a file named `.bat` is never run.
+#[tauri::command]
+fn open_file(app: AppHandle, name: String) -> Result<(), String> {
+    let path = locked(&app.state::<Call>().engine).file_path(&name).ok_or("that file is gone")?;
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let kind = std::fs::read(&path).ok().and_then(|bytes| attach::kind_of(&bytes));
+    let viewable = match kind {
+        Some(attach::Kind::Image(_)) => ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()),
+        Some(attach::Kind::Pdf) => ext == "pdf",
+        _ => false,
+    };
+    if viewable {
+        app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    } else {
+        app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
     }
 }
 
@@ -929,6 +1021,10 @@ fn main() -> anyhow::Result<()> {
             cut,
             say,
             tell,
+            attach_pick,
+            attach_bytes,
+            unattach,
+            open_file,
             send_now,
             unqueue,
             open_link,

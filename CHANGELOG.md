@@ -5,6 +5,7 @@ that into the next version and publishes it.
 
 ## [Unreleased]
 
+- Attachments: images, text files and PDFs on a message, by the paperclip, a paste or a drop; kept with the conversation
 - Projects: a conversation's seats can read code folders (list, read, search), never change them
 - Projects: seats hand code changes to Claude Code or Codex, which run once you press Run and report back
 - Projects: hand-offs can go on in one of Claude Code's own sessions for the folder, or branch off it

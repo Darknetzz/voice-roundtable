@@ -14,6 +14,7 @@ pub const BUILD: &str = concat!(
 );
 
 pub mod api;
+pub mod attach;
 pub mod audio;
 pub mod backend;
 pub mod backup;

@@ -1,7 +1,8 @@
 //! Replies from a server that speaks OpenAI's chat completions: Gemini, DeepSeek, or whatever
 //! `providers.toml` points a seat at. No process is started; the key travels in a header.
 
-use crate::backend::{Backend, TOOL_TIMEOUT, Uses, record};
+use crate::attach::Kind;
+use crate::backend::{Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record};
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
 use crate::project::{self, Project};
@@ -92,7 +93,7 @@ impl Api {
 
     /// Asks the model, and runs the tools it asks for until it answers in words. `stop` is
     /// set once nobody waits for the reply: no tool is called after that.
-    fn converse(&self, system: &str, transcript: &str, stop: &AtomicBool, used: &Uses) -> Result<String> {
+    fn converse(&self, system: &str, prompt: &Prompt, stop: &AtomicBool, used: &Uses) -> Result<String> {
         let agent = agent(self.limit());
         // Each tool is offered as `server__tool`, and found again by that name. The project
         // tools have no session: they run here.
@@ -117,12 +118,17 @@ impl Api {
         let text = self.provider.tools == Tools::Text && !tools.is_empty();
         let system = if text { format!("{system}\n\n{}", manual(&tools)) } else { system.to_string() };
         let sent = if text { Vec::new() } else { tools };
-        let mut messages = vec![
-            json!({ "role": "system", "content": system }),
-            json!({ "role": "user", "content": format!("Call transcript so far:\n{transcript}\n") }),
-        ];
-        for _ in 0..=ROUNDS {
-            let message = self.ask(&agent, &messages, &sent)?;
+        let mut messages = vec![json!({ "role": "system", "content": system }), user_content(prompt, true)];
+        for round in 0..=ROUNDS {
+            let message = match self.ask(&agent, &messages, &sent) {
+                // A server that takes no pictures refuses the request: it is asked again with them
+                // named in words.
+                Err(_) if round == 0 && prompt.files.iter().any(|f| matches!(f.kind, Kind::Image(_))) => {
+                    messages[1] = user_content(prompt, false);
+                    self.ask(&agent, &messages, &sent)?
+                }
+                asked => asked?,
+            };
             let names: Vec<&str> = offered.iter().map(|(name, ..)| name.as_str()).collect();
             let content = message["content"].as_str().unwrap_or("");
             let mut calls = if text { written(content, &names) } else { calls(&message) };
@@ -166,13 +172,13 @@ impl Api {
 }
 
 impl Backend for Api {
-    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String> {
+    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String> {
         // The request blocks, so it runs beside this thread, which watches the clock and `cancel`.
         let (done, result) = mpsc::channel();
-        let (api, system, transcript, used) = (self.clone(), system.to_string(), transcript.to_string(), used.clone());
+        let (api, system, prompt, used) = (self.clone(), system.to_string(), prompt.clone(), used.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
-        std::thread::spawn(move || done.send(api.converse(&system, &transcript, &stopped, &used)));
+        std::thread::spawn(move || done.send(api.converse(&system, &prompt, &stopped, &used)));
         asked(&self.provider, &self.model);
         let started = Instant::now();
         let result = loop {
@@ -318,6 +324,24 @@ fn body(model: &str, thinking: &str, messages: &[Value], tools: &[Value]) -> Val
 }
 
 /// A tool as the model is offered it.
+/// The user message of a request: the transcript with the files written out, and with
+/// `pictures` each image as a part of its own. PDFs always go as their text.
+fn user_content(prompt: &Prompt, pictures: bool) -> Value {
+    let takes = |kind| pictures && matches!(kind, Kind::Image(_));
+    let text = prompt.written(takes);
+    let images = prompt.whole(takes);
+    if images.is_empty() {
+        return json!({ "role": "user", "content": text });
+    }
+    let mut parts = vec![json!({ "type": "text", "text": text })];
+    for image in images {
+        let Kind::Image(mime) = image.kind else { continue };
+        let url = format!("data:{mime};base64,{}", base64(&image.bytes));
+        parts.push(json!({ "type": "image_url", "image_url": { "url": url } }));
+    }
+    json!({ "role": "user", "content": parts })
+}
+
 fn function(name: &str, description: &str, schema: Value) -> Value {
     json!({ "type": "function", "function": { "name": name, "description": description, "parameters": schema } })
 }
@@ -474,6 +498,23 @@ fn said(message: &Value) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_go_as_parts_and_otherwise_in_words() {
+        use crate::attach::Attachment;
+        let file = |name: &str, kind, bytes: &[u8]| Attachment { name: name.into(), kind, bytes: bytes.to_vec() };
+        let prompt = Prompt {
+            text: "Me: look [attached: a.png, b.txt]".into(),
+            files: vec![file("a.png", Kind::Image("image/png"), b"png"), file("b.txt", Kind::Text, b"hello")],
+        };
+        let sent = user_content(&prompt, true);
+        let parts = sent["content"].as_array().unwrap();
+        assert!(parts[0]["text"].as_str().unwrap().contains("<file name=\"b.txt\">\nhello"));
+        assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        let words = user_content(&prompt, false);
+        assert!(words["content"].as_str().unwrap().contains("(Image a.png: you cannot see images here.)"));
+        assert!(user_content(&Prompt::text("hi"), true)["content"].is_string());
+    }
 
     #[test]
     fn a_servers_models_are_listed() {

@@ -275,7 +275,25 @@ pub fn archive(dir: &Path, id: u64, archived: bool) -> Result<()> {
 
 pub fn delete(dir: &Path, id: u64) -> Result<()> {
     let path = file(dir, id);
-    std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))
+    std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+    // Its attached files go with it.
+    let _ = std::fs::remove_dir_all(crate::attach::folder(dir, id));
+    Ok(())
+}
+
+/// Every conversation's attached files: the name each has in an export, under
+/// `files/<id>/`, and where it is kept.
+pub fn attachments(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    for summary in list(dir) {
+        let folder = crate::attach::folder(dir, summary.id);
+        for path in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()).filter(|_| path.is_file()) {
+                found.push((format!("files/{}/{name}", summary.id), path.clone()));
+            }
+        }
+    }
+    found
 }
 
 /// What a conversation can be exported as: a transcript to read, or the file it is kept in.
@@ -431,6 +449,12 @@ pub fn export_zip(dir: &Path, to: &Path, format: Format, me: &str) -> Result<usi
         zip.start_file(name.as_str(), options)?;
         std::io::Write::write_all(&mut zip, text.as_bytes())?;
     }
+    if format == Format::Json {
+        for (name, path) in attachments(dir) {
+            zip.start_file(name.as_str(), options)?;
+            std::io::Write::write_all(&mut zip, &std::fs::read(&path)?)?;
+        }
+    }
     zip.finish().with_context(|| format!("writing {}", to.display()))?;
     Ok(files.len())
 }
@@ -462,11 +486,13 @@ impl Imported {
 
     /// Put one exported conversation among the others. The same one already there is left
     /// alone; another with its id is added under a free one.
-    fn take(&mut self, dir: &Path, text: &str) {
+    /// Returns the id it had and the one it was added under.
+    fn take(&mut self, dir: &Path, text: &str) -> Option<(u64, u64)> {
         let Ok(mut conversation) = serde_json::from_str::<Conversation>(text) else {
             self.failed += 1;
-            return;
+            return None;
         };
+        let was = conversation.id;
         if conversation.changed == 0 {
             conversation.changed = conversation.id;
         }
@@ -480,7 +506,7 @@ impl Imported {
         while let Some(there) = same(conversation.id) {
             if there == mine {
                 self.skipped += 1;
-                return;
+                return None;
             }
             conversation.id += 1;
         }
@@ -489,8 +515,14 @@ impl Imported {
             conversation.id += 1;
         }
         match write(&file(dir, conversation.id), &conversation) {
-            Ok(()) => self.added += 1,
-            Err(_) => self.failed += 1,
+            Ok(()) => {
+                self.added += 1;
+                Some((was, conversation.id))
+            }
+            Err(_) => {
+                self.failed += 1;
+                None
+            }
         }
     }
 }
@@ -503,7 +535,9 @@ pub fn import(dir: &Path, paths: &[PathBuf]) -> Result<Imported> {
         let zipped = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
         if !zipped {
             match std::fs::read_to_string(path) {
-                Ok(text) => imported.take(dir, &text),
+                Ok(text) => {
+                    imported.take(dir, &text);
+                }
                 Err(_) => imported.failed += 1,
             }
             continue;
@@ -514,6 +548,8 @@ pub fn import(dir: &Path, paths: &[PathBuf]) -> Result<Imported> {
             imported.failed += 1;
             continue;
         };
+        // The id each conversation had in the export, and the one it has here.
+        let mut ids = Vec::new();
         for i in 0..zip.len() {
             let Ok(mut entry) = zip.by_index(i) else {
                 imported.failed += 1;
@@ -524,12 +560,31 @@ pub fn import(dir: &Path, paths: &[PathBuf]) -> Result<Imported> {
             }
             let mut text = String::new();
             match std::io::Read::read_to_string(&mut entry, &mut text) {
-                Ok(_) => imported.take(dir, &text),
+                Ok(_) => ids.extend(imported.take(dir, &text)),
                 Err(_) => imported.failed += 1,
+            }
+        }
+        for i in 0..zip.len() {
+            let Ok(mut entry) = zip.by_index(i) else { continue };
+            let Some((from, name)) = entry.name().ok().and_then(|n| attached_entry(&n)) else { continue };
+            let Some((_, to)) = ids.iter().find(|(was, _)| *was == from) else { continue };
+            let folder = crate::attach::folder(dir, *to);
+            let path = folder.join(crate::attach::clean_name(&name));
+            let mut bytes = Vec::new();
+            if entry.is_file() && !path.exists() && std::io::Read::read_to_end(&mut entry, &mut bytes).is_ok() {
+                let _ = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, bytes));
             }
         }
     }
     Ok(imported)
+}
+
+/// The conversation id and file name of an attached file in an export: `.../files/<id>/<name>`.
+fn attached_entry(entry: &str) -> Option<(u64, String)> {
+    let mut parts = entry.rsplit('/');
+    let name = parts.next().filter(|name| !name.is_empty())?;
+    let id = parts.next()?.parse().ok()?;
+    (parts.next()? == "files").then(|| (id, name.to_string()))
 }
 
 /// How long ago a conversation started: "just now", "5 min ago", "3 h ago", "12 d ago".
@@ -603,7 +658,14 @@ mod tests {
     fn conversations_are_saved_listed_loaded_and_deleted() {
         let dir = std::env::temp_dir().join(format!("roundtable-test-{}", now()));
         let gpt = Who::new("GPT");
-        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None, project: None };
+        let line = |speaker, text: &str| Line {
+            speaker,
+            text: text.into(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        };
         let long = "word ".repeat(40);
         let said =
             [line(Speaker::Note, "Grok cannot join"), line(Speaker::Human, &long), line(Speaker::Model(gpt), "Hi.")];
@@ -663,7 +725,14 @@ mod tests {
     fn the_list_shows_the_last_message_and_when_it_was_said() {
         let dir = std::env::temp_dir().join(format!("roundtable-last-{}", now()));
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
-        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None, project: None };
+        let line = |speaker, text: &str| Line {
+            speaker,
+            text: text.into(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
         said.extend([
@@ -708,7 +777,14 @@ mod tests {
         let out = dir.join("out");
         std::fs::create_dir_all(&out).unwrap();
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
-        let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to, at: None, project: None };
+        let line = |speaker, text: &str, to| Line {
+            speaker,
+            text: text.into(),
+            to,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        };
         let said = [
             line(Speaker::Human, "What: is <this>?", None),
             line(Speaker::Model(gpt), "A test.", Some(claude)),
@@ -745,7 +821,14 @@ mod tests {
     #[test]
     fn a_line_keeps_its_time() {
         let dir = std::env::temp_dir().join(format!("roundtable-time-{}", now()));
-        let line = |text: &str, at| Line { speaker: Speaker::Human, text: text.into(), to: None, at, project: None };
+        let line = |text: &str, at| Line {
+            speaker: Speaker::Human,
+            text: text.into(),
+            to: None,
+            at,
+            project: None,
+            files: Vec::new(),
+        };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
         let times: Vec<_> = load(&dir, 1).unwrap().lines.iter().map(|line| line.at).collect();
@@ -759,7 +842,14 @@ mod tests {
     fn conversations_are_imported() {
         let base = std::env::temp_dir().join(format!("roundtable-import-{}", now()));
         let (from, into) = (base.join("from"), base.join("into"));
-        let said = [Line { speaker: Speaker::Human, text: "Hello there".into(), to: None, at: None, project: None }];
+        let said = [Line {
+            speaker: Speaker::Human,
+            text: "Hello there".into(),
+            to: None,
+            at: None,
+            project: None,
+            files: Vec::new(),
+        }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
         save(&from, b, &said[..], &[], &[], true, Some("Kept")).unwrap();
@@ -781,6 +871,35 @@ mod tests {
         assert_eq!(import(&into, &[one]).unwrap(), Imported { added: 1, ..Default::default() });
         assert_eq!(read(&file(&into, a + 1)).unwrap().title, "Changed");
         assert_eq!(read(&file(&into, a)).unwrap().title, "Hello there");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn attached_files_travel_with_an_exported_conversation() {
+        let base = std::env::temp_dir().join(format!("roundtable-files-{}", now()));
+        let (from, into) = (base.join("from"), base.join("into"));
+        let said = [Line {
+            speaker: Speaker::Human,
+            text: "Look".into(),
+            to: None,
+            at: None,
+            project: None,
+            files: vec!["shot.png".into()],
+        }];
+        let a = 1_765_584_000_000;
+        save(&from, a, &said, &[], &[], false, None).unwrap();
+        let upload = crate::attach::upload("shot.png", b"\x89PNG\r\n\x1a\nimage".to_vec()).unwrap();
+        crate::attach::store(&crate::attach::folder(&from, a), &[upload]).unwrap();
+        // Another conversation already has the id here, so this one is added under the next.
+        save(&into, a, &said[..0], &[], &[], false, Some("Other")).unwrap();
+        let zip = base.join("all.zip");
+        export_zip(&from, &zip, Format::Json, "Ada").unwrap();
+        assert_eq!(import(&into, std::slice::from_ref(&zip)).unwrap().added, 1);
+        let moved = crate::attach::folder(&into, a + 1).join("shot.png");
+        assert_eq!(std::fs::read(moved).unwrap(), b"\x89PNG\r\n\x1a\nimage");
+        assert!(!crate::attach::folder(&into, a).exists());
+        delete(&from, a).unwrap();
+        assert!(!crate::attach::folder(&from, a).exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
 

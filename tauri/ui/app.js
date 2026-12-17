@@ -280,8 +280,124 @@ function line(shown, tags, whole, picture) {
     last.append(" ", tag(shown.to[0], shown.to[1]));
   }
   el.append(name, text);
+  if (shown.files?.length) el.append(files(shown.files));
   return el;
 }
+
+/// The icon a file is shown with, by what it is or by its name.
+const FILE_ICONS = { image: "lucide/image", pdf: "lucide/file-text", text: "lucide/file" };
+function fileIcon(kind, name) {
+  if (kind) return FILE_ICONS[kind];
+  if (/\.(png|jpe?g|gif|webp)$/i.test(name)) return FILE_ICONS.image;
+  return /\.pdf$/i.test(name) ? FILE_ICONS.pdf : FILE_ICONS.text;
+}
+
+/// A file as a chip: its icon and name, as text.
+function chip(name, kind) {
+  const el = document.createElement("span");
+  el.className = "chip";
+  const symbol = document.createElement("i");
+  symbol.className = "icon";
+  icon(symbol, fileIcon(kind, name));
+  const label = document.createElement("span");
+  label.className = "label";
+  label.textContent = name;
+  el.title = name;
+  el.append(symbol, label);
+  return el;
+}
+
+/// The files attached to a line: a click opens one.
+function files(names) {
+  const row = document.createElement("div");
+  row.className = "files";
+  row.append(
+    ...names.map((name) => {
+      const el = chip(name);
+      el.onclick = () => invoke("open_file", { name }).catch((e) => (el.title = String(e)));
+      return el;
+    }),
+  );
+  return row;
+}
+
+// The files attached to the message being typed. A paste or drop that is refused says why
+// here until the next change.
+let attachedKey = "";
+let attachProblem = "";
+function attachedChips() {
+  const key = JSON.stringify([view.attached, attachProblem]);
+  if (key === attachedKey) return;
+  attachedKey = key;
+  const box = $("attached");
+  box.hidden = !view.attached.length && !attachProblem;
+  box.replaceChildren(
+    ...view.attached.map(([name, kind, size], index) => {
+      const el = chip(name, kind);
+      const weight = document.createElement("span");
+      weight.className = "size";
+      weight.textContent = size;
+      const drop = document.createElement("button");
+      drop.title = "Remove";
+      const x = document.createElement("i");
+      x.className = "icon";
+      icon(x, "x");
+      drop.append(x);
+      drop.onclick = () => invoke("unattach", { index });
+      el.append(weight, drop);
+      return el;
+    }),
+  );
+  if (attachProblem) {
+    const problem = document.createElement("span");
+    problem.className = "problem";
+    problem.textContent = attachProblem;
+    box.append(problem);
+  }
+}
+
+/// Attach a pasted or dropped file: its bytes go as they are, its name in a header.
+async function attachFile(file) {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const name = encodeURIComponent(file.name || "pasted.png");
+    await invoke("attach_bytes", bytes, { headers: { name } });
+    attachProblem = "";
+  } catch (e) {
+    attachProblem = String(e);
+  }
+  attachedChips();
+}
+
+$("attach").onclick = () => {
+  attachProblem = "";
+  invoke("attach_pick");
+};
+
+// A pasted picture or file is attached; pasted text goes in the box as usual.
+$("typed").addEventListener("paste", (e) => {
+  const pasted = [...(e.clipboardData?.files ?? [])];
+  if (!pasted.length) return;
+  e.preventDefault();
+  pasted.forEach(attachFile);
+});
+
+// Files dropped anywhere on the window are attached.
+document.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  document.body.classList.add("dropping");
+});
+document.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) document.body.classList.remove("dropping");
+});
+document.addEventListener("drop", (e) => {
+  document.body.classList.remove("dropping");
+  const dropped = [...(e.dataTransfer?.files ?? [])];
+  if (!dropped.length) return;
+  e.preventDefault();
+  dropped.forEach(attachFile);
+});
 
 function draw(next) {
   view = next;
@@ -350,6 +466,7 @@ function draw(next) {
   while (lines.children.length > view.lines.length) lines.lastElementChild.remove();
   drawn.length = view.lines.length;
   queued();
+  attachedChips();
   $("empty").hidden = view.lines.length > 0 || view.queued.length > 0;
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
@@ -970,6 +1087,7 @@ function addressing() {
   const empty = !view.cast.length;
   $("typed").disabled = empty;
   $("snippets").disabled = empty;
+  $("attach").disabled = empty;
   $("typed").placeholder = empty
     ? "Add someone to this conversation to start"
     : dm
@@ -995,7 +1113,7 @@ $("to").onclick = (e) => {
 /// Send what was typed: aloud, or to one seat alone, which is asked to answer if `answer`.
 function send(answer) {
   const typed = $("typed");
-  if (typed.disabled || !typed.value.trim()) return;
+  if (typed.disabled || (!typed.value.trim() && !view?.attached.length)) return;
   if (dm) invoke("tell", { name: dm, text: typed.value, answer });
   else invoke("say", { text: typed.value });
   typed.value = "";
@@ -1024,7 +1142,7 @@ $("snippets").onclick = async (e) => {
 
 /// Send is dimmed while there is nothing to send, or nobody to send it to.
 function sendable() {
-  $("send").disabled = $("typed").disabled || !$("typed").value.trim();
+  $("send").disabled = $("typed").disabled || (!$("typed").value.trim() && !view?.attached.length);
   shade();
 }
 

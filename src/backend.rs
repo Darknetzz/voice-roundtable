@@ -2,6 +2,7 @@
 //! their command-line tools here, and `api.rs` implements the same trait for servers.
 
 use crate::api::Api;
+use crate::attach::{self, Attachment, Kind as FileKind};
 use crate::config::{Agent, Mcp, Providers, Seat};
 use crate::project::{self, Project};
 use crate::turns::{Used, Who};
@@ -17,7 +18,37 @@ use std::time::{Duration, Instant};
 pub trait Backend: Send + Sync {
     /// Blocks until the model has answered. Returns early with an error once `cancel` is set.
     /// Each tool the model uses on the way goes into `used`, there even if the reply fails.
-    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String>;
+    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String>;
+}
+
+/// What one model is asked: the transcript as `Turns::prompt` wrote it, and the files attached
+/// to the lines it shows, oldest first.
+#[derive(Clone, Debug, Default)]
+pub struct Prompt {
+    pub text: String,
+    pub files: Vec<Attachment>,
+}
+
+impl Prompt {
+    pub fn text(text: impl Into<String>) -> Prompt {
+        Prompt { text: text.into(), files: Vec::new() }
+    }
+
+    /// The files a model is sent whole, by what it takes.
+    pub fn whole(&self, takes: impl Fn(FileKind) -> bool) -> Vec<&Attachment> {
+        self.files.iter().filter(|file| takes(file.kind)).collect()
+    }
+
+    /// The text it is shown: the transcript, then the files it is not sent whole, written out.
+    pub fn written(&self, takes: impl Fn(FileKind) -> bool) -> String {
+        format!("Call transcript so far:\n{}{}\n", self.text, attach::written(&self.files, takes))
+    }
+}
+
+/// Base64, as images and PDFs travel in JSON.
+pub fn base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// Where a reply's tool uses are kept as they happen.
@@ -336,7 +367,7 @@ impl Cli {
 }
 
 impl Backend for Cli {
-    fn reply(&self, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String> {
+    fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String> {
         static RUN: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "roundtable-{}-{}",
@@ -344,7 +375,7 @@ impl Backend for Cli {
             RUN.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir)?;
-        let result = self.run(&dir, system, transcript, cancel, used);
+        let result = self.run(&dir, system, prompt, cancel, used);
         let _ = std::fs::remove_dir_all(&dir);
         result
     }
@@ -365,15 +396,47 @@ impl Cli {
         moved.clone().unwrap_or_else(|| self.exe.clone())
     }
 
-    fn run(&self, dir: &Path, system: &str, transcript: &str, cancel: &AtomicBool, used: &Uses) -> Result<String> {
+    /// The files this CLI is sent whole: Claude images and PDFs, Codex images. Grok takes none.
+    fn takes(&self, kind: FileKind) -> bool {
+        match self.kind {
+            Kind::Claude => kind != FileKind::Text,
+            Kind::Codex => matches!(kind, FileKind::Image(_)),
+            Kind::Grok => false,
+        }
+    }
+
+    fn run(&self, dir: &Path, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<String> {
         let exe = self.exe();
         let mut command = quiet(&exe);
         command.args(&self.args);
-        let mut input = format!("Call transcript so far:\n{transcript}\n");
+        let takes = |kind| self.takes(kind);
+        let mut input = prompt.written(takes);
+        let whole = prompt.whole(takes);
         if !self.model.1.is_empty() {
             command.args([self.model.0, &self.model.1]);
         }
         let folder = self.connect(&mut command, dir)?;
+        // Claude with files reads one JSON message, and then answers in events.
+        let streamed = self.tooled() || (self.kind == Kind::Claude && !whole.is_empty());
+        if self.kind == Kind::Claude && !whole.is_empty() {
+            command.args(["--input-format", "stream-json"]);
+            if !self.tooled() {
+                command.args(["--output-format", "stream-json", "--verbose"]);
+            }
+            input = claude_message(&input, &whole);
+        }
+        // Codex reads images from files, put in the reply's own folder.
+        if self.kind == Kind::Codex {
+            for (i, file) in whole.iter().enumerate() {
+                let ext = match file.kind {
+                    FileKind::Image(mime) => mime.trim_start_matches("image/"),
+                    _ => "bin",
+                };
+                let path = dir.join(format!("image-{i}.{ext}"));
+                std::fs::write(&path, &file.bytes)?;
+                command.arg(format!("--image={}", path.display()));
+            }
+        }
         // Claude and Grok take the instructions as an argument; Codex only reads stdin.
         if self.kind == Kind::Codex {
             command.arg("-");
@@ -424,7 +487,7 @@ impl Cli {
         let _ = writer.join();
         let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
         // With tools each CLI prints events, which say what it used, the reply last.
-        let reply = self.tooled().then(|| events_of(self.kind, &out, used));
+        let reply = streamed.then(|| events_of(self.kind, &out, used));
         if !status.success() {
             let detail = if err.trim().is_empty() { out } else { err };
             let detail = detail.trim();
@@ -555,6 +618,27 @@ fn grok_config(connectors: &[Mcp], reader: Option<&(PathBuf, Vec<String>)>) -> (
         config += &format!("args = [{}]\n", args.join(", "));
     }
     (config, keys)
+}
+
+/// The one user message Claude's `--input-format stream-json` reads: the text, then each image
+/// and PDF as a base64 block.
+fn claude_message(text: &str, files: &[&Attachment]) -> String {
+    use serde_json::json;
+    let mut content = vec![json!({ "type": "text", "text": text })];
+    for file in files {
+        let (kind, mime) = match file.kind {
+            FileKind::Image(mime) => ("image", mime),
+            _ => ("document", "application/pdf"),
+        };
+        let source = json!({ "type": "base64", "media_type": mime, "data": base64(&file.bytes) });
+        let mut block = json!({ "type": kind, "source": source });
+        if kind == "document" {
+            block["title"] = json!(file.name);
+        }
+        content.push(block);
+    }
+    let message = json!({ "type": "user", "message": { "role": "user", "content": content } });
+    format!("{message}\n")
 }
 
 /// The reply in the events a CLI prints, one JSON object a line: Claude's and Grok's
@@ -693,6 +777,21 @@ pub(crate) fn codex_store_install() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_reads_images_and_pdfs_as_blocks_of_one_message() {
+        let file = |name: &str, kind, bytes: &[u8]| Attachment { name: name.into(), kind, bytes: bytes.to_vec() };
+        let (png, pdf) = (file("a.png", FileKind::Image("image/png"), b"png"), file("b.pdf", FileKind::Pdf, b"%PDF-"));
+        let sent = claude_message("Call transcript so far:\nMe: look\n", &[&png, &pdf]);
+        assert!(sent.ends_with('\n') && sent.lines().count() == 1);
+        let message: serde_json::Value = serde_json::from_str(&sent).unwrap();
+        let content = &message["message"]["content"];
+        assert_eq!(message["type"], "user");
+        assert_eq!(content[0]["text"], "Call transcript so far:\nMe: look\n");
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
+        assert_eq!(content[1]["source"]["data"], "cG5n");
+        assert_eq!((content[2]["type"].as_str(), content[2]["title"].as_str()), (Some("document"), Some("b.pdf")));
+    }
 
     #[test]
     fn every_model_is_told_how_to_answer_the_user_privately() {

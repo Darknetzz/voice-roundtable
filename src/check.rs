@@ -4,10 +4,12 @@
 //! `--say "..."` plays the line in every voice and saves it as WAV files, for trying voices out.
 //! `--hear file.wav` transcribes recordings.
 //! `--live "..."` runs what you say through the real turn rules and the real models, as text;
-//! `--live --project <folder> "..."` lets them read that folder.
+//! `--live --project <folder> "..."` lets them read that folder; `--attach <file>` sends a
+//! file with the first thing said.
 //! `--handoff [--fork] <folder> claude|codex [session] "..."` hands work to a project's code
 //! agent, after listing Claude Code's sessions of the folder.
 
+use crate::attach;
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
 use crate::config::{Agent, Config, Connectors, Providers};
@@ -31,7 +33,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--handoff" if args.len() >= 3 => handoff(config, &args),
         "--hear" if !args.is_empty() => hear(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\"]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\"]"
         ),
     }
 }
@@ -169,14 +171,21 @@ fn handoff(config: &Config, args: &[String]) -> Result<()> {
 }
 
 fn live(config: &Config, said: &[String]) -> Result<()> {
-    let (mut projects, mut said) = (Vec::new(), said);
-    while let [flag, folder, rest @ ..] = said
-        && flag == "--project"
+    let (mut projects, mut files, mut said) = (Vec::new(), Vec::new(), said);
+    while let [flag, value, rest @ ..] = said
+        && (flag == "--project" || flag == "--attach")
     {
-        let folder = std::path::Path::new(folder).canonicalize().with_context(|| format!("no folder {folder}"))?;
-        projects.push(Project::of(&folder, &projects));
+        if flag == "--attach" {
+            let bytes = std::fs::read(value).with_context(|| format!("no file {value}"))?;
+            let upload = attach::upload(value, bytes)?;
+            files.push(attach::Attachment { name: upload.name, kind: upload.kind, bytes: upload.bytes });
+        } else {
+            let folder = std::path::Path::new(value).canonicalize().with_context(|| format!("no folder {value}"))?;
+            projects.push(Project::of(&folder, &projects));
+        }
         said = rest;
     }
+    let mut attached: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
     let connectors = Connectors::load(&config.base)?;
     let providers = Providers::load(&config.base)?;
     let mut backends = HashMap::new();
@@ -195,7 +204,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     let mut tools = 0;
     for line in said {
         println!("{}: {line}", turns.me());
-        let mut actions = VecDeque::from(turns.heard(line));
+        let mut actions = VecDeque::from(turns.typed_with(line, std::mem::take(&mut attached)));
         while let Some(action) = actions.pop_front() {
             match action {
                 Action::Silence => {}
@@ -216,7 +225,10 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     );
                     let started = Instant::now();
                     let uses = backend::Uses::default();
-                    let reply = backend.reply(&system, &turns.prompt(who), &never, &uses);
+                    let sent = turns.files_for(who, attach::MAX_SENT);
+                    let files = files.iter().filter(|f| sent.contains(&f.name)).cloned().collect();
+                    let prompt = backend::Prompt { text: turns.prompt(who), files };
+                    let reply = backend.reply(&system, &prompt, &never, &uses);
                     turns.used(id, &uses.lock().unwrap());
                     for line in turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).skip(tools) {
                         println!("  [tool] {}", line.text);

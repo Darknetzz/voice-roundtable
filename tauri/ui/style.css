@@ -658,6 +658,95 @@ button.square {
   margin: 4px 0;
 }
 
+/* Files attached to the message being typed, as chips above the box. */
+#attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 860px;
+  margin: 0 auto 6px;
+}
+
+#attached[hidden] {
+  display: none;
+}
+
+#attached .problem {
+  color: var(--muted);
+  font-size: 12px;
+  align-self: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  padding: 2px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--back);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.chip .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip .size {
+  color: var(--weak);
+}
+
+.chip .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.chip button {
+  padding: 0;
+  background: none;
+  color: var(--weak);
+}
+
+.chip button:hover {
+  color: var(--text);
+}
+
+/* The files on a line: each opens its own. */
+.line .files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.line .files .chip {
+  cursor: pointer;
+}
+
+.line .files .chip:hover {
+  border-color: var(--tint);
+}
+
+body.dropping #field {
+  border-color: var(--text);
+}
+
+#attach {
+  margin: 4px 0 4px 4px;
+  background: transparent;
+  color: var(--weak);
+}
+
+#attach:hover:not(:disabled) {
+  background: var(--button);
+  color: var(--text);
+}
+
 #snippets {
   margin: 4px 0 4px 4px;
   background: transparent;
