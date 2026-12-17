@@ -180,7 +180,7 @@ pub fn system_prompt(
     } else {
         let tags: Vec<String> = others.iter().map(|w| w.tag()).collect();
         format!(
-            " To pass something to one other {one} alone, write <note to=\"name\">...</note> with its \
+            " To pass something to one other {one} alone, write <note to=\"name\">what to pass</note> with its \
              name, {}: it is not read aloud and the others do not see it. Pass only what is meant for \
              that {one}, never your own secrets.",
             tags.join(" or ")
@@ -188,7 +188,7 @@ pub fn system_prompt(
     };
     let notes = format!(
         "Every reply is a fresh start: you remember only this transcript and your notes. Put what you \
-         must remember but must not say aloud, such as ids and secret tokens, inside <note>...</note>: \
+         must remember but must not say aloud, such as ids and secret tokens, inside <note>what to remember</note>: \
          notes are never read aloud and only you see them. Most replies need no note: write one only \
          when there is such a thing to remember. Old notes fade, so while an id or secret still \
          matters, write it again in a new note.{pass}"
@@ -197,7 +197,7 @@ pub fn system_prompt(
     let private = format!(
         "{h} may write to you privately: those messages are listed apart from the conversation and no \
          other {one} sees them. To tell {h} something nobody else may know, write \
-         <note to=\"{back}\">...</note>: it is shown to {h} alone and never read aloud. Never say aloud \
+         <note to=\"{back}\">what to tell</note>: it is shown to {h} alone and never read aloud. Never say aloud \
          what was written privately unless {h} says you may."
     );
     let about: String = about.trim().chars().take(MAX_ABOUT_CHARS).collect();
@@ -865,7 +865,7 @@ mod tests {
                     false,
                 );
                 assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
-                assert!(told.contains("inside <note>...</note>"), "{told}");
+                assert!(told.contains("inside <note>what to remember</note>"), "{told}");
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
                 assert_eq!(told.contains("its name, gpt or grok2:"), !others.is_empty(), "{told}");
             }

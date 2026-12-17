@@ -975,7 +975,7 @@ impl Turns {
             // Told each time: here a forgotten note is read aloud to the whole table.
             prompt.push_str(&format!(
                 "\n\nThose messages are private, and your reply now is read aloud to everyone. Anything you \
-                 answer to them must go inside <note to=\"{}\">...</note>; say nothing of them outside it.",
+                 answer to them must go inside <note to=\"{}\">your answer</note>; say nothing of them outside it.",
                 tag(&self.me)
             ));
         }
@@ -1178,6 +1178,7 @@ static ASIDE: LazyLock<Regex> =
 /// Take the `<note>` blocks out of a raw reply. Returns the rest, and each note with who it is
 /// for: the model named in `to="..."`, the user for their name or `moderator`, otherwise the writer.
 /// A note left open runs to the end, so a forgotten closing tag cannot get a secret read aloud.
+/// One with no letters or digits (an example copied as `...`) is dropped.
 fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(Who, String)>) {
     let asides = ASIDE
         .captures_iter(raw)
@@ -1188,7 +1189,7 @@ fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(W
             });
             (named.unwrap_or(from), squash(&c[2]).chars().take(MAX_ASIDE_CHARS).collect::<String>())
         })
-        .filter(|(_, text)| !text.is_empty())
+        .filter(|(_, text)| text.chars().any(char::is_alphanumeric))
         .collect();
     (ASIDE.replace_all(raw, " ").into_owned(), asides)
 }
@@ -1728,6 +1729,17 @@ mod tests {
     }
 
     #[test]
+    fn a_note_of_only_dots_is_dropped() {
+        let mut t = two(4);
+        t.heard("hi");
+        let lines = t.lines.len();
+        say(&mut t, 1, "Hello. <note>...</note><note to=\"me\"> … </note><note>-</note> @me");
+        assert!(t.asides(Claude).is_empty());
+        assert_eq!(t.lines.len(), lines + 1);
+        assert_eq!(t.transcript(), "Me: hi\nClaude: Hello.");
+    }
+
+    #[test]
     fn a_private_message_reaches_one_model_and_no_other() {
         let mut t = three(6);
         t.heard("let us play a game");
@@ -1746,7 +1758,7 @@ mod tests {
         assert!(claude.contains("You to Me: HOWL understood"));
         assert!(claude.find("Your notes").is_none() && claude.contains("Private messages between you and Me"));
         // In a turn that is read aloud it is told so, last of all; the others are told nothing.
-        assert!(claude.ends_with("must go inside <note to=\"me\">...</note>; say nothing of them outside it."));
+        assert!(claude.ends_with("must go inside <note to=\"me\">your answer</note>; say nothing of them outside it."));
         assert!(!t.prompt(Gpt).contains("private"));
         for other in [Gpt, Grok] {
             let shown = t.prompt(other);

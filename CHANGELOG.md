@@ -40,6 +40,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: the app's pages are grouped in the sidebar (App, Conversations, Models, Workspace, Data)
 - Messages keep their line breaks (Shift+Enter in yours, lists and paragraphs in replies); runs of blank lines become one
 
+### Fixed
+
+- Conversation: a note that is only `...` (a model copying the example) is no longer kept as an empty private message or note
+
 ## [0.6.0] - 2026-12-17
 
 ### Added
