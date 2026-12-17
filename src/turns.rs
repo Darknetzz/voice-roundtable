@@ -1378,10 +1378,24 @@ fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(W
     (ASIDE.replace_all(raw, " ").into_owned(), asides)
 }
 
+/// A reply without the lines it went on to write for the user or another seat, as a small model
+/// now and then does: cut at the first line that begins with one of their names and a colon,
+/// if anything comes before it.
+fn own<'a>(raw: &'a str, from: Who, seats: &[Who], me: &str) -> &'a str {
+    let others = seats.iter().filter(|who| **who != from).map(|who| who.pattern());
+    let names: Vec<String> = others.chain([regex::escape(me.trim())]).filter(|name| !name.is_empty()).collect();
+    let line = Regex::new(&format!(r"(?im)^[ \t]*[*_]*({})[*_]*[ \t]*:", names.join("|"))).unwrap();
+    match line.find(raw) {
+        Some(found) if !raw[..found.start()].trim().is_empty() => &raw[..found.start()],
+        _ => raw,
+    }
+}
+
 /// Split a raw model reply into the words to speak and who it hands the floor to.
 /// The last `@name` tag decides; the user's tag or a model not taking part hands back to the user.
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
 fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>) {
+    let raw = own(raw, from, seats, me);
     let handoff =
         Regex::new(&format!(r"(?i)\s*@\s*({}|{})\b([.!?]*)", any_of(seats, Who::tag), regex::escape(&tag(me))))
             .unwrap();
@@ -2180,6 +2194,20 @@ mod tests {
         assert_eq!(t.files_for(Gpt, 8, false), ["shot.png", "notes.md"]);
         assert_eq!(t.files_for(Gpt, 1, false), ["notes.md"]);
         assert!(t.typed_with("  ", Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_reply_that_goes_on_as_a_script_is_cut_where_the_others_begin() {
+        let said = |raw: &str| parse_reply(raw, Claude, &ALL, "Kim");
+        assert_eq!(said("Pear. @kim\nKim: And you, GPT?\nGPT: Plum. @grok"), ("Pear.".to_string(), None));
+        assert_eq!(said("Claude: Pear.\n\n**GPT:** Plum."), ("Pear.".to_string(), None));
+        assert_eq!(said("Your move. @gpt\ngrok : I pass."), ("Your move.".to_string(), Some(Gpt)));
+        // A name in the middle of a line, or one it speaks to, is no script.
+        assert_eq!(said("Kim, here it is:\nGPT said: plum. @kim").0, "Kim, here it is:\nGPT said: plum.");
+        assert_eq!(said("Two things.\nGPT, your turn. @gpt"), ("Two things.\nGPT, your turn.".to_string(), Some(Gpt)));
+        // Its own name on a later line stays, and so does a reply that is all somebody else's line.
+        assert_eq!(said("One.\nClaude: two.").0, "One.\nClaude: two.");
+        assert_eq!(said("Kim: hello").0, "Kim: hello");
     }
 
     #[test]

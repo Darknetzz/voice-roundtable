@@ -56,6 +56,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Fixed
 
 - Small models answer your latest message instead of an earlier picture: attached images now go before the transcript, each named, and the prompt ends with your latest message again
+- A reply that goes on to write lines for you or another seat ("Kim: …", "GPT: …") is cut where theirs begin, and no longer spoken whole
 - A seat that another seat gave the turn answers that seat, and one telling a code agent's report tells the report: before, both were pointed back at your latest message. Each prompt now also ends by saying which seat it is for
 - Voices load again after a failed try (a missing model, say) without restarting the app; before, every later try said only one environment is allowed per process
 - A `<think>` block a local model leaves in its reply is no longer spoken
