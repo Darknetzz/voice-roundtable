@@ -796,6 +796,14 @@ const pages = {
     ];
   },
 
+  plugins: () => [
+    el("h2", {}, "Plugins"),
+    el("p", { className: "weak" }, "Parts of the app that can be turned off. They are built in: nothing is installed."),
+    ...meta.plugins.flatMap((plugin) => [
+      check(() => !!draft.plugins[plugin.id], (v) => (draft.plugins[plugin.id] = v), plugin.name),
+      el("p", { className: "weak" }, plugin.about),
+    ]),
+  ],
   workspace: () => [
     el("h2", {}, "Workspace"),
     el("p", { className: "weak" }, "The files and terminals of a conversation's projects. The editor is always right of the conversation."),
@@ -2122,6 +2130,7 @@ function nav() {
     item("you", "You", "user"),
     item("appearance", "Appearance", "palette"),
     item("workspace", "Workspace", "lucide/panel-right"),
+    item("plugins", "Plugins", "lucide/puzzle"),
     item("call", "Call", "phone"),
     item("agents", "Agents", "users"),
     item("servers", "Servers", "custom"),

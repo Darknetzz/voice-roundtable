@@ -28,6 +28,8 @@ pub struct Api {
     connectors: Vec<Mcp>,
     /// The code projects it may read, with the tools of `project.rs`.
     projects: Vec<Project>,
+    /// The plugins that are on, whose tools it gets with the projects'.
+    plugins: Vec<String>,
 }
 
 impl Api {
@@ -45,6 +47,7 @@ impl Api {
             timeout: Duration::from_secs(timeout_secs.max(5)),
             connectors,
             projects: Vec::new(),
+            plugins: Vec::new(),
         })
     }
 
@@ -57,9 +60,9 @@ impl Api {
     }
 
     /// The same, able to read these projects; a server that takes no tools is not.
-    pub fn projects(self, projects: &[Project]) -> Api {
+    pub fn projects(self, projects: &[Project], plugins: &[String]) -> Api {
         let projects = if self.provider.tools == Tools::None { Vec::new() } else { projects.to_vec() };
-        Api { projects, ..self }
+        Api { projects, plugins: plugins.to_vec(), ..self }
     }
 
     /// Names of the MCP servers this model may use.
@@ -108,7 +111,7 @@ impl Api {
             sessions.push(session);
         }
         if !self.projects.is_empty() {
-            for (tool, description, schema) in project::tools() {
+            for (tool, description, schema) in project::tools(&self.plugins) {
                 let name = format!("{}__{tool}", project::SERVER);
                 tools.push(function(&name, description, schema));
                 offered.push((name, None, tool.to_string()));
@@ -148,7 +151,9 @@ impl Api {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "cancelled");
                 let answer = match (offered.iter().find(|(offered, ..)| *offered == name), arguments) {
                     (Some((_, Some(session), tool)), Ok(arguments)) => sessions[*session].call(tool, arguments),
-                    (Some((_, None, tool)), Ok(arguments)) => project::call(&self.projects, tool, &arguments),
+                    (Some((_, None, tool)), Ok(arguments)) => {
+                        project::call(&self.projects, &self.plugins, tool, &arguments)
+                    }
                     (Some(_), Err(wrong)) => Err(anyhow::anyhow!("{wrong}")),
                     (None, _) => Err(anyhow::anyhow!("there is no tool {name}")),
                 };

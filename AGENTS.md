@@ -42,6 +42,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/handoff.rs` | Work handed to a project's code agent: Claude Code (`acceptEdits`) or Codex (`workspace-write`) run in its folder, resumed by session |
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal (`portable-pty`, ConPTY), opened, typed into, resized and stopped by number (`Terminals`) |
 | `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
+| `src/plugin.rs` | Plugins built into the app (`Plugin` trait, `all`), on or off by `Config::plugins`: tools for seats, commands from the page |
+| `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit and push for the user |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -58,6 +60,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
 | `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table |
 | `tauri/ui/terminal.js` | The terminals: tabs of xterm.js, typed and printed through `term_*` commands and `term` events |
+| `tauri/ui/plugins/` | Each plugin's part of the page (`git.js`: tree marks, the Changes panel), through the `work` hooks (`marks`, `panels`, `states`) and `work.openText` |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
@@ -132,6 +135,14 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   The page names a file by its project's place in `Engine::projects` and a path inside it
   (`ws_*` commands), never by a path of the disk, and what the watch reports (`files` events)
   is named the same way. Do not add the Tauri fs plugin.
+
+- Plugins are built into the exe (`plugin::all`); nothing is loaded from outside it. A plugin's
+  seat tools only read: they are offered beside `project.rs`' as `<id>_<tool>` (`project::tools`,
+  `project::call`, and `--plugin <id>` on the project server's command line), name paths as those
+  do, and only while the plugin is on. What the page asks of a plugin goes through the one
+  `plugin` command, with `Actor::User` and `workspace::allowed` (`Op::Stage`, `Commit`, `Push`
+  are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
+  the disk.
 
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
   folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never
@@ -229,6 +240,13 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   its name) but still refuses one that leads out of the project; for `Create` the folder must
   exist and the name pass `named`. `canonicalize` gives `\\?\` paths: `workspace::plain` strips
   that for the recycle bin and anything else outside the app.
+- Git runs with `-c core.fsmonitor=false`, no pager, no prompt, `--no-ext-diff --no-textconv`
+  and without `backend::withheld`, and every pathspec leaves out the names `project::denied`
+  refuses (`git::excluded`): keep those two lists together. A project in a folder of a
+  repository sees only its own files (`rev-parse --show-prefix`).
+- The watch reports `.git/HEAD`, `index` and `refs` as the folder `workspace::REPO` (`.git`),
+  which no folder of the tree is: that is how a commit made in a terminal reaches `git.js`.
+  Reads use `--no-optional-locks`, so a status never touches the index and wakes the watch.
 - The watch (`workspace::watch`, owned by `pump` in `tauri/src/main.rs`) is rebuilt when the
   projects' folders change. It gathers changes for a moment and never reports what is `denied`,
   so `.git` churn does not reach the page. The page re-lists only folders it has listed.

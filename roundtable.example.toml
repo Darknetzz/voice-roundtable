@@ -142,6 +142,11 @@ shell = ""                   # the program it runs; empty is PowerShell (pwsh if
 args = []                    # what a shell of your own is started with, such as ["--login"]
 close_on_switch = true       # terminals are closed when another conversation opens
 
+# The plugins built into the app, on or off.
+[plugins]
+git = true                   # changed files in the tree, a Changes panel to stage, commit and
+                             # push; seats may read the status, log and diffs
+
 # The name and voice of a seat when it is added to a conversation.
 [auto]
 when = "never"               # "never": its own, and a taken name gets a number ("Claude 2");

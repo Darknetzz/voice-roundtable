@@ -37,10 +37,14 @@ pub enum Op {
     Create,
     Rename,
     Delete,
+    /// Git (`plugin::git`): put changes in the index or take them out, commit, push.
+    Stage,
+    Commit,
+    Push,
 }
 
 /// The one policy: the user may do anything in a project, a seat may only look.
-fn allowed(actor: Actor, op: Op) -> Result<()> {
+pub(crate) fn allowed(actor: Actor, op: Op) -> Result<()> {
     match (actor, op) {
         (Actor::User, _) | (Actor::Seat(_), Op::List | Op::Read) => Ok(()),
         (Actor::Seat(who), _) => bail!("{} may not change a project's files", who.name()),
@@ -82,7 +86,7 @@ fn guard(projects: &[Project], actor: Actor, op: Op, index: usize, path: &str) -
             let (_, folder) = project::inside(project, folder, shown)?;
             Place { root, full: folder.join(name) }
         }
-        Op::List | Op::Read | Op::Write => {
+        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push => {
             let (root, full) = project::inside(project, path, shown)?;
             Place { root, full }
         }
@@ -276,10 +280,18 @@ pub struct Watch {
     _watcher: notify::RecommendedWatcher,
 }
 
+/// What `Changes` names for a project whose git repository moved on (`.git/HEAD`, `index` or
+/// `refs`): a commit, a checkout. No folder of the tree is called that, since `.git` is denied.
+pub const REPO: &str = ".git";
+
 /// The project a changed path is in and the folder inside it that holds it. None for what is
-/// denied, `.git` above all: the window never hears of those.
+/// denied, `.git` above all: the window never hears of those, but for `REPO`.
 fn changed_in(roots: &[PathBuf], path: &Path) -> Option<(usize, String)> {
     let (index, inside) = roots.iter().enumerate().find_map(|(i, root)| Some((i, path.strip_prefix(root).ok()?)))?;
+    let mut parts = inside.components().map(|part| part.as_os_str().to_string_lossy());
+    if parts.next().as_deref() == Some(REPO) && matches!(parts.next().as_deref(), Some("HEAD" | "index" | "refs")) {
+        return Some((index, REPO.into()));
+    }
     if inside.components().any(|part| project::denied(&part.as_os_str().to_string_lossy())) {
         return None;
     }
@@ -477,6 +489,9 @@ mod tests {
         assert_eq!(at(r"C:\two\src\deep\main.rs"), Some((1, "src/deep".into())));
         assert_eq!(at(r"C:\one\README.md"), Some((0, String::new())));
         assert_eq!(at(r"C:\one\.git\index.lock"), None);
+        assert_eq!(at(r"C:\one\.git\objects\ab\cdef"), None);
+        assert_eq!(at(r"C:\one\.git\index"), Some((0, REPO.into())));
+        assert_eq!(at(r"C:\two\.git\refs\heads\main"), Some((1, REPO.into())));
         assert_eq!(at(r"C:\one\.env"), None);
         assert_eq!(at(r"C:\three\x"), None);
         assert_eq!(plain(Path::new(r"\\?\C:\one")), Path::new(r"C:\one"));

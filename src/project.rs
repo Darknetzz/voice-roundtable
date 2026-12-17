@@ -14,8 +14,11 @@ use std::path::{Component, Path, PathBuf};
 pub const SERVER: &str = "project";
 /// The flag that makes the exe serve the tools instead of opening a window.
 pub const FLAG: &str = "--serve-project";
-/// Its tools, as the models are offered them.
+/// Its own tools, as the models are offered them. The plugins that are on add theirs
+/// (`tool_names`).
 pub const TOOLS: [&str; 3] = ["list", "read", "search"];
+/// What comes before each id of a plugin that is on, on the server's command line.
+const PLUGIN_FLAG: &str = "--plugin";
 
 const PROTOCOL: &str = "2025-06-18";
 /// The most a tool's answer holds, in characters.
@@ -333,8 +336,19 @@ fn search(projects: &[Project], query: &str, path: &str) -> Result<String> {
     Ok(if found.is_empty() { "Nothing found.".into() } else { cut(found.join("\n")) })
 }
 
-/// Each tool's description and JSON Schema of its arguments.
-pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
+/// Every tool's name, with those of the plugins that are on.
+pub fn tool_names(plugins: &[String]) -> Vec<String> {
+    tools(plugins).into_iter().map(|(name, ..)| name).collect()
+}
+
+/// Each tool's description and JSON Schema of its arguments, with those of the plugins that
+/// are on (`plugin::tools`), which only read too.
+pub fn tools(plugins: &[String]) -> Vec<(String, &'static str, Value)> {
+    let own = own_tools().into_iter().map(|(name, about, schema)| (name.to_string(), about, schema));
+    own.chain(crate::plugin::tools(plugins)).collect()
+}
+
+fn own_tools() -> Vec<(&'static str, &'static str, Value)> {
     let path = |what: &str| json!({ "type": "string", "description": what });
     vec![
         (
@@ -362,8 +376,12 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
     ]
 }
 
-/// Run one of the tools. An error is the tool's answer, for the model to read.
-pub fn call(projects: &[Project], tool: &str, arguments: &Value) -> Result<String> {
+/// Run one of the tools, or of the plugins that are on. An error is the tool's answer, for
+/// the model to read.
+pub fn call(projects: &[Project], plugins: &[String], tool: &str, arguments: &Value) -> Result<String> {
+    if let Some(done) = crate::plugin::call(projects, plugins, tool, arguments) {
+        return done;
+    }
     let text = |key: &str| arguments[key].as_str().unwrap_or("").to_string();
     let number = |key: &str, or: usize| arguments[key].as_u64().map_or(or, |n| n as usize);
     match tool {
@@ -374,11 +392,14 @@ pub fn call(projects: &[Project], tool: &str, arguments: &Value) -> Result<Strin
     }
 }
 
-/// The command line that serves these projects' tools: the exe running now, with `FLAG` and
-/// each project's name and folder.
-pub fn command(projects: &[Project]) -> Result<(PathBuf, Vec<String>)> {
+/// The command line that serves these projects' tools: the exe running now, with `FLAG`, the
+/// plugins that are on and each project's name and folder.
+pub fn command(projects: &[Project], plugins: &[String]) -> Result<(PathBuf, Vec<String>)> {
     let exe = std::env::current_exe().context("finding the app's own exe")?;
     let mut args = vec![FLAG.to_string()];
+    for plugin in plugins {
+        args.extend([PLUGIN_FLAG.to_string(), plugin.clone()]);
+    }
     for project in projects {
         args.push(project.name.clone());
         args.push(project.path.to_string_lossy().into_owned());
@@ -393,13 +414,20 @@ pub fn serve_if_asked() -> bool {
     if args.first().map(String::as_str) != Some(FLAG) {
         return false;
     }
+    let (mut plugins, mut rest) = (Vec::new(), &args[1..]);
+    while let [flag, plugin, more @ ..] = rest
+        && flag == PLUGIN_FLAG
+    {
+        plugins.push(plugin.clone());
+        rest = more;
+    }
     let projects: Vec<Project> =
-        args[1..].as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
+        rest.as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
     let (stdin, mut stdout) = (std::io::stdin().lock(), std::io::stdout().lock());
     for line in stdin.lines() {
         let Ok(line) = line else { break };
         let Ok(request) = serde_json::from_str::<Value>(&line) else { continue };
-        if let Some(answer) = answer(&projects, &request)
+        if let Some(answer) = answer(&projects, &plugins, &request)
             && writeln!(stdout, "{answer}").and_then(|()| stdout.flush()).is_err()
         {
             break;
@@ -409,7 +437,7 @@ pub fn serve_if_asked() -> bool {
 }
 
 /// The server's answer to one message: none to a notification.
-fn answer(projects: &[Project], request: &Value) -> Option<Value> {
+fn answer(projects: &[Project], plugins: &[String], request: &Value) -> Option<Value> {
     let id = request.get("id")?.clone();
     let result = match request["method"].as_str().unwrap_or("") {
         "initialize" => json!({
@@ -419,7 +447,7 @@ fn answer(projects: &[Project], request: &Value) -> Option<Value> {
         }),
         "ping" => json!({}),
         "tools/list" => {
-            let tools: Vec<Value> = tools()
+            let tools: Vec<Value> = tools(plugins)
                 .into_iter()
                 .map(|(name, description, schema)| json!({ "name": name, "description": description, "inputSchema": schema }))
                 .collect();
@@ -427,7 +455,7 @@ fn answer(projects: &[Project], request: &Value) -> Option<Value> {
         }
         "tools/call" => {
             let params = &request["params"];
-            let done = call(projects, params["name"].as_str().unwrap_or(""), &params["arguments"]);
+            let done = call(projects, plugins, params["name"].as_str().unwrap_or(""), &params["arguments"]);
             let (text, failed) = match done {
                 Ok(text) => (text, false),
                 Err(e) => (format!("{e:#}"), true),
@@ -514,7 +542,7 @@ mod tests {
     fn the_server_answers_as_mcp() {
         let (base, projects) = folder();
         let ask = |method: &str, params: Value| {
-            answer(&projects, &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            answer(&projects, &[], &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
         };
         assert_eq!(
             ask("initialize", json!({ "protocolVersion": "2025-03-26" })).unwrap()["result"]["protocolVersion"],
@@ -523,8 +551,11 @@ mod tests {
         assert_eq!(ask("tools/list", json!({})).unwrap()["result"]["tools"][1]["name"], "read");
         let read = ask("tools/call", json!({ "name": "read", "arguments": { "path": "app/.env" } })).unwrap();
         assert_eq!(read["result"]["isError"], true);
-        assert!(answer(&projects, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+        assert!(answer(&projects, &[], &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
         assert!(ask("resources/list", json!({})).unwrap()["error"].is_object());
+        let with_git =
+            answer(&projects, &["git".into()], &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
+        assert_eq!(with_git.unwrap()["result"]["tools"][3]["name"], "git_status");
         std::fs::remove_dir_all(base).unwrap();
     }
 }

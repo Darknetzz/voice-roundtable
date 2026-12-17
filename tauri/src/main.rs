@@ -13,7 +13,7 @@ use roundtable::history::Format;
 use roundtable::terminal::{Terminals, Told};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::workspace::{self, Actor};
-use roundtable::{backend, history};
+use roundtable::{backend, history, plugin};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -108,6 +108,8 @@ struct View {
     layout: config::Workspace,
     /// Terminals are closed when another conversation opens.
     close_terminals: bool,
+    /// The ids of the plugins that are on.
+    plugins: Vec<String>,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, and
@@ -332,6 +334,7 @@ fn view(engine: &Engine) -> View {
             .collect(),
         layout: config.workspace,
         close_terminals: config.terminal.close_on_switch,
+        plugins: plugin::on(config),
     }
 }
 
@@ -362,6 +365,8 @@ struct Settings {
     built: &'static str,
     max_reply_cap: u32,
     zoom: (u32, u32),
+    /// Every plugin built into the app, to turn on or off.
+    plugins: Vec<plugin::Listed>,
 }
 
 /// Text and controls at the size in the settings.
@@ -850,6 +855,23 @@ fn term_close(terminals: State<Terminals>, id: u32) {
     terminals.close(id)
 }
 
+/// Have a plugin that is on do something for the user (`Plugin::command`), with the projects of
+/// the conversation on screen. The lock is not held meanwhile: git may take a while to push.
+#[tauri::command(async)]
+fn plugin(
+    call: State<'_, Call>,
+    id: String,
+    name: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let (projects, on) = {
+        let engine = locked(&call.engine);
+        (engine.projects.clone(), plugin::on(&engine.config))
+    };
+    let plugin = plugin::by_id(&id).filter(|_| on.contains(&id)).ok_or_else(|| format!("the {id} plugin is off"))?;
+    said(plugin.command(&projects, &name, args))
+}
+
 /// How many files open in the editor hold changes that are not saved. While there are any,
 /// closing the window asks the page first.
 #[derive(Default)]
@@ -959,6 +981,7 @@ fn settings(call: State<Call>) -> Settings {
         built: env!("BUILD_TIME"),
         max_reply_cap: config::MAX_REPLY_CAP,
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
+        plugins: plugin::listed(),
         config,
     }
 }
@@ -1201,6 +1224,7 @@ fn main() -> anyhow::Result<()> {
             ws_rename,
             ws_delete,
             ws_unsaved,
+            plugin,
             quit,
             term_open,
             term_write,

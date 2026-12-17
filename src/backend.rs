@@ -209,6 +209,8 @@ pub struct Cli {
     connectors: Vec<Mcp>,
     /// The code projects it may read, through the app's own `project` server.
     projects: Vec<Project>,
+    /// The plugins that are on, whose tools that server offers too.
+    plugins: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -248,17 +250,18 @@ impl Source {
         timeout_secs: u64,
         connectors: Vec<Mcp>,
         projects: &[Project],
+        plugins: &[String],
         providers: &Providers,
     ) -> Result<Arc<dyn Backend>> {
         let connectors = connectors.into_iter().map(Mcp::expanded).collect::<Result<Vec<_>>>()?;
         Ok(match self {
-            Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors, projects)),
+            Source::Cli(cli) => Arc::new(cli.for_seat(seat, timeout_secs, connectors, projects, plugins)),
             Source::Api => {
                 let key = if seat.provider.is_empty() { seat.agent.key() } else { &seat.provider };
                 let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
                 let provider = provider.expanded().with_context(|| format!("[{key}] in providers.toml"))?;
                 let api = Api::new(provider, &seat.model, timeout_secs, connectors)?;
-                Arc::new(api.thinking(&seat.thinking).projects(projects))
+                Arc::new(api.thinking(&seat.thinking).projects(projects, plugins))
             }
         })
     }
@@ -267,8 +270,16 @@ impl Source {
 impl Cli {
     /// The same CLI for one seat: its model, and no tools but those of its connectors and the
     /// reading of its projects.
-    fn for_seat(&self, seat: &Seat, timeout_secs: u64, connectors: Vec<Mcp>, projects: &[Project]) -> Cli {
-        Cli { connectors, projects: projects.to_vec(), ..self.tuned(&seat.model, timeout_secs) }
+    fn for_seat(
+        &self,
+        seat: &Seat,
+        timeout_secs: u64,
+        connectors: Vec<Mcp>,
+        projects: &[Project],
+        plugins: &[String],
+    ) -> Cli {
+        let (projects, plugins) = (projects.to_vec(), plugins.to_vec());
+        Cli { connectors, projects, plugins, ..self.tuned(&seat.model, timeout_secs) }
     }
 
     /// Whether it has tools: then it prints events, and has longer to answer.
@@ -298,6 +309,7 @@ impl Cli {
             timeout: Duration::ZERO,
             connectors: Vec::new(),
             projects: Vec::new(),
+            plugins: Vec::new(),
         })
     }
 
@@ -338,6 +350,7 @@ impl Cli {
             timeout: Duration::ZERO,
             connectors: Vec::new(),
             projects: Vec::new(),
+            plugins: Vec::new(),
         })
     }
 
@@ -353,6 +366,7 @@ impl Cli {
             timeout: Duration::ZERO,
             connectors: Vec::new(),
             projects: Vec::new(),
+            plugins: Vec::new(),
         })
     }
 
@@ -510,8 +524,10 @@ impl Cli {
             return Ok(dir.to_path_buf());
         }
         // The project server's command line holds names and folders, no secrets.
-        let reader = if self.projects.is_empty() { None } else { Some(project::command(&self.projects)?) };
-        let read_tools = || project::TOOLS.iter().filter(|_| reader.is_some());
+        let reader =
+            if self.projects.is_empty() { None } else { Some(project::command(&self.projects, &self.plugins)?) };
+        let names = project::tool_names(&self.plugins);
+        let read_tools = || names.iter().filter(|_| reader.is_some());
         match self.kind {
             Kind::Claude => {
                 let mut servers: serde_json::Map<String, serde_json::Value> = self
@@ -557,11 +573,11 @@ impl Cli {
                 if let Some((exe, args)) = &reader {
                     let key = format!("mcp_servers.{}", project::SERVER);
                     let args: Vec<String> = args.iter().map(|arg| quoted(arg)).collect();
-                    let tools: Vec<String> = project::TOOLS.iter().map(|tool| quoted(tool)).collect();
+                    let tools: Vec<String> = names.iter().map(|tool| quoted(tool)).collect();
                     command.args(["-c", &format!("{key}.command={}", quoted(&exe.to_string_lossy()))]);
                     command.args(["-c", &format!("{key}.args=[{}]", args.join(", "))]);
                     command.args(["-c", &format!("{key}.enabled_tools=[{}]", tools.join(", "))]);
-                    for tool in project::TOOLS {
+                    for tool in &names {
                         command.args(["-c", &format!("{key}.tools.{tool}.approval_mode=\"approve\"")]);
                     }
                 }
@@ -856,6 +872,7 @@ mod tests {
             timeout: Duration::ZERO,
             connectors: Vec::new(),
             projects: projects.to_vec(),
+            plugins: vec!["git".into()],
         };
         let args = |kind| {
             let mut command = Command::new("x");
@@ -865,13 +882,19 @@ mod tests {
         };
         let (_, claude) = args(Kind::Claude);
         assert!(
-            claude.contains("--allowedTools mcp__project__list mcp__project__read mcp__project__search"),
+            claude.contains(
+                "--allowedTools mcp__project__list mcp__project__read mcp__project__search mcp__project__git_status"
+            ),
             "{claude}"
         );
         let config = std::fs::read_to_string(dir.join("mcp.json")).unwrap();
         assert!(config.contains(r#""type":"stdio""#) && config.contains("--serve-project"), "{config}");
         let (_, codex) = args(Kind::Codex);
-        assert!(codex.contains("mcp_servers.project.enabled_tools=[\"list\", \"read\", \"search\"]"), "{codex}");
+        assert!(
+            codex.contains("mcp_servers.project.enabled_tools=[\"list\", \"read\", \"search\", \"git_status\""),
+            "{codex}"
+        );
+        assert!(codex.contains("--plugin") && codex.contains("git"), "{codex}");
         let (folder, grok) = args(Kind::Grok);
         assert!(grok.contains("--tools search_tool,use_tool") && grok.contains("MCPTool(project__read)"), "{grok}");
         let config = std::fs::read_to_string(folder.join(".grok").join("config.toml")).unwrap();

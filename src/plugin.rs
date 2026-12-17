@@ -1,0 +1,98 @@
+//! Plugins: parts of the app built into it, each turned on or off in the settings
+//! (`Config::plugins`). A plugin may give seats tools, which only read and name their paths as
+//! `project.rs`' do, and may take commands from the page, which are the user's and go through
+//! `workspace::allowed`. Nothing is loaded from outside the exe.
+
+use crate::config::Config;
+use crate::project::Project;
+use anyhow::{Result, bail};
+use serde::Serialize;
+use serde_json::Value;
+
+pub mod git;
+
+pub trait Plugin: Send + Sync {
+    /// Its key in the settings, in commands from the page and in its tools' names.
+    fn id(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    /// What it does, in a line, for the settings.
+    fn about(&self) -> &'static str;
+    /// The tools a seat gets from it, named without the plugin's id: their descriptions and the
+    /// JSON Schema of their arguments. They only read.
+    fn tools(&self) -> Vec<(&'static str, &'static str, Value)> {
+        Vec::new()
+    }
+    /// Run one of its tools for a seat. An error is the tool's answer.
+    fn call(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<String> {
+        let _ = (projects, arguments);
+        bail!("there is no tool {tool}")
+    }
+    /// Do what the page asks: always the user's doing.
+    fn command(&self, projects: &[Project], name: &str, arguments: Value) -> Result<Value> {
+        let _ = (projects, arguments);
+        bail!("there is no command {name}")
+    }
+}
+
+/// Every plugin there is.
+pub fn all() -> [&'static dyn Plugin; 1] {
+    [&git::Git]
+}
+
+pub fn by_id(id: &str) -> Option<&'static dyn Plugin> {
+    all().into_iter().find(|plugin| plugin.id() == id)
+}
+
+/// The ids of the plugins that are on.
+pub fn on(config: &Config) -> Vec<String> {
+    all().iter().filter(|p| config.plugins.get(p.id()).copied().unwrap_or(false)).map(|p| p.id().to_string()).collect()
+}
+
+/// A plugin as the settings show it.
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Listed {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+}
+
+pub fn listed() -> Vec<Listed> {
+    all().iter().map(|p| Listed { id: p.id(), name: p.name(), about: p.about() }).collect()
+}
+
+/// The tools of the plugins named, each as `<id>_<tool>`.
+pub fn tools(on: &[String]) -> Vec<(String, &'static str, Value)> {
+    let plugins = on.iter().filter_map(|id| by_id(id));
+    plugins
+        .flat_map(|p| {
+            p.tools().into_iter().map(move |(tool, about, schema)| (format!("{}_{tool}", p.id()), about, schema))
+        })
+        .collect()
+}
+
+/// Run a tool named `<id>_<tool>` of a plugin that is on. None if no plugin that is on has it.
+pub fn call(projects: &[Project], on: &[String], name: &str, arguments: &Value) -> Option<Result<String>> {
+    let (id, tool) = name.split_once('_')?;
+    let plugin = on.iter().any(|on| on == id).then(|| by_id(id)).flatten()?;
+    plugin.tools().iter().any(|(own, ..)| *own == tool).then(|| plugin.call(projects, tool, arguments))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plugins_tools_are_offered_only_while_it_is_on() {
+        assert!(tools(&[]).is_empty());
+        let names: Vec<String> = tools(&["git".into()]).into_iter().map(|(name, ..)| name).collect();
+        assert!(names.contains(&"git_status".to_string()), "{names:?}");
+        assert!(call(&[], &[], "git_status", &Value::Null).is_none());
+        assert!(call(&[], &["git".into()], "git_push", &Value::Null).is_none());
+        assert!(call(&[], &["git".into()], "git_status", &Value::Null).is_some());
+    }
+
+    #[test]
+    fn git_is_on_by_default() {
+        assert_eq!(on(&Config::default()), ["git"]);
+    }
+}

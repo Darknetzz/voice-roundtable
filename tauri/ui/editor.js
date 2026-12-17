@@ -9,7 +9,8 @@
   const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
   // Each open file: where it is, its editor state, the text as it is on disk (`saved`) and
-  // what the file was like then (`stamp`).
+  // what the file was like then (`stamp`). A tab with a `key` is no file but text a plugin
+  // shows (`work.openText`), such as a diff: read-only, never saved or followed on disk.
   const tabs = [];
   let at = -1;
   let problem = "";
@@ -146,9 +147,9 @@
     if (tab) cm.focus();
   }
 
-  function take(tab, opened) {
+  function take(tab, opened, language = leaf(tab.path)) {
     Object.assign(tab, {
-      state: stateOf(opened, leaf(tab.path)),
+      state: stateOf(opened, language),
       saved: null,
       stamp: opened.stamp,
       readOnly: opened.read_only,
@@ -160,9 +161,37 @@
     tab.saved = tab.state.doc;
   }
 
+  /// Show text a plugin made, read-only, in a tab of its own: `key` finds it again, `title` is
+  /// its name, `language` a file name its language is told by (`x.diff`). An open one gets the
+  /// new text and is shown only if `focus`.
+  work.openText = (key, project, title, text, language, focus = true) => {
+    problem = "";
+    const opened = { text, read_only: true, stamp: "", note: "Read-only" };
+    const there = tabs.findIndex((tab) => tab.key === key);
+    if (there >= 0) {
+      const tab = tabs[there];
+      if (tab.state.doc.toString() !== text) {
+        tab.state = stateOf(opened, language);
+        tab.saved = tab.state.doc;
+        if (tab === current()) cm.setState(tab.state);
+      }
+      if (focus) show(there);
+      return;
+    }
+    if (!focus) return;
+    const tab = { key, project, path: title };
+    take(tab, opened, language);
+    tabs.push(tab);
+    if (!work.isOpen()) work.toggle(true);
+    show(tabs.length - 1);
+  };
+
+  /// Whether a plugin's text tab is open, by its key.
+  work.textOpen = (key) => tabs.some((tab) => tab.key === key);
+
   work.openFile = async (project, path) => {
     problem = "";
-    const there = tabs.findIndex((tab) => tab.project === project && tab.path === path);
+    const there = tabs.findIndex((tab) => !tab.key && tab.project === project && tab.path === path);
     if (there >= 0) return show(there);
     try {
       const tab = { project, path };
@@ -351,7 +380,7 @@
   // disk, one with changes is marked.
   work.changes.push(async (changes) => {
     for (const tab of [...tabs]) {
-      if (tab.saving || !changes.some(([project, dir]) => project === tab.project && dir === parent(tab.path))) continue;
+      if (tab.key || tab.saving || !changes.some(([project, dir]) => project === tab.project && dir === parent(tab.path))) continue;
       let stamp = null;
       try {
         stamp = await invoke("ws_stamp", { project: tab.project, path: tab.path });
@@ -371,7 +400,7 @@
   // Renamed in the tree: its tab follows, and those of the files in a renamed folder.
   work.moved.push((project, from, to) => {
     for (const tab of tabs) {
-      if (tab.project !== project || (tab.path !== from && !tab.path.startsWith(`${from}/`))) continue;
+      if (tab.key || tab.project !== project || (tab.path !== from && !tab.path.startsWith(`${from}/`))) continue;
       tab.path = to + tab.path.slice(from.length);
       const effects = tongue.reconfigure(CM.language(leaf(tab.path)));
       if (tab === current()) cm.dispatch({ effects });
@@ -383,7 +412,7 @@
   // Deleted in the tree: closed, unless it holds changes that are not saved.
   work.gone.push((project, path) => {
     for (const tab of [...tabs]) {
-      if (tab.project !== project || (tab.path !== path && !tab.path.startsWith(`${path}/`))) continue;
+      if (tab.key || tab.project !== project || (tab.path !== path && !tab.path.startsWith(`${path}/`))) continue;
       if (dirty(tab)) tab.gone = true;
       else drop(tabs.indexOf(tab));
     }

@@ -259,7 +259,9 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
         let mcp = tables.connectors.for_seat(seat, tables.on);
         let (connectors, projects) = (tables.allowed(seat), tables.readable(seat));
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
-            let backend = source.for_seat(seat, config.request_timeout_secs, mcp, tables.projects, tables.providers);
+            let plugins = crate::plugin::on(config);
+            let (timeout, projects) = (config.request_timeout_secs, tables.projects);
+            let backend = source.for_seat(seat, timeout, mcp, projects, &plugins, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
         Seated { who: seat.who(), connectors, projects, backend }

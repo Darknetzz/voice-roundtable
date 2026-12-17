@@ -16,6 +16,7 @@ tauri-build = "2.8.1"
 anyhow = "1.0.105"
 roundtable = { path = ".." }
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # custom-protocol: the page in ui/ is built into the exe, so plain `cargo run` works.
 tauri = { version = "2.13.1", features = ["custom-protocol"] }
 tauri-plugin-opener = "2.7.3"

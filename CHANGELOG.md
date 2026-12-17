@@ -12,6 +12,9 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Workspace: the file tree right of the conversation can be dragged wider or narrower; a double click on its edge puts it back
 - Conversation list: a folder icon marks conversations that have projects
 - Workspace: files in the tree have an icon and colour by their type
+- Plugins: parts of the app that can be turned off under Settings, Plugins. They are built in
+- Git plugin: changed files are marked in the tree; a Changes tab beside Files shows each project's branch and changes, opens their diffs, stages, commits and pushes
+- Git plugin: seats may read a project's git status, log and diffs (`git_status`, `git_log`, `git_diff`)
 
 ### Changed
 

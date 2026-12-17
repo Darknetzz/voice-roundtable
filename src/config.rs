@@ -56,6 +56,8 @@ pub struct Config {
     pub terminal: Terminal,
     /// The name and voice a seat gets when it is added to a conversation.
     pub auto: Auto,
+    /// Which of the plugins built into the app (`plugin::all`) are on, by id.
+    pub plugins: BTreeMap<String, bool>,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
     pub seats: Vec<Seat>,
@@ -1202,6 +1204,7 @@ impl Default for Config {
             workspace: Workspace::default(),
             terminal: Terminal::default(),
             auto: Auto::default(),
+            plugins: BTreeMap::from([("git".into(), true)]),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
             snippets: SNIPPETS.map(|(name, text)| Snippet { name: name.into(), text: text.into() }).to_vec(),

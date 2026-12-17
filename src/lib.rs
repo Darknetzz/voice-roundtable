@@ -25,6 +25,7 @@ pub mod handoff;
 pub mod history;
 pub mod markdown;
 pub mod mcp;
+pub mod plugin;
 pub mod project;
 pub mod stt;
 pub mod terminal;

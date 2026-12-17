@@ -195,7 +195,8 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
         let mcp = connectors.for_seat(seat, &on);
         let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
         let source = Source::of(seat.agent)?;
-        let backend = source.for_seat(seat, config.request_timeout_secs, mcp, &projects, &providers)?;
+        let plugins = crate::plugin::on(config);
+        let backend = source.for_seat(seat, config.request_timeout_secs, mcp, &projects, &plugins, &providers)?;
         backends.insert(seat.who(), (backend, names));
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());

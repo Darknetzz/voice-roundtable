@@ -2371,6 +2371,248 @@ details pre {
   white-space: normal;
 }
 
+/* The tree's place: tabs for the plugins' panels over it, then the tree or a panel. */
+#side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#side-tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+#side-tabs[hidden],
+#tree[hidden],
+#changes[hidden] {
+  display: none;
+}
+
+#side-tabs button {
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  color: var(--weak);
+  font-size: 13px;
+}
+
+#side-tabs button.on {
+  background: var(--button);
+  color: var(--text);
+}
+
+#side-tabs .icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* A plugin's mark at the end of a row: git's letter. */
+#tree .node .mark,
+#changes .node .mark {
+  flex: none;
+  min-width: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+#tree .node.git-modified .entry,
+#tree .node.git-modified .mark,
+#changes .node.git-modified .mark {
+  color: #e2c08d;
+}
+
+#tree .node.git-added .entry,
+#tree .node.git-added .mark,
+#changes .node.git-added .mark,
+#tree .node.git-untracked .entry,
+#tree .node.git-untracked .mark,
+#changes .node.git-untracked .mark {
+  color: #81b88b;
+}
+
+#tree .node.git-deleted .entry,
+#tree .node.git-deleted .mark,
+#changes .node.git-deleted .mark,
+#tree .node.git-conflict .entry,
+#tree .node.git-conflict .mark,
+#changes .node.git-conflict .mark {
+  color: var(--muted);
+}
+
+#changes .node.git-deleted .entry {
+  text-decoration: line-through;
+}
+
+#tree .node.git-folder .mark {
+  color: #e2c08d;
+  opacity: 0.8;
+}
+
+/* Git's Changes: each project's branch, a message to commit with, what is staged and not. */
+#changes {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 4px 0;
+  font-size: 13.5px;
+  user-select: none;
+}
+
+#changes .node {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px 2px 18px;
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+}
+
+#changes .node:hover {
+  background: var(--button);
+}
+
+#changes .node:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--voice);
+}
+
+#changes .node.project {
+  padding: 4px 6px;
+  font-weight: 600;
+}
+
+#changes .node.project:hover {
+  background: none;
+}
+
+#changes .entry {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#changes .where {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--weak);
+  font-size: 12px;
+}
+
+#changes .node.project .entry {
+  flex: 1;
+}
+
+#changes .branch,
+#changes .counts {
+  flex: none;
+  color: var(--weak);
+  font-weight: normal;
+  font-size: 12px;
+}
+
+#changes .icon {
+  width: 14px;
+  height: 14px;
+}
+
+#changes button.square {
+  flex: none;
+  padding: 2px;
+  background: none;
+  opacity: 0.7;
+}
+
+#changes .node:not(.project) button.square {
+  opacity: 0;
+}
+
+#changes .node:hover button.square,
+#changes button.square:focus-visible {
+  opacity: 1;
+}
+
+#changes button.square:disabled {
+  opacity: 0.3;
+}
+
+#changes .group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 6px 2px 10px;
+  color: var(--weak);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+#changes .group .entry {
+  flex: 1;
+}
+
+#changes .compose {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 8px 4px 10px;
+}
+
+#changes .message {
+  resize: vertical;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+  outline: none;
+}
+
+#changes .message:focus {
+  border-color: var(--voice);
+}
+
+#changes .commit {
+  gap: 5px;
+  justify-content: center;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+#changes .weak {
+  margin: 2px 10px 6px 18px;
+  color: var(--weak);
+  font-size: 12.5px;
+}
+
+#changes .said {
+  margin: 2px 10px 6px;
+  color: var(--weak);
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  user-select: text;
+}
+
+#changes .problem {
+  margin: 2px 10px 6px;
+  color: var(--warn);
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  user-select: text;
+}
+
 /* The editor: its tabs, then the file. */
 #editor {
   flex: 1;
