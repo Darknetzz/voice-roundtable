@@ -43,6 +43,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- What a seat is told is laid out in named blocks (speaking, whose turn, links, private messages, notes, tools) in place of one paragraph, and three rules are worded so a small model follows them: the turn goes back to you unless it asks another seat a question, notes are for secrets alone, and a link is written only when one is called for
 - A conversation's instructions show in full only above it, in smaller, muted text; the line in the transcript folds them away
 - The call button sits at the top right of the conversation; mute mic and sound sit beside your name, by the settings button
 - A conversation's instructions may be up to 8,000 characters (was 2,000), room for a scenario's rules

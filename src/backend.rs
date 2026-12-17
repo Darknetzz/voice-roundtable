@@ -168,9 +168,11 @@ pub fn system_prompt(
         )
     } else {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
+        // The usual tag first: a small model takes the first one it is offered.
         format!(
-            "End your reply with exactly one tag: {} if you are asking that {one} something it \
-             should answer now or giving it the turn, such as its move in a game, otherwise @{back}.",
+            "End your reply with exactly one tag. Almost always that is @{back}, which gives the turn back to \
+             {h}: also when you answer, agree with or mention another {one}. Use {} instead only when you ask \
+             that {one} a question it must answer now, or it is its move in a game.",
             tags.join(" or ")
         )
     };
@@ -223,37 +225,57 @@ pub fn system_prompt(
         )
     };
     let notes = format!(
-        "Every reply is a fresh start: you remember only this transcript and your notes. Put what you \
-         must remember but must not say aloud, such as ids and secret tokens, inside <note>what to remember</note>: \
-         notes are never read aloud and only you see them. Most replies need no note: write one only \
-         when there is such a thing to remember. Old notes fade, so while an id or secret still \
-         matters, write it again in a new note.{pass}"
+        "Most replies need no note at all. Every reply is a fresh start: you remember only this transcript \
+         and your notes. Put what you must remember but must not say aloud, such as ids and secret tokens, \
+         inside <note>what to remember</note>: notes are never read aloud and only you see them. Write one only \
+         when there is such a thing to remember: what the transcript or these instructions already say needs \
+         none. Old notes fade, so while an id or secret still matters, write it again in a new note.{pass}"
     );
     // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
     let private = format!(
         "{h} may write to you privately: those messages are listed apart from the conversation and no \
          other {one} sees them. To tell {h} something nobody else may know, write \
-         <note to=\"{back}\">what to tell</note>: it is shown to {h} alone and never read aloud. Never say aloud \
-         what was written privately unless {h} says you may."
+         <note to=\"{back}\">what to tell</note>: it is shown to {h} alone and never read aloud. That is for \
+         secrets only: everything else you say aloud. Never say aloud what was written privately unless {h} \
+         says you may."
     );
     let about: String = about.trim().chars().take(MAX_ABOUT_CHARS).collect();
-    let about = if about.is_empty() { about } else { format!(" About {h}, in their own words: {about}") };
+    let about = if about.is_empty() { about } else { format!("About {h}, in their own words: {about}") };
     let brief = brief.trim();
     let brief = if brief.is_empty() {
         String::new()
     } else {
         let all = if others.is_empty() { "" } else { ", which everyone in it is given too" };
-        format!(" {h}'s instructions for this conversation{all}: {brief}")
+        format!("{h}'s instructions for this conversation{all}: {brief}")
     };
     let extra: String = extra.trim().chars().take(MAX_INSTRUCTIONS_CHARS).collect();
-    let extra = if extra.is_empty() { extra } else { format!(" {h}'s own instructions for you: {extra}") };
-    format!(
-        "{call} Your reply is read aloud by a text-to-speech voice. {h} may speak in another \
-         language; always reply in {language}. Use one to three short spoken sentences: no lists, \
-         headings, emojis or stage directions. {h} also sees your reply as text: give a link as \
-         [short label](https://...), of which only the label is read aloud, never spell an \
-         address out, and give a link once, not again in later replies. {manners} {handoff} {private} {tools}{code}{files} {notes}{about}{brief}{extra}"
-    )
+    let extra = if extra.is_empty() { extra } else { format!("{h}'s own instructions for you: {extra}") };
+    // A block to a rule, each under its name, so one can be found again; what the user wrote
+    // comes last. No example of a link to copy: a small model writes it out as it stands.
+    let speaking = format!(
+        "Speaking: Your reply is read aloud by a text-to-speech voice. {h} may speak in another language; \
+         always reply in {language}. Use one to three short spoken sentences: no lists, headings, emojis or \
+         stage directions. {manners}"
+    );
+    let links = format!(
+        "Links: {h} also sees your reply as text. Only when a web address is called for, write it as a \
+         markdown link, a short label in square brackets and then the address in round brackets: only the \
+         label is read aloud. Never spell an address out, never make one up, and give a link once, not again \
+         in later replies."
+    );
+    let blocks = [
+        call,
+        speaking,
+        format!("Whose turn: {handoff}"),
+        links,
+        format!("Private messages: {private}"),
+        format!("Notes: {notes}"),
+        format!("Tools: {tools}{code}{files}"),
+        about,
+        brief,
+        extra,
+    ];
+    blocks.into_iter().filter(|block| !block.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
 /// The instructions travel on a command line, which Windows caps at about 32 000 characters.
@@ -936,7 +958,7 @@ mod tests {
         let claude = Who::new("Claude");
         let told =
             system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "", false, false);
-        assert!(told.contains(" About Ada, in their own words: Writes code."), "{told}");
+        assert!(told.contains("\n\nAbout Ada, in their own words: Writes code."), "{told}");
         let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "", false, false);
         assert!(!told.contains("in their own words"), "{told}");
     }
