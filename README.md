@@ -331,11 +331,37 @@ time, as you open them.
 - The tree follows the disk: what a code agent, a build or another program changes shows up by
   itself.
 
+### The editor
+
+A click on a file opens it in a tab right of the conversation, with syntax colours for Rust,
+JavaScript and TypeScript, Python, TOML, JSON, YAML, Markdown, HTML, CSS, PowerShell, shell and
+a dozen more, by the file's ending. There are no language servers: no errors underlined, no
+go to definition.
+
+| Key | Does |
+|---|---|
+| Ctrl+S | Save |
+| Ctrl+F | Find, and replace |
+| Ctrl+G | Go to line |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+/ | Comment the line out or in |
+| Middle click on a tab | Close it |
+
+- A dot on a tab says the file holds changes that are not saved. Closing the tab, the window,
+  or leaving the conversation asks about them first.
+- A file that changed on disk follows it while you have not typed in it. If you have, the tab
+  says **Changed on disk**, and saving asks: overwrite it, or reload and drop what you typed.
+- Files over 512 KB and files that are not UTF-8 open read-only; files over 2 MB and files
+  that are not text do not open.
+- **Ask the table about this** (the speech bubble beside Save) puts the file, the line numbers
+  and what you selected in the message box, as `project/src/main.rs:10-14` and a quote. Nothing
+  is sent until you send it.
+
 Only you change files this way. The seats still read through their three tools and change
 nothing but through a hand-off.
 
-**Settings → Workspace** says where things sit: the files right of the conversation or in the
-list on the left, under the conversations.
+**Settings → Workspace** says where things sit: the files right of the conversation, beside the
+editor, or in the list on the left, under the conversations.
 
 ## Parts
 
@@ -360,6 +386,7 @@ list on the left, under the conversations.
 | `src/main.rs` | The `roundtable-check` program: the checks, no window | |
 | `tauri/src/main.rs` | The Tauri window: ticks the engine, tells the page what changed | |
 | `tauri/ui/` | The page: plain HTML, CSS and JavaScript, no build step | |
+| `scripts/editor.ps1`, `scripts/editor/` | Builds the editor library (CodeMirror 6) into one file in `tauri/ui/vendor/`, by hand, when it is bumped | |
 
 Each seat has its own `Voice`, chosen by `engine` in `roundtable.toml`. Adding ElevenLabs or
 OpenAI TTS means one new `Voice` implementation and one new arm in `tts::voices`.

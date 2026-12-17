@@ -1525,7 +1525,7 @@ details pre {
 /* The transcript and the bar under it, beside the list. */
 #talk {
   flex: 1;
-  min-width: 240px;
+  min-width: 340px;
   display: flex;
   flex-direction: column;
 }
@@ -2138,9 +2138,8 @@ details pre {
 /* The workspace: the files of the conversation's projects, right of the transcript or in the
    list on the left, with the editor and the terminals. */
 #work {
-  flex: 0 1 auto;
+  flex: none;
   position: relative;
-  min-width: 0;
   display: flex;
   border-left: 1px solid var(--edge);
   background: var(--panel);
@@ -2174,7 +2173,7 @@ details pre {
 
 #tree-right {
   flex: none;
-  width: 230px;
+  width: 200px;
   display: flex;
 }
 
@@ -2183,7 +2182,8 @@ details pre {
 }
 
 #work-main {
-  flex: 0 1 520px;
+  flex: none;
+  width: 520px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2296,4 +2296,117 @@ details pre {
   margin: 6px 10px;
   color: var(--warn);
   white-space: normal;
+}
+
+/* The editor: its tabs, then the file. */
+#editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#editor[hidden] {
+  display: none;
+}
+
+#tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+}
+
+#tabs .strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#tabs .tab {
+  flex: none;
+  gap: 6px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 0;
+  border-right: 1px solid var(--edge);
+  background: none;
+  color: var(--weak);
+  font-size: 13px;
+}
+
+#tabs .tab.on {
+  background: var(--back);
+  color: var(--text);
+}
+
+#tabs .tab.gone span {
+  text-decoration: line-through;
+}
+
+/* A dot while it holds changes that are not saved. */
+#tabs .tab .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+#tabs .tab.dirty .dot {
+  background: var(--warn);
+}
+
+#tabs .tab .shut {
+  width: 13px;
+  height: 13px;
+  opacity: 0;
+}
+
+#tabs .tab:hover .shut,
+#tabs .tab.on .shut {
+  opacity: 0.6;
+}
+
+#tabs .tab .shut:hover {
+  opacity: 1;
+}
+
+#tabs .tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+#tabs .tools .said {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--weak);
+}
+
+#tabs .tools .said.warn {
+  color: var(--warn);
+}
+
+#tabs .tools button {
+  padding: 3px 8px;
+  background: none;
+}
+
+#tabs .tools button.square {
+  padding: 5px;
+}
+
+#tabs .tools button:hover:not(:disabled) {
+  background: var(--button);
+}
+
+#code {
+  flex: 1;
+  min-height: 0;
 }

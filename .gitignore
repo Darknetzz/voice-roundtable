@@ -8,3 +8,5 @@ providers.toml
 tauri/gen/
 roundtable.toml
 saved-conversations/*
+# The CodeMirror bundle is built from these: only its output in tauri/ui/vendor is kept.
+scripts/editor/node_modules/

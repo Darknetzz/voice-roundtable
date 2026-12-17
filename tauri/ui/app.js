@@ -440,7 +440,7 @@ function draw(next) {
   // Cut off is there only while a model has the floor.
   $("cut").hidden = !view.busy;
   window.settingsSeen?.(view);
-  window.work?.seen();
+  window.work?.seen?.();
   if (settingsFor !== null && settingsFor === view.current) {
     settingsFor = null;
     window.settingsOpen("conversation");
@@ -601,7 +601,7 @@ function row(conversation) {
   }
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
   open.onclick = () =>
-    id !== view.current && interrupting("Opening another conversation", () => invoke("open_conversation", { id }));
+    id !== view.current && leaving("Opening another conversation", () => invoke("open_conversation", { id }));
   el.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -614,7 +614,8 @@ function row(conversation) {
   if (deleting === id) {
     const bin = rowButton("trash", "", () => {
       deleting = null;
-      invoke("delete_conversation", { id });
+      if (id === view.current) leaving("Deleting this conversation", () => invoke("delete_conversation", { id }));
+      else invoke("delete_conversation", { id });
     });
     bin.classList.add("danger", "off");
     bin.append("Delete?");
@@ -745,7 +746,7 @@ function menu(at, { id, archived }) {
     null,
     [
       "New conversation, same seats",
-      () => interrupting("A new conversation", () => invoke("new_like", { id })),
+      () => leaving("A new conversation", () => invoke("new_like", { id })),
       false,
       "copy-plus",
     ],
@@ -767,7 +768,7 @@ function menu(at, { id, archived }) {
 let settingsFor = null;
 function conversationSettings(id) {
   if (id === view.current) return window.settingsOpen("conversation");
-  interrupting("Opening another conversation", () => {
+  leaving("Opening another conversation", () => {
     settingsFor = id;
     invoke("open_conversation", { id });
   });
@@ -937,7 +938,7 @@ document.addEventListener("click", () => {
   conversations();
 });
 $("empty-settings").onclick = () => window.settingsOpen("conversation");
-$("new").onclick = () => interrupting("A new conversation", () => invoke("new_conversation"));
+$("new").onclick = () => leaving("A new conversation", () => invoke("new_conversation"));
 
 // The list of conversations: folded to a strip of buttons, or as wide as it was dragged.
 // Both are kept in the page's own storage.
@@ -951,6 +952,8 @@ function listShape() {
   const fold = $("fold");
   icon(fold.querySelector(".icon"), folded ? "panel-left-open" : "panel-left-close");
   fold.title = folded ? "Show the conversations" : "Hide the conversations";
+  // The workspace has what the list leaves.
+  window.work?.place?.();
 }
 $("fold").onclick = () => {
   localStorage.setItem("list-folded", $("history").classList.contains("folded") ? "0" : "1");
@@ -1055,6 +1058,14 @@ function interrupting(what, run) {
 }
 
 window.interrupting = interrupting;
+
+/// Leaving the conversation on screen closes the files open in its editor: changes there that
+/// are not saved are asked about first, then a reply in progress.
+function leaving(what, run) {
+  const go = () => interrupting(what, run);
+  if (!window.work?.unsaved?.(what, go)) go();
+}
+window.leaving = leaving;
 
 /// Put the question away. True if one was open.
 function unask() {
@@ -1352,7 +1363,8 @@ $("typed").addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  // In the editor and the terminals Esc is theirs.
+  if (e.key !== "Escape" || e.target.closest?.("#work-main, #term-bottom")) return;
   // Esc closes the question, the menu or the settings if one is open, and cuts a model off otherwise.
   if (!unask() && !unmenu() && !window.settingsClose?.()) invoke("cut");
 });
@@ -1369,7 +1381,7 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("contextmenu", (e) => {
   unmenu();
-  if (!e.target.closest("#lines, textarea, input")) e.preventDefault();
+  if (!e.target.closest("#lines, textarea, input, #code")) e.preventDefault();
 });
 
 (async () => {

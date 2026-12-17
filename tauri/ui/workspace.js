@@ -20,6 +20,9 @@
   const leaf = (path) => path.slice(path.lastIndexOf("/") + 1);
   const key = (project, path) => `${project}:${path}`;
 
+  // The least the transcript keeps of the window's width, as in style.css.
+  const TALK_MIN = 340;
+
   const tree = make("div");
   tree.id = "tree";
   // The folders that are open, and what is in each folder that was listed.
@@ -69,7 +72,12 @@
       $("work-main").hidden = !busy;
       $("work").hidden = !(open && (!left || busy));
       $("work").classList.toggle("wide", busy);
-      $("work-main").style.flexBasis = `${Number(localStorage.getItem("work-width")) || 520}px`;
+      // As wide as it was dragged, as far as the transcript keeps room to be read.
+      const beside = $("history").offsetWidth + TALK_MIN + (left ? 0 : $("tree-right").offsetWidth);
+      // Less the pane's own edge.
+      const room = $("middle").clientWidth - beside - 1;
+      const want = Number(localStorage.getItem("work-width")) || 520;
+      $("work-main").style.width = `${Math.max(Math.min(want, room), 200)}px`;
       for (const placed of work.placed) placed(open);
     },
     /// Each is told when the parts were placed, with whether the workspace is open.
@@ -334,6 +342,8 @@
     localStorage.removeItem("work-width");
     work.place();
   };
+
+  window.addEventListener("resize", () => work.place());
 
   document.addEventListener("keydown", (e) => {
     if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b" || !view?.projects.length) return;

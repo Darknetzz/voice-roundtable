@@ -55,9 +55,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/main.rs` | The Tauri window: owns the `Engine`, ticks it, sends the page `state` and `level`, takes its commands |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
+| `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
-| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
+| `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
 | `benchmarks/` | Local models measured for Ollama seats: speed, graphics memory, a quick quality test (`quick.py`) |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
@@ -90,6 +91,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   permissions or loosen the content security policy to make something work.
 - A seat's `icon` reaches a CSS `url()`: `Seat::icon` (and `iconOf` in `settings.js`) let only
   `lucide/<name>` or `brands/<name>` through, else the agent's logo.
+- A file's text reaches the page only through CodeMirror (`editor.js`), never as HTML; file
+  and folder names only as `textContent`.
 - Page libraries and icons are vendored files. Check the npm registry for the current
   version before adding or bumping one, and keep the versions in the table above right.
 - The models run as CLI processes with no tools, no project files and no user config, or
@@ -218,6 +221,20 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The watch (`workspace::watch`, owned by `pump` in `tauri/src/main.rs`) is rebuilt when the
   projects' folders change. It gathers changes for a moment and never reports what is `denied`,
   so `.git` churn does not reach the page. The page re-lists only folders it has listed.
+- CodeMirror lives in a shadow root (`#code` in `editor.js`): there it keeps its styles in
+  constructed style sheets, while in the page itself it adds a `<style>` element, which the
+  content security policy refuses. So nothing in `style.css` reaches the editor: its looks are
+  the `theme` in `editor.js`, with the app's CSS variables. Events from it reach the page as
+  if from `#code`.
+- `codemirror.js` is built by hand (`scripts/editor.ps1`, needs Node) and committed; the app's
+  build still has no Node. A new language goes in `scripts/editor/entry.js`. Check npm before
+  changing a pin in `scripts/editor/package.json`.
+- The page's `<aside id="work">` makes `window.work` that element until `workspace.js` has
+  run: `app.js` calls `window.work?.place?.()`, with both question marks.
+- Leaving the conversation on screen closes its files in the editor, so `app.js` does it
+  through `leaving`, which asks about unsaved changes (`work.unsaved`) and then about a reply
+  in progress. The window does the same on close: the page tells it how many files are unsaved
+  (`ws_unsaved`), and with any it sends `closing` instead of closing, and the page calls `quit`.
 - `workspace.js` keeps the tree's state by project index: `work.seen` drops it when the
   conversation changes or a project other than the last is removed.
 - The settings window opens for the app or for the conversation on screen (`scope` in

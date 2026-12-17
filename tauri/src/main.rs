@@ -15,7 +15,7 @@ use roundtable::workspace::{self, Actor};
 use roundtable::{backend, history};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -800,6 +800,22 @@ fn ws_delete(call: State<'_, Call>, project: usize, path: String) -> Result<(), 
     said(workspace::delete(&projects_of(&call), Actor::User, project, &path))
 }
 
+/// How many files open in the editor hold changes that are not saved. While there are any,
+/// closing the window asks the page first.
+#[derive(Default)]
+struct Unsaved(AtomicUsize);
+
+#[tauri::command]
+fn ws_unsaved(unsaved: State<Unsaved>, count: usize) {
+    unsaved.0.store(count, Ordering::Relaxed);
+}
+
+/// Close the app: the page calls this once it has asked about unsaved files.
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Pick files to import from, and say what they hold. None when nothing was picked.
 #[tauri::command(async)]
 fn import_pick(app: AppHandle) -> Option<Held> {
@@ -1079,6 +1095,16 @@ fn main() -> anyhow::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Call { engine, wake, fresh, picked: Mutex::default() })
+        .manage(Unsaved::default())
+        .on_window_event(|window, event| {
+            // Files with unsaved changes: the page asks what to do with them, then quits.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.state::<Unsaved>().0.load(Ordering::Relaxed) > 0
+            {
+                api.prevent_close();
+                let _ = window.emit("closing", ());
+            }
+        })
         .setup(move |app| {
             let app = app.handle().clone();
             zoom(&app, size);
@@ -1123,6 +1149,8 @@ fn main() -> anyhow::Result<()> {
             ws_create,
             ws_rename,
             ws_delete,
+            ws_unsaved,
+            quit,
             connector_tools,
             apply_settings,
             set_volume,

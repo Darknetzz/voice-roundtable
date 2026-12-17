@@ -1743,7 +1743,11 @@ function projectsPage() {
   const rows = el("div", { className: "stack plugs" });
   for (const { name, path, coder, session, fork } of view.projects) {
     const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
-    remove.onclick = () => invoke("remove_project", { name });
+    remove.onclick = () => {
+      // Its files in the editor are closed with it.
+      const go = () => invoke("remove_project", { name });
+      if (!window.work?.unsaved?.(`Removing ${name}`, go)) go();
+    };
     const who = el(
       "select",
       { title: "Who does the work handed to this project" },
