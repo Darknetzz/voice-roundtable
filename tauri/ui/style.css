@@ -21,7 +21,7 @@
   --accent: #5aaaff;
   --accent-over: color-mix(in srgb, var(--accent) 75%, white);
   --on-accent: #0b1724;
-  --select: var(--select);
+  --select: #2f4b6b;
   --good: #58c478;
   --bad: #ff7b7b;
   --danger: #dc3545;
