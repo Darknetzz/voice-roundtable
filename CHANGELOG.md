@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
 ### Added
 
 - Ten more American female voices, mixed from two of Kokoro's each: Wren, Poppy, Meadow, Autumn, Harper, Sage, Tessa, Quinn, Marlo and Lark. They need no download
@@ -171,7 +173,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.6.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.7.0...tauri
+[0.7.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.7.0
 [0.6.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.6.0
 [0.5.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.5.0
 [0.4.0]: https://gitlab.roste.org/claude/voice-roundtable/-/tags/v0.4.0
