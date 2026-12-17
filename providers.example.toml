@@ -17,6 +17,9 @@
 #            connectors at all, whatever connectors.toml says.
 #   enabled  false hides its seats from Add a seat and Add an agent; seats already in a
 #            conversation keep replying through it
+#   alternate  true sends its seats the conversation in turns: what a seat said itself as the
+#            assistant's messages and the rest as the user's, in place of one message holding
+#            the transcript. A small model tells its own lines from the others' better that way
 #   [table.headers]   extra headers on every request, such as a gateway's own key
 #
 # In a key or header value, ${NAME} is the environment variable NAME, read when a seat joins:

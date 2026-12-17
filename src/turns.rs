@@ -179,6 +179,14 @@ pub struct Line {
     pub thought: String,
 }
 
+/// A stretch of the transcript as one seat is sent it in turns: what it said itself, or what
+/// everyone else did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub mine: bool,
+    pub text: String,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Action {
     /// Drop whatever request or speech is in flight.
@@ -971,9 +979,15 @@ impl Turns {
 
     /// The transcript, and the index of the oldest line it reaches back to.
     fn window(&self) -> (usize, String) {
-        let mut kept: Vec<String> = Vec::new();
+        let shown = self.shown();
+        let first = shown.first().map_or(self.lines.len(), |(index, _)| *index);
+        (first, shown.into_iter().map(|(_, entry)| entry).collect::<Vec<_>>().join("\n"))
+    }
+
+    /// The lines of the transcript, oldest first, each with its place in `lines`.
+    fn shown(&self) -> Vec<(usize, String)> {
+        let mut kept: Vec<(usize, String)> = Vec::new();
         let mut chars = 0;
-        let mut first = self.lines.len();
         for (index, line) in self.lines.iter().enumerate().rev() {
             let entry = match line.speaker {
                 Speaker::Human => format!("{}: {}{}", self.me, line.text, attached(line)),
@@ -1002,11 +1016,10 @@ impl Turns {
             if kept.len() == MAX_PROMPT_LINES || (chars > MAX_PROMPT_CHARS && !kept.is_empty()) {
                 break;
             }
-            kept.push(entry);
-            first = index;
+            kept.push((index, entry));
         }
         kept.reverse();
-        (first, kept.join("\n"))
+        kept
     }
 
     /// The files one model is sent, oldest first: those on the user's lines its transcript
@@ -1032,55 +1045,98 @@ impl Turns {
     }
 
     /// What one model is shown: the transcript, its own notes, what it and the user wrote to
-    /// each other privately, who it is, then the message it is to answer again. This is the only
-    /// place a prompt is put together.
+    /// each other privately, who it is, then the message it is to answer again. This and `parts`,
+    /// which says the same in turns, are the only places a prompt is put together.
     pub fn prompt(&self, who: Who) -> String {
         let (first, mut prompt) = self.window();
+        for piece in self.tail(who, first, true) {
+            prompt.push_str("\n\n");
+            prompt.push_str(&piece);
+        }
+        prompt
+    }
+
+    /// The same for a server that takes turns: the transcript as stretches of what the others
+    /// said, each line under its name, and of what `who` said itself, without its name and with
+    /// the tag it ended on put back, since it writes its next reply after their example. Then
+    /// what follows the transcript, to end the last turn of the others.
+    pub fn parts(&self, who: Who) -> (Vec<Part>, String) {
+        let shown = self.shown();
+        let first = shown.first().map_or(self.lines.len(), |(index, _)| *index);
+        let mut parts: Vec<Part> = Vec::new();
+        for (index, entry) in shown {
+            let line = &self.lines[index];
+            let mine = line.speaker == Speaker::Model(who);
+            let text = if mine {
+                let to = line.to.map_or_else(|| tag(&self.me), Who::tag);
+                format!("{}{} @{to}", line.text, attached(line)).trim().to_string()
+            } else {
+                entry
+            };
+            match parts.last_mut() {
+                Some(part) if part.mine == mine => part.text = format!("{}\n{text}", part.text),
+                _ => parts.push(Part { mine, text }),
+            }
+        }
+        (parts, self.tail(who, first, false).join("\n\n"))
+    }
+
+    /// What follows the transcript from line `first` on in `who`'s prompt, piece by piece. With
+    /// `labelled` its own lines there carry its name, and it is told so.
+    fn tail(&self, who: Who, first: usize, labelled: bool) -> Vec<String> {
+        let mut tail = Vec::new();
         let asides = self.asides(who);
         if !asides.is_empty() {
-            prompt.push_str(&format!("\n\nYour notes, which nobody hears:\n{}", asides.join("\n")));
+            tail.push(format!("Your notes, which nobody hears:\n{}", asides.join("\n")));
         }
         let private = self.private(who);
         if !private.is_empty() {
-            prompt.push_str(&format!(
-                "\n\nPrivate messages between you and {}, which no other assistant sees or hears:\n{}",
+            tail.push(format!(
+                "Private messages between you and {}, which no other assistant sees or hears:\n{}",
                 self.me,
                 private.join("\n")
             ));
         }
         // Said where it is read last but for the message to answer: the rules that name it are
-        // a long way up, and its lines look like everyone else's.
-        prompt.push_str(&format!(
-            "\n\nYou are {me}. Lines starting \"{me}:\" are yours; the rest are other people's. Write only \
-             {me}'s next reply, without the label.",
-            me = who.name()
-        ));
+        // a long way up, and in a transcript its lines look like everyone else's.
+        let me = who.name();
+        tail.push(if labelled {
+            format!(
+                "You are {me}. Lines starting \"{me}:\" are yours; the rest are other people's. Write only \
+                 {me}'s next reply, without the label."
+            )
+        } else {
+            format!(
+                "You are {me}. The others' lines begin with their names; yours carry none. Write only {me}'s \
+                 next reply."
+            )
+        });
         let answering_privately = self.current.as_ref().is_some_and(|c| c.who == who && c.private);
-        if !answering_privately {
-            prompt.push_str(&self.cue(who, first));
-        }
         if answering_privately {
-            prompt.push_str(&format!(
-                "\n\n{me} is waiting for your answer to the last private message. Whatever you write now \
+            tail.push(format!(
+                "{me} is waiting for your answer to the last private message. Whatever you write now \
                  goes to {me} alone and is not read aloud.",
                 me = self.me
             ));
-        } else if !private.is_empty() {
+            return tail;
+        }
+        tail.extend(self.cue(who, first));
+        if !private.is_empty() {
             // Told each time: here a forgotten note is read aloud to the whole table.
-            prompt.push_str(&format!(
-                "\n\nThose messages are private, and your reply now is read aloud to everyone. Anything you \
+            tail.push(format!(
+                "Those messages are private, and your reply now is read aloud to everyone. Anything you \
                  answer to them must go inside <note to=\"{}\">your answer</note>; say nothing of them outside it.",
                 tag(&self.me)
             ));
         }
-        prompt
+        tail
     }
 
     /// What `who` is to answer, from line `first` of the transcript on, said again to end a
     /// prompt: a small model answers what it reads last, which may be another seat's reply or a
     /// picture. It is the report of work it handed off, the seat that gave it the turn, or else
-    /// the user's latest message. Empty if the transcript holds none of them.
-    fn cue(&self, who: Who, first: usize) -> String {
+    /// the user's latest message. None if the transcript holds none of them.
+    fn cue(&self, who: Who, first: usize) -> Option<String> {
         let lines = self.lines.get(first..).unwrap_or_default();
         let said = |line: &Line| {
             let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
@@ -1093,23 +1149,21 @@ impl Turns {
         match lines.iter().rev().find(heard) {
             Some(Line { speaker: Speaker::Worked(by), project, .. }) if *by == who => {
                 let project = project.as_deref().unwrap_or("");
-                return format!(
-                    "\n\nThe code agent of {project} reported back to you, last in the transcript. Tell everyone \
+                return Some(format!(
+                    "The code agent of {project} reported back to you, last in the transcript. Tell everyone \
                      what came of the work, in your own words."
-                );
+                ));
             }
             Some(line @ Line { speaker: Speaker::Model(by), to: Some(to), .. }) if *to == who && *by != who => {
                 let by = by.name();
-                return format!("\n\n{by} gave you the turn: \"{}\". Answer {by}.", said(line));
+                return Some(format!("{by} gave you the turn: \"{}\". Answer {by}.", said(line)));
             }
             _ => {}
         }
-        let Some(at) = lines.iter().rposition(|line| line.speaker == Speaker::Human) else {
-            return String::new();
-        };
+        let at = lines.iter().rposition(|line| line.speaker == Speaker::Human)?;
         let since = lines[at + 1..].iter().any(|line| matches!(line.speaker, Speaker::Model(_)));
         let after = if since { ", taking in what the others said after it" } else { "" };
-        format!("\n\nThe latest message from {}: \"{}\". Answer that{after}.", self.me, said(&lines[at]))
+        Some(format!("The latest message from {}: \"{}\". Answer that{after}.", self.me, said(&lines[at])))
     }
 
     /// Everything the user and this model wrote to each other privately, oldest first. All of it:
@@ -2158,6 +2212,35 @@ mod tests {
         // Once it answered, the next one is back with what the user said.
         say(&mut t, 2, "A piano.");
         assert!(t.prompt(Grok).contains("You are Grok.") && t.prompt(Grok).contains("The latest message from Me"));
+    }
+
+    #[test]
+    fn a_prompt_in_turns_keeps_a_seats_own_lines_apart() {
+        let mut t = three(4);
+        t.heard("Claude and GPT, name a fruit");
+        say(&mut t, 1, "Mango. @gpt");
+        say(&mut t, 2, "Pear.");
+        t.heard("GPT, and a colour?");
+        let (parts, tail) = t.parts(Gpt);
+        let part = |mine, text: &str| Part { mine, text: text.into() };
+        assert_eq!(
+            parts,
+            [
+                part(false, "Me: Claude and GPT, name a fruit\nClaude: Mango."),
+                part(true, "Pear. @me"),
+                part(false, "Me: GPT, and a colour?"),
+            ]
+        );
+        assert!(tail.starts_with("You are GPT. The others' lines begin with their names; yours carry none."));
+        assert!(tail.ends_with("The latest message from Me: \"GPT, and a colour?\". Answer that."));
+        // To Claude the same lines are split the other way, with the tag it gave the turn by.
+        let (parts, _) = t.parts(Claude);
+        assert_eq!(parts[1], part(true, "Mango. @gpt"));
+        assert_eq!(parts[2], part(false, "GPT: Pear.\nMe: GPT, and a colour?"));
+        // Both forms say the same after the transcript, but for how a seat's own lines look.
+        let flat = t.prompt(Gpt);
+        assert!(flat.starts_with("Me: Claude and GPT, name a fruit\nClaude: Mango.\nGPT: Pear.\n"));
+        assert!(flat.ends_with(tail.split_once("\n\n").unwrap().1));
     }
 
     #[test]

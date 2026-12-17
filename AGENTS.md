@@ -251,6 +251,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `providers.example.toml`.
 - ureq reports a failed request with its address; `api::plain` makes the error that is shown.
   Parse errors of `providers.toml` are shown without the line at fault (`Providers::load`).
+- A prompt has two forms, both written in `turns.rs` from the same lines and the same `tail`:
+  `Turns::prompt`, one text with every line under its name, which the CLIs and most servers get,
+  and `Turns::parts`, the same in turns, which `api::opening` sends a server with
+  `alternate = true` (a seat's own lines as assistant messages, without its name and with their
+  hand-off tag put back, since it writes its next reply after their example). A change to what a
+  seat is shown goes in both; `--probe <seat> --alternate on|off` compares them.
 - A provider with `tools = "text"` is sent no `tools` field: `api::manual` describes them and
   `api::written` finds the calls in the model's text. Only a tag naming an offered tool is
   run, and through the same `Session::call`, so the listed-tools rule holds either way.

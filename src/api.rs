@@ -1,12 +1,12 @@
 //! Replies from a server that speaks OpenAI's chat completions: Gemini, DeepSeek, or whatever
 //! `providers.toml` points a seat at. No process is started; the key travels in a header.
 
-use crate::attach::Kind;
+use crate::attach::{self, Attachment, Kind};
 use crate::backend::{Answer, Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record};
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
 use crate::project::{self, Project};
-use crate::turns::Used;
+use crate::turns::{Part, Used};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,7 +121,7 @@ impl Api {
         let text = self.provider.tools == Tools::Text && !tools.is_empty();
         let system = if text { format!("{system}\n\n{}", manual(&tools)) } else { system.to_string() };
         let sent = if text { Vec::new() } else { tools };
-        let mut messages = vec![json!({ "role": "system", "content": system }), user_content(prompt, true)];
+        let mut messages = opening(&system, prompt, true, self.provider.alternate);
         // What it thought before each round of tools, and before its answer.
         let mut thoughts = Vec::new();
         for round in 0..=ROUNDS {
@@ -129,7 +129,7 @@ impl Api {
                 // A server that takes no pictures refuses the request: it is asked again with them
                 // named in words.
                 Err(_) if round == 0 && prompt.files.iter().any(|f| matches!(f.kind, Kind::Image(_))) => {
-                    messages[1] = user_content(prompt, false);
+                    messages = opening(&system, prompt, false, self.provider.alternate);
                     self.ask(&agent, &messages, &sent)?
                 }
                 asked => asked?,
@@ -337,8 +337,11 @@ fn body(model: &str, thinking: &str, messages: &[Value], tools: &[Value]) -> Val
 /// come first and the transcript last: a small model answers whatever it reads last.
 fn user_content(prompt: &Prompt, pictures: bool) -> Value {
     let takes = |kind| pictures && matches!(kind, Kind::Image(_));
-    let text = prompt.written(takes);
-    let images = prompt.whole(takes);
+    user(&prompt.whole(takes), prompt.written(takes))
+}
+
+/// A user message: the images, each named, then the text.
+fn user(images: &[&Attachment], text: String) -> Value {
     if images.is_empty() {
         return json!({ "role": "user", "content": text });
     }
@@ -351,6 +354,38 @@ fn user_content(prompt: &Prompt, pictures: bool) -> Value {
     }
     parts.push(json!({ "type": "text", "text": text }));
     json!({ "role": "user", "content": parts })
+}
+
+/// What a request opens with: what the model is told, then the conversation. That is one user
+/// message, or with `turns` (the server's `alternate`) a message per turn: what the seat said
+/// itself as the assistant, the rest as the user, from a user message to a user message. The
+/// files written out open the first of them; the images and what follows the transcript are
+/// in the last, so the message to answer is still read last.
+fn opening(system: &str, prompt: &Prompt, pictures: bool, turns: bool) -> Vec<Value> {
+    let mut messages = vec![json!({ "role": "system", "content": system })];
+    if !turns || prompt.parts.is_empty() {
+        messages.push(user_content(prompt, pictures));
+        return messages;
+    }
+    let takes = |kind| pictures && matches!(kind, Kind::Image(_));
+    let mut parts = prompt.parts.clone();
+    if parts[0].mine {
+        parts.insert(0, Part { mine: false, text: "(The call so far.)".into() });
+    }
+    parts[0].text = format!("{}{}", attach::written(&prompt.files, takes), parts[0].text);
+    match parts.last_mut() {
+        Some(last) if !last.mine => last.text = format!("{}\n\n{}", last.text, prompt.tail),
+        _ => parts.push(Part { mine: false, text: prompt.tail.clone() }),
+    }
+    let last = parts.len() - 1;
+    for (at, part) in parts.into_iter().enumerate() {
+        messages.push(match (part.mine, at == last) {
+            (true, _) => json!({ "role": "assistant", "content": part.text }),
+            (false, true) => user(&prompt.whole(takes), part.text),
+            (false, false) => json!({ "role": "user", "content": part.text }),
+        });
+    }
+    messages
 }
 
 fn function(name: &str, description: &str, schema: Value) -> Value {
@@ -535,6 +570,7 @@ mod tests {
         let prompt = Prompt {
             text: "Me: look [attached: a.png, b.txt]".into(),
             files: vec![file("a.png", Kind::Image("image/png"), b"png"), file("b.txt", Kind::Text, b"hello")],
+            ..Prompt::default()
         };
         let sent = user_content(&prompt, true);
         let parts = sent["content"].as_array().unwrap();
@@ -546,6 +582,49 @@ mod tests {
         let words = user_content(&prompt, false);
         assert!(words["content"].as_str().unwrap().contains("(Image a.png: you cannot see images here.)"));
         assert!(user_content(&Prompt::text("hi"), true)["content"].is_string());
+    }
+
+    #[test]
+    fn a_server_that_takes_turns_is_sent_the_seats_own_lines_as_the_assistant() {
+        use crate::attach::Attachment;
+        let file = |name: &str, kind, bytes: &[u8]| Attachment { name: name.into(), kind, bytes: bytes.to_vec() };
+        let part = |mine, text: &str| Part { mine, text: text.into() };
+        let prompt = Prompt {
+            text: "flat".into(),
+            files: vec![file("a.png", Kind::Image("image/png"), b"png"), file("b.txt", Kind::Text, b"hello")],
+            parts: vec![
+                part(false, "Me: look [attached: a.png, b.txt]"),
+                part(true, "A cat. @me"),
+                part(false, "Me: sure?"),
+            ],
+            tail: "You are GPT.".into(),
+        };
+        let sent = opening("rules", &prompt, true, true);
+        let roles: Vec<&str> = sent.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["system", "user", "assistant", "user"]);
+        let first = sent[1]["content"].as_str().unwrap();
+        assert!(first.starts_with("Files attached to the conversation:\n<file name=\"b.txt\">"));
+        assert!(first.ends_with("Me: look [attached: a.png, b.txt]"));
+        assert_eq!(sent[2]["content"], "A cat. @me");
+        let last = sent[3]["content"].as_array().unwrap();
+        assert_eq!(last[1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        assert_eq!(last[2]["text"], "Me: sure?\n\nYou are GPT.");
+        // Without pictures the image is named in words, in the first message.
+        let words = opening("rules", &prompt, false, true);
+        assert!(words[1]["content"].as_str().unwrap().contains("(Image a.png: you cannot see images here.)"));
+        assert_eq!(words[3]["content"], "Me: sure?\n\nYou are GPT.");
+        // A transcript that opens or ends on the seat's own line still goes from user to user.
+        let own = Prompt { parts: vec![part(true, "Hi. @me")], tail: "You are GPT.".into(), ..Prompt::default() };
+        let sent = opening("rules", &own, true, true);
+        let said: Vec<(&str, &str)> =
+            sent.iter().map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap())).collect();
+        assert_eq!(
+            said,
+            [("system", "rules"), ("user", "(The call so far.)"), ("assistant", "Hi. @me"), ("user", "You are GPT.")]
+        );
+        // A server that takes one message gets the transcript as before.
+        assert_eq!(opening("rules", &prompt, true, false).len(), 2);
+        assert_eq!(opening("rules", &Prompt::text("hi"), true, true).len(), 2);
     }
 
     #[test]

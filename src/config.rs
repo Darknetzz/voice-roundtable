@@ -789,6 +789,11 @@ pub struct Provider {
     /// Seats already in a conversation still reply through it.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Its seats are sent the conversation in turns, what a seat said itself as the assistant
+    /// and the rest as the user, in place of one message holding the transcript. A small
+    /// model keeps better track of which lines are its own that way.
+    #[serde(default)]
+    pub alternate: bool,
 }
 
 /// How a server is offered tools: some fail on a request that carries any.
@@ -876,6 +881,7 @@ impl Provider {
             headers: BTreeMap::new(),
             tools: Tools::default(),
             enabled: true,
+            alternate: false,
         }
     }
 }
@@ -911,6 +917,9 @@ pub struct Server {
     /// Offered under Add a seat, as `Provider::enabled`.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Sent the conversation in turns, as `Provider::alternate`.
+    #[serde(default)]
+    pub alternate: bool,
 }
 
 /// An extra header of a server: its value is sent to replace the one there is, never shown.
@@ -962,6 +971,7 @@ impl Providers {
                 })
                 .collect(),
             enabled: provider.enabled,
+            alternate: provider.alternate,
         };
         self.0.iter().map(server).collect()
     }
@@ -987,7 +997,15 @@ impl Providers {
             headers,
             tools: Tools::parse(&server.tools).unwrap_or_default(),
             enabled: server.enabled,
+            alternate: server.alternate,
         }
+    }
+
+    /// The same servers, all sent the conversation in turns or none: for the probe, which
+    /// compares the two.
+    pub fn alternating(mut self, on: bool) -> Providers {
+        self.0.values_mut().for_each(|provider| provider.alternate = on);
+        self
     }
 
     /// Write these servers to `providers.toml`, in place of the ones there: what they leave out
@@ -1236,6 +1254,11 @@ fn fill(entry: &mut toml_edit::Table, server: &Server, before: Option<&Provider>
         entry.remove("enabled");
     } else {
         entry["enabled"] = value(false);
+    }
+    if server.alternate {
+        entry["alternate"] = value(true);
+    } else {
+        entry.remove("alternate");
     }
     let mut headers = Table::new();
     for header in &server.headers {
@@ -1948,6 +1971,7 @@ mod tests {
             key: Some("k2".into()),
             headers: vec![],
             enabled: false,
+            alternate: true,
         });
         let written = Providers::rewrite(text, &servers).unwrap();
         assert!(written.starts_with("# mine\n[gemini]") && written.contains("# the box\n[crate]"));
@@ -1955,6 +1979,8 @@ mod tests {
         let back: Providers = toml::from_str(&written).unwrap();
         assert_eq!(back.0["gemini"].key, "secret");
         assert!(back.0["gemini"].enabled && !back.0["new"].enabled && !written.contains("enabled = true"));
+        assert!(!back.0["gemini"].alternate && back.0["new"].alternate && !written.contains("alternate = false"));
+        assert!(back.servers().iter().any(|server| server.table == "new" && server.alternate));
         assert_eq!((back.0["crate"].headers["apikey"].as_str(), back.0["crate"].tools), ("hidden", Tools::Text));
         assert_eq!(
             (back.0["new"].key.as_str(), back.0["new"].tools, back.0["new"].name.as_str()),

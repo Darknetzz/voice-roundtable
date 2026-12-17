@@ -1500,7 +1500,7 @@ async function saveServers(list) {
 }
 
 /// What of a server is sent: its key only when a new one was typed.
-const sendable = ({ table, was, name, url, model, tools, key, headers, enabled }) => ({ table, was, name, url, model, tools, key, headers, enabled });
+const sendable = ({ table, was, name, url, model, tools, key, headers, enabled, alternate }) => ({ table, was, name, url, model, tools, key, headers, enabled, alternate });
 
 /// The models of a server as it stands, saved or not. Reaching it at all is the test of it.
 const serverModels = (server) => invoke("server_models", { server: sendable(server) });
@@ -1568,7 +1568,7 @@ function serversPage() {
       let free = table;
       for (let n = 2; free && taken.has(free); n++) free = `${table}${n}`;
       const name = table && !["gemini", "deepseek", "ollama"].includes(table) ? label : "";
-      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [], enabled: true });
+      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [], enabled: true, alternate: false });
     },
     false,
     "Add a server",
@@ -1708,6 +1708,8 @@ function serverPage(i) {
 
   const offered = el("input", { type: "checkbox", checked: server.enabled });
   offered.onchange = () => (server.enabled = offered.checked);
+  const turns = el("input", { type: "checkbox", checked: Boolean(server.alternate) });
+  turns.onchange = () => (server.alternate = turns.checked);
 
   const save = el("button", { className: "accent" }, symbol("check"), "Save");
   save.onclick = async () => {
@@ -1737,6 +1739,7 @@ function serverPage(i) {
       ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. ${NAME} reads it from that environment variable. Leave it empty for a server that asks for none."],
       ["Model", el("div", { className: "stack" }, modelBox, modelHint), "For a seat whose own Model box is empty."],
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
+      ["Messages", el("label", { className: "check" }, turns, "In turns"), "A seat's own lines are sent as the assistant's and the rest as the user's, in place of one message with the transcript. Helps a small model tell its lines from the others'."],
       ["Headers", headers, "Sent with every request, such as a gateway's own key."],
       ["Add a seat", el("label", { className: "check" }, offered, "Offered"), "Off hides its seats from Add a seat and Add an agent. Seats already in a conversation keep replying."],
     ),

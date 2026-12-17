@@ -8,8 +8,9 @@
 //! file with the first thing said.
 //! `--handoff [--fork] <folder> claude|codex [session] "..."` hands work to a project's code
 //! agent, after listing Claude Code's sessions of the folder.
-//! `--probe <seat> [--runs N] [--show]` sends one seat's model a few fixed scenes and counts how
-//! often its replies break the form; `--show` prints what it would be sent instead.
+//! `--probe <seat> [--runs N] [--show] [--alternate on|off]` sends one seat's model a few fixed
+//! scenes and counts how often its replies break the form; `--show` prints what it would be sent
+//! instead, and `--alternate` sets its server's `alternate` for the run.
 
 use crate::attach;
 use crate::audio::MIC_RATE;
@@ -36,7 +37,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--hear" if !args.is_empty() => hear(config, &args),
         "--probe" if !args.is_empty() => probe(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show]]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off]]"
         ),
     }
 }
@@ -233,7 +234,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     let uses = backend::Uses::default();
                     let sent = turns.files_for(who, attach::MAX_SENT, false);
                     let files = files.iter().filter(|f| sent.contains(&f.name)).cloned().collect();
-                    let prompt = backend::Prompt { text: turns.prompt(who), files };
+                    let prompt = backend::Prompt { files, ..backend::Prompt::of(&turns, who) };
                     let reply = backend.reply(&system, &prompt, &never, &uses);
                     turns.used(id, &uses.lock().unwrap());
                     for line in turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).skip(tools) {
@@ -440,11 +441,12 @@ fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachmen
 fn probe(config: &Config, args: &[String]) -> Result<()> {
     let seat = config.seats.iter().find(|seat| seat.who().tag() == turns::tag(&args[0]));
     let seat = seat.with_context(|| format!("no seat {} in the settings", args[0]))?;
-    let (mut runs, mut show) = (3, false);
+    let (mut runs, mut show, mut alternate) = (3, false, None);
     let mut rest = args[1..].iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
             "--show" => show = true,
+            "--alternate" => alternate = Some(rest.next().is_some_and(|word| word == "on")),
             "--runs" => runs = rest.next().and_then(|n| n.parse().ok()).context("--runs takes a number")?,
             other => bail!("--probe does not know {other}"),
         }
@@ -452,6 +454,10 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     let who = seat.who();
     ensure!(!["ada", "bram", "kim"].contains(&who.tag().as_str()), "the scenes have a {} already", who.name());
     let providers = Providers::load(&config.base)?;
+    let providers = match alternate {
+        Some(on) => providers.alternating(on),
+        None => providers,
+    };
     let backend =
         Source::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, Vec::new(), &[], &[], &providers)?;
     let names = format!("{}|Ada|Bram|Kim", regex::escape(who.name()));
@@ -481,7 +487,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         );
         let sent = turns.files_for(who, attach::MAX_SENT, false);
         let files = files.into_iter().filter(|f| sent.contains(&f.name)).collect();
-        let prompt = backend::Prompt { text: turns.prompt(who), files };
+        let prompt = backend::Prompt { files, ..backend::Prompt::of(&turns, who) };
         println!("\n== {} ==", scene.name);
         if show {
             println!("{system}\n--\n{}", prompt.written(|_| false));

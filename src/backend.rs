@@ -5,7 +5,7 @@ use crate::api::Api;
 use crate::attach::{self, Attachment, Kind as FileKind};
 use crate::config::{Agent, Mcp, Providers, Seat};
 use crate::project::{self, Project};
-use crate::turns::{Used, Who};
+use crate::turns::{Part, Turns, Used, Who};
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
@@ -41,11 +41,21 @@ impl Answer {
 pub struct Prompt {
     pub text: String,
     pub files: Vec<Attachment>,
+    /// The same in turns, as `Turns::parts` wrote it, for a server that is sent them
+    /// (`Provider::alternate`): the transcript, and what follows it.
+    pub parts: Vec<Part>,
+    pub tail: String,
 }
 
 impl Prompt {
     pub fn text(text: impl Into<String>) -> Prompt {
-        Prompt { text: text.into(), files: Vec::new() }
+        Prompt { text: text.into(), ..Prompt::default() }
+    }
+
+    /// What `who` is asked now, in both forms, with no files yet.
+    pub fn of(turns: &Turns, who: Who) -> Prompt {
+        let (parts, tail) = turns.parts(who);
+        Prompt { text: turns.prompt(who), files: Vec::new(), parts, tail }
     }
 
     /// The files a model is sent whole, by what it takes.

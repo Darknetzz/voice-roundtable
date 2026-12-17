@@ -570,7 +570,7 @@ impl Engine {
             self.here.character,
             self.seat_of(who).is_some_and(|seat| seat.files),
         );
-        let text = self.here.turns.prompt(who);
+        let mut prompt = Prompt::of(&self.here.turns, who);
         let reads = self.seat_of(who).is_some_and(|seat| seat.files);
         let names = self.here.turns.files_for(who, attach::MAX_SENT, reads);
         let files = self.here.current.map(|id| attach::folder(&self.folder(), id));
@@ -578,8 +578,7 @@ impl Engine {
         std::thread::spawn(move || {
             let uses = Uses::default();
             // Read here, off the window's thread: images and PDFs can be large.
-            let files = files.map(|dir| attach::load(&dir, &names)).unwrap_or_default();
-            let prompt = Prompt { text, files };
+            prompt.files = files.map(|dir| attach::load(&dir, &names)).unwrap_or_default();
             let result = backend.reply(&system, &prompt, &cancel, &uses).map_err(|e| format!("{e:#}"));
             if !cancel.load(Ordering::Relaxed) {
                 let used = std::mem::take(&mut *uses.lock().unwrap_or_else(|e| e.into_inner()));
