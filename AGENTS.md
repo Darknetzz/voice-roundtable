@@ -66,6 +66,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
+| `docs/plugins.md` | How a plugin is made: the `Plugin` trait, seat tools, commands, settings, the page's `work` hooks, and Git as the worked example |
 | `benchmarks/` | Local models measured for Ollama seats: speed, graphics memory, a quick quality test (`quick.py`) |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 
@@ -144,7 +145,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   do, and only while the plugin is on. What the page asks of a plugin goes through the one
   `plugin` command, with `Actor::User` and `workspace::allowed` (`Op::Stage`, `Commit`, `Push`,
   `Fetch` are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
-  the disk.
+  the disk. A plugin's id has no `_` (tool names are split at the first one). `docs/plugins.md`
+  is the guide: keep it in step when the trait, the hooks or the `plugin` command change.
 
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
   folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never

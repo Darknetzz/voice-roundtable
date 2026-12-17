@@ -1,0 +1,224 @@
+# Plugins
+
+A plugin is a part of the app that can be turned off: Settings → Plugins has a switch for each,
+and a page of its own for its settings. Plugins are built into the exe. Nothing is loaded from
+outside it, so a new plugin is a change to this repository, compiled in like any other.
+
+Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`) is the only one so far, and the example to
+copy.
+
+A plugin can have up to three parts, all optional:
+
+| Part | Where | Who uses it | What it may do |
+|---|---|---|---|
+| Seat tools | `Plugin::tools`, `Plugin::call` | the seats, beside `project list`, `read` and `search` | read only |
+| Commands | `Plugin::command` | the page, for the user | anything `workspace::allowed` lets the user do |
+| Page part | `tauri/ui/plugins/<id>.js` | the user | draw through the `work` hooks |
+
+## The Rust side
+
+`src/plugin.rs` holds the trait and the list:
+
+```rust
+pub trait Plugin: Send + Sync {
+    fn id(&self) -> &'static str;      // key in the settings, in commands, in tool names
+    fn name(&self) -> &'static str;    // shown in the settings
+    fn about(&self) -> &'static str;   // one line, shown in the settings
+    fn tools(&self) -> Vec<(&'static str, &'static str, Value)> { Vec::new() }
+    fn call(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<String> { .. }
+    fn command(&self, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
+}
+
+pub fn all() -> [&'static dyn Plugin; 1] { [&git::Git] }
+```
+
+A plugin is a unit struct in `src/plugin/<id>.rs`, declared with `pub mod <id>;` in
+`plugin.rs` and added to `all()` (the array's length with it).
+
+The functions around it:
+
+| Function | Does |
+|---|---|
+| `plugin::all()` | Every plugin there is |
+| `plugin::by_id(id)` | One of them |
+| `plugin::on(&config)` | The ids of those that are on (`[plugins]` in `roundtable.toml`; one not listed there is off) |
+| `plugin::listed()` | Id, name and about of each, for the settings window (`meta.plugins`) |
+| `plugin::tools(on)` | The tools of the plugins that are on, each named `<id>_<tool>` |
+| `plugin::call(projects, on, name, args)` | Runs `<id>_<tool>` if a plugin that is on has it; `None` otherwise |
+
+### The id
+
+Lower case, no `_`: a tool's name is split at its first `_` to find the plugin
+(`git_status` is tool `status` of `git`). The id is also the key under `[plugins]`, the
+`id` of the `plugin` command and the plugin's settings page (`plugin-<id>`).
+
+### Seat tools
+
+`tools()` returns each tool's name (without the id), a one-line description for the model and
+the JSON Schema of its arguments. `call()` runs one. An `Err` is not a failure of the reply: its
+text is the tool's answer, for the model to read, so say what was wrong and what to try instead.
+
+The tools are offered with the projects' own, only while the plugin is on and the conversation
+has projects, and never to a seat whose server has `tools = false`:
+
+- The CLIs (Claude, GPT, Grok) reach them through the project MCP server: the exe started with
+  `--serve-project`, a `--plugin <id>` for each plugin that is on, and the projects
+  (`project::command`). The CLIs are allowed the tools by name (`project::tool_names`), so a new
+  tool needs no change in `backend.rs`.
+- The API seats (`api.rs`) get them from `project::tools` and run them through
+  `project::call`, in the app itself.
+
+Rules for a seat tool:
+
+- **It only reads.** A seat changes no file and runs nothing that does; that is
+  `workspace::allowed`'s policy (`Seat` may only `List` and `Read`). A tool that would write is
+  not a seat tool: make it a command, or change `allowed` first, deliberately.
+- Paths start with the project's name, as in `project.rs` (`myapp/src/main.rs`), and stay
+  inside the project, with nothing `project::denied` (`.git`, `.env`, keys, `providers.toml`,
+  ...). Git does this with `named` and `checked`; a plugin that reads files goes through
+  `project::resolve`, which also leaves out what git ignores.
+- Cap the answer: `git.rs` cuts it at 20,000 characters, as `project.rs` does.
+- A program it runs is started with `backend::quiet` (no console window) and without
+  `backend::withheld()` (the `CLAUDE*` variables), and must never stop to ask for anything:
+  stdin from null, prompts off (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` for git).
+- Secrets never go on a command line or into an answer.
+
+Each tool a seat uses becomes a line in the conversation ("Claude used git status"), as with
+connectors.
+
+### Commands
+
+`command()` does what the page asks, and is always the user's doing. The window has one Tauri
+command for every plugin, `plugin` (`tauri/src/main.rs`):
+
+```js
+invoke("plugin", { id: "git", name: "status", args: { project: 0 } })
+```
+
+It refuses a plugin that is off, takes the projects of the conversation on screen, and runs
+`command` off the window's thread without holding the engine's lock, so a slow push does not
+freeze the call. What `command` returns is sent back as JSON; an `Err` is its message.
+
+Rules for a command:
+
+- Start each one with `workspace::allowed(Actor::User, op)` for what it does: `Op::Read` or
+  `List` to look, `Write`, `Create`, `Rename`, `Delete` for files, and a new `Op` for anything
+  else (Git added `Stage`, `Commit`, `Push`, `Fetch`). Those are the user's alone, and the one
+  policy is where that is written down.
+- The page names a project by its index in `Engine::projects` (`args.project`) and a path
+  inside it, never by a path of the disk. Check the path as a seat's would be checked.
+- Take only plain values in `args` and check their size (a commit message is capped at
+  10,000 characters).
+- Do not add a Tauri command of the plugin's own: `plugin` is the one door, so the page needs
+  no new permission.
+
+### Settings
+
+`[plugins]` in `roundtable.toml` turns each on or off (`Config::plugins`, a map from id to
+bool). A plugin that is on by default is put in that map in `Config::default()` and in
+`roundtable.example.toml`; the test `the_shipped_settings_file_is_the_defaults` checks they
+agree.
+
+A plugin with settings of its own gets a table of its own (Git's is `[git]`, `config::Git`):
+
+1. A struct in `config.rs` with `#[serde(default, deny_unknown_fields)]` and a `Default`, as a
+   field of `Config`. Keep what the settings window could send in range in `Config::tidy`
+   (as `fetch_mins` at `MAX_FETCH_MINS`).
+2. The same in `Config::default()` and, commented, in `roundtable.example.toml`.
+3. The page that edits them: a function in `settings.js`, listed in `PLUGIN_PAGES` by id. It
+   is drawn on the plugin's own page, below its switch. A plugin not in `PLUGIN_PAGES` has the
+   switch only.
+4. If the page needs them, a field in the window's state (`State` in `tauri/src/main.rs`, as
+   `git: config.git`), read there as `view.<id>`.
+
+## The page side
+
+The plugin's script is `tauri/ui/plugins/<id>.js`, loaded in `index.html` after `workspace.js`,
+`editor.js` and `terminal.js` (which set up the hooks it uses) and before `settings.js`. It is
+one function that runs once:
+
+```js
+(() => {
+  const work = window.work;
+  const ID = "git";
+  const on = () => !!view?.plugins.includes(ID);
+  const call = (name, args) => invoke("plugin", { id: ID, name, args });
+  // push onto the hooks below
+})();
+```
+
+`view` is the window's latest state; `view.plugins` holds the ids of the plugins that are on.
+The script runs whether its plugin is on or not, so every hook checks `on()` and draws nothing
+while it is off.
+
+### Hooks on `window.work`
+
+| Hook | Called | With | Returns |
+|---|---|---|---|
+| `states` | after every new state, once the tree is drawn | nothing (read `view`) | nothing |
+| `resets` | when the conversation or its projects change: what was known is of other folders | nothing | nothing |
+| `changes` | when files changed on disk | `[project, folder]` pairs | nothing |
+| `moved` | when the user renamed something in the tree | `(project, from, to)` | nothing |
+| `gone` | when the user deleted something in the tree | `(project, path)` | nothing |
+| `marks` | for each row of the tree as it is drawn | `(project, path, dir)` | `{ className, letter, title }` or nothing |
+| `panels` | holds panels, not functions: each is a tab over the tree beside Files | | `{ id, name, icon, element, on() }` |
+
+And what a plugin can call:
+
+| Call | Does |
+|---|---|
+| `work.repaint()` | Draw the tree again, as when the plugin's marks changed |
+| `work.showSide(id)` | Show the tree (`"files"`) or a panel by its id |
+| `work.openFile(project, path)` | Open a project's file in the editor |
+| `work.openText(key, project, title, text, language, focus)` | Show text read-only in an editor tab of its own; `key` finds it again, `language` is a file name its colours are told by (`"x.diff"`). An open tab gets the new text, and is shown only if `focus` |
+| `work.openDiff(key, project, title, text, path, focus)` | The same for a `git diff`, drawn as the Git settings say (`view.git.diff`) |
+| `work.textOpen(key)` | Whether such a tab is still open |
+| `work.make`, `work.symbol`, `work.leaf` | Make an element with a class, a Lucide icon element, the last part of a path |
+
+The `files` event (`listen("files", ...)`) says files changed in the projects' folders. The
+watch reports changes to `.git/HEAD`, `index` and `refs` as the folder `.git`, so a commit made
+in a terminal reaches a plugin too.
+
+Rules for the page part:
+
+- Text from a project, from git or from a model reaches the page as `textContent` or in the
+  editor (`openText`, `openDiff`), never as HTML.
+- No paths of the disk: projects by index, paths inside them.
+- No new Tauri permission and no change to the content security policy. Colours are the
+  theme's CSS variables, styles go in `style.css`.
+- Icons are vendored files: `lucide/<name>` or `brands/<name>`.
+
+## Adding a plugin
+
+1. `src/plugin/<id>.rs`: a unit struct implementing `Plugin`, with unit tests of its tools
+   and commands (see `git.rs`, which makes a repository in a temp folder).
+2. `src/plugin.rs`: `pub mod <id>;` and an entry in `all()`.
+3. `roundtable.example.toml` and `Config::default()`: its line under `[plugins]`, and a table
+   of its own if it has settings.
+4. A new `Op` in `workspace.rs` for each kind of change its commands make, let through for the
+   user only.
+5. `tauri/ui/plugins/<id>.js`, a `<script>` for it in `index.html`, styles in `style.css`.
+6. Its settings page in `settings.js` (`PLUGIN_PAGES`), if it has settings.
+7. `CHANGELOG.md`, the plugin's section in `README.md`, and the layout table in `AGENTS.md`.
+8. `cargo clippy --all-targets --workspace` and `cargo test --workspace`.
+
+## Git, as a worked example
+
+| Part | Git |
+|---|---|
+| Seat tools | `git_status` (branch and changed files of each project), `git_log` (latest commits of a project, file or folder), `git_diff` (unstaged, staged, or a commit's changes) |
+| Commands | `status`, `diff` (also of an untracked file), `stage`, `unstage`, `commit`, `push`, `fetch` |
+| Settings | `[git]`: `diff` (`plain`, `lines`, `words` or `split`), `fetch_mins` (0 never) |
+| Page | marks on changed files in the tree, a Changes panel, diffs in the editor, a periodic fetch |
+
+How it keeps to the rules:
+
+- Every git run has `-c core.fsmonitor=false`, no pager, no colour, no prompt, and reads with
+  `--no-optional-locks`, so a status never touches the index and wakes the watch.
+- Every pathspec leaves out the names `project::denied` refuses (`excluded`); the two lists
+  are kept together. A path is taken literally (`:(literal)`), never as a pattern.
+- A project in a folder of a larger repository sees only its own files
+  (`rev-parse --show-prefix`), and paths are given inside the project.
+- `commit` reads its message from stdin (`-F -`), never from the command line.
+- `fetch` runs with `GCM_INTERACTIVE=never` and `--no-write-fetch-head`: a remote that needs a
+  password fails and says so, under the project in the Changes panel.

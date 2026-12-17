@@ -51,6 +51,8 @@ The window is a webview (Tauri).
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
 - A message typed while a model is thinking or speaking waits until that reply ends.
   **Send now** on it cuts the model off and sends it at once.
+- A seat's reply that failed or timed out has **Try again** on its line: the seat is asked
+  again once the floor is free.
 - You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
 - **Mic** mutes your microphone (typing still works). **Sound** mutes the voices: replies
   then appear as text only. Muting sound mutes the mic too; you can unmute the mic alone,
@@ -71,6 +73,15 @@ The window is a webview (Tauri).
   "Saved" confirms it. The play
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
+- **Presets** are instructions kept under a name, picked beside any instructions box.
+- **Appearance** sets how the window looks: a theme (Dark, Black, Dim, Light, Sepia, High
+  contrast), an accent and any of the theme's colours by hand, the fonts and sizes of the
+  window, the messages and code (from the fonts installed), line spacing, a compact density,
+  reduced motion and the width of the messages. The editor and terminals follow it.
+- **Import/Export** writes the parts you pick (conversations, presets, snippets, agents, other
+  settings, servers, connectors) to one zip, and reads them back. Keys and header values are
+  blanked unless **Include keys** is ticked. Importing adds what is not there by name and keeps
+  what is; a conversation comes without its projects.
 
 ## Providers
 
@@ -211,7 +222,8 @@ folder here.
 
 ### What the seats can read
 
-Every seat in the conversation gets three tools, and only these:
+Every seat in the conversation gets three tools, and only these (plus the read-only tools of the
+plugins that are on: see [Git](#git)):
 
 | Tool | What it does |
 |---|---|
@@ -233,8 +245,8 @@ They never read:
 - a file that is not text. Files over 1 MB are left out of a search.
 
 Nothing else is opened up for them. A seat's CLI still runs with no file tools and no shell of
-its own: Claude, GPT and Grok get the three tools as an MCP server, which is the app's own exe
-started with `--serve-project` and the project folders; the other seats (Gemini, DeepSeek,
+its own: Claude, GPT and Grok get the tools as an MCP server, which is the app's own exe
+started with `--serve-project`, the plugins that are on and the project folders; the other seats (Gemini, DeepSeek,
 Ollama, servers of your own) are given the same tools by the app, which runs them itself. A
 server with `tools = false` in `providers.toml` gets no projects either.
 
@@ -330,6 +342,10 @@ time, as you open them.
   (`.env`, `*.pem`, `.git`, ...) are not listed at all, as for the seats.
 - The tree follows the disk: what a code agent, a build or another program changes shows up by
   itself.
+- Files have an icon and colour by their type. The tree's edge drags it wider or narrower; a
+  double click puts it back.
+- The buttons at the top right of the conversation show or hide the tree and the terminals
+  (opening one if there is none). A conversation with projects has a folder icon in the list.
 
 ### The editor
 
@@ -356,6 +372,9 @@ go to definition.
 - **Ask the table about this** (the speech bubble beside Save) puts the file, the line numbers
   and what you selected in the message box, as `project/src/main.rs:10-14` and a quote. Nothing
   is sent until you send it.
+- The status bar under the file shows the line and column, what is selected, the line count,
+  indent, encoding and line ends (a click switches between LF and CRLF), and the language it is
+  coloured as, which a click changes.
 
 ### The terminal
 
@@ -371,13 +390,41 @@ your profile, colours, programs that draw the whole screen, and a size that foll
 - The terminal is yours alone. No seat types in it, and nothing it prints is sent to a seat:
   to show them something, copy it into a message.
 
-Only you change files and run things this way. The seats still read through their three tools
+Only you change files and run things this way. The seats still only read, through their tools,
 and change nothing but through a hand-off.
 
 **Settings → Workspace** says where things sit: the files right of the conversation, beside the
 editor, or in the list on the left, under the conversations; the terminals under the editor or
 under the conversation. The shell is set there too (`cmd.exe`, or the full path of another),
 and under `[terminal]` in `roundtable.toml`, where `args` says what it is started with.
+
+## Plugins
+
+Some parts of the app can be turned off: **Settings → Plugins** has a switch for each, and
+**Settings** beside it opens its own page. They are built into the app; nothing is loaded from
+elsewhere. How one is made is in [docs/plugins.md](docs/plugins.md).
+
+### Git
+
+On by default (`[plugins]` and `[git]` in `roundtable.toml`). It uses your own `git`, which must
+be on PATH.
+
+- Changed files are marked in the tree with git's letter (M, A, D, U for untracked, ! for a
+  conflict), and folders that hold changes with a dot.
+- A **Changes** tab beside Files shows each project's branch, how far it is ahead of and behind
+  its upstream, and its changes, staged and not. A click on a file opens its diff in the editor;
+  **+** and **−** stage and unstage a file or all of them; **Commit** (Ctrl+Enter in the message)
+  commits what is staged; **Push** pushes.
+- Diffs are drawn as **Settings → Plugins → Git** says: added and removed lines in colour (the
+  default), the same with the words that changed marked, side by side, or as plain diff text.
+- It can fetch from the projects' remotes every 5, 15, 30 or 60 minutes (off by default). Git
+  never asks for a password here: a remote that needs one fails, and says so under the project.
+- Every seat in a conversation with projects may read their git state with three more tools:
+  `git_status` (branch and changed files), `git_log` (the latest commits of a project, file or
+  folder) and `git_diff` (what is not staged, what is, or a commit's changes). Seats cannot
+  stage, commit, push or fetch.
+- What the seats may not read (`.env`, keys, `.git`, ...) is left out of every status, diff and
+  stage, for you too. A project in a folder of a larger repository sees only its own files.
 
 ## Parts
 
@@ -396,13 +443,18 @@ and under `[terminal]` in `roundtable.toml`, where `args` says what it is starte
 | `src/handoff.rs` | Work handed to a project's code agent (Claude Code or Codex) | |
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal, for you alone | |
 | `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |
+| `src/plugin.rs` | Plugins built into the app, on or off: tools for seats, commands from the page | `Plugin` trait |
+| `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push and fetch for you | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
+| `src/appearance.rs` | How the window looks: themes, colours, fonts, spacing; the fonts installed | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
+| `src/backup.rs` | Import/Export of the parts picked, in one zip | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
 | `src/check.rs` | Headless checks | |
 | `src/main.rs` | The `roundtable-check` program: the checks, no window | |
 | `tauri/src/main.rs` | The Tauri window: ticks the engine, tells the page what changed | |
 | `tauri/ui/` | The page: plain HTML, CSS and JavaScript, no build step | |
+| `tauri/ui/plugins/` | Each plugin's part of the page | `work` hooks |
 | `scripts/editor.ps1`, `scripts/editor/` | Builds the editor library (CodeMirror 6) into one file in `tauri/ui/vendor/`, by hand, when it is bumped | |
 
 Each seat has its own `Voice`, chosen by `engine` in `roundtable.toml`. Adding ElevenLabs or
@@ -421,8 +473,8 @@ Needs, besides Rust and the MSVC build tools:
 - For a Gemini or DeepSeek seat, an API key in `providers.toml` (see Providers).
 - WebView2 for the Tauri window. Windows 11 has it.
 
-The page needs no Node or bundler: its two libraries (marked, DOMPurify), the Lucide
-icons and the agents' logos are files in `tauri/ui/`, built into the exe. A seat's icon can be
+The page needs no Node or bundler: its libraries (marked, DOMPurify, CodeMirror, xterm.js), the
+Lucide icons and the agents' logos are files in `tauri/ui/`, built into the exe. A seat's icon can be
 any Lucide icon or LobeHub logo (`scripts/icons.py` vendors both sets).
 
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
@@ -485,7 +537,8 @@ cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
 - The default microphone and speakers are picked at start; replugging needs a restart.
-- Projects are read with three plain tools: no symbols, references or git history. Search is a
-  plain text match, not a regular expression.
+- Projects are read with three plain tools, and git's status, log and diffs while the Git
+  plugin is on: no symbols or references. Search is a plain text match, not a regular
+  expression.
 - A code agent's own questions cannot be answered from the conversation: what its settings do
   not allow is refused. Only Claude Code's sessions can be picked from the Projects page.
