@@ -51,9 +51,11 @@ if (-not $tagged) {
     # Unreleased becomes this version; its compare link starts from this tag.
     $log = Get-Content CHANGELOG.md -Raw
     $m = [regex]::Match($log, '(?ms)^## \[Unreleased\]\s*\n(.*?)(?=^## |^\[)')
-    if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw 'Nothing under Unreleased in CHANGELOG.md' }
+    # Its sections (### Added, ### Fixed, ...) go along, but not one left empty.
+    $body = [regex]::Replace($m.Groups[1].Value, '(?m)^### [^\n]*\n\s*(?=^### |\z)', '').Trim()
+    if (-not $m.Success -or $body -notmatch '(?m)^- ') { throw 'Nothing under Unreleased in CHANGELOG.md' }
     $date = Get-Date -Format 'yyyy-MM-dd'
-    $log = $log.Remove($m.Index, $m.Length).Insert($m.Index, "## [Unreleased]`n`n## [$Version] - $date`n`n$($m.Groups[1].Value.Trim())`n`n")
+    $log = $log.Remove($m.Index, $m.Length).Insert($m.Index, "## [Unreleased]`n`n## [$Version] - $date`n`n$body`n`n")
     $log = $log -replace '(?m)^\[Unreleased\]: .*$', "[Unreleased]: https://$GitLab/$Project/-/compare/$Tag...tauri`n[$Version]: https://$GitLab/$Project/-/releases/$Tag"
     Write-Utf8 CHANGELOG.md $log
 
