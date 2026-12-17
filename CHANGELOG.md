@@ -13,6 +13,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Editor: Ask the table about this puts the file, the lines and the selection in the message box
 - Terminal: a real shell in a project's folder, in tabs under the editor or under the conversation; PowerShell unless another is set
 - Settings: a Workspace page says where the files and terminals sit, and which shell a terminal runs
+- Settings: the About page links to the project on GitLab and GitHub
 
 ## [0.5.0] - 2026-12-17
 

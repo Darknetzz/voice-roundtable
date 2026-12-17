@@ -941,6 +941,11 @@ const pages = {
   ],
 
   about: () => {
+    const link = (iconName, label, url) => {
+      const button = el("button", { title: url }, symbol(iconName), label);
+      button.onclick = () => invoke("open_link", { url }).catch(() => {});
+      return button;
+    };
     return [
       el(
         "div",
@@ -950,6 +955,12 @@ const pages = {
         el("p", { className: "weak" }, "Version " + meta.build.replace(/^Voice Roundtable /, "")),
         el("p", { className: "weak" }, "Built " + new Date(Number(meta.built) * 1000).toLocaleString()),
         el("p", {}, "One spoken call with Claude, GPT, Grok, Gemini and DeepSeek."),
+        el(
+          "div",
+          { className: "links" },
+          link("lucide/git-branch", "GitLab", "https://gitlab.roste.org/claude/voice-roundtable"),
+          link("brands/github", "GitHub", "https://github.com/Darknetzz/voice-roundtable"),
+        ),
       ),
     ];
   },

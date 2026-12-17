@@ -1514,6 +1514,12 @@ details pre {
   margin: 0;
 }
 
+#page .about .links {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* The saved conversations down the left side. */
 
 #middle {
