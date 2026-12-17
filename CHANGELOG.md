@@ -47,6 +47,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: the app's pages are grouped in the sidebar (App, Conversations, Models, Workspace, Data)
 - Messages keep their line breaks (Shift+Enter in yours, lists and paragraphs in replies); runs of blank lines become one
 - Conversation list: a conversation with no messages yet shows its seats' faces, or yours while it has none, like the others
+- Text boxes in Settings and the commit message grow with their text, up to most of the window, then scroll
 
 ### Fixed
 

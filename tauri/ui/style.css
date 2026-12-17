@@ -1868,7 +1868,11 @@ details pre {
   font: 13px/1.5 var(--code-font);
 }
 
+/* A box is as tall as its text: at least its rows, at most most of the window, then it scrolls. */
 #page textarea {
+  field-sizing: content;
+  min-height: calc(attr(rows type(<number>), 3) * 1lh + 12px);
+  max-height: 60vh;
   resize: vertical;
 }
 
@@ -3157,8 +3161,10 @@ details pre {
 }
 
 #changes .message {
+  field-sizing: content;
   resize: vertical;
   min-height: 34px;
+  max-height: 40vh;
   padding: 4px 6px;
   border: 1px solid var(--edge);
   border-radius: 4px;
