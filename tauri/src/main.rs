@@ -1275,7 +1275,7 @@ fn settings(window: WebviewWindow, call: State<Call>) -> Settings {
         cast: engine.here.cast.clone(),
         fixed: named.map(|seat| seat.name.clone()).collect(),
         voices: config.voices(),
-        names: [&config::FEMALE_NAMES, &config::MALE_NAMES],
+        names: [config::FEMALE_NAMES, config::MALE_NAMES],
         agents: engine.fresh_seats(),
         servers: engine.servers(),
         connectors: engine.links(),

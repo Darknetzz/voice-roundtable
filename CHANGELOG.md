@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Random names for added seats: 82 female and 78 male names to pick from, up from 18 and 16
 - Servers: In turns, on a server's page (`alternate = true` in `providers.toml`), sends its seats the conversation as alternating messages, a seat's own lines as the assistant's and the rest as the user's, in place of one message with the transcript. For small local models, which keep better track of which lines are theirs that way; off by default
 - Conversations keep going in the background: leaving one no longer stops its reply, its seats answering each other or a hand-off. The list marks the ones working and the one in the call
 - Conversations in windows of their own: Open in new window in a conversation's menu, a middle or Ctrl+click in the list, or the new-window button beside New conversation (Ctrl+Shift+N). One call at a time: starting a call in another conversation ends the first one's
