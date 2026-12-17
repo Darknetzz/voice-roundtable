@@ -15,6 +15,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Plugins: parts of the app that can be turned off under Settings, Plugins. They are built in
 - Git plugin: changed files are marked in the tree; a Changes tab beside Files shows each project's branch and changes, opens their diffs, stages, commits and pushes
 - Git plugin: seats may read a project's git status, log and diffs (`git_status`, `git_log`, `git_diff`)
+- Editor: a status bar under the file shows the line and column, what is selected, the line count, indent, encoding and line ends (click to switch between LF and CRLF), and a language picker for its colouring
 
 ### Changed
 

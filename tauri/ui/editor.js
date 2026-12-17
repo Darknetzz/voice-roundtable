@@ -23,37 +23,40 @@
   bar.id = "tabs";
   const code = make("div");
   code.id = "code";
-  pane.append(bar, code);
+  // Under the file: where the cursor is, and what the file is (indent, line ends, language).
+  const status = make("div");
+  status.id = "filebar";
+  pane.append(bar, code, status);
   $("work-main").append(pane);
 
   // The app's own colours, so the editor looks like the rest of the window.
   const theme = CM.EditorView.theme(
     {
-      "&": { height: "100%", backgroundColor: "var(--back)", color: "var(--text)", fontSize: "13px" },
+      "&": { height: "100%", backgroundColor: "var(--back)", color: "var(--text)", fontSize: "var(--code-size)" },
       "&.cm-focused": { outline: "none" },
-      ".cm-scroller": { fontFamily: 'Consolas, "Cascadia Mono", monospace', lineHeight: "1.45" },
+      ".cm-scroller": { fontFamily: "var(--code-font)", lineHeight: "var(--leading)" },
       // The window lets only messages be selected: a file's text can be too.
       ".cm-content": { caretColor: "var(--text)", userSelect: "text" },
       ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--text)" },
       "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
-        backgroundColor: "#2f4b6b",
+        backgroundColor: "var(--select)",
       },
       ".cm-gutters": { backgroundColor: "var(--back)", color: "var(--weak)", border: "none" },
-      ".cm-activeLine": { backgroundColor: "rgb(255 255 255 / 0.04)" },
-      ".cm-activeLineGutter": { backgroundColor: "rgb(255 255 255 / 0.06)", color: "var(--text)" },
+      ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--text) 4%, transparent)" },
+      ".cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--text) 6%, transparent)", color: "var(--text)" },
       ".cm-panels": { backgroundColor: "var(--panel)", color: "var(--text)" },
       ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--edge)" },
       ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--edge)" },
-      ".cm-searchMatch": { backgroundColor: "rgb(255 179 71 / 0.25)", outline: "1px solid rgb(255 179 71 / 0.45)" },
-      ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "rgb(90 170 255 / 0.4)" },
-      ".cm-selectionMatch": { backgroundColor: "rgb(255 255 255 / 0.1)" },
+      ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--warn) 25%, transparent)", outline: "1px solid color-mix(in srgb, var(--warn) 45%, transparent)" },
+      ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--accent) 40%, transparent)" },
+      ".cm-selectionMatch": { backgroundColor: "color-mix(in srgb, var(--text) 10%, transparent)" },
       "&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket": {
-        backgroundColor: "rgb(255 255 255 / 0.14)",
+        backgroundColor: "color-mix(in srgb, var(--text) 14%, transparent)",
         outline: "none",
       },
       ".cm-foldPlaceholder": { backgroundColor: "var(--button)", border: "none", color: "var(--weak)" },
       ".cm-tooltip": { backgroundColor: "var(--panel)", border: "1px solid var(--edge)", color: "var(--text)" },
-      ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "#2f4b6b", color: "var(--text)" },
+      ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--select)", color: "var(--text)" },
       ".cm-textfield": {
         backgroundColor: "var(--back)",
         color: "var(--text)",
@@ -78,25 +81,65 @@
   );
   const t = CM.tags;
   const colours = CM.HighlightStyle.define([
-    { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], color: "#c792ea" },
-    { tag: [t.string, t.special(t.string), t.regexp, t.inserted], color: "#a5d6a7" },
-    { tag: [t.number, t.bool, t.atom, t.null, t.unit], color: "#f0a67a" },
-    { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "#7d8590", fontStyle: "italic" },
-    { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "#ffcb6b" },
-    { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.labelName], color: "#82aaff" },
-    { tag: [t.propertyName, t.attributeName], color: "#8fd3e8" },
-    { tag: [t.operator, t.punctuation, t.separator, t.bracket], color: "#b8c0cc" },
-    { tag: [t.meta, t.annotation, t.processingInstruction], color: "#9aa5b1" },
-    { tag: [t.heading], color: "#82aaff", fontWeight: "bold" },
-    { tag: [t.link, t.url], color: "#8fd3e8", textDecoration: "underline" },
+    { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], color: "var(--syn-keyword)" },
+    { tag: [t.string, t.special(t.string), t.regexp, t.inserted], color: "var(--syn-string)" },
+    { tag: [t.number, t.bool, t.atom, t.null, t.unit], color: "var(--syn-number)" },
+    { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--syn-comment)", fontStyle: "italic" },
+    { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "var(--syn-type)" },
+    { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.labelName], color: "var(--syn-function)" },
+    { tag: [t.propertyName, t.attributeName], color: "var(--syn-property)" },
+    { tag: [t.operator, t.punctuation, t.separator, t.bracket], color: "var(--syn-punct)" },
+    { tag: [t.meta, t.annotation, t.processingInstruction], color: "var(--syn-meta)" },
+    { tag: [t.heading], color: "var(--syn-function)", fontWeight: "bold" },
+    { tag: [t.link, t.url], color: "var(--syn-property)", textDecoration: "underline" },
     { tag: [t.emphasis], fontStyle: "italic" },
     { tag: [t.strong], fontWeight: "bold" },
-    { tag: [t.deleted, t.invalid], color: "#f07178" },
+    { tag: [t.deleted, t.invalid], color: "var(--syn-invalid)" },
   ]);
-  // A file's language is set again when the file is renamed.
+  // A file's language is set again when the file is renamed, or picked in the status bar.
   const tongue = new CM.Compartment();
+  // The languages to pick from, each with the endings it is told by. Keep in step with
+  // `BY_ENDING` in scripts/editor/entry.js: the first ending is the one asked for.
+  const LANGUAGES = [
+    ["Plain text", "txt"],
+    ["C", "c h"],
+    ["C#", "cs"],
+    ["C++", "cpp cc hpp"],
+    ["CSS", "css"],
+    ["Diff", "diff patch"],
+    ["Dockerfile", "dockerfile"],
+    ["Go", "go"],
+    ["HTML", "html htm vue svelte"],
+    ["INI", "ini properties conf gitignore"],
+    ["Java", "java"],
+    ["JavaScript", "js mjs cjs"],
+    ["JavaScript JSX", "jsx"],
+    ["JSON", "json jsonc"],
+    ["Kotlin", "kt kts"],
+    ["Lua", "lua"],
+    ["Markdown", "md markdown"],
+    ["PowerShell", "ps1 psm1 psd1"],
+    ["Python", "py"],
+    ["Ruby", "rb"],
+    ["Rust", "rs"],
+    ["Shell", "sh bash zsh"],
+    ["SQL", "sql"],
+    ["TOML", "toml lock"],
+    ["TypeScript", "ts mts"],
+    ["TypeScript JSX", "tsx"],
+    ["XML", "xml svg csproj"],
+    ["YAML", "yaml yml"],
+  ].map(([label, endings]) => ({ label, endings: endings.split(" ") }));
+  /// The language a file of this name is shown as, as `CM.language` tells it.
+  const languageOf = (name) => {
+    const lower = name.toLowerCase();
+    const ending = lower.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : lower;
+    return LANGUAGES.find((l) => l.endings.includes(ending)) ?? LANGUAGES[0];
+  };
+  /// The name a tab's language is told by: the one picked, else its file's.
+  const spokenAs = (tab) => (tab.picked ? `x.${tab.picked.endings[0]}` : tab.named);
 
-  const dirty = (tab) => !tab.state.doc.eq(tab.saved);
+  const dirty = (tab) => !tab.state.doc.eq(tab.saved) || tab.eol !== tab.savedEol;
   const current = () => tabs[at];
   const named = (tab) => `${view.projects[tab.project]?.name ?? "?"}/${tab.path}`;
 
@@ -116,6 +159,7 @@
         theme,
         CM.syntaxHighlighting(colours),
         CM.EditorView.updateListener.of((update) => {
+          if (update.selectionSet || update.docChanged) place();
           if (!update.docChanged || !current()) return;
           const was = dirty(current());
           current().state = update.state;
@@ -150,15 +194,19 @@
   function take(tab, opened, language = leaf(tab.path)) {
     Object.assign(tab, {
       state: stateOf(opened, language),
+      named: language,
       saved: null,
       stamp: opened.stamp,
       readOnly: opened.read_only,
       note: opened.note,
       eol: opened.text.includes("\r\n") ? "\r\n" : "\n",
+      encoding: opened.note.startsWith("Not UTF-8") ? "Not UTF-8" : "UTF-8",
       stale: false,
       gone: false,
     });
     tab.saved = tab.state.doc;
+    tab.savedEol = tab.eol;
+    if (tab.picked) tab.state = tab.state.update({ effects: tongue.reconfigure(CM.language(spokenAs(tab))) }).state;
   }
 
   /// Show text a plugin made, read-only, in a tab of its own: `key` finds it again, `title` is
@@ -172,7 +220,7 @@
       const tab = tabs[there];
       if (tab.state.doc.toString() !== text) {
         tab.state = stateOf(opened, language);
-        tab.saved = tab.state.doc;
+        Object.assign(tab, { named: language, saved: tab.state.doc });
         if (tab === current()) cm.setState(tab.state);
       }
       if (focus) show(there);
@@ -237,7 +285,7 @@
         ]);
         return false;
       }
-      Object.assign(tab, { saved: doc, stamp: done.stamp, stale: false, gone: false });
+      Object.assign(tab, { saved: doc, savedEol: tab.eol, stamp: done.stamp, stale: false, gone: false });
       return true;
     } catch (e) {
       problem = `Not saved: ${e}`;
@@ -276,7 +324,7 @@
       [
         "Don't save",
         () => {
-          for (const tab of open) tab.saved = tab.state.doc;
+          for (const tab of open) Object.assign(tab, { saved: tab.state.doc, savedEol: tab.eol });
           go();
         },
         true,
@@ -312,6 +360,68 @@
     grow();
     typed.focus();
     typed.setSelectionRange(typed.value.length, typed.value.length);
+  }
+
+  /// Set the language of the tab on show, or go back to its file's with `null`.
+  function speak(picked) {
+    const tab = current();
+    if (!tab) return;
+    tab.picked = picked && picked !== languageOf(tab.named) ? picked : null;
+    cm.dispatch({ effects: tongue.reconfigure(CM.language(spokenAs(tab))) });
+    tab.state = cm.state;
+    paint();
+    cm.focus();
+  }
+
+  // The status bar's parts that follow the cursor, kept to be updated without the rest.
+  const where = make("button", "where");
+  where.title = "Go to line · Ctrl+G";
+  where.onclick = () => (CM.gotoLine(cm), undefined);
+  const chosen = make("span", "chosen");
+  const count = make("span");
+
+  /// Where the cursor is, and how much is selected.
+  function place() {
+    const state = cm.state;
+    const main = state.selection.main;
+    const line = state.doc.lineAt(main.head);
+    where.textContent = `Ln ${line.number}, Col ${main.head - line.from + 1}`;
+    const picked = state.selection.ranges.reduce((n, r) => n + r.to - r.from, 0);
+    const ranges = state.selection.ranges.length;
+    chosen.textContent = picked
+      ? `${picked} selected${ranges > 1 ? ` in ${ranges}` : ""}`
+      : ranges > 1
+        ? `${ranges} cursors`
+        : "";
+    chosen.hidden = !chosen.textContent;
+    count.textContent = `${state.doc.lines} lines`;
+  }
+
+  function paintStatus(tab) {
+    status.hidden = !tab;
+    if (!tab) return status.replaceChildren();
+    const indent = make("span", "", "Spaces: 4");
+    indent.title = "Tab indents by four spaces";
+    const ends = make("button", "", tab.eol === "\r\n" ? "CRLF" : "LF");
+    ends.title = "Line ends the file is saved with: click to switch";
+    ends.disabled = tab.readOnly;
+    ends.onclick = () => {
+      tab.eol = tab.eol === "\r\n" ? "\n" : "\r\n";
+      paint();
+    };
+    const encoding = make("span", "", tab.encoding);
+    const pick = make("select", "language");
+    pick.title = "Language: how the file is coloured";
+    const auto = languageOf(tab.named);
+    for (const language of LANGUAGES) {
+      const option = make("option", "", language === auto ? `${language.label} (by name)` : language.label);
+      option.value = language.label;
+      pick.append(option);
+    }
+    pick.value = (tab.picked ?? auto).label;
+    pick.onchange = () => speak(LANGUAGES.find((l) => l.label === pick.value));
+    place();
+    status.replaceChildren(where, chosen, make("span", "gap"), count, indent, encoding, ends, pick);
   }
 
   function paint() {
@@ -360,6 +470,7 @@
     bar.replaceChildren(strip, tools);
     strip.scrollLeft = scrolled;
     strip.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    paintStatus(tab);
     // The app holds the window open while there is something to save.
     const count = tabs.filter(dirty).length;
     if (count !== told) invoke("ws_unsaved", { count: (told = count) }).catch(() => {});
@@ -402,7 +513,8 @@
     for (const tab of tabs) {
       if (tab.key || tab.project !== project || (tab.path !== from && !tab.path.startsWith(`${from}/`))) continue;
       tab.path = to + tab.path.slice(from.length);
-      const effects = tongue.reconfigure(CM.language(leaf(tab.path)));
+      tab.named = leaf(tab.path);
+      const effects = tongue.reconfigure(CM.language(spokenAs(tab)));
       if (tab === current()) cm.dispatch({ effects });
       else tab.state = tab.state.update({ effects }).state;
     }

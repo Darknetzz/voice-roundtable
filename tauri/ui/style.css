@@ -1,4 +1,7 @@
-:root {
+/* The colours of the dark theme. A theme's block is on any element with its `data-theme`, so
+   the cards on the Appearance page are drawn each in its own. */
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
   --back: #1b1b1b;
   --panel: #242424;
@@ -10,6 +13,238 @@
   --voice: #5aaaff;
   --button: #3c3c3c;
   --button-over: #4a4a4a;
+  /* Links, focus, the filled buttons; `select` is what is picked in a list. */
+  --accent: #5aaaff;
+  --accent-over: color-mix(in srgb, var(--accent) 75%, white);
+  --on-accent: #0b1724;
+  --select: var(--select);
+  --good: #58c478;
+  --bad: #ff7b7b;
+  --danger: #dc3545;
+  --danger-over: #bb2d3b;
+  --code: #303030;
+  --code-block: #141414;
+  --scroll: #444;
+  --shade: var(--shadow);
+  --shadow: rgb(0 0 0 / 0.5);
+  --git-changed: #e2c08d;
+  --git-added: #81b88b;
+  /* How much a seat's colour is darkened to be read on this background. */
+  --seat-dim: 0%;
+  /* Code in the editor. */
+  --syn-keyword: #c792ea;
+  --syn-string: #a5d6a7;
+  --syn-number: #f0a67a;
+  --syn-comment: #7d8590;
+  --syn-type: #ffcb6b;
+  --syn-function: #82aaff;
+  --syn-property: #8fd3e8;
+  --syn-punct: #b8c0cc;
+  --syn-meta: #9aa5b1;
+  --syn-invalid: #f07178;
+  /* What programs print in a terminal: the usual sixteen. */
+  --ansi-black: #1b1b1b;
+  --ansi-red: #f07178;
+  --ansi-green: #a5d6a7;
+  --ansi-yellow: #ffcb6b;
+  --ansi-blue: #82aaff;
+  --ansi-magenta: #c792ea;
+  --ansi-cyan: #8fd3e8;
+  --ansi-white: #d6d6d6;
+  --ansi-bright-black: #7d8590;
+  --ansi-bright-red: #ff8b92;
+  --ansi-bright-green: #c3e88d;
+  --ansi-bright-yellow: #ffe082;
+  --ansi-bright-blue: #9cc4ff;
+  --ansi-bright-magenta: #ddb0f6;
+  --ansi-bright-cyan: #b2ebf2;
+  --ansi-bright-white: #ffffff;
+}
+
+/* Fonts and sizes, set from the Appearance settings by appearance.js. */
+:root {
+  --ui-font: var(--ui-font);
+  --message-font: var(--ui-font);
+  --message-size: 15px;
+  --code-font: Consolas, "Cascadia Mono", monospace;
+  --code-size: 13px;
+  --leading: 1.5;
+  --message-width: 860px;
+}
+
+/* The other themes. Each sets the colours that differ from the dark one above. */
+[data-theme="black"] {
+  --back: #000;
+  --panel: #0e0e0e;
+  --edge: #2a2a2a;
+  --weak: #858585;
+  --button: #1f1f1f;
+  --button-over: #2d2d2d;
+  --select: #22405f;
+  --code: #1c1c1c;
+  --code-block: #0a0a0a;
+  --scroll: #333;
+  --ansi-black: #000;
+}
+
+[data-theme="dim"] {
+  --back: #1e2430;
+  --panel: #262d3b;
+  --edge: #3a4458;
+  --text: #dde3ee;
+  --weak: #8b95a8;
+  --button: #333c4e;
+  --button-over: #3f4a5f;
+  --voice: #6cb2ff;
+  --accent: #6cb2ff;
+  --select: #34507a;
+  --code: #2f3748;
+  --code-block: #171c26;
+  --scroll: #465168;
+  --ansi-black: #1e2430;
+}
+
+[data-theme="contrast"] {
+  --back: #000;
+  --panel: #0a0a0a;
+  --edge: #9a9a9a;
+  --text: #fff;
+  --weak: #cfcfcf;
+  --warn: #ffc04d;
+  --muted: #ff6b6b;
+  --voice: #4dc3ff;
+  --button: #1c1c1c;
+  --button-over: #383838;
+  --accent: #4dc3ff;
+  --on-accent: #000;
+  --select: #004a8a;
+  --good: #6ee38a;
+  --bad: #ff8a8a;
+  --code: #1c1c1c;
+  --code-block: #000;
+  --scroll: #8a8a8a;
+  --git-changed: #ffd27a;
+  --git-added: #8fe39f;
+  --syn-keyword: #e2a8ff;
+  --syn-string: #b8f5b8;
+  --syn-number: #ffbe8f;
+  --syn-comment: #a8b0b8;
+  --syn-type: #ffe08a;
+  --syn-function: #9cc4ff;
+  --syn-property: #a8ecff;
+  --syn-punct: #e0e0e0;
+  --syn-meta: #c0c8d0;
+  --syn-invalid: #ff8a8a;
+  --ansi-black: #000;
+  --ansi-white: #e8e8e8;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --back: #fafafa;
+  --panel: #f0f0f0;
+  --edge: #d2d2d2;
+  --text: #1f1f1f;
+  --weak: #6b6b6b;
+  --warn: #b35c00;
+  --muted: #d12f2f;
+  --voice: #1f6fd1;
+  --button: #e3e3e3;
+  --button-over: #d5d5d5;
+  --accent: #1f6fd1;
+  --accent-over: color-mix(in srgb, var(--accent) 85%, black);
+  --on-accent: #fff;
+  --select: #cfe2fb;
+  --good: #1e8a3c;
+  --bad: #c62828;
+  --code: #e9e9e9;
+  --code-block: #f2f2f2;
+  --scroll: #c4c4c4;
+  --shade: rgb(0 0 0 / 0.25);
+  --shadow: rgb(0 0 0 / 0.18);
+  --git-changed: #9a6a00;
+  --git-added: #2e7d32;
+  --seat-dim: 40%;
+  --syn-keyword: #8e3fbf;
+  --syn-string: #2e7d32;
+  --syn-number: #b5520f;
+  --syn-comment: #7a7f87;
+  --syn-type: #a06600;
+  --syn-function: #1f5fbf;
+  --syn-property: #0f7a8a;
+  --syn-punct: #4d5560;
+  --syn-meta: #6b7280;
+  --syn-invalid: #c62828;
+  --ansi-black: #1f1f1f;
+  --ansi-red: #c62828;
+  --ansi-green: #2e7d32;
+  --ansi-yellow: #9a6a00;
+  --ansi-blue: #1f5fbf;
+  --ansi-magenta: #8e3fbf;
+  --ansi-cyan: #0f7a8a;
+  --ansi-white: #9e9e9e;
+  --ansi-bright-black: #6b6b6b;
+  --ansi-bright-red: #e53935;
+  --ansi-bright-green: #43a047;
+  --ansi-bright-yellow: #b58900;
+  --ansi-bright-blue: #1e88e5;
+  --ansi-bright-magenta: #ab47bc;
+  --ansi-bright-cyan: #00acc1;
+  --ansi-bright-white: #7a7a7a;
+}
+
+[data-theme="sepia"] {
+  color-scheme: light;
+  --back: #f4ecd8;
+  --panel: #ebe1c8;
+  --edge: #d3c5a5;
+  --text: #3b2f20;
+  --weak: #7d6c55;
+  --warn: #a65d00;
+  --muted: #b3362b;
+  --voice: #2f6f9f;
+  --button: #e2d5b8;
+  --button-over: #d8c9a8;
+  --accent: #2f6f9f;
+  --accent-over: color-mix(in srgb, var(--accent) 85%, black);
+  --on-accent: #fff;
+  --select: #dccaa0;
+  --good: #4c7a2a;
+  --bad: #b3362b;
+  --code: #e6dbc0;
+  --code-block: #efe5cf;
+  --scroll: #c9b994;
+  --shade: rgb(40 30 10 / 0.25);
+  --shadow: rgb(40 30 10 / 0.2);
+  --git-changed: #8a6100;
+  --git-added: #4c7a2a;
+  --seat-dim: 42%;
+  --syn-keyword: #8a3b8f;
+  --syn-string: #4c7a2a;
+  --syn-number: #a65d00;
+  --syn-comment: #8f7f66;
+  --syn-type: #8a6100;
+  --syn-function: #2f5f9f;
+  --syn-property: #2d7a72;
+  --syn-punct: #5c4d3a;
+  --syn-meta: #7d6c55;
+  --syn-invalid: #b3362b;
+  --ansi-black: #3b2f20;
+  --ansi-red: #b3362b;
+  --ansi-green: #4c7a2a;
+  --ansi-yellow: #8a6100;
+  --ansi-blue: #2f5f9f;
+  --ansi-magenta: #8a3b8f;
+  --ansi-cyan: #2d7a72;
+  --ansi-white: #a89778;
+  --ansi-bright-black: #7d6c55;
+  --ansi-bright-red: #d0473a;
+  --ansi-bright-green: #5f9435;
+  --ansi-bright-yellow: #a87a10;
+  --ansi-bright-blue: #3f7fbf;
+  --ansi-bright-magenta: #a856ad;
+  --ansi-bright-cyan: #3a968c;
+  --ansi-bright-white: #8f7f66;
 }
 
 * {
@@ -27,7 +262,7 @@ body {
   flex-direction: column;
   background: var(--back);
   color: var(--text);
-  font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  font: 15px/1.5 var(--ui-font);
   /* The window is an app, not a page: only messages can be selected. */
   user-select: none;
   cursor: default;
@@ -60,12 +295,12 @@ button.off {
 
 /* Remove and delete, in Bootstrap's danger red. Icon-only buttons in rows keep no background. */
 button.danger {
-  background: #dc3545;
-  color: #fff;
+  background: var(--danger);
+  color: white;
 }
 
 button.danger:hover:not(:disabled) {
-  background: #bb2d3b;
+  background: var(--danger-over);
 }
 
 .icon {
@@ -88,8 +323,13 @@ button.danger:hover:not(:disabled) {
   position: relative;
 }
 
+#lines,
+#queued {
+  font-family: var(--message-font);
+}
+
 #lines {
-  max-width: 860px;
+  max-width: var(--message-width);
   margin: 0 auto;
   padding: 16px 20px;
   display: flex;
@@ -122,7 +362,7 @@ button.danger:hover:not(:disabled) {
 
 /* What was typed while a model had the floor: waits below the transcript, on your side. */
 #queued {
-  max-width: 860px;
+  max-width: var(--message-width);
   margin: -6px auto 0;
   padding: 0 20px 16px;
   display: flex;
@@ -294,7 +534,7 @@ button.danger:hover:not(:disabled) {
 
 .job.asked,
 .job.running {
-  background: color-mix(in srgb, var(--voice) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .job.failed {
@@ -303,6 +543,8 @@ button.danger:hover:not(:disabled) {
 
 .text {
   min-width: 0;
+  font-size: var(--message-size);
+  line-height: var(--leading);
 }
 
 .text pre,
@@ -345,7 +587,7 @@ button.danger:hover:not(:disabled) {
 }
 
 .seatlink:focus-visible {
-  outline: 2px solid var(--voice);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -363,7 +605,7 @@ button.danger:hover:not(:disabled) {
   border-radius: 9px;
   background: var(--tint);
   color: var(--back);
-  font: 700 10px/18px "Segoe UI", system-ui, sans-serif;
+  font: 700 10px/18px var(--ui-font);
   text-align: center;
 }
 
@@ -405,19 +647,20 @@ button.danger:hover:not(:disabled) {
 }
 
 .text a {
-  color: var(--voice);
+  color: var(--accent);
   cursor: pointer;
 }
 
 .text code {
-  font: 13px Consolas, monospace;
-  background: #303030;
+  font: var(--code-size) var(--code-font);
+  background: var(--code);
   border-radius: 4px;
   padding: 1px 5px;
 }
 
 .text pre {
-  background: #141414;
+  background: var(--code-block);
+  line-height: var(--leading);
   border: 1px solid var(--edge);
   border-radius: 6px;
   padding: 10px 12px;
@@ -521,7 +764,7 @@ button.danger:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 860px;
+  max-width: var(--message-width);
   margin: 0 auto;
 }
 
@@ -567,7 +810,7 @@ button.square {
 }
 
 #field:focus-within {
-  border-color: var(--voice);
+  border-color: var(--accent);
 }
 
 /* The text box and, behind it, the same text with the @tags coloured (`shade` in app.js). */
@@ -606,7 +849,7 @@ button.square {
 }
 
 #shade .italic {
-  color: color-mix(in srgb, var(--voice) 70%, var(--text));
+  color: color-mix(in srgb, var(--accent) 70%, var(--text));
 }
 
 #shade .strike {
@@ -637,7 +880,7 @@ button.square {
 }
 
 #typed::selection {
-  background: color-mix(in srgb, var(--voice) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 #typed:disabled {
@@ -647,7 +890,7 @@ button.square {
 #send {
   margin: 4px;
   background: transparent;
-  color: var(--voice);
+  color: var(--accent);
 }
 
 #send:hover:not(:disabled) {
@@ -663,7 +906,7 @@ button.square {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-width: 860px;
+  max-width: var(--message-width);
   margin: 0 auto 6px;
 }
 
@@ -800,7 +1043,7 @@ body.dropping #field {
 
 /* Writing to one seat alone: the box is dashed and in that seat's colour. */
 #typing.private {
-  --dm: var(--voice);
+  --dm: var(--accent);
 }
 
 #typing.private #to,
@@ -823,7 +1066,7 @@ body.dropping #field {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #444;
+  background: var(--scroll);
   border-radius: 5px;
 }
 
@@ -851,7 +1094,7 @@ body.dropping #field {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--shade);
   animation: fade 0.12s ease-out;
 }
 
@@ -867,7 +1110,7 @@ body.dropping #field {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--shade);
   animation: fade 0.12s ease-out;
 }
 
@@ -876,7 +1119,7 @@ body.dropping #field {
   background: var(--panel);
   border: 1px solid var(--edge);
   border-radius: 8px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 40px var(--shadow);
   padding: 14px 16px 12px;
 }
 
@@ -905,7 +1148,7 @@ body.dropping #field {
   background: var(--panel);
   border: 1px solid var(--edge);
   border-radius: 8px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 40px var(--shadow);
   padding: 12px 14px 10px;
 }
 
@@ -960,7 +1203,7 @@ button.plain {
 }
 
 #nav button.on {
-  background: #2f4b6b;
+  background: var(--select);
 }
 
 /* From an agent's page back to the list of them. */
@@ -1018,7 +1261,7 @@ button.plain {
 }
 
 .good {
-  color: #58c478;
+  color: var(--good);
 }
 
 .bad {
@@ -1083,7 +1326,7 @@ input.missing::placeholder {
 
 .profile .face.initials {
   color: var(--back);
-  font: 700 28px/72px "Segoe UI", system-ui, sans-serif;
+  font: 700 28px/72px var(--ui-font);
 }
 
 .profile .face.picture {
@@ -1187,7 +1430,7 @@ input.missing::placeholder {
 }
 
 .grid.presets button.plain:hover {
-  color: var(--voice);
+  color: var(--accent);
 }
 
 #page .pick.presets .adder {
@@ -1232,12 +1475,12 @@ input.missing::placeholder {
 
 .grid.people .row.before > *,
 #nav button.before {
-  box-shadow: 0 -2px 0 var(--voice);
+  box-shadow: 0 -2px 0 var(--accent);
 }
 
 .grid.people .row.after > *,
 #nav button.after {
-  box-shadow: 0 2px 0 var(--voice);
+  box-shadow: 0 2px 0 var(--accent);
 }
 
 .grid.people .out {
@@ -1245,17 +1488,17 @@ input.missing::placeholder {
 }
 
 button.accent:not(:disabled) {
-  background: var(--voice);
-  color: #0b1724;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 button.accent:hover:not(:disabled) {
-  background: #7dbcff;
+  background: var(--accent-over);
 }
 
 button.link {
   display: inline-flex;
-  color: var(--voice);
+  color: var(--accent);
 }
 
 /* The one asking takes more room; the others keep their size. */
@@ -1266,7 +1509,7 @@ button.link {
 .grid.agents .drop.asking,
 .grid.servers .drop.asking,
 .grid.presets .drop.asking {
-  background: #bb2d3b;
+  background: var(--danger-over);
 }
 
 .pick.add {
@@ -1303,7 +1546,7 @@ button.link {
   border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--panel);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 6px 20px var(--shadow);
 }
 
 .adder-item {
@@ -1346,7 +1589,7 @@ button.link {
 
 .slider input {
   flex: 1;
-  accent-color: var(--voice);
+  accent-color: var(--accent);
 }
 
 .slider output {
@@ -1383,7 +1626,7 @@ button.link {
 /* Prompts are read as text files are: in a fixed-width face. */
 #page textarea,
 details pre {
-  font: 13px/1.5 Consolas, monospace;
+  font: 13px/1.5 var(--code-font);
 }
 
 #page textarea {
@@ -1394,7 +1637,7 @@ details pre {
 #page input[type="password"]:focus,
 #page textarea:focus,
 #page select:focus {
-  border-color: var(--voice);
+  border-color: var(--accent);
 }
 
 #page input[type="color"] {
@@ -1409,7 +1652,7 @@ details pre {
 #page input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--voice);
+  accent-color: var(--accent);
   margin: 0;
 }
 
@@ -1493,7 +1736,7 @@ details pre {
 }
 
 #foot #about.on {
-  background: #2f4b6b;
+  background: var(--select);
 }
 
 #saved {
@@ -1615,7 +1858,7 @@ details pre {
 
 #me-face.initials {
   color: var(--back);
-  font: 700 10px/22px "Segoe UI", system-ui, sans-serif;
+  font: 700 10px/22px var(--ui-font);
 }
 
 #me-face.picture {
@@ -1688,7 +1931,7 @@ details pre {
 }
 
 .kept.on {
-  background: #2f4b6b;
+  background: var(--select);
 }
 
 .kept button {
@@ -1743,7 +1986,7 @@ details pre {
   background: var(--button-over);
   box-shadow: 0 0 0 2px var(--back);
   color: var(--back);
-  font: 700 10px "Segoe UI", system-ui, sans-serif;
+  font: 700 10px var(--ui-font);
   font-style: normal;
 }
 
@@ -1846,13 +2089,13 @@ details pre {
 }
 
 .kept .bin.danger:hover {
-  color: #ff7b7b;
+  color: var(--bad);
 }
 
 /* Asking "Delete?": the one place a row's bin is filled. */
 .kept .bin.danger.off {
-  background: #dc3545;
-  color: #fff;
+  background: var(--danger);
+  color: white;
 }
 
 .kept .naming {
@@ -1860,7 +2103,7 @@ details pre {
   min-width: 0;
   margin: 2px;
   padding: 3px 8px;
-  border: 1px solid var(--voice);
+  border: 1px solid var(--accent);
   border-radius: 4px;
   outline: 0;
   background: var(--back);
@@ -1881,7 +2124,7 @@ details pre {
   border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--panel);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+  box-shadow: 0 6px 18px var(--shadow);
 }
 
 #menu button,
@@ -1933,7 +2176,7 @@ details pre {
   border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--panel);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+  box-shadow: 0 6px 18px var(--shadow);
 }
 
 #menu .submenu.left {
@@ -2008,13 +2251,13 @@ details pre {
 #seats {
   gap: 6px;
   padding: 3px 10px;
-  background: rgb(90 170 255 / 0.14);
-  color: var(--voice);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
   font-weight: 400;
 }
 
 #seats:hover {
-  background: rgb(90 170 255 / 0.26);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 /* The connectors in use in this conversation: quiet, beside the button for its settings. */
@@ -2031,7 +2274,7 @@ details pre {
 
 #plugs:hover,
 #projects:hover {
-  color: var(--voice);
+  color: var(--accent);
 }
 
 /* The tree's and the terminals' buttons, at the right end. */
@@ -2051,17 +2294,17 @@ details pre {
 }
 
 #cast .work-buttons button.on {
-  color: var(--voice);
+  color: var(--accent);
 }
 
 #seats.first {
-  background: var(--voice);
-  color: #0b1724;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 #seats.first:hover {
-  background: #7dbcff;
+  background: var(--accent-over);
 }
 
 /* The instructions for the conversation, under who is in it. */
@@ -2175,7 +2418,7 @@ details pre {
 }
 
 .icon-grid .cell.on {
-  outline: 2px solid var(--seat, var(--voice));
+  outline: 2px solid var(--seat, var(--accent));
 }
 
 .icon-grid [hidden] {
@@ -2295,11 +2538,11 @@ details pre {
 }
 
 #tree .node.on {
-  background: #2f4b6b;
+  background: var(--select);
 }
 
 #tree .node:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--voice);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 #tree .node .icon {
@@ -2357,7 +2600,7 @@ details pre {
   flex: 1;
   min-width: 0;
   padding: 1px 5px;
-  border: 1px solid var(--voice);
+  border: 1px solid var(--accent);
   border-radius: 3px;
   background: var(--back);
   color: var(--text);
@@ -2425,7 +2668,7 @@ details pre {
 #tree .node.git-modified .entry,
 #tree .node.git-modified .mark,
 #changes .node.git-modified .mark {
-  color: #e2c08d;
+  color: var(--git-changed);
 }
 
 #tree .node.git-added .entry,
@@ -2434,7 +2677,7 @@ details pre {
 #tree .node.git-untracked .entry,
 #tree .node.git-untracked .mark,
 #changes .node.git-untracked .mark {
-  color: #81b88b;
+  color: var(--git-added);
 }
 
 #tree .node.git-deleted .entry,
@@ -2451,7 +2694,7 @@ details pre {
 }
 
 #tree .node.git-folder .mark {
-  color: #e2c08d;
+  color: var(--git-changed);
   opacity: 0.8;
 }
 
@@ -2480,7 +2723,7 @@ details pre {
 }
 
 #changes .node:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--voice);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 #changes .node.project {
@@ -2581,7 +2824,7 @@ details pre {
 }
 
 #changes .message:focus {
-  border-color: var(--voice);
+  border-color: var(--accent);
 }
 
 #changes .commit {
@@ -2867,4 +3110,179 @@ details pre {
 
 #term-hosts .term[hidden] {
   display: none;
+}
+
+/* The status bar under the file: the cursor's place, then what the file is. */
+#filebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  height: 24px;
+  background: var(--panel);
+  border-top: 1px solid var(--edge);
+  color: var(--weak);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#filebar[hidden] {
+  display: none;
+}
+
+#filebar > span,
+#filebar > button,
+#filebar > select {
+  padding: 2px 7px;
+}
+
+#filebar .gap {
+  flex: 1;
+  padding: 0;
+}
+
+#filebar button,
+#filebar select {
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+#filebar button:hover:not(:disabled),
+#filebar select:hover {
+  background: var(--button);
+  color: var(--text);
+}
+
+#filebar button:disabled {
+  opacity: 1;
+}
+
+#filebar select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* The themes on the Appearance page, each a small window in its own colours. */
+.themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+button.theme {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 116px;
+  padding: 6px 6px 4px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--back);
+  color: var(--text);
+  font-size: 12px;
+}
+
+button.theme:hover:not(:disabled) {
+  background: var(--panel);
+}
+
+button.theme.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.theme .sample {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 4px;
+  height: 46px;
+}
+
+.theme .sample .side {
+  grid-row: 1 / 3;
+  border-radius: 3px;
+  background: var(--panel);
+}
+
+.theme .sample .said {
+  margin-right: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--weak) 22%, var(--back));
+}
+
+.theme .sample .mine {
+  margin-left: 28px;
+  border-radius: 6px;
+  background: var(--accent);
+}
+
+details.colours {
+  margin: 0;
+}
+
+details.colours .grid {
+  margin: 8px 0;
+}
+
+/* Compact: less room around messages, rows and buttons. */
+:root[data-density="compact"] body {
+  line-height: 1.35;
+}
+
+:root[data-density="compact"] button {
+  padding: 3px 9px;
+}
+
+:root[data-density="compact"] button.square {
+  padding: 5px;
+}
+
+:root[data-density="compact"] #lines {
+  padding: 10px 14px;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .line {
+  padding: 4px 10px 6px;
+}
+
+:root[data-density="compact"] .text p,
+:root[data-density="compact"] .text ul,
+:root[data-density="compact"] .text ol,
+:root[data-density="compact"] .text pre,
+:root[data-density="compact"] .text table,
+:root[data-density="compact"] .text blockquote {
+  margin: 3px 0;
+}
+
+:root[data-density="compact"] #entry {
+  padding: 5px 10px;
+}
+
+:root[data-density="compact"] #tree .node,
+:root[data-density="compact"] #changes .node {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+:root[data-density="compact"] .grid {
+  gap: 6px 14px;
+}
+
+/* Reduce motion: nothing slides, fades or blinks. */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }
