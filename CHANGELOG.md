@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- The Agents settings page can list the agents grouped by server: the CLIs, then each server with its agents under it
+
 ## [0.7.0] - 2026-12-18
 
 ### Added

@@ -1096,7 +1096,18 @@ const pages = {
   agents: () => {
     const on = draft.seat.filter((seat) => seat.enabled).length;
     const rows = el("div", { className: "grid agents" });
-    draft.seat.forEach((seat, i) => {
+    // Grouped, the list is drawn server by server; the seats keep their places in the settings.
+    const grouped = localStorage.getItem("agents-grouped") === "1";
+    const group = el("input", { type: "checkbox", checked: grouped });
+    group.onchange = () => (localStorage.setItem("agents-grouped", group.checked ? "1" : "0"), show());
+    const order = draft.seat.map((seat, i) => [seat, i, grouped ? groupOf(seat) : null]);
+    if (grouped) order.sort((a, b) => a[2].at - b[2].at);
+    let under = null;
+    order.forEach(([seat, i, where]) => {
+      if (where && where.label !== under) {
+        under = where.label;
+        rows.append(el("div", { className: "group weak" }, where.label));
+      }
       const label = el("span", { className: "named" }, symbol(iconOf(seat)), seat.name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
@@ -1145,7 +1156,13 @@ const pages = {
         `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
       rows,
-      el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add an agent"), add),
+      el(
+        "div",
+        { className: "pick add" },
+        el("span", { className: "weak" }, "Add an agent"),
+        add,
+        el("label", { className: "check", title: "List them under the CLIs and each server their replies come from" }, group, "Group by server"),
+      ),
       ...autoSection(),
     ];
   },
@@ -1420,6 +1437,21 @@ function serverOf(seat) {
   const table = find(seat.name) ?? find(seat.agent);
   if (table) return { table };
   return seat.agent === "ollama" ? { local: true } : { missing: seat.agent };
+}
+
+/// Where a seat's replies come from, for the grouped Agents list: a heading and its place
+/// among them. The CLIs come first, then the servers as providers.toml has them.
+function groupOf(seat) {
+  if (["claude", "gpt", "grok"].includes(seat.agent)) return { label: "CLIs", at: -1 };
+  const found = serverOf(seat);
+  if (found.local) return { label: "Ollama on this computer", at: meta.servers.length };
+  if (found.missing) return { label: `[${found.missing}] · not in providers.toml`, at: meta.servers.length + 1 };
+  const at = meta.servers.findIndex((server) => server.table === found.table);
+  const server = meta.servers[at];
+  const name = server.name.trim();
+  const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const label = name && plain(name) !== plain(server.table) ? `${name} · [${server.table}]` : `[${server.table}]`;
+  return { label: label + (server.enabled ? "" : " · off"), at };
 }
 
 /// What a seat's Agent list offers: the CLIs, each server in providers.toml, Ollama on this

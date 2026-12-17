@@ -1689,6 +1689,21 @@ input.missing::placeholder {
   grid-template-columns: max-content max-content 1fr max-content max-content;
 }
 
+/* Grouped by server: each server's name over its agents. */
+.grid.agents .group {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.grid.agents .group:first-child {
+  margin-top: 0;
+}
+
+.pick.add label.check {
+  margin-left: auto;
+}
+
 /* The conversation's people: who, whether in it, their page, and taking out or back. */
 .grid.people {
   grid-template-columns: repeat(5, max-content);
