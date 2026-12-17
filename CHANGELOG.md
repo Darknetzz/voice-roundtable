@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Workspace: buttons at the top right of a conversation with projects show or hide the file tree and the terminals; the terminal one opens a terminal when there is none
 - Workspace: the file tree right of the conversation can be dragged wider or narrower; a double click on its edge puts it back
 - Conversation list: a folder icon marks conversations that have projects
+- Workspace: files in the tree have an icon and colour by their type
 
 ### Changed
 

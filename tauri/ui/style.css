@@ -2308,6 +2308,11 @@ details pre {
   opacity: 0.75;
 }
 
+/* A file of a known kind is tinted by it (`kindOf` in workspace.js). */
+#tree .node .icon.typed {
+  opacity: 0.9;
+}
+
 #tree .node .twist {
   width: 12px;
   height: 12px;

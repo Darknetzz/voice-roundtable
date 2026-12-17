@@ -20,6 +20,52 @@
   const leaf = (path) => path.slice(path.lastIndexOf("/") + 1);
   const key = (project, path) => `${project}:${path}`;
 
+  // A file's icon and tint in the tree, by its whole name, then by its extension.
+  const KINDS = [
+    ["file-code", "#e8a33d", "rs"],
+    ["file-code", "#e6c84f", "js mjs cjs jsx"],
+    ["file-code", "#4f9be6", "ts mts cts tsx"],
+    ["file-code", "#5aa0d0", "py pyi"],
+    ["file-code", "#6fc7d9", "go"],
+    ["file-code", "#b07ae8", "kt kts java scala groovy gradle"],
+    ["file-code", "#8f93e6", "php"],
+    ["file-code", "#5c8fd6", "c h cpp cc cxx hpp hh cs"],
+    ["file-code", "#e07a5f", "swift rb"],
+    ["file-code", "#e36d4f", "html htm xml svelte vue"],
+    ["file-code", "#5a9be6", "css scss sass less"],
+    ["file-terminal", "#8fcf6a", "sh bash zsh fish ps1 psm1 bat cmd"],
+    ["file-braces", "#d9c04a", "json jsonc json5"],
+    ["file-cog", "#a0a0a0", "toml yaml yml ini cfg conf env editorconfig lock"],
+    ["file-text", "#6fb3e0", "md markdown mdx rst"],
+    ["file-text", "#b0b0b0", "txt log"],
+    ["file-spreadsheet", "#5fbf7f", "csv tsv xlsx xls ods"],
+    ["file-database", "#d08fd0", "sql sqlite db"],
+    ["file-image", "#c88ee6", "png jpg jpeg gif webp bmp ico svg avif tiff"],
+    ["file-music", "#e68fb0", "wav mp3 flac ogg opus m4a"],
+    ["file-video-camera", "#e68f8f", "mp4 mkv webm mov avi"],
+    ["file-archive", "#c9a26b", "zip 7z tar gz tgz xz bz2 rar zst"],
+    ["file-type", "#b0b0b0", "pdf ttf otf woff woff2"],
+    ["file-key", "#e0b050", "pem key crt cer pub"],
+    ["file-cog", "#e0884f", "exe dll so dylib bin wasm"],
+  ];
+  const NAMES = {
+    dockerfile: ["file-box", "#4f9be6"],
+    makefile: ["file-terminal", "#8fcf6a"],
+    license: ["file-badge", "#d9c04a"],
+    "license.md": ["file-badge", "#d9c04a"],
+    ".gitignore": ["file-cog", "#e8664f"],
+    ".gitattributes": ["file-cog", "#e8664f"],
+    ".gitmodules": ["file-cog", "#e8664f"],
+    "cargo.toml": ["file-box", "#e8a33d"],
+    "package.json": ["file-box", "#8fcf6a"],
+  };
+  const BY_EXT = new Map(KINDS.flatMap(([name, tint, exts]) => exts.split(" ").map((e) => [e, [name, tint]])));
+  const kindOf = (file) => {
+    const lower = file.toLowerCase();
+    const dot = lower.lastIndexOf(".");
+    return NAMES[lower] ?? (dot >= 0 ? BY_EXT.get(lower.slice(dot + 1)) : null) ?? ["file", null];
+  };
+
   // The least the transcript keeps of the window's width, as in style.css.
   const TALK_MIN = 340;
   // How wide the tree right of the transcript may be dragged, and the editor beside it.
@@ -40,6 +86,12 @@
 
   const tree = make("div");
   tree.id = "tree";
+  // The tree's place: tabs over it when a plugin has a panel (Files, Changes), then the tree or
+  // the panel picked.
+  const head = make("div");
+  head.id = "side-tabs";
+  const side = make("div", "", head, tree);
+  side.id = "side";
   // The folders that are open, and what is in each folder that was listed.
   const opened = new Set();
   const kids = new Map();
@@ -63,6 +115,22 @@
     /// A file or folder was renamed or deleted in the tree.
     moved: [],
     gone: [],
+    /// Each is told every new state, after the tree: how plugins see what is on.
+    states: [],
+    /// Panels of the plugins that are on, shown in place of the tree from the tabs over it:
+    /// `{ id, name, icon, element, on() }`.
+    panels: [],
+    /// Each says how a file or folder of the tree is marked: `(project, path, dir)` gives
+    /// `{ className, letter, title }` or nothing.
+    marks: [],
+    /// Draw the tree again, as when a plugin's marks changed.
+    repaint: () => paint(),
+    /// Show the tree (`files`) or a plugin's panel by its id.
+    showSide(id) {
+      localStorage.setItem("side-tab", id);
+      if (!work.treeShown()) work.toggleTree();
+      sideTabs();
+    },
     make,
     symbol,
     leaf,
@@ -97,7 +165,7 @@
       const shown = work.treeShown();
       const left = view.layout.tree === "left";
       const slot = $(left ? "tree-left" : "tree-right");
-      if (tree.parentElement !== slot) slot.replaceChildren(tree);
+      if (side.parentElement !== slot) slot.replaceChildren(side);
       $("tree-left").hidden = !(shown && left);
       $("tree-right").hidden = left || !shown;
       treeButton.classList.toggle("on", shown);
@@ -158,9 +226,30 @@
         if (work.isOpen()) now.projects.forEach((_, i) => !opened.has(key(i, "")) && toggle(i, ""));
         paint();
       }
+      for (const told of work.states) told();
+      sideTabs();
       work.place();
     },
   });
+
+  /// The tabs over the tree, for the plugins' panels that are on, and the one picked shown.
+  function sideTabs() {
+    const panels = work.panels.filter((panel) => panel.on());
+    let picked = localStorage.getItem("side-tab") ?? "files";
+    if (!panels.some((panel) => panel.id === picked)) picked = "files";
+    const tab = (id, name, face) => {
+      const button = make("button", id === picked ? "on" : "", symbol(face), name);
+      button.onclick = () => work.showSide(id);
+      return button;
+    };
+    head.hidden = !panels.length;
+    head.replaceChildren(tab("files", "Files", "lucide/folder-tree"), ...panels.map((p) => tab(p.id, p.name, p.icon)));
+    tree.hidden = picked !== "files";
+    for (const panel of work.panels) {
+      if (panel.element.parentElement !== side) side.append(panel.element);
+      panel.element.hidden = panel.id !== picked;
+    }
+  }
 
   async function load(project, path) {
     try {
@@ -301,11 +390,26 @@
     row.tabIndex = 0;
     const twist = make("i", dir ? "icon twist" : "icon twist none");
     if (dir) icon(twist, open ? "chevron-down" : "chevron-right");
-    const face = path ? (dir ? (open ? "lucide/folder-open" : "lucide/folder") : "lucide/file") : "folder-code";
+    const [kind, tint] = dir ? [null, null] : kindOf(entry.name);
+    const face = path ? (dir ? (open ? "lucide/folder-open" : "lucide/folder") : `lucide/${kind}`) : "folder-code";
+    const mark = symbol(face);
+    if (tint) {
+      mark.style.color = tint;
+      mark.classList.add("typed");
+    }
     const name = make("span", "entry");
     name.textContent = entry.name;
-    row.append(twist, symbol(face), name);
+    row.append(twist, mark, name);
     if (entry.ignored) row.title = "Ignored by git: the seats do not read it";
+    for (const mark of work.marks) {
+      const marked = mark(project, path, dir);
+      if (!marked) continue;
+      row.classList.add(marked.className);
+      const letter = make("span", "mark");
+      letter.textContent = marked.letter;
+      row.append(letter);
+      row.title = [row.title, marked.title].filter(Boolean).join(" · ");
+    }
     const go = () => {
       picked = key(project, path);
       if (dir) toggle(project, path);
