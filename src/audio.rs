@@ -131,6 +131,21 @@ pub fn chime(rising: bool) -> Audio {
     Audio { samples, rate: RATE }
 }
 
+/// The sound of a message that comes without being spoken: one soft, high note, 150 ms.
+pub fn ping() -> Audio {
+    const RATE: u32 = 24_000;
+    const LONG: usize = RATE as usize * 3 / 20;
+    const FADE: usize = RATE as usize / 100;
+    let samples = (0..LONG)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let edges = (i.min(LONG - 1 - i) as f32 / FADE as f32).min(1.0);
+            0.2 * edges * (-t * 20.0).exp() * (std::f32::consts::TAU * 1318.5 * t).sin() // E6
+        })
+        .collect();
+    Audio { samples, rate: RATE }
+}
+
 pub const MIC_RATE: u32 = 16_000;
 
 /// Opens the default microphone and sends mono 16 kHz samples until the stream is dropped.

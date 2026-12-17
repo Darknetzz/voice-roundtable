@@ -98,6 +98,7 @@ a table for each agent you want:
 | `key` | Sent as `Authorization: Bearer`; leave it out for a server that asks for none |
 | `model` | The model of a seat whose own Model box is empty |
 | `tools` | How its seats get their connectors' tools. Left out: in the request, as OpenAI's servers take them. `"text"`: for a server that fails on such a request, the tools are described in what the model is told and the calls it writes out as `<name>{arguments}</name>` are run, so the request is plain conversation; less dependable, since a model can get the form wrong. `false`: no connectors at all, whatever `connectors.toml` says |
+| `alternate` | `true` sends its seats the conversation in turns, a seat's own lines as the assistant's messages and the rest as the user's, in place of one message holding the transcript. For a small local model, which tells its own lines from the others' better that way. In turns on the server's page |
 | `[name.headers]` | Extra headers on every request, such as a gateway's own key |
 
 A seat uses the table picked under Server on its page, or without one the table named after it
@@ -110,6 +111,13 @@ a seat as an agent of its own, Custom, pointed at that table. Open WebUI is such
 Settings, Account, and a seat's model is any id it lists, its own or a connected server's. A seat with no table, a wrong key or
 a model the server does not know says so in the conversation when it is asked. The file is read
 when the app starts.
+
+Claude, GPT and Grok can sit at the table through their APIs as well, as servers of your own:
+`[anthropic]` at `https://api.anthropic.com/v1` (Anthropic's OpenAI-compatible layer, which it
+offers for testing: no thinking is shown and the Thinking box does nothing), `[openai]` at
+`https://api.openai.com/v1` and `[xai]` at `https://api.x.ai/v1`, each with an API key.
+`providers.example.toml` has the three tables. Such a seat is paid for by the key, apart from
+the CLI's sign-in, and is a Custom seat: the Claude, GPT and Grok agents stay the CLIs.
 
 Such a seat's Thinking box (in Settings, Agents for new seats, and on its page in a conversation)
 sets how long the model thinks before it answers, sent as `reasoning_effort`. A model that thinks

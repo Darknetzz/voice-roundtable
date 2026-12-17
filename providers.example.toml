@@ -1,6 +1,6 @@
 # Where the agents without a CLI are reached: Gemini, DeepSeek, Ollama and servers of your own.
-# Claude, GPT and Grok are not
-# set here: they answer through their own CLIs. Copy this file to providers.toml (which git
+# The Claude, GPT and Grok agents are not
+# set here: they answer through their own CLIs (their APIs can be servers of your own, below). Copy this file to providers.toml (which git
 # ignores, because it holds keys) and fill in, or add servers under Settings, Servers, which
 # writes this file (keeping its comments). It is read when the app starts.
 #
@@ -59,6 +59,28 @@ model = "deepseek-flash"
 [local]
 url = "http://localhost:1234/v1"
 # model: the name LM Studio shows for the model it has loaded, here or in the seat
+
+# Claude, GPT and Grok through their APIs, beside or in place of their CLIs: paid for by the key,
+# apart from the CLI's sign-in. Each is offered under Add a seat by its name. A model is picked
+# on the server's page, which lists what the key may use, or typed here.
+#
+# Anthropic's OpenAI-compatible layer, which Anthropic offers for testing rather than as its
+# main API: it shows no thinking, and the Thinking box of a seat does nothing.
+# [anthropic]
+# name = "Claude API"
+# url = "https://api.anthropic.com/v1"
+# key = "${ANTHROPIC_API_KEY}"
+# model = "claude-sonnet-5-5"
+#
+# [openai]
+# name = "GPT API"
+# url = "https://api.openai.com/v1"
+# key = "${OPENAI_API_KEY}"
+#
+# [xai]
+# name = "Grok API"
+# url = "https://api.x.ai/v1"
+# key = "${XAI_API_KEY}"
 
 # Open WebUI: its address ends in /api, not /v1. The key is an API key from its Settings,
 # Account; the model any id it lists, its own or one of a server connected to it.

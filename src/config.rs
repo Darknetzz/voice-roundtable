@@ -24,6 +24,8 @@ pub struct Config {
     /// Microphone and sound switches, kept as they were left.
     pub mic: bool,
     pub sound: bool,
+    /// A short sound when a seat's message comes that is not spoken.
+    pub message_sound: bool,
     /// Size of text and controls, in percent.
     pub zoom: u32,
     /// Theme, colours, fonts and spacing of the window.
@@ -1455,6 +1457,7 @@ impl Default for Config {
             volume: 100,
             mic: true,
             sound: true,
+            message_sound: true,
             zoom: 100,
             appearance: crate::appearance::Appearance::default(),
             colour_messages: false,
@@ -1850,6 +1853,7 @@ mod tests {
         config.seats[2].enabled = false;
         config.seats.push(Seat { name: "Haiku".into(), model: "haiku".into(), ..Seat::of(Agent::Claude) });
         config.sound = false;
+        config.message_sound = false;
         config.zoom = 125;
         config.appearance.theme = "light".into();
         config.appearance.colours.insert("accent".into(), [9, 8, 7]);
