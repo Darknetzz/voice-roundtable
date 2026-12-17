@@ -5,6 +5,7 @@
 //! `--hear file.wav` transcribes recordings.
 //! `--live "..."` runs what you say through the real turn rules and the real models, as text;
 //! `--live --project <folder> "..."` lets them read that folder.
+//! `--handoff <folder> claude|codex [session] "..."` hands work to a project's code agent.
 
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
@@ -26,9 +27,10 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--selftest" => selftest(config),
         "--live" if !args.is_empty() => live(config, &args),
         "--say" if !args.is_empty() => say(config, &args.join(" ")),
+        "--handoff" if args.len() >= 3 => handoff(config, &args),
         "--hear" if !args.is_empty() => hear(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] \"what you say\" ...]"
+            "usage: roundtable-check [--selftest | --say \"text\" | --hear file.wav ... | --live [--project folder] \"what you say\" ... | --handoff folder claude|codex [session] \"work\"]"
         ),
     }
 }
@@ -138,6 +140,26 @@ fn everyone(config: &Config) -> Config {
     all
 }
 
+/// Hand work to a code agent in a folder, as a task from you would be, and print its report.
+fn handoff(config: &Config, args: &[String]) -> Result<()> {
+    let folder = std::path::Path::new(&args[0]).canonicalize().with_context(|| format!("no folder {}", args[0]))?;
+    let mut project = Project::of(&folder, &[]);
+    project.coder = match args[1].as_str() {
+        "claude" => crate::project::Coder::Claude,
+        "codex" => crate::project::Coder::Codex,
+        other => bail!("no code agent {other}: claude or codex"),
+    };
+    let work = args.last().unwrap();
+    project.session = (args.len() > 3).then(|| args[2].clone());
+    let prompt = crate::handoff::prompt(&config.me(), &config.me(), work);
+    let limit = std::time::Duration::from_secs(config.handoff_timeout_mins.max(1) * 60);
+    let started = Instant::now();
+    let report = crate::handoff::run(&project, &prompt, limit, &AtomicBool::new(false))?;
+    println!("[{:.1}s] {}: {}", started.elapsed().as_secs_f32(), project.coder.name(), report.text);
+    println!("session: {}", report.session.unwrap_or_default());
+    Ok(())
+}
+
 fn live(config: &Config, said: &[String]) -> Result<()> {
     let (mut projects, mut said) = (Vec::new(), said);
     while let [flag, folder, rest @ ..] = said
@@ -192,10 +214,17 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         println!("  [tool] {}", line.text);
                     }
                     tools = turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Tool { .. })).count();
+                    let before = turns.lines.len();
                     let next = match reply {
                         Ok(text) => turns.replied(id, &text),
                         Err(e) => turns.failed(id, &format!("{e:#}")),
                     };
+                    // Work handed off is shown, not run: `--handoff` runs it.
+                    for line in &turns.lines[before..] {
+                        if let Speaker::Task { .. } = line.speaker {
+                            println!("  [task for {}] {}", line.project.as_deref().unwrap_or(""), line.text);
+                        }
+                    }
                     print!("[{:.1}s] ", started.elapsed().as_secs_f32());
                     if next.is_empty() {
                         let note = turns.lines.iter().rev().find_map(|l| match l.speaker {

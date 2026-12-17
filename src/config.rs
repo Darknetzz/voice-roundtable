@@ -17,6 +17,8 @@ pub struct Config {
     pub reply_language: String,
     /// Seconds before a model request is abandoned.
     pub request_timeout_secs: u64,
+    /// Minutes before work handed to a project's code agent is stopped.
+    pub handoff_timeout_mins: u64,
     /// Loudness of the voices, in percent.
     pub volume: u32,
     /// Microphone and sound switches, kept as they were left.
@@ -1125,6 +1127,7 @@ impl Default for Config {
             max_seats: 8,
             reply_language: "English".into(),
             request_timeout_secs: 60,
+            handoff_timeout_mins: 30,
             volume: 100,
             mic: true,
             sound: true,

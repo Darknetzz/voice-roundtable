@@ -87,7 +87,9 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Joined(_)
         | Speaker::Left(_)
         | Speaker::Brief
-        | Speaker::Tool { .. } => false,
+        | Speaker::Tool { .. }
+        | Speaker::Task { .. }
+        | Speaker::Worked(_) => false,
     })
 }
 
@@ -354,6 +356,14 @@ fn markdown(conversation: &Conversation, me: &str) -> String {
             Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
             Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
             Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
+            Speaker::Task { by, job } => {
+                let by = if by == HUMAN { me } else { by.name() };
+                let project = line.project.as_deref().unwrap_or("");
+                format!("*{by} handed to the code agent of {project} ({job:?}):* {}", line.text)
+            }
+            Speaker::Worked(_) => {
+                format!("*The code agent of {} reported:* {}", line.project.as_deref().unwrap_or(""), line.text)
+            }
         };
         text += &format!("\n{said}");
         if let Some(to) = line.to {
@@ -593,7 +603,7 @@ mod tests {
     fn conversations_are_saved_listed_loaded_and_deleted() {
         let dir = std::env::temp_dir().join(format!("roundtable-test-{}", now()));
         let gpt = Who::new("GPT");
-        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None };
+        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None, project: None };
         let long = "word ".repeat(40);
         let said =
             [line(Speaker::Note, "Grok cannot join"), line(Speaker::Human, &long), line(Speaker::Model(gpt), "Hi.")];
@@ -653,7 +663,7 @@ mod tests {
     fn the_list_shows_the_last_message_and_when_it_was_said() {
         let dir = std::env::temp_dir().join(format!("roundtable-last-{}", now()));
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
-        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None };
+        let line = |speaker, text: &str| Line { speaker, text: text.into(), to: None, at: None, project: None };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
         said.extend([
@@ -698,7 +708,7 @@ mod tests {
         let out = dir.join("out");
         std::fs::create_dir_all(&out).unwrap();
         let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
-        let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to, at: None };
+        let line = |speaker, text: &str, to| Line { speaker, text: text.into(), to, at: None, project: None };
         let said = [
             line(Speaker::Human, "What: is <this>?", None),
             line(Speaker::Model(gpt), "A test.", Some(claude)),
@@ -735,7 +745,7 @@ mod tests {
     #[test]
     fn a_line_keeps_its_time() {
         let dir = std::env::temp_dir().join(format!("roundtable-time-{}", now()));
-        let line = |text: &str, at| Line { speaker: Speaker::Human, text: text.into(), to: None, at };
+        let line = |text: &str, at| Line { speaker: Speaker::Human, text: text.into(), to: None, at, project: None };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
         let times: Vec<_> = load(&dir, 1).unwrap().lines.iter().map(|line| line.at).collect();
@@ -749,7 +759,7 @@ mod tests {
     fn conversations_are_imported() {
         let base = std::env::temp_dir().join(format!("roundtable-import-{}", now()));
         let (from, into) = (base.join("from"), base.join("into"));
-        let said = [Line { speaker: Speaker::Human, text: "Hello there".into(), to: None, at: None }];
+        let said = [Line { speaker: Speaker::Human, text: "Hello there".into(), to: None, at: None, project: None }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
         save(&from, b, &said[..], &[], &[], true, Some("Kept")).unwrap();

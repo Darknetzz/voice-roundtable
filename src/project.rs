@@ -31,9 +31,40 @@ const MAX_SEARCHED_BYTES: u64 = 1_000_000;
 pub struct Project {
     pub name: String,
     pub path: PathBuf,
+    /// Who does the work handed off to this project.
+    #[serde(default)]
+    pub coder: Coder,
+    /// The coder's session the next hand-off goes on with, so it keeps what it did before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The next hand-off starts a session of its own from `session`, leaving that one as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fork: bool,
+}
+
+/// The code agent work is handed to: a CLI that can change files.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Coder {
+    #[default]
+    Claude,
+    Codex,
+}
+
+impl Coder {
+    pub fn name(self) -> &'static str {
+        match self {
+            Coder::Claude => "Claude Code",
+            Coder::Codex => "Codex",
+        }
+    }
 }
 
 impl Project {
+    pub fn new(name: &str, path: &Path) -> Project {
+        Project { name: name.into(), path: path.into(), coder: Coder::default(), session: None, fork: false }
+    }
+
     /// A project for this folder, named after it, with a number if `taken` has that name.
     pub fn of(path: &Path, taken: &[Project]) -> Project {
         let base: String = path
@@ -43,7 +74,7 @@ impl Project {
             .unwrap_or_else(|| "project".into());
         let free = |name: &str| !taken.iter().any(|p| p.name.eq_ignore_ascii_case(name));
         let name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") }).find(|n| free(n));
-        Project { name: name.unwrap_or(base), path: path.to_path_buf() }
+        Project::new(&name.unwrap_or(base), path)
     }
 }
 
@@ -270,12 +301,8 @@ pub fn serve_if_asked() -> bool {
     if args.first().map(String::as_str) != Some(FLAG) {
         return false;
     }
-    let projects: Vec<Project> = args[1..]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[name, path]| Project { name: name.clone(), path: PathBuf::from(path) })
-        .collect();
+    let projects: Vec<Project> =
+        args[1..].as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
     let (stdin, mut stdout) = (std::io::stdin().lock(), std::io::stdout().lock());
     for line in stdin.lines() {
         let Ok(line) = line else { break };
@@ -340,7 +367,7 @@ mod tests {
         std::fs::write(root.join("local.toml"), "hello = 1").unwrap();
         std::fs::write(root.join(".env"), "KEY=hello").unwrap();
         std::fs::write(base.join("outside.txt"), "hello outside").unwrap();
-        (base, vec![Project { name: "app".into(), path: root }])
+        (base, vec![Project::new("app", &root)])
     }
 
     #[test]

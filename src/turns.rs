@@ -121,6 +121,28 @@ pub enum Speaker {
         by: Who,
         private: bool,
     },
+    /// Work a model (or the user) handed to the code agent of a project (`Line::project`), and
+    /// how far it got. Shown in the window and to the models, never spoken.
+    Task {
+        by: Who,
+        job: Job,
+    },
+    /// What the code agent said when it was done, for `by`, who handed it the work, to tell.
+    /// Shown in the window and to the models, never spoken.
+    Worked(Who),
+}
+
+/// How far work handed to a code agent got.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Job {
+    /// Waiting for the user to let it run.
+    Asked,
+    Running,
+    Done,
+    Failed,
+    /// The user did not let it run, or stopped it.
+    Dropped,
 }
 
 /// A tool a model used while writing a reply: its server, its name, and why it failed if it did.
@@ -144,6 +166,9 @@ pub struct Line {
     /// from before lines kept one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<u64>,
+    /// The project a task or its report is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -197,6 +222,8 @@ pub struct Turns {
     held: Vec<String>,
     /// The models the user wrote to privately that have still to answer, oldest first.
     asked: VecDeque<Who>,
+    /// The models whose handed-off work came back, to tell everyone, oldest first.
+    reporting: VecDeque<Who>,
     /// What the models call the user.
     me: String,
 }
@@ -208,6 +235,21 @@ const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
 const MAX_ASIDES_CHARS: usize = 16_000;
 const MAX_BRIEF_CHARS: usize = 2_000;
+const MAX_TASK_CHARS: usize = 4_000;
+const MAX_REPORT_CHARS: usize = 4_000;
+
+impl Job {
+    /// How the models are told how far it got.
+    fn said(self) -> &'static str {
+        match self {
+            Job::Asked => "waiting for approval",
+            Job::Running => "running",
+            Job::Done => "done",
+            Job::Failed => "failed",
+            Job::Dropped => "not run",
+        }
+    }
+}
 
 /// What the user said or typed, tidied and cut to length; nothing if it was empty.
 fn input(text: &str) -> Option<String> {
@@ -230,6 +272,7 @@ impl Turns {
             handed_back: None,
             held: Vec::new(),
             asked: VecDeque::new(),
+            reporting: VecDeque::new(),
             me: "Me".into(),
         }
     }
@@ -279,7 +322,7 @@ impl Turns {
                         named == who
                     }
                     Speaker::Aside { from, to } => from == who || to == who,
-                    Speaker::Tool { by, .. } => by == who,
+                    Speaker::Tool { by, .. } | Speaker::Task { by, .. } | Speaker::Worked(by) => by == who,
                     Speaker::Human | Speaker::Note | Speaker::Brief => false,
                 }
         })
@@ -294,7 +337,13 @@ impl Turns {
     pub fn join(&mut self, who: Who) {
         if !self.seats.contains(&who) {
             self.seats.push(who);
-            self.lines.push(Line { speaker: Speaker::Joined(who), text: String::new(), to: None, at: None });
+            self.lines.push(Line {
+                speaker: Speaker::Joined(who),
+                text: String::new(),
+                to: None,
+                at: None,
+                project: None,
+            });
         }
     }
 
@@ -308,7 +357,7 @@ impl Turns {
         self.queue.retain(|seat| *seat != who);
         self.asked.retain(|seat| *seat != who);
         let mut out = Vec::new();
-        let gone = Line { speaker: Speaker::Left(who), text: String::new(), to: None, at: None };
+        let gone = Line { speaker: Speaker::Left(who), text: String::new(), to: None, at: None, project: None };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
                 if cur.speaking
@@ -345,7 +394,7 @@ impl Turns {
         if text == self.brief() {
             return false;
         }
-        self.lines.push(Line { speaker: Speaker::Brief, text, to: None, at: None });
+        self.lines.push(Line { speaker: Speaker::Brief, text, to: None, at: None, project: None });
         true
     }
 
@@ -397,7 +446,13 @@ impl Turns {
             return Vec::new();
         }
         // Not cut to length, and its line breaks are kept: a brief may be long.
-        self.lines.push(Line { speaker: Speaker::Aside { from: HUMAN, to }, text: text.into(), to: None, at: None });
+        self.lines.push(Line {
+            speaker: Speaker::Aside { from: HUMAN, to },
+            text: text.into(),
+            to: None,
+            at: None,
+            project: None,
+        });
         if !answer {
             return Vec::new();
         }
@@ -434,6 +489,12 @@ impl Turns {
         if let Some(who) = self.asked.pop_front() {
             return self.ask(who, true);
         }
+        // One still here tells what came back of the work it handed off.
+        while let Some(who) = self.reporting.pop_front() {
+            if self.seats.contains(&who) {
+                return self.ask(who, false);
+            }
+        }
         if self.held.is_empty() {
             return self.next();
         }
@@ -455,7 +516,13 @@ impl Turns {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.extend(texts.into_iter().map(|text| Line { speaker: Speaker::Human, text, to: None, at: None }));
+        self.lines.extend(texts.into_iter().map(|text| Line {
+            speaker: Speaker::Human,
+            text,
+            to: None,
+            at: None,
+            project: None,
+        }));
 
         match to {
             Addressed::One(who) => {
@@ -498,7 +565,7 @@ impl Turns {
                 let why: String = squash(why).chars().take(MAX_FAILURE_CHARS).collect();
                 text.push_str(&format!(" (failed: {why})"));
             }
-            self.lines.push(Line { speaker, text, to: None, at: None });
+            self.lines.push(Line { speaker, text, to: None, at: None, project: None });
         }
     }
 
@@ -509,20 +576,37 @@ impl Turns {
         };
         let (who, private) = (cur.who, cur.private);
         let (raw, asides) = take_asides(raw, who, &self.seats, &self.me);
+        let (raw, tasks) = take_tasks(&raw);
         let (text, hands_to) = parse_reply(&raw, who, &self.seats, &self.me);
-        let confided = asides.iter().any(|(to, _)| *to == HUMAN);
+        // Handing work off counts as an answer, like writing to the user alone.
+        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty();
         // What it wrote down is kept even if it then said nothing.
         self.lines.extend(asides.into_iter().map(|(to, text)| Line {
             speaker: Speaker::Aside { from: who, to },
             text,
             to: None,
             at: None,
+            project: None,
+        }));
+        // Work it handed off waits for the user to let it run.
+        self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
+            speaker: Speaker::Task { by: who, job: Job::Asked },
+            text,
+            to: None,
+            at: None,
+            project: Some(project),
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away.
             if !text.is_empty() {
-                self.lines.push(Line { speaker: Speaker::Aside { from: who, to: HUMAN }, text, to: None, at: None });
+                self.lines.push(Line {
+                    speaker: Speaker::Aside { from: who, to: HUMAN },
+                    text,
+                    to: None,
+                    at: None,
+                    project: None,
+                });
             } else if !confided {
                 return self.failed(id, "empty reply");
             }
@@ -542,7 +626,13 @@ impl Turns {
         cur.speaking = true;
         cur.hands_to = hands_to;
         self.left = self.left.saturating_sub(1);
-        self.lines.push(Line { speaker: Speaker::Model(who), text: text.clone(), to: hands_to, at: None });
+        self.lines.push(Line {
+            speaker: Speaker::Model(who),
+            text: text.clone(),
+            to: hands_to,
+            at: None,
+            project: None,
+        });
 
         // The line keeps its markdown; the voice gets the words alone.
         vec![Action::Speak { id, who, text: crate::markdown::spoken(&text) }]
@@ -583,9 +673,10 @@ impl Turns {
                 text: format!("{} failed: {}", cur.who.name(), squash(why)),
                 to: None,
                 at: None,
+                project: None,
             }
         } else {
-            Line { speaker: Speaker::Failed(cur.who), text: squash(why), to: None, at: None }
+            Line { speaker: Speaker::Failed(cur.who), text: squash(why), to: None, at: None, project: None }
         };
         self.lines.push(line);
         self.after()
@@ -603,6 +694,7 @@ impl Turns {
         }
         self.queue.clear();
         self.asked.clear();
+        self.reporting.clear();
         self.handed_back = None;
         if busy { vec![Action::Silence] } else { Vec::new() }
     }
@@ -619,12 +711,72 @@ impl Turns {
     pub fn load(&mut self, lines: Vec<Line>) -> Vec<Action> {
         let out = self.clear();
         self.lines = lines;
+        // Work that was running when the app closed is not running now.
+        for line in &mut self.lines {
+            if let Speaker::Task { job: job @ Job::Running, .. } = &mut line.speaker {
+                *job = Job::Failed;
+            }
+        }
         out
+    }
+
+    /// The task at this line, if it is one: who handed it off, how far it got, the project and
+    /// what is to be done.
+    pub fn task(&self, index: usize) -> Option<(Who, Job, &str, &str)> {
+        let line = self.lines.get(index)?;
+        match line.speaker {
+            Speaker::Task { by, job } => Some((by, job, line.project.as_deref()?, &line.text)),
+            _ => None,
+        }
+    }
+
+    /// Move a task on: an asked one may run or be dropped, a running one may be dropped. Says
+    /// whether it moved.
+    pub fn set_job(&mut self, index: usize, to: Job) -> bool {
+        let Some(Speaker::Task { job, .. }) = self.lines.get_mut(index).map(|line| &mut line.speaker) else {
+            return false;
+        };
+        let moves = matches!((*job, to), (Job::Asked, Job::Running | Job::Dropped) | (Job::Running, Job::Dropped));
+        if moves {
+            *job = to;
+        }
+        moves
+    }
+
+    /// Hand work to a project's code agent for the user: it runs at once. Returns its line.
+    pub fn hand(&mut self, project: &str, text: &str) -> Option<usize> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let speaker = Speaker::Task { by: HUMAN, job: Job::Running };
+        let project = Some(project.to_string());
+        self.lines.push(Line { speaker, text: text.into(), to: None, at: None, project });
+        Some(self.lines.len() - 1)
+    }
+
+    /// A running task ended: what the code agent said, or why it failed. The model that handed
+    /// it off then tells everyone, once the floor is free.
+    pub fn worked(&mut self, index: usize, report: &str, ok: bool) -> Vec<Action> {
+        let Some(line) = self.lines.get_mut(index) else { return Vec::new() };
+        let Speaker::Task { by, job: job @ Job::Running } = &mut line.speaker else { return Vec::new() };
+        *job = if ok { Job::Done } else { Job::Failed };
+        let (by, project) = (*by, line.project.clone());
+        let report: String = report.trim().chars().take(MAX_REPORT_CHARS).collect();
+        let report = if report.is_empty() { "(it said nothing)".to_string() } else { report };
+        self.lines.push(Line { speaker: Speaker::Worked(by), text: report, to: None, at: None, project });
+        if !self.seats.contains(&by) {
+            return Vec::new();
+        }
+        if !self.reporting.contains(&by) {
+            self.reporting.push_back(by);
+        }
+        if self.current.is_some() { Vec::new() } else { self.after() }
     }
 
     /// Add an app message to the window.
     pub fn note(&mut self, text: &str) {
-        self.lines.push(Line { speaker: Speaker::Note, text: squash(text), to: None, at: None });
+        self.lines.push(Line { speaker: Speaker::Note, text: squash(text), to: None, at: None, project: None });
     }
 
     /// What the models are shown: the recent conversation, bounded in lines and characters.
@@ -643,6 +795,16 @@ impl Turns {
                 }
                 Speaker::Brief => format!("({} changed the instructions for this call)", self.me),
                 Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
+                Speaker::Task { by, job } => {
+                    let by = if by == HUMAN { self.me.as_str() } else { by.name() };
+                    let project = line.project.as_deref().unwrap_or("");
+                    format!("({by} handed work to the code agent of {project}, {}: {})", job.said(), line.text)
+                }
+                Speaker::Worked(by) => {
+                    let project = line.project.as_deref().unwrap_or("");
+                    let to = if by == HUMAN { self.me.as_str() } else { by.name() };
+                    format!("(The code agent of {project} reported to {to}: {})", line.text)
+                }
                 Speaker::Note | Speaker::Aside { .. } | Speaker::Tool { private: true, .. } => continue,
             };
             chars += entry.len();
@@ -849,6 +1011,20 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
     }
 }
 
+static TASK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)<task\s+project\s*=\s*["']([^"'>]*)["']\s*>(.*?)(?:</task>|$)"#).unwrap());
+
+/// Take the `<task project="...">` blocks out of a raw reply. Returns the rest, and each task's
+/// project and what is to be done.
+fn take_tasks(raw: &str) -> (String, Vec<(String, String)>) {
+    let tasks = TASK
+        .captures_iter(raw)
+        .map(|c| (squash(&c[1]), c[2].trim().chars().take(MAX_TASK_CHARS).collect::<String>()))
+        .filter(|(project, text)| !project.is_empty() && !text.is_empty())
+        .collect();
+    (TASK.replace_all(raw, " ").into_owned(), tasks)
+}
+
 static ASIDE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</note>|$)"#).unwrap());
 
@@ -959,18 +1135,68 @@ mod tests {
     }
 
     #[test]
+    fn handed_off_work_waits_runs_and_is_told_by_who_handed_it() {
+        let mut t = two(4);
+        let claude = Who::new("Claude");
+        let id = match &t.heard("Claude, add a test")[..] {
+            [Action::Ask { id, .. }] => *id,
+            other => panic!("{other:?}"),
+        };
+        // A reply that only hands work off is an answer, and the tag is not spoken.
+        let out = t.replied(id, r#"<task project="app">Add a test for the parser.</task>"#);
+        assert!(!out.iter().any(|a| matches!(a, Action::Speak { .. })), "{out:?}");
+        let at = t.lines.iter().position(|l| matches!(l.speaker, Speaker::Task { .. })).unwrap();
+        assert_eq!(t.task(at), Some((claude, Job::Asked, "app", "Add a test for the parser.")));
+        assert!(
+            t.transcript().contains("(Claude handed work to the code agent of app, waiting for approval: Add a test")
+        );
+        // It cannot end before it runs, and a dropped one cannot run.
+        assert!(t.worked(at, "Done.", true).is_empty());
+        assert!(t.set_job(at, Job::Running));
+        assert!(!t.set_job(at, Job::Asked));
+        // Once it ends, the one who handed it off tells everyone.
+        let out = t.worked(at, "Added parser_test.rs.", true);
+        assert!(matches!(out[..], [Action::Ask { who, .. }] if who == claude), "{out:?}");
+        assert_eq!(t.task(at).unwrap().1, Job::Done);
+        assert!(t.transcript().contains("(The code agent of app reported to Claude: Added parser_test.rs.)"));
+        // A conversation opened again has nothing running.
+        let mut lines = t.lines.clone();
+        lines[at].speaker = Speaker::Task { by: claude, job: Job::Running };
+        let mut u = two(4);
+        u.load(lines);
+        assert_eq!(u.task(at).unwrap().1, Job::Failed);
+    }
+
+    #[test]
+    fn work_you_hand_off_runs_at_once_and_nobody_reports_it() {
+        let mut t = two(4);
+        assert_eq!(t.hand("app", "  "), None);
+        let at = t.hand("app", "Fix the build.").unwrap();
+        assert_eq!(t.task(at).unwrap().1, Job::Running);
+        assert!(t.worked(at, "Fixed.", true).is_empty());
+        assert!(matches!(t.lines.last().unwrap().speaker, Speaker::Worked(who) if who == HUMAN));
+    }
+
+    #[test]
     fn a_model_is_named_once_a_line_is_by_to_or_about_it() {
         let (claude, gpt, grok) = (Who::new("Claude"), Who::new("GPT"), Who::new("Grok"));
         let mut t = Turns::new(4, vec![claude, gpt, grok]);
         assert!(!t.names(claude));
-        t.lines.push(Line { speaker: Speaker::Human, text: "Claude, hi".into(), to: None, at: None });
+        t.lines.push(Line { speaker: Speaker::Human, text: "Claude, hi".into(), to: None, at: None, project: None });
         assert!(!t.names(claude));
-        t.lines.push(Line { speaker: Speaker::Model(claude), text: "Hi.".into(), to: Some(gpt), at: None });
+        t.lines.push(Line {
+            speaker: Speaker::Model(claude),
+            text: "Hi.".into(),
+            to: Some(gpt),
+            at: None,
+            project: None,
+        });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
             text: "psst".into(),
             to: None,
             at: None,
+            project: None,
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -1281,7 +1507,13 @@ mod tests {
     fn an_earlier_conversation_can_be_resumed() {
         let mut t = two(4);
         t.heard("hello");
-        let earlier = vec![Line { speaker: Speaker::Human, text: "my cat is called Ada".into(), to: None, at: None }];
+        let earlier = vec![Line {
+            speaker: Speaker::Human,
+            text: "my cat is called Ada".into(),
+            to: None,
+            at: None,
+            project: None,
+        }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
         t.heard("Claude, what is my cat called?");
@@ -1582,11 +1814,17 @@ mod tests {
 
     #[test]
     fn a_seat_is_saved_by_its_name() {
-        let joined = Line { speaker: Speaker::Joined(Grok), text: String::new(), to: None, at: None };
+        let joined = Line { speaker: Speaker::Joined(Grok), text: String::new(), to: None, at: None, project: None };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
         assert_eq!(serde_json::from_str::<Line>(&saved).unwrap().speaker, joined.speaker);
-        let line = Line { speaker: Speaker::Model(Who::new("Opus")), text: "Hi.".into(), to: Some(Gpt), at: None };
+        let line = Line {
+            speaker: Speaker::Model(Who::new("Opus")),
+            text: "Hi.".into(),
+            to: Some(Gpt),
+            at: None,
+            project: None,
+        };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);
         let loaded: Line = serde_json::from_str(&saved).unwrap();

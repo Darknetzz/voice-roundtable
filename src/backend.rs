@@ -108,8 +108,10 @@ pub fn system_prompt(
     } else {
         format!(
             " You may read the code of {} with the project tools (list, read, search), whose paths start \
-             with the project's name. You cannot change it: say what you would change. Look before you \
-             answer about the code, and name files by their path.",
+             with the project's name. You cannot change it yourself. Look before you answer about the code, \
+             and name files by their path. To have code changed, write <task project=\"name\">the work, in \
+             full</task>: once {h} lets it run, a code agent does it in that project, and its report comes \
+             back to you to tell. The tag is not read aloud: say in a few words what you handed off.",
             projects.join(" and ")
         )
     };
@@ -662,7 +664,7 @@ pub fn quiet(exe: &Path) -> Command {
     command
 }
 
-fn find(exe: &str) -> Option<PathBuf> {
+pub(crate) fn find(exe: &str) -> Option<PathBuf> {
     let on_path = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
@@ -676,7 +678,7 @@ fn in_home(file: &str) -> Option<PathBuf> {
 }
 
 /// Codex from the Microsoft Store is not on PATH. Asked at startup, and again if it moves.
-fn codex_store_install() -> Option<PathBuf> {
+pub(crate) fn codex_store_install() -> Option<PathBuf> {
     let out = quiet(Path::new("powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage OpenAI.Codex).InstallLocation"])
         .output()
@@ -735,7 +737,7 @@ mod tests {
 
     #[test]
     fn a_seat_with_projects_reads_them_through_the_project_server_alone() {
-        let projects = [Project { name: "app".into(), path: "D:/Git/app".into() }];
+        let projects = [Project::new("app", Path::new("D:/Git/app"))];
         let dir = std::env::temp_dir().join(format!("roundtable-flags-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let cli = |kind| Cli {

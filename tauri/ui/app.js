@@ -90,6 +90,15 @@ setInterval(() => {
   for (const time of document.querySelectorAll("time[data-at]")) time.textContent = ago(Number(time.dataset.at));
 }, 30000);
 
+/// How far work handed to a code agent got, in words.
+const JOBS = { asked: "Waiting for you", running: "Running…", done: "Done", failed: "Failed", dropped: "Not run" };
+
+/// Who does the work handed to a project, by name.
+function coderOf(project) {
+  const shelf = view.projects.find((p) => p.name === project);
+  return shelf?.coder === "codex" ? "Codex" : "Claude Code";
+}
+
 /// A message's buttons: Copy, and Reply to everyone or privately to its seat while it is still here.
 /// A private message or a model's note is never replied to in front of everyone.
 function actions(shown) {
@@ -148,6 +157,59 @@ function line(shown, tags, whole, picture) {
     if (shown.seat) opens(who, shown.seat);
     el.classList.toggle("failed", shown.text.includes("(failed:"));
     el.append(who, ` used ${shown.text}`);
+    return el;
+  }
+  // Work handed to a project's code agent: who asked, the work, how far it got, and what you
+  // may do about it. The work is a model's text: shown as text.
+  if (shown.kind === "task") {
+    const coder = coderOf(shown.project);
+    const head = document.createElement("div");
+    head.className = "name";
+    const who = document.createElement("span");
+    who.textContent = shown.name;
+    if (shown.colour) who.style.color = rgb(shown.colour);
+    if (shown.seat) opens(who, shown.seat);
+    const state = document.createElement("span");
+    state.className = `job ${shown.job}`;
+    state.textContent = JOBS[shown.job];
+    head.append(who, ` → ${coder} in ${shown.project}`, state);
+    const text = document.createElement("div");
+    text.className = "text";
+    text.textContent = shown.text;
+    el.append(head, text);
+    const index = view.lines.indexOf(shown);
+    if (shown.job === "asked") {
+      const run = document.createElement("button");
+      run.textContent = "Run";
+      run.title = `Let ${coder} do this in ${shown.project}: it may change files there`;
+      run.onclick = () => invoke("run_task", { index });
+      const no = document.createElement("button");
+      no.textContent = "Don't run";
+      no.onclick = () => invoke("drop_task", { index });
+      const row = document.createElement("div");
+      row.className = "pick";
+      row.append(run, no);
+      el.append(row);
+    } else if (shown.job === "running") {
+      const stop = document.createElement("button");
+      stop.textContent = "Stop";
+      stop.onclick = () => invoke("drop_task", { index });
+      const row = document.createElement("div");
+      row.className = "pick";
+      row.append(stop);
+      el.append(row);
+    }
+    return el;
+  }
+  // What the code agent said when the work was done.
+  if (shown.kind === "worked") {
+    const head = document.createElement("div");
+    head.className = "name";
+    head.textContent = `${shown.name} in ${shown.project}`;
+    const text = document.createElement("div");
+    text.className = "text";
+    text.innerHTML = markdown(shown.text);
+    el.append(head, text);
     return el;
   }
   // You set the instructions for the conversation, or took them away.
@@ -725,8 +787,8 @@ function projects() {
   const symbol = document.createElement("i");
   symbol.className = "icon";
   icon(symbol, "folder-code");
-  button.append(symbol, view.projects.map(([name]) => name).join(", "));
-  button.title = `Projects the seats may read · ${view.projects.map(([name, path]) => `${name}: ${path}`).join(" · ")}`;
+  button.append(symbol, view.projects.map((p) => p.name).join(", "));
+  button.title = `Projects the seats may read · ${view.projects.map((p) => `${p.name}: ${p.path}`).join(" · ")}`;
   button.onclick = () => window.settingsOpen("conversation:projects");
   return [button];
 }

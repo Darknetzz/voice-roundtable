@@ -97,8 +97,19 @@ struct View {
     brief: String,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
-    /// The code projects its seats may read: name and folder.
-    projects: Vec<(String, String)>,
+    /// The code projects its seats may read.
+    projects: Vec<Shelf>,
+}
+
+/// A project as the page shows it: its name and folder, who does the work handed to it, and
+/// the session that work goes on in, if there is one.
+#[derive(Serialize, Clone, PartialEq)]
+struct Shelf {
+    name: String,
+    path: String,
+    coder: roundtable::project::Coder,
+    session: Option<String>,
+    fork: bool,
 }
 
 /// A connector in the conversation on screen: whether it is on, and each seat with a table for
@@ -150,6 +161,11 @@ struct Shown {
     who: Option<(&'static str, String)>,
     /// The seat the line is from, in the conversation or gone: its name opens its settings.
     seat: Option<&'static str>,
+    /// For `task`, work handed to a project's code agent: how far it got (`asked`, `running`,
+    /// `done`, `failed`, `dropped`). `worked` is what the code agent reported.
+    job: Option<turns::Job>,
+    /// The project a task or report is about.
+    project: Option<String>,
 }
 
 fn view(engine: &Engine) -> View {
@@ -165,6 +181,12 @@ fn view(engine: &Engine) -> View {
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
+            Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Worked(_) => {
+                let project = engine.projects.iter().find(|p| Some(&p.name) == line.project.as_ref());
+                ("worked", project.map_or("The code agent", |p| p.coder.name()).to_string(), None)
+            }
             Speaker::Aside { from, to } if from == HUMAN => ("me", format!("You → {}", to.name()), Some(config.colour)),
             Speaker::Aside { from, to } if to == HUMAN => {
                 ("model", format!("{} → You", from.name()), Some(colour_of(from)))
@@ -179,6 +201,8 @@ fn view(engine: &Engine) -> View {
         let to = line.to.map(|to| (to.tag(), colour_of(to)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
+            Speaker::Task { by, .. } if by != HUMAN => agent(by),
+            Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
             | Speaker::Failed(_)
@@ -197,10 +221,15 @@ fn view(engine: &Engine) -> View {
         };
         let seat = match line.speaker {
             Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) => Some(who.name()),
+            Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
-        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat }
+        let job = match line.speaker {
+            Speaker::Task { job, .. } => Some(job),
+            _ => None,
+        };
+        Shown { kind, locked, name, icon, colour, text, to, at: line.at, who, seat, job, project: line.project.clone() }
     });
     let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
@@ -270,7 +299,17 @@ fn view(engine: &Engine) -> View {
                 seats: c.seats.into_iter().map(|(who, uses)| (who.name(), uses)).collect(),
             })
             .collect(),
-        projects: engine.projects.iter().map(|p| (p.name.clone(), p.path.display().to_string())).collect(),
+        projects: engine
+            .projects
+            .iter()
+            .map(|p| Shelf {
+                name: p.name.clone(),
+                path: p.path.display().to_string(),
+                coder: p.coder,
+                session: p.session.clone(),
+                fork: p.fork,
+            })
+            .collect(),
     }
 }
 
@@ -551,6 +590,30 @@ fn export_all(app: AppHandle, format: Format, ask: bool, zip: bool, parts: Parts
 fn add_project(app: AppHandle) {
     let Some(folder) = dialog(&app).set_title("A project the seats may read").pick_folder() else { return };
     app.state::<Call>().with(|engine| engine.add_project(&folder));
+}
+
+/// Let the task at this line of the conversation on screen run.
+#[tauri::command]
+fn run_task(call: State<Call>, index: usize) {
+    call.with(|engine| engine.run_task(index))
+}
+
+/// Do not run the task at this line, or stop it.
+#[tauri::command]
+fn drop_task(call: State<Call>, index: usize) {
+    call.with(|engine| engine.drop_task(index))
+}
+
+/// Hand work to a project's code agent yourself.
+#[tauri::command]
+fn hand_task(call: State<Call>, project: String, text: String) {
+    call.with(|engine| engine.hand(&project, &text))
+}
+
+/// Who does the work handed to a project.
+#[tauri::command]
+fn set_coder(call: State<Call>, project: String, coder: roundtable::project::Coder) {
+    call.with(|engine| engine.set_coder(&project, coder))
 }
 
 /// Stop the seats of the conversation on screen reading a project.
@@ -865,6 +928,10 @@ fn main() -> anyhow::Result<()> {
             set_connectors,
             add_project,
             remove_project,
+            run_task,
+            drop_task,
+            hand_task,
+            set_coder,
             connector_tools,
             apply_settings,
             set_volume,

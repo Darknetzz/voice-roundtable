@@ -3,6 +3,7 @@
 
 use crate::backend::{self, Backend, Source, Uses};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
+use crate::handoff;
 use crate::history::{self, Summary};
 use crate::project::Project;
 use crate::stt::{self, Heard};
@@ -39,6 +40,13 @@ enum Event {
     Voices(Option<String>),
     /// A call's chime finished playing, or could not be played.
     Chimed,
+    /// Work handed to a code agent ended: the task's line, in the conversation of that `era`.
+    Worked {
+        era: u64,
+        index: usize,
+        project: String,
+        result: Result<handoff::Report, String>,
+    },
 }
 
 /// Work for the voice thread.
@@ -114,6 +122,10 @@ pub struct Engine {
     pub on: Vec<String>,
     /// The code projects the seats in the conversation on screen may read.
     pub projects: Vec<Project>,
+    /// Counts the conversations put on screen, so work that ends in another is told apart.
+    era: u64,
+    /// The tasks running in the conversation on screen, by line, and what stops each.
+    running: Vec<(usize, Arc<AtomicBool>)>,
     voicing: Sender<Voicing>,
     listening: Sender<config::Stt>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -314,6 +326,8 @@ impl Engine {
             cast,
             on,
             projects: Vec::new(),
+            era: 0,
+            running: Vec::new(),
             previewing: None,
             previews: 0,
             chiming: 0,
@@ -428,6 +442,31 @@ impl Engine {
                 if let Some(why) = problem {
                     self.turns.note(&format!("Voice preview failed: {why}"));
                 }
+            }
+            Event::Worked { era, index, project, result } => {
+                if era != self.era {
+                    let how = match &result {
+                        Ok(report) => format!("ended: {}", report.text),
+                        Err(why) => format!("failed: {why}"),
+                    };
+                    self.turns.note(&format!("Work for {project} in another conversation {how}"));
+                    return;
+                }
+                self.running.retain(|(at, _)| *at != index);
+                let actions = match result {
+                    Ok(report) => {
+                        // The next hand-off goes on where this one left off.
+                        if let Some(p) = self.projects.iter_mut().find(|p| p.name == project)
+                            && report.session.is_some()
+                        {
+                            p.session = report.session;
+                            p.fork = false;
+                        }
+                        self.turns.worked(index, &report.text, true)
+                    }
+                    Err(why) => self.turns.worked(index, &why, false),
+                };
+                self.act(actions);
             }
             Event::Chimed => {
                 self.chiming = self.chiming.saturating_sub(1);
@@ -831,6 +870,8 @@ impl Engine {
         self.cast.clear();
         self.on = self.connectors.defaults();
         self.projects.clear();
+        self.era += 1;
+        self.running.clear();
         self.seat(Vec::new());
         self.current = None;
         self.saved = self.written();
@@ -881,6 +922,8 @@ impl Engine {
                 // A file that does not say (an imported one) has what a new conversation has.
                 self.on = loaded.connectors.unwrap_or_else(|| self.connectors.defaults());
                 self.projects = loaded.projects;
+                self.era += 1;
+                self.running.clear();
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.current = Some(id);
@@ -1001,6 +1044,65 @@ impl Engine {
         self.projects.push(Project::of(path, &self.projects));
         let was = self.turns.seats().to_vec();
         self.reseat(&was);
+    }
+
+    /// Let the task at this line run, once you have read it.
+    pub fn run_task(&mut self, index: usize) {
+        let Some((_, crate::turns::Job::Asked, project, _)) = self.turns.task(index) else { return };
+        if !self.projects.iter().any(|p| p.name.eq_ignore_ascii_case(project)) {
+            let project = project.to_string();
+            self.turns.set_job(index, crate::turns::Job::Dropped);
+            return self.turns.note(&format!("There is no project {project} in this conversation."));
+        }
+        self.turns.set_job(index, crate::turns::Job::Running);
+        self.start(index);
+    }
+
+    /// Do not run the task at this line, or stop it if it is running.
+    pub fn drop_task(&mut self, index: usize) {
+        if let Some((_, stop)) = self.running.iter().find(|(at, _)| *at == index) {
+            stop.store(true, Ordering::Relaxed);
+        } else {
+            self.turns.set_job(index, crate::turns::Job::Dropped);
+        }
+    }
+
+    /// Hand work to a project's code agent yourself: it runs at once.
+    pub fn hand(&mut self, project: &str, text: &str) {
+        if !self.projects.iter().any(|p| p.name == project) {
+            return;
+        }
+        if let Some(index) = self.turns.hand(project, text) {
+            self.start(index);
+        }
+    }
+
+    /// Have the code agent of its project do the running task at this line.
+    fn start(&mut self, index: usize) {
+        let Some((by, _, name, text)) = self.turns.task(index) else { return };
+        let Some(project) = self.projects.iter().find(|p| p.name.eq_ignore_ascii_case(name)).cloned() else { return };
+        let by = if by == crate::turns::HUMAN { self.turns.me() } else { by.name() };
+        let prompt = handoff::prompt(by, self.turns.me(), text);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.running.push((index, stop.clone()));
+        let limit = Duration::from_secs(self.config.handoff_timeout_mins.max(1) * 60);
+        let (send, wake, era) = (self.send.clone(), self.wake.clone(), self.era);
+        std::thread::spawn(move || {
+            let result = handoff::run(&project, &prompt, limit, &stop).map_err(|e| format!("{e:#}"));
+            let _ = send.send(Event::Worked { era, index, project: project.name, result });
+            wake();
+        });
+    }
+
+    /// Who does the work handed to a project. Its session is the other coder's, so it goes.
+    pub fn set_coder(&mut self, name: &str, coder: crate::project::Coder) {
+        if let Some(project) = self.projects.iter_mut().find(|p| p.name == name)
+            && project.coder != coder
+        {
+            project.coder = coder;
+            project.session = None;
+            project.fork = false;
+        }
     }
 
     /// Stop the seats reading a project, by name.

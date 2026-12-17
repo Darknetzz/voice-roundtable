@@ -6,6 +6,7 @@ that into the next version and publishes it.
 ## [Unreleased]
 
 - Projects: a conversation's seats can read code folders (list, read, search), never change them
+- Projects: seats hand code changes to Claude Code or Codex, which run once you press Run and report back
 
 - Snippets: messages kept under a name, put in the message box
 - Settings: the You page is a profile, with your avatar and a bio every model is told

@@ -149,6 +149,17 @@ a CLI's own (its file tools, a shell) is turned on. A conversation keeps its pro
 imported from a backup comes without them. `roundtable-check --live --project <folder> "..."`
 tries it without the window.
 
+To change code, a seat hands the work off: it writes `<task project="name">the work</task>`,
+which is not read aloud and shows in the conversation with Run and Don't run. Run gives it to
+the project's code agent, Claude Code or Codex (chosen on the Projects page), started in the
+project's folder. Unlike a seat, it has your own settings for that CLI: edits go through
+(`acceptEdits`, Codex's `workspace-write` sandbox), and anything else, such as a shell
+command, only as your settings allow. When it is done, its report is a line of its own and the
+seat that handed the work off tells everyone. The next hand-off to that project goes on in the
+same session. The Projects page can also hand work off directly. `handoff_timeout_mins` (30)
+stops work that runs too long. `roundtable-check --handoff <folder> claude|codex [session]
+"..."` runs one without the window.
+
 Every reply is a fresh start, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model
@@ -189,6 +200,7 @@ covered by its unit tests.
 | `src/audio.rs` | Speaker and microphone devices | |
 | `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
 | `src/project.rs` | A conversation's projects: list, read and search, kept inside them; their MCP server | |
+| `src/handoff.rs` | Work handed to a project's code agent (Claude Code or Codex) | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |

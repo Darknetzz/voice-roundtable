@@ -270,6 +270,37 @@ button.danger:hover:not(:disabled) {
   color: var(--warn);
 }
 
+/* Work handed to a project's code agent, and what it reported. */
+.line.task,
+.line.worked {
+  align-self: center;
+  max-width: 85%;
+  border-style: dashed;
+}
+
+.line.task .pick {
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.job {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--weak) 22%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.job.asked,
+.job.running {
+  background: color-mix(in srgb, var(--voice) 30%, transparent);
+}
+
+.job.failed {
+  color: var(--warn);
+}
+
 .text {
   min-width: 0;
 }

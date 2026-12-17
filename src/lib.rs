@@ -20,6 +20,7 @@ pub mod backup;
 pub mod check;
 pub mod config;
 pub mod engine;
+pub mod handoff;
 pub mod history;
 pub mod markdown;
 pub mod mcp;

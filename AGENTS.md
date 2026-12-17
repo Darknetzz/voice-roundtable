@@ -36,6 +36,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
+| `src/handoff.rs` | Work handed to a project's code agent: Claude Code (`acceptEdits`) or Codex (`workspace-write`) run in its folder, resumed by session |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -90,7 +91,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   (`api.rs`) as chat requests whose only tools are the listed ones `mcp.rs` offers. Keep it that way: a new flag must not open file, shell or web access. Tools come only from
   `connectors.toml`, restricted to the listed tool names, and from `project.rs`: reading the
   conversation's projects, never writing. A CLI's own file tools and shell stay off; it reads a
-  project only through the `project` MCP server.
+  project only through the `project` MCP server. The one exception is `handoff.rs`: work a seat
+  hands off runs in a CLI of its own, in the project's folder, with the user's own settings for
+  it, and only after the user presses Run (`Engine::run_task`). Nothing else may start it.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
   are git-ignored; never commit them and never print their values, in an error message either.
@@ -152,6 +155,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   not `denied`. The CLIs start the exe they run in (`current_exe`) with `--serve-project`, so
   both `main.rs` call `project::serve_if_asked` before anything else. The page never sends a
   folder: `add_project` picks it. An imported conversation is given no projects.
+- A seat's `<task project="...">` becomes a `Speaker::Task` line (`Job::Asked`), and the
+  `Speaker::Worked` line of the report goes back to it to tell (`Turns::worked`, `reporting`).
+  Lines know tasks by index, so the engine's `era` tells a result from another conversation
+  apart. A running task is `Failed` once its conversation is opened again. The session a
+  hand-off ends in is kept on its `Project`, and the next one resumes it.
 - The Connectors page asks a server for all its tools (`mcp::Session::offered`) only to tick
   the listed ones from; `tools` and `call` still go by the listed names alone.
 - A model's name is never guessed in code: an API seat without a model in its seat or its
