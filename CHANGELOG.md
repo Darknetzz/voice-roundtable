@@ -41,6 +41,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: each plugin has a page of its own under Plugins; the Plugins page lists a switch and Settings for each
 - Settings: the app's pages are grouped in the sidebar (App, Conversations, Models, Workspace, Data)
 - Messages keep their line breaks (Shift+Enter in yours, lists and paragraphs in replies); runs of blank lines become one
+- Conversation list: a conversation with no messages yet shows its seats' faces, or yours while it has none, like the others
 
 ### Fixed
 

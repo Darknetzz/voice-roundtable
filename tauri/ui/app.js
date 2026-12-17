@@ -646,7 +646,8 @@ function avatars(cast) {
 }
 
 /// A conversation as a chat app lists it: who took part, who said the last message (or the
-/// title it was given) and how long ago, and below, the start of that message.
+/// title it was given) and how long ago, and below, the start of that message. With no
+/// message yet, its title over an empty line.
 function lastMessage(open, { title, named, ago, last, cast }) {
   open.classList.add("two");
   const text = document.createElement("span");
@@ -655,15 +656,15 @@ function lastMessage(open, { title, named, ago, last, cast }) {
   top.className = "top";
   const who = document.createElement("span");
   who.className = "who";
-  who.textContent = named ? title : last[0][0];
-  if (!named) who.style.color = rgb(last[0][1]);
+  who.textContent = named || !last ? title : last[0][0];
+  if (!named && last) who.style.color = rgb(last[0][1]);
   const when = document.createElement("span");
   when.className = "ago";
   when.textContent = ago;
   top.append(who, when);
   const snippet = document.createElement("span");
   snippet.className = "snippet";
-  snippet.textContent = last[1];
+  snippet.textContent = last ? last[1] : "\u00a0";
   text.append(top, snippet);
   open.append(avatars(cast), text);
 }
@@ -677,7 +678,7 @@ function row(conversation) {
   el.classList.toggle("on", id === view.current);
   const open = document.createElement("button");
   open.className = "title";
-  const two = view.last && !!last;
+  const two = !!view.last;
   el.classList.toggle("two", two);
   if (two) lastMessage(open, conversation);
   else {
