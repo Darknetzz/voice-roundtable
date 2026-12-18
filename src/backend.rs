@@ -369,6 +369,8 @@ pub struct Cli {
     shut: Arc<OnceLock<Vec<String>>>,
     /// Flag that selects the model, and the model. Empty leaves the CLI's default.
     model: (&'static str, String),
+    /// How much it thinks before it answers (`effort`). Empty leaves the CLI's default.
+    thinking: String,
     kind: Kind,
     timeout: Duration,
     /// The MCP servers this model may use. Empty, with no projects, means plain conversation.
@@ -380,10 +382,26 @@ pub struct Cli {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Claude,
     Codex,
     Grok,
+}
+
+/// The arguments that have a CLI's model think this much before it answers: "low" to "max", or to
+/// "xhigh" for Grok. None for a level the CLI does not take: Codex and Grok would refuse to run.
+pub(crate) fn effort(kind: Kind, level: &str) -> Vec<String> {
+    let level = level.trim().to_lowercase();
+    let levels = ["low", "medium", "high", "xhigh", "max"];
+    let taken = if kind == Kind::Grok { &levels[..4] } else { &levels[..] };
+    if !taken.contains(&level.as_str()) {
+        return Vec::new();
+    }
+    match kind {
+        Kind::Claude => vec!["--effort".into(), level],
+        Kind::Codex => vec!["-c".into(), format!("model_reasoning_effort=\"{level}\"")],
+        Kind::Grok => vec!["--reasoning-effort".into(), level],
+    }
 }
 
 /// Using tools takes longer than talking.
@@ -392,7 +410,7 @@ pub(crate) const TOOL_TIMEOUT: Duration = Duration::from_secs(150);
 /// Where an agent's replies come from: its CLI, found once, or a server in `providers.toml`.
 #[derive(Clone)]
 pub enum Source {
-    Cli(Cli),
+    Cli(Box<Cli>),
     Api,
     /// What a test answers with, made from the seat and the timeout: nothing is started or sent.
     #[cfg(test)]
@@ -404,9 +422,9 @@ impl Source {
     /// without one is reached at the server its seat names.
     pub fn of(agent: Agent) -> Result<Source> {
         Ok(match agent {
-            Agent::Claude => Source::Cli(Cli::claude()?),
-            Agent::Gpt => Source::Cli(Cli::codex()?),
-            Agent::Grok => Source::Cli(Cli::grok()?),
+            Agent::Claude => Source::Cli(Box::new(Cli::claude()?)),
+            Agent::Gpt => Source::Cli(Box::new(Cli::codex()?)),
+            Agent::Grok => Source::Cli(Box::new(Cli::grok()?)),
             Agent::Gemini | Agent::Deepseek | Agent::Ollama | Agent::Custom => Source::Api,
         })
     }
@@ -451,7 +469,7 @@ impl Cli {
         plugins: &[String],
     ) -> Cli {
         let (projects, plugins) = (projects.to_vec(), plugins.to_vec());
-        Cli { connectors, projects, plugins, ..self.tuned(&seat.model, timeout_secs) }
+        Cli { thinking: seat.thinking.clone(), connectors, projects, plugins, ..self.tuned(&seat.model, timeout_secs) }
     }
 
     /// Whether it has tools: then it has longer to answer.
@@ -478,6 +496,7 @@ impl Cli {
             args: args.map(String::from).to_vec(),
             shut: Arc::default(),
             model: ("--model", String::new()),
+            thinking: String::new(),
             kind: Kind::Claude,
             timeout: Duration::ZERO,
             connectors: Vec::new(),
@@ -512,6 +531,7 @@ impl Cli {
             args: args.map(String::from).to_vec(),
             shut,
             model: ("-m", String::new()),
+            thinking: String::new(),
             kind: Kind::Codex,
             timeout: Duration::ZERO,
             connectors: Vec::new(),
@@ -529,6 +549,7 @@ impl Cli {
             args: args.map(String::from).to_vec(),
             shut: Arc::default(),
             model: ("-m", String::new()),
+            thinking: String::new(),
             kind: Kind::Grok,
             timeout: Duration::ZERO,
             connectors: Vec::new(),
@@ -599,6 +620,7 @@ impl Cli {
         if !self.model.1.is_empty() {
             command.args([self.model.0, &self.model.1]);
         }
+        command.args(effort(self.kind, &self.thinking));
         // Every CLI answers in events: they hold its reasoning, and the tools it used.
         command.args(match self.kind {
             Kind::Claude => &["--output-format", "stream-json", "--verbose"][..],
@@ -1170,6 +1192,16 @@ mod tests {
     }
 
     #[test]
+    fn each_cli_is_told_how_much_to_think_in_its_own_words() {
+        assert_eq!(effort(Kind::Claude, " Max "), ["--effort", "max"]);
+        assert_eq!(effort(Kind::Codex, "low"), ["-c", "model_reasoning_effort=\"low\""]);
+        assert_eq!(effort(Kind::Grok, "xhigh"), ["--reasoning-effort", "xhigh"]);
+        for (kind, level) in [(Kind::Claude, ""), (Kind::Codex, "none"), (Kind::Grok, "max"), (Kind::Codex, "a\"b")] {
+            assert!(effort(kind, level).is_empty(), "{level}");
+        }
+    }
+
+    #[test]
     fn codex_is_told_to_turn_off_the_tools_it_knows() {
         let all = codex_shut("", "");
         assert_eq!(all.len(), CODEX_TOOLS.len() * 2 + 1);
@@ -1206,6 +1238,7 @@ mod tests {
             args: Vec::new(),
             shut: Arc::default(),
             model: ("-m", String::new()),
+            thinking: String::new(),
             kind,
             timeout: Duration::ZERO,
             connectors: Vec::new(),

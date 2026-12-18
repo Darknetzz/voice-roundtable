@@ -136,6 +136,8 @@ Such a seat's Thinking box (in Settings, Agents for new seats, and on its page i
 sets how long the model thinks before it answers, sent as `reasoning_effort`. A model that thinks
 by default, such as Gemma 4 on Ollama, answers in a fraction of a second with None instead of
 several seconds. The model's default sends nothing; not every server or model takes every value.
+Claude, GPT and Grok seats have the box too, with Low to Max (Grok: to Extra high): the less it
+thinks, the sooner it answers in a call.
 
 Settings, Servers lists the tables and edits them in place: add one (Gemini, DeepSeek, Ollama,
 LM Studio, Open WebUI or another server), change its address, key, model, tools and headers, or remove it.

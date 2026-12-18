@@ -559,8 +559,10 @@ pub struct Seat {
     /// then the one named after its agent.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub provider: String,
-    /// How much a server's model thinks before it answers, sent as `reasoning_effort`: "none",
-    /// "low", "medium" or "high". Empty sends nothing: the model's own default. CLIs ignore it.
+    /// How much its model thinks before it answers: "none" (servers alone), "low", "medium",
+    /// "high", or for a CLI "xhigh" and "max" (not Grok). Servers are sent it as
+    /// `reasoning_effort`, CLIs as `backend::effort` says. Empty, or a level it does not take,
+    /// sends nothing: the model's own default.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub thinking: String,
     /// Voice engine. Only "kokoro" exists so far.

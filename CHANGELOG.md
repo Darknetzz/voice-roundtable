@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Thinking setting for Claude, GPT and Grok seats, from Low to Max: less makes for shorter waits in a call
 - Settings, "Token usage": each reply shows the tokens it took, and the top of the conversation its total, by seat, with work handed to Claude Code or Codex kept apart. Off by default; replies are counted either way from this version on
 - Settings: a search box over the sidebar finds a setting by its name or hint and goes to it
 - Settings, an agent's page: for a model on Ollama, a line under Model says whether it thinks, sees images and takes tools, and Thinking is greyed for one that does not think

@@ -37,8 +37,10 @@ export_zip = false           # true makes Export all write one zip file, not a f
 name = "Claude"              # what you and the other models call it; no two seats share a name
 agent = "claude"             # "claude", "gpt" (codex) or "grok": a CLI; "gemini", "deepseek",
                              # "ollama" or "custom": a server in providers.toml. Those may add
-                             # provider = "local" to pick the [local] table there, and
-                             # thinking = "none" (or "low", "medium", "high") for less waiting
+                             # provider = "local" to pick the [local] table there.
+                             # thinking = "low" (or "medium", "high") makes it think less or
+                             # more before it answers; servers also take "none", and the CLIs
+                             # "xhigh" and (not grok) "max"
 enabled = true               # false hides it from Add a seat
 model = ""                   # passed to `claude --model`; empty = the CLI's default
 engine = "kokoro"

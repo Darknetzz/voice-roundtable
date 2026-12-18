@@ -2573,6 +2573,21 @@ function sessionPicker(name, session, fork) {
   ];
 }
 
+/// How much a seat's or a code agent's model can be told to think, as a list to pick from:
+/// servers take None, the CLIs more than High (`backend::effort`). An agent takes no other.
+function levelsOf(agent) {
+  const cli = ["claude", "codex", "gpt", "grok"].includes(agent);
+  return [
+    ["", "The model's default"],
+    ...(cli ? [] : [["none", "None: answers at once"]]),
+    ["low", "Low"],
+    ["medium", "Medium"],
+    ["high", "High"],
+    ...(cli ? [["xhigh", "Extra high"]] : []),
+    ...(cli && agent !== "grok" ? [["max", "Max"]] : []),
+  ];
+}
+
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
 /// no switch and is not removed here, and its name stays once a line names it.
@@ -2623,6 +2638,7 @@ function seatPage(i, own = -1) {
     const picked = sources[Number(agents.value)];
     if (!picked.agent) return; // the missing server it already has
     seat.agent = picked.agent;
+    if (!levelsOf(seat.agent).some(([level]) => level === (seat.thinking ?? ""))) seat.thinking = "";
     if (picked.provider) seat.provider = picked.provider;
     else delete seat.provider;
     edited();
@@ -2688,13 +2704,7 @@ function seatPage(i, own = -1) {
 
   // What its model can do, where the server says: a line under Model, and no Thinking to set
   // for a model that has none.
-  const thinking = choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), [
-    ["", "The model's default"],
-    ["none", "None: answers at once"],
-    ["low", "Low"],
-    ["medium", "Medium"],
-    ["high", "High"],
-  ]);
+  const thinking = choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), levelsOf(seat.agent));
   const can = el("div", { className: "hint weak" });
   const tell = () => {
     const model = seat.model;
@@ -2730,9 +2740,13 @@ function seatPage(i, own = -1) {
       slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
     ["Model", models],
-    ...(api
-      ? [["Thinking", thinking, "How long it thinks before it answers. Less is quicker; not every server or model takes it."]]
-      : []),
+    [
+      "Thinking",
+      thinking,
+      api
+        ? "How long it thinks before it answers. Less is quicker; not every server or model takes it."
+        : "How long it thinks before it answers. Less is quicker; not every model takes every level.",
+    ],
     ["Colour", picked, "Its name, and its tag in a message."],
     ["Icon", glyph, "Before its name. Default is its agent's logo."],
     ...(plugs.length ? [["Connectors", el("div", { className: "pick who" }, ...plugs), "What it may use in this conversation. Unticked, it goes without."]] : []),
