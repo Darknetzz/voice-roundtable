@@ -249,7 +249,7 @@ pub struct Snippet {
 
 /// Longest tag, in characters.
 pub const MAX_TAG_CHARS: usize = 30;
-/// Most tags on one preset, snippet or scenario.
+/// Most tags on one preset, snippet, scenario or agent.
 pub const MAX_TAGS: usize = 12;
 
 /// Tags made fit to keep: split at commas, trimmed, cut to `MAX_TAG_CHARS`, empty ones and
@@ -579,6 +579,10 @@ pub struct Seat {
     /// model's context goes to what it writes.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
+    /// Words it is found by and grouped under in the Agents list and Add a seat. The server its
+    /// replies come from is a tag of its own, worked out by the page, never kept here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// Longest name a seat may have, in characters.
@@ -1594,6 +1598,7 @@ impl Seat {
             icon: String::new(),
             without: Vec::new(),
             files: false,
+            tags: Vec::new(),
         }
     }
 
@@ -1695,6 +1700,7 @@ impl Config {
             let plain = plain_name(&seat.name);
             let base = if plain.is_empty() { seat.agent.name().to_string() } else { plain };
             seat.name = free_name(&base, &taken);
+            seat.tags = tags(&seat.tags);
             taken.push(seat.who().tag());
         }
     }
@@ -2466,6 +2472,14 @@ mod tests {
         assert_eq!(own.snippets[0].tags, vec!["games", "fun"]);
         let written = toml::to_string(&Config::default()).unwrap();
         assert!(!written.contains("tags"));
+    }
+
+    #[test]
+    fn an_agents_tags_are_tidied() {
+        let mut own =
+            Config::parse("[[seat]]\nname = \"Ada\"\nagent = \"claude\"\ntags = [\"fast, Local\", \"FAST\"]").unwrap();
+        own.tidy();
+        assert_eq!(own.seats[0].tags, vec!["fast", "Local"]);
     }
 
     #[test]

@@ -81,6 +81,9 @@ The window is a webview (Tauri).
   agent's colour picks one for you.
 - **Presets** are instructions kept under a name, picked beside any instructions box. Tags
   group them there, and the list narrows by tag or by what you type.
+- **Agents** have tags too, and each one the name of the server its replies come from (`CLI`
+  for the three CLIs), added by itself. The Agents list narrows by them, and Add a seat and Add
+  an agent list the agents under them, with a search box.
 - **Appearance** sets how the window looks: a theme (Dark, Black, Dim, Light, Sepia, High
   contrast), an accent and any of the theme's colours by hand, the fonts and sizes of the
   window, the messages and code (from the fonts installed), line spacing, a compact density,

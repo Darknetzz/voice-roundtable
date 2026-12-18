@@ -65,7 +65,7 @@ enum Voicing {
     /// Play a sample of a voice being tried out in Settings, even with sound muted.
     Preview {
         id: u64,
-        seat: Seat,
+        seat: Box<Seat>,
         cancel: Arc<AtomicBool>,
     },
     /// Settings changed: load the voices again.
@@ -938,7 +938,7 @@ impl Engine {
         self.hush();
         self.previews += 1;
         self.previewing = Some((self.previews, key));
-        let job = Voicing::Preview { id: self.previews, seat, cancel: self.preview_cancel.clone() };
+        let job = Voicing::Preview { id: self.previews, seat: Box::new(seat), cancel: self.preview_cancel.clone() };
         let _ = self.voicing.send(job);
     }
 

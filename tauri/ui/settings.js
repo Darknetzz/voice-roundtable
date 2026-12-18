@@ -73,17 +73,18 @@ const PLUGIN_PAGES = { git: () => gitSettings(), diagnostics: () => diagnosticsS
 const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
 /// The scenarios as last listed, for their tags: `scenes` is emptied on every page change.
 let listedScenes = null;
-/// Every tag in use in presets, snippets and scenarios but `own` (the one being edited, whose
-/// tags change as they are typed), each once (case ignored), sorted.
+/// Every tag in use in presets, snippets, agents and scenarios but `own` (the one being edited,
+/// whose tags change as they are typed), each once (case ignored), sorted. Servers' tags are
+/// not among them: those are worked out, never typed.
 function knownTags(own) {
-  const kept = [...draft.preset, ...draft.snippet].filter((item) => item !== own);
+  const kept = [...draft.preset, ...draft.snippet, ...draft.seat].filter((item) => item !== own);
   const listed = (listedScenes ?? []).filter((scene) => scene.id !== own?.id);
   const all = [...kept, ...listed].flatMap((item) => item.tags ?? []);
   return tagged(all.map((tag) => ({ tags: [tag] }))).groups.map(([tag]) => tag);
 }
 /// A tags box with the tags already in use under it: those matching the one being typed and not
-/// yet in the box. Clicking one puts it in.
-function tagInput(input, own) {
+/// yet in the box. Clicking one puts it in. `fixed` are tags it has without their being typed.
+function tagInput(input, own, fixed = []) {
   const offer = el("div", { className: "tags offer" });
   const fill = () => {
     const known = knownTags(own);
@@ -114,7 +115,10 @@ function tagInput(input, own) {
   fill();
   if (listedScenes === null)
     invoke("scenarios").then((list) => ((listedScenes = list), input.isConnected && fill()), () => {});
-  return el("div", { className: "tall tag-input" }, input, offer);
+  const line = fixed.length
+    ? el("div", { className: "tag-line" }, ...fixed.map((tag) => el("span", { className: "tag fixed", title: "Added by itself" }, tag)), input)
+    : input;
+  return el("div", { className: "tall tag-input" }, line, offer);
 }
 /// The tag picked to narrow a list by, per list ("preset", "snippet", "scenario"); "" for all.
 const narrowed = {};
@@ -787,16 +791,26 @@ const pages = {
     sortable(moving);
     // A copy of a seat in the settings: from then on it is this conversation's own.
     const agentName = (agent) => meta.agents.find((fresh) => fresh.agent === agent)?.name;
+    // Listed under each of their tags, the server's among them.
+    const offered = view.templates.map(([name, colour, agent]) => {
+      const seat = draft.seat.find((seat) => seat.name === name) ?? { name, agent };
+      return { name, colour, agent, tags: agentTags(seat) };
+    });
     const add = adder(
-      view.templates.map(([name, colour, agent]) => [
-        name,
-        agentName(agent) && agentName(agent) !== name ? `${name} · ${agentName(agent)}` : name,
-        agent,
-        colour,
+      tagged(offered).groups.flatMap(([tag, items]) => [
+        [null, tag],
+        ...items.map(({ name, colour, agent, tags }) => [
+          name,
+          agentName(agent) && agentName(agent) !== name ? `${name} · ${agentName(agent)}` : name,
+          agent,
+          colour,
+          tags.join("\n"),
+        ]),
       ]),
       (name) => invoke("add_seat", { name }),
       view.full || !view.templates.length,
       view.full ? "This conversation is full" : "Add a seat to this conversation",
+      true,
     );
     const agents = el("button", { className: "plain link" }, symbol("users"), "Agents in the app settings…");
     agents.onclick = () => window.settingsOpen("agents");
@@ -1231,6 +1245,7 @@ const pages = {
     if (grouped) order.sort((a, b) => a[2].at - b[2].at);
     let under = null;
     order.forEach(([seat, i, where]) => {
+      if (!shownFor("agent", { tags: agentTags(seat) })) return;
       if (where && where.label !== under) {
         under = where.label;
         rows.append(el("div", { className: "group weak" }, where.label));
@@ -1238,6 +1253,7 @@ const pages = {
       const label = el("span", { className: "named" }, symbol(iconOf(seat)), seat.name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
+      if (seat.tags?.length) label.append(el("span", { className: "tagline weak" }, seat.tags.join(" · ")));
       const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = seatKey(i)), show());
       const drop = confirming(`Remove ${seat.name} from the table`, () => {
@@ -1258,13 +1274,17 @@ const pages = {
       );
     });
     // The same agent can sit more than once: each seat has its own name, voice and model.
+    // Several entries may share an agent (each server in providers.toml), so they go by place.
+    // A bare Custom is left out: it needs a server, and each one is listed by its own name.
+    // They are listed under their server's tag.
+    const fresh = meta.agents
+      .map((fresh, at) => [fresh, at])
+      .filter(([fresh]) => (fresh.agent !== "custom" || fresh.provider) && !serverOff(fresh));
     const add = adder(
-      // Several entries may share an agent (each server in providers.toml), so they go by place.
-      // A bare Custom is left out: it needs a server, and each one is listed by its own name.
-      meta.agents
-        .map((fresh, at) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent])
-        .filter(([at]) => meta.agents[Number(at)].agent !== "custom" || meta.agents[Number(at)].provider)
-        .filter(([at]) => !serverOff(meta.agents[Number(at)])),
+      tagged(fresh.map(([fresh, at]) => ({ fresh, at, tags: [serverTag(fresh)] }))).groups.flatMap(([tag, items]) => [
+        [null, tag],
+        ...items.map(({ fresh, at }) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent, null, tag]),
+      ]),
       (at) => {
         const fresh = meta.agents[Number(at)];
         draft.seat.push({ ...fresh, name: freeName(fresh.name), colour: randomColour() });
@@ -1274,6 +1294,7 @@ const pages = {
       },
       false,
       "Add an agent",
+      true,
     );
     return [
       el("h2", {}, "Agents"),
@@ -1282,6 +1303,7 @@ const pages = {
         { className: "weak" },
         `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
+      tagRow("agent", draft.seat.map((seat) => ({ tags: agentTags(seat) })), show),
       rows,
       el(
         "div",
@@ -1568,6 +1590,21 @@ function serverOf(seat) {
   if (table) return { table };
   return seat.agent === "ollama" ? { local: true } : { missing: seat.agent };
 }
+
+/// The tag every agent has without its being typed: where its replies come from. "CLI" for the
+/// three CLIs, else the server's name (its table's when it has none).
+function serverTag(seat) {
+  if (["claude", "gpt", "grok"].includes(seat.agent)) return "CLI";
+  const found = serverOf(seat);
+  if (found.local) return "Ollama";
+  // A server not in providers.toml yet: by its agent's name when it is named after that agent.
+  if (found.missing)
+    return found.missing === seat.agent ? meta.agents.find((fresh) => fresh.agent === seat.agent)?.name ?? found.missing : found.missing;
+  const server = meta.servers.find((server) => server.table === found.table);
+  return server.name.trim() || server.table;
+}
+/// An agent's tags with its server's, for narrowing and grouping.
+const agentTags = (seat) => [...(seat.tags ?? []), serverTag(seat)];
 
 /// Where a seat's replies come from, for the grouped Agents list: a heading and its place
 /// among them. The CLIs come first, then the servers as providers.toml has them.
@@ -2469,6 +2506,13 @@ function seatPage(i, own = -1) {
       instructions(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
       "For this seat alone, after the ones under General.",
     ],
+    ...(mine
+      ? []
+      : [[
+          "Tags",
+          tagInput(text(() => (seat.tags ?? []).join(", "), (v) => (seat.tags = tagsOf(v)), "fast, local"), seat, [serverTag(seat)]),
+          "Comma between tags. The Agents list and Add a seat group by them. The server's is added by itself.",
+        ]]),
   );
   // What the model is told is asked for when the box is opened: it follows the draft.
   const told = el("pre");

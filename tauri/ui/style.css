@@ -3916,6 +3916,28 @@ button.tag.on {
   display: none;
 }
 
+/* A tag an item has without its being typed, such as an agent's server, before its tags box. */
+.tag-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.tag-line input {
+  flex: 1;
+  min-width: 0;
+}
+
+span.tag.fixed {
+  padding: 2px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  font-size: 0.9em;
+  font-weight: normal;
+  color: var(--weak);
+  white-space: nowrap;
+}
+
 .tagline {
   margin-left: 8px;
   font-size: 0.85em;
