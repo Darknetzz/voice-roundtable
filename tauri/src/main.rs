@@ -478,6 +478,26 @@ fn elsewhere(windows: &HashMap<String, Key>, label: &str) -> Vec<Key> {
     windows.iter().filter(|(other, _)| *other != label).map(|(_, key)| *key).collect()
 }
 
+/// Say in a window's conversation which of its projects' folders are not watched, so a file
+/// tree that stops following the disk is no surprise.
+fn unwatched(engine: &Mutex<Engine>, windows: &Windows, label: &str, watch: &anyhow::Result<workspace::Watch>) {
+    let notes: Vec<String> = match watch {
+        Ok(watch) => watch
+            .missed
+            .iter()
+            .map(|(folder, why)| format!("Changes in {} are not followed: {why}", folder.display()))
+            .collect(),
+        Err(e) => vec![format!("Changes to the projects' files are not followed: {e:#}")],
+    };
+    if notes.is_empty() {
+        return;
+    }
+    let mut engine = locked(engine);
+    let Some(key) = locked(windows).get(label).copied() else { return };
+    engine.show(key);
+    notes.iter().for_each(|note| engine.here.turns.note(note));
+}
+
 /// Ticks the engine whenever something happened, and while the bars move, and sends the page
 /// what changed: `state` for the view, `level` for the activity bars (the loudness at the mic
 /// or the speaker).
@@ -523,6 +543,7 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Rec
                 let (page, to) = (app.clone(), label.clone());
                 // The page hears which folders changed, each by its project's place and a path in it.
                 let watch = workspace::watch(&projects, move |changes| drop(page.emit_to(&to, "files", changes)));
+                unwatched(&engine, &windows, &label, &watch);
                 (was.watched, was.watch) = (folders, watch.ok());
             }
             if was.view.as_ref() != Some(&view) {

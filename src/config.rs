@@ -805,9 +805,7 @@ impl Connectors {
         let file = base.join("connectors.toml");
         let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
         let written = Connectors::rewrite(&text, links)?;
-        let tmp = file.with_extension("toml.new");
-        std::fs::write(&tmp, &written)?;
-        std::fs::rename(&tmp, &file)?;
+        replace_file(&file, &written)?;
         Connectors::load(base)
     }
 
@@ -1205,9 +1203,7 @@ impl Providers {
         let file = base.join("providers.toml");
         let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
         let written = Providers::rewrite(&text, servers)?;
-        let tmp = file.with_extension("toml.new");
-        std::fs::write(&tmp, &written)?;
-        std::fs::rename(&tmp, &file)?;
+        replace_file(&file, &written)?;
         Providers::load(base)
     }
 
@@ -1353,9 +1349,12 @@ pub fn tables_in(text: &str) -> usize {
     text.parse::<toml_edit::DocumentMut>().map_or(0, |doc| doc.iter().filter(|(_, item)| item.is_table_like()).count())
 }
 
-/// Write `text` to `file` through a new file, so a failed write leaves the old one whole.
-fn replace_file(file: &Path, text: &str) -> Result<()> {
-    let tmp = file.with_extension("toml.new");
+/// Write `text` to `file` through a new file beside it (`<name>.new`), so a failed write leaves
+/// the old one whole.
+pub(crate) fn replace_file(file: &Path, text: &str) -> Result<()> {
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".new");
+    let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, file).with_context(|| format!("writing {}", file.display()))
 }
@@ -1708,7 +1707,7 @@ impl Config {
     /// Writes the settings back to `roundtable.toml`. Comments in the file are not kept.
     pub fn save(&self) -> Result<()> {
         let file = self.base.join("roundtable.toml");
-        std::fs::write(&file, toml::to_string(self)?).with_context(|| format!("writing {}", file.display()))
+        replace_file(&file, &toml::to_string(self)?)
     }
 
     /// Names of the voice files in the voices folder, and of the app's blends (`tts::BLENDS`)

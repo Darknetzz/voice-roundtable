@@ -141,8 +141,7 @@ fn read(path: &Path) -> Result<Conversation> {
 }
 
 fn write(path: &Path, conversation: &Conversation) -> Result<()> {
-    std::fs::write(path, serde_json::to_string_pretty(conversation)?)
-        .with_context(|| format!("writing {}", path.display()))
+    crate::config::replace_file(path, &serde_json::to_string_pretty(conversation)?)
 }
 
 fn file(dir: &Path, id: u64) -> PathBuf {

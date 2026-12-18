@@ -282,6 +282,8 @@ pub type Changes = Vec<(usize, String)>;
 /// A watch on the projects' folders. Dropped, it ends.
 pub struct Watch {
     _watcher: notify::RecommendedWatcher,
+    /// The projects' folders that could not be watched, each with why.
+    pub missed: Vec<(PathBuf, String)>,
 }
 
 /// What `Changes` names for a project whose git repository moved on (`.git/HEAD`, `index` or
@@ -304,7 +306,8 @@ fn changed_in(roots: &[PathBuf], path: &Path) -> Option<(usize, String)> {
 }
 
 /// Watch the projects' folders and tell `changed` which folders something changed in, a
-/// moment after it did. A project whose folder cannot be watched is left out.
+/// moment after it did. A project whose folder cannot be watched is left out and named in
+/// `Watch::missed`.
 pub fn watch(projects: &[Project], changed: impl Fn(Changes) + Send + 'static) -> Result<Watch> {
     use notify::Watcher;
     let roots: Vec<PathBuf> =
@@ -319,8 +322,11 @@ pub fn watch(projects: &[Project], changed: impl Fn(Changes) + Send + 'static) -
             }
         }
     })?;
+    let mut missed = Vec::new();
     for root in &roots {
-        let _ = watcher.watch(root, notify::RecursiveMode::Recursive);
+        if let Err(e) = watcher.watch(root, notify::RecursiveMode::Recursive) {
+            missed.push((root.clone(), e.to_string()));
+        }
     }
     // Ends when the watcher, and with it the sender, is dropped.
     std::thread::spawn(move || {
@@ -339,7 +345,7 @@ pub fn watch(projects: &[Project], changed: impl Fn(Changes) + Send + 'static) -
             }
         }
     });
-    Ok(Watch { _watcher: watcher })
+    Ok(Watch { _watcher: watcher, missed })
 }
 
 #[cfg(test)]

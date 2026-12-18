@@ -2680,6 +2680,7 @@ details pre {
 }
 
 .kept:hover .bin,
+.kept .bin:focus-visible,
 .kept .bin.off {
   opacity: 1;
 }
@@ -3787,6 +3788,11 @@ details pre {
   color: inherit;
   font: inherit;
   outline: none;
+}
+
+#filebar button:focus-visible,
+#filebar select:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 #filebar button:hover:not(:disabled),

@@ -14,6 +14,15 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: Servers comes first under Models, before Agents, New seats and Connectors
 - Settings, Plugins: each plugin has an icon and tags, and its page a drawing, what it does, its version, what it needs and the tools it gives seats
 
+### Fixed
+
+- The microphone and sound buttons show their icon, tooltip and muted state again
+- Esc in a menu of the settings window closes that menu, not the settings
+- Conversations and settings are written through a new file, so a crash while saving leaves the old one whole
+- Settings that could not be saved say so at the foot of the settings window, and why
+- A project folder whose changes cannot be followed is named in the conversation
+- The More button of a conversation in the list, and the buttons under the editor, show when reached with the keyboard
+
 ## [0.9.0] - 2026-12-18
 
 ### Added

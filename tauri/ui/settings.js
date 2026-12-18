@@ -270,7 +270,7 @@ function sortable(items, moved = null, hint = "Drag to change who answers first"
 async function applyCast() {
   castEdited = false;
   const sent = cast;
-  const names = await invoke("edit_seats", { seats: sent }).catch(() => null);
+  const names = await invoke("edit_seats", { seats: sent }).catch((e) => (showUnsaved(e), null));
   if (!names || sent !== cast || names.length !== cast.length) return;
   names.forEach((name, i) => (cast[i].name = name));
   nav();
@@ -289,7 +289,7 @@ async function apply() {
   if (!draftEdited) return;
   draftEdited = false;
   const sent = draft;
-  const applied = await invoke("apply_settings", { config: sent }).catch(() => null);
+  const applied = await invoke("apply_settings", { config: sent }).catch((e) => (showUnsaved(e), null));
   if (!applied) return;
   // A name that was taken comes back with a number. A name being typed is left alone.
   if (sent === draft && applied.names.length === draft.seat.length) {
@@ -303,6 +303,17 @@ async function apply() {
     }
   }
   if (applied.saved) showSaved();
+  else showUnsaved("in effect, but roundtable.toml could not be written");
+}
+
+/// Say that the settings were not saved, and why. It stays until the next save.
+function showUnsaved(why) {
+  const saved = $("saved");
+  if (!saved) return;
+  saved.replaceChildren(symbol("octagon-x"), `Not saved: ${why}`);
+  saved.className = "bad";
+  saved.style.opacity = 1;
+  clearTimeout(fading);
 }
 
 function showSaved() {
@@ -734,7 +745,8 @@ function adder(options, pick, full, title, find = false) {
     menu.onkeydown = (e) => {
       const items = [...menu.querySelectorAll(".find, .adder-item:not([hidden])")];
       const at = items.indexOf(document.activeElement);
-      if (e.key === "Escape") (close(), button.focus());
+      // Esc closes the menu alone: the page's own Esc would close the settings too.
+      if (e.key === "Escape") (e.stopPropagation(), close(), button.focus());
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const step = e.key === "ArrowDown" ? 1 : -1;

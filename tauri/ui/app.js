@@ -1613,7 +1613,7 @@ function choose(name) {
 }
 
 /// Ctrl+click in the To menu: add a seat to those written to, or take it off.
-function toggle(name) {
+function toggleDm(name) {
   dm = dm.includes(name) ? dm.filter((who) => who !== name) : [...dm, name];
   addressing();
 }
@@ -1626,7 +1626,7 @@ function toMenu(at) {
       `${dm.includes(name) ? "✓" : "🔒"} ${name} alone`,
       (e) => {
         if (!e?.ctrlKey) return choose(name);
-        toggle(name);
+        toggleDm(name);
         toMenu(at);
       },
       false,
