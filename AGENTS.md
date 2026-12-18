@@ -15,11 +15,13 @@ cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text o
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
+node --test scripts/ui-tests/settings.test.js   # the settings window opened faster than it is read: run it after changing `open`, `load` or `follow`
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
 There is no Node, bundler or `tauri-cli`: the page in `tauri/ui/` is plain files that
-`cargo build` puts into the exe.
+`cargo build` puts into the exe. Only `scripts/editor.ps1` and the page's tests in
+`scripts/ui-tests/` need Node.
 
 Build output goes to `D:/Temp/rt`, not `target/` (see `.cargo/config.toml`): whisper.cpp's
 shader build passes Windows' 260-character path limit otherwise. The first build compiles
@@ -331,6 +333,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
+- The settings can be opened again while they are still being read, so `load` in `settings.js` sets
+  nothing the window shows until after its last `await`, and only if no newer load has started
+  (`loads`). What reads them later for the open window (`follow`) checks `loads` too.
 - The settings window's Back button goes by `trail`, which `show()` in `settings.js` adds to when the
   page changed: set `page` and call `show()`, and a link is covered. An item's page goes up to its
   list through `up(list)`, and an item removed by its page's key is told to `forget`.

@@ -23,6 +23,7 @@ let brief = ""; // its instructions, as typed
 let briefEdited = false;
 let trail = []; // the pages left, newest last, for the Back button: see `left`
 let here = null; // the page on show, as the trail would hold it
+let loads = 0; // how many times the settings were read to open them: only the newest counts
 let applying = Promise.resolve(); // what closing was still putting into effect
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
@@ -820,8 +821,7 @@ async function goBack() {
   if (editing?.was !== place.name) editing = null;
   if (linking?.was !== place.name) linking = null;
   if (place.page === "scenarios") scenes = null;
-  await open(place.scope, () => keyOf(place));
-  $("page").scrollTop = place.scroll;
+  if (await open(place.scope, () => keyOf(place))) $("page").scrollTop = place.scroll;
 }
 
 /// From an item's page up to its list. Having come from there, it is going back.
@@ -3150,9 +3150,11 @@ async function follow(view) {
   const key = JSON.stringify([view.cast, view.absent, view.templates, view.full, view.connectors, view.projects]);
   if (key === seen) return;
   seen = key;
+  const mine = loads;
   if (castEdited) await applyCast();
+  if (loads !== mine) return;
   const fresh = await invoke("settings");
-  if (!draft) return;
+  if (!draft || loads !== mine) return;
   cast = fresh.cast;
   meta.fixed = fresh.fixed;
   show();
@@ -3160,30 +3162,50 @@ async function follow(view) {
 
 /// Open the window: `where` is "app" or "conversation". Open on the other one, it is closed
 /// first, so what was edited there is applied, and the page left there can be gone back to.
-/// `to` gives the page to show, once the settings are read.
+/// `to` gives the page to show, once the settings are read. False if it was opened again
+/// meanwhile: then the newer one is shown.
 async function open(where = "app", to = null) {
-  if (!draft || scope !== where) await load(where);
+  if ((!draft || scope !== where) && !(await load(where))) return false;
   page = to?.() ?? page;
   show();
+  return true;
 }
 
+/// Read the settings and put the window on them. Nothing is changed until they are here, and
+/// nothing at all, with false, when a newer load has started since.
 async function load(where) {
+  const mine = ++loads;
   if (draft) {
     remember(left());
     here = null;
     settingsClose(true);
   }
   await applying;
+  if (loads !== mine) return false;
+  // As it is before the settings are read: what changes in the meantime is for `follow` to see.
+  const of = view?.current ?? null;
+  const was = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full, view?.connectors, view?.projects]);
+  const told = view?.brief ?? "";
+  let fresh;
+  try {
+    fresh = await invoke("settings");
+  } catch (e) {
+    if (loads !== mine) return false;
+    trail = [];
+    here = null;
+    throw e;
+  }
+  if (loads !== mine) return false;
   scope = where;
-  openedFor = view?.current ?? null;
-  seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full, view?.connectors, view?.projects]);
-  brief = view?.brief ?? "";
+  openedFor = of;
+  seen = was;
+  brief = told;
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
   // The app settings open where they were left; the conversation's on who is in it.
   const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0 || !!keptOf(page) || sceneOf(page) !== null;
   page = scope === "app" ? (appPage ? page : "general") : "people";
-  meta = await invoke("settings");
+  meta = fresh;
   editing = null;
   linking = null;
   draft = meta.config;
@@ -3191,6 +3213,7 @@ async function load(where) {
   castEdited = draftEdited = false;
   $("saved").replaceChildren();
   $("settings").hidden = false;
+  return true;
 }
 
 /// Close the window, applying a change that was still settling. False if it was not open.
