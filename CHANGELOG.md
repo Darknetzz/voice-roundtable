@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - Settings: a search box over the sidebar finds a setting by its name or hint and goes to it
+- Settings, an agent's page: for a model on Ollama, a line under Model says whether it thinks, sees images and takes tools, and Thinking is greyed for one that does not think
 - An empty conversation lists what the app needs and how to get it, while something needed is missing: the speech and voice models, a microphone, the agents' CLIs, `providers.toml`
 
 ### Changed

@@ -1851,7 +1851,7 @@ const listed = new Map();
 
 /// The Model box of a seat. For a seat with a server, a list of the models the server has, with
 /// a button to ask again; while that list cannot be had, a box to type one in.
-function modelPick(seat, api) {
+function modelPick(seat, api, changed) {
   const found = api ? serverOf(seat) : { missing: true };
   const fallback = found.table ? meta.servers.find((server) => server.table === found.table)?.model.trim() : "";
   const standard = !api ? "The CLI's own default" : fallback ? `The default · ${fallback}` : "No default: pick one";
@@ -1872,7 +1872,7 @@ function modelPick(seat, api) {
         if (seat.model && !names.includes(seat.model)) {
           pick.append(el("option", { value: seat.model, selected: true }, `${seat.model} · not on the server`));
         }
-        pick.onchange = () => ((seat.model = pick.value), edited());
+        pick.onchange = () => ((seat.model = pick.value), edited(), changed?.());
         box.replaceChildren(pick, again);
         hint.replaceChildren();
       },
@@ -1890,6 +1890,20 @@ function modelPick(seat, api) {
   };
   fill();
   return el("div", { className: "stack" }, box, hint);
+}
+
+/// What Ollama says a model can do, by server table and model: asked once each. Nothing for a
+/// seat of another agent, whose server is never asked, or when it could not be asked.
+const able = new Map();
+function abilitiesOf(seat) {
+  const found = serverOf(seat);
+  if (seat.agent !== "ollama" || found.missing) return Promise.resolve(null);
+  const key = `${found.table ?? ""}\n${seat.model ?? ""}`;
+  if (!able.has(key)) {
+    const asked = invoke("model_abilities", { seat }).catch(() => (able.delete(key), null));
+    able.set(key, asked);
+  }
+  return able.get(key);
 }
 
 /// A server's page is called by its place in the list, "server-0"; a new one is "server-new".
@@ -2667,6 +2681,35 @@ function seatPage(i, own = -1) {
     return el("label", { className: "check" }, box, plug.name, ...off);
   });
 
+  // What its model can do, where the server says: a line under Model, and no Thinking to set
+  // for a model that has none.
+  const thinking = choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), [
+    ["", "The model's default"],
+    ["none", "None: answers at once"],
+    ["low", "Low"],
+    ["medium", "Medium"],
+    ["high", "High"],
+  ]);
+  const can = el("div", { className: "hint weak" });
+  const tell = () => {
+    const model = seat.model;
+    abilitiesOf(seat).then((it) => {
+      if (seat.model !== model) return;
+      const context = it?.context ? [`context ${it.context}`] : [];
+      const said = it
+        ? [it.thinks ? "Thinks" : "Does not think", it.sees && "sees images", it.tools && "takes tools", ...context]
+        : [];
+      can.textContent = said.filter(Boolean).join(" · ");
+      thinking.disabled = !!it && !it.thinks;
+      if (!it) return;
+      thinking.title = it.thinks
+        ? "How long it thinks before it answers. Less is quicker; many local models only take on or off."
+        : "This model does not think.";
+    });
+  };
+  const models = modelPick(seat, api, tell);
+  if (api && models.classList.contains("stack")) (models.append(can), tell());
+
   const rows = grid(
     [
       "Name",
@@ -2681,19 +2724,9 @@ function seatPage(i, own = -1) {
       "Speed",
       slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
-    ["Model", modelPick(seat, api)],
+    ["Model", models],
     ...(api
-      ? [[
-          "Thinking",
-          choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), [
-            ["", "The model's default"],
-            ["none", "None: answers at once"],
-            ["low", "Low"],
-            ["medium", "Medium"],
-            ["high", "High"],
-          ]),
-          "How long it thinks before it answers. Less is quicker; not every server or model takes it.",
-        ]]
+      ? [["Thinking", thinking, "How long it thinks before it answers. Less is quicker; not every server or model takes it."]]
       : []),
     ["Colour", picked, "Its name, and its tag in a message."],
     ["Icon", glyph, "Before its name. Default is its agent's logo."],

@@ -183,6 +183,20 @@ pub fn list_models(call: State<'_, Call>, seat: Seat) -> Result<Vec<String>, Str
     models_of(provider)
 }
 
+/// What the model of an Ollama seat (as drafted on the page) can do, where its server says so.
+/// A seat of any other agent gets nothing and its server is not asked: only Ollama is known to
+/// answer this without loading a model.
+#[tauri::command(async)]
+pub fn model_abilities(call: State<'_, Call>, seat: Seat) -> Result<Option<api::Abilities>, String> {
+    if seat.agent != config::Agent::Ollama {
+        return Ok(None);
+    }
+    let Some(provider) = locked(&call.engine).server_of(&seat) else { return Ok(None) };
+    let provider = said(provider.expanded())?;
+    let model = if seat.model.trim().is_empty() { provider.model.clone() } else { seat.model.clone() };
+    said(api::abilities(&provider, &model, ANSWER))
+}
+
 /// The models of a server as it is on its page, saved or not: also how its connection is tested.
 #[tauri::command(async)]
 pub fn server_models(call: State<'_, Call>, server: config::Server) -> Result<Vec<String>, String> {

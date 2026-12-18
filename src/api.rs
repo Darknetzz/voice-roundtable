@@ -305,6 +305,49 @@ fn listed(status: u16, text: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// What an Ollama server says one of its models can do, for the settings to show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Abilities {
+    /// It reasons before it answers, so `reasoning_effort` means something to it.
+    pub thinks: bool,
+    /// It reads pictures.
+    pub sees: bool,
+    /// It takes tools.
+    pub tools: bool,
+    /// The context its Modelfile sets (`num_ctx`), when it sets one.
+    pub context: Option<u64>,
+}
+
+/// What a model on an Ollama server can do, from `api/show`: that reads the model's description
+/// and loads nothing. `None` for a server that is not Ollama's (a key, or no `/v1` address), which
+/// is not asked at all, and for an Ollama too old to say.
+pub fn abilities(provider: &Provider, model: &str, limit: Duration) -> Result<Option<Abilities>> {
+    let model = model.trim();
+    let Some(root) = ollama_root(&provider.url).filter(|_| provider.key.is_empty() && !model.is_empty()) else {
+        return Ok(None);
+    };
+    anyhow::ensure!(root.starts_with("http"), "its url in providers.toml is not a web address");
+    let request = headed(agent(limit).post(format!("{root}/api/show")), provider);
+    let mut response = request.send_json(json!({ "model": model })).map_err(plain)?;
+    let text = response.body_mut().read_to_string().map_err(plain)?;
+    Ok(shown(&text))
+}
+
+/// The abilities in an `api/show` answer; none when it lists no capabilities.
+fn shown(text: &str) -> Option<Abilities> {
+    let answer: Value = serde_json::from_str(text).ok()?;
+    let can: Vec<&str> = answer["capabilities"].as_array()?.iter().filter_map(Value::as_str).collect();
+    let context = answer["parameters"].as_str().and_then(|parameters| {
+        parameters.lines().find_map(|line| line.trim().strip_prefix("num_ctx")?.trim().parse().ok())
+    });
+    Some(Abilities {
+        thinks: can.contains(&"thinking"),
+        sees: can.contains(&"vision"),
+        tools: can.contains(&"tools"),
+        context,
+    })
+}
+
 /// A client that gives up after `limit` and hands back error pages to be read.
 pub(crate) fn agent(limit: Duration) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(limit)).http_status_as_error(false).build().into()
@@ -767,6 +810,31 @@ mod tests {
         assert_eq!(Api::new(provider.clone(), "small", 60, vec![]).unwrap().model, "small");
         let none = Provider { model: String::new(), ..provider };
         assert!(Api::new(none, "", 60, vec![]).is_err());
+    }
+
+    #[test]
+    fn a_model_s_abilities_are_read_from_ollama_s_description_of_it() {
+        let qwen = r#"{"capabilities":["tools","thinking","completion","vision"],"parameters":"temperature 0.7\nnum_ctx                        8192\nstop \"x\""}"#;
+        assert_eq!(shown(qwen), Some(Abilities { thinks: true, sees: true, tools: true, context: Some(8192) }));
+        let plain = r#"{"capabilities":["completion","tools"]}"#;
+        assert_eq!(shown(plain), Some(Abilities { tools: true, ..Abilities::default() }));
+        // An older Ollama, a missing model, or a server that is something else.
+        assert_eq!(shown(r#"{"modelfile":"FROM x"}"#), None);
+        assert_eq!(shown(r#"{"error":"model 'x' not found"}"#), None);
+        assert_eq!(shown("<html>"), None);
+    }
+
+    #[test]
+    fn only_a_keyless_ollama_address_is_asked_what_a_model_can_do() {
+        // Nothing listens on these: a request would be an error, not `None`.
+        let limit = Duration::from_millis(200);
+        let at = |url: &str, key: &str| -> Provider {
+            toml::from_str(&format!("url = \"{url}\"\nkey = \"{key}\"")).unwrap()
+        };
+        assert_eq!(abilities(&at("http://127.0.0.1:9/v1", "k"), "m", limit).unwrap(), None);
+        assert_eq!(abilities(&at("http://127.0.0.1:9/openai", ""), "m", limit).unwrap(), None);
+        assert_eq!(abilities(&at("http://127.0.0.1:9/v1", ""), " ", limit).unwrap(), None);
+        assert!(abilities(&at("http://127.0.0.1:9/v1", ""), "m", limit).is_err());
     }
 
     #[test]

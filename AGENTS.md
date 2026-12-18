@@ -260,6 +260,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A model's name is never guessed in code: an API seat without a model in its seat or its
   provider table is refused (`Api::new`). Check the provider's docs before naming one in
   `providers.example.toml`.
+- What a model can do is known for Ollama alone (`api::abilities`, the `model_abilities` command):
+  `api/show` at Ollama's own address (`ollama_root`, not `/v1`), which reads a description and loads
+  no model. Only the server of an Ollama seat (`Agent::Ollama`), keyless and at `/v1`, is asked, and
+  only from an agent's page: a table of one's own may be a shared gateway, so it never is. Never find out by
+  sending a model a request: a load can overfill the graphics memory. No server says which
+  thinking levels a model takes.
 - ureq reports a failed request with its address; `api::plain` makes the error that is shown.
   Parse errors of `providers.toml` are shown without the line at fault (`Providers::load`).
 - A prompt has two forms, both written in `turns.rs` from the same lines and the same `tail`:
