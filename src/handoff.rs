@@ -2,7 +2,7 @@
 //! project's folder, where it may change files. Unlike a seat's CLI it keeps your own settings,
 //! so your permission rules decide what else it may do; edits are let through.
 
-use crate::backend::{Cut, claude_usage, codex_store_install, codex_usage, find, quiet, run_child};
+use crate::backend::{Cut, Kind, claude_usage, codex_store_install, codex_usage, effort, find, quiet, run_child};
 use crate::project::{Coder, Project};
 use crate::turns::Usage;
 use anyhow::{Context, Result, bail};
@@ -31,38 +31,56 @@ pub fn prompt(by: &str, human: &str, task: &str) -> String {
     )
 }
 
-/// Run the work, until it is done, `limit` passes or `cancel` is set.
-pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool) -> Result<Report> {
-    let session = project.session.as_deref().filter(|id| !id.trim().is_empty());
-    let (exe, args): (_, Vec<String>) = match project.coder {
+/// The session the work goes on in, if there is one.
+fn session(project: &Project) -> Option<&str> {
+    project.session.as_deref().filter(|id| !id.trim().is_empty())
+}
+
+/// What the project's code agent is started with: what it may do, the model and thinking picked
+/// for it, and the session to go on in, or to branch off.
+fn args(project: &Project) -> Vec<String> {
+    let (kind, flag, base): (_, _, &[&str]) = match project.coder {
         Coder::Claude => {
-            let exe = find("claude.exe").context("claude.exe not found on PATH or in ~/.local/bin")?;
-            let mut args: Vec<String> =
-                ["-p", "--permission-mode", "acceptEdits", "--output-format", "json"].map(String::from).into();
-            if let Some(id) = session {
-                args.extend(["--resume".to_string(), id.to_string()]);
-                if project.fork {
-                    args.push("--fork-session".into());
-                }
-            }
-            (exe, args)
+            (Kind::Claude, "--model", &["-p", "--permission-mode", "acceptEdits", "--output-format", "json"])
         }
         Coder::Codex => {
-            let exe = find("codex.exe")
-                .or_else(codex_store_install)
-                .context("codex.exe not found on PATH or as the Codex Store app")?;
-            let mut args: Vec<String> =
-                ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write"].map(String::from).into();
-            if let Some(id) = session {
-                args.extend(["resume".to_string(), id.to_string()]);
-            }
-            args.push("-".into());
-            (exe, args)
+            (Kind::Codex, "-m", &["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write"])
         }
+    };
+    let mut args: Vec<String> = base.iter().map(|arg| arg.to_string()).collect();
+    let model = project.model.trim();
+    if !model.is_empty() {
+        args.extend([flag.to_string(), model.to_string()]);
+    }
+    args.extend(effort(kind, &project.thinking));
+    match (project.coder, session(project)) {
+        (Coder::Claude, Some(id)) => {
+            args.extend(["--resume".to_string(), id.to_string()]);
+            if project.fork {
+                args.push("--fork-session".into());
+            }
+        }
+        // Codex takes what is above only before the subcommand.
+        (Coder::Codex, Some(id)) => {
+            args.extend([if project.fork { "fork" } else { "resume" }.to_string(), id.to_string(), "-".to_string()]);
+        }
+        (Coder::Codex, None) => args.push("-".into()),
+        (Coder::Claude, None) => {}
+    }
+    args
+}
+
+/// Run the work, until it is done, `limit` passes or `cancel` is set.
+pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool) -> Result<Report> {
+    let exe = match project.coder {
+        Coder::Claude => find("claude.exe").context("claude.exe not found on PATH or in ~/.local/bin")?,
+        Coder::Codex => find("codex.exe")
+            .or_else(codex_store_install)
+            .context("codex.exe not found on PATH or as the Codex Store app")?,
     };
     anyhow::ensure!(project.path.is_dir(), "the folder {} is gone", project.path.display());
     let mut command = quiet(&exe);
-    command.args(&args).current_dir(&project.path);
+    command.args(args(project)).current_dir(&project.path);
     let ran = match run_child(&mut command, Some(prompt.to_string()), limit, Some(cancel))? {
         Ok(ran) => ran,
         Err(Cut::Late) => bail!("timed out"),
@@ -72,7 +90,7 @@ pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool
         Coder::Claude => claude_report(&ran.out),
         Coder::Codex => codex_report(&ran.out).map(|report| {
             // A resumed session's count goes on from the last one: without that, this run's is not known.
-            let before = if session.is_some() { project.spent } else { Some(Usage::default()) };
+            let before = if session(project).is_some() { project.spent } else { Some(Usage::default()) };
             Report { usage: report.spent.zip(before).map(|(now, before)| now.since(before)), ..report }
         }),
     };
@@ -124,6 +142,26 @@ fn codex_report(out: &str) -> Result<Report> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_code_agent_is_started_as_the_project_says() {
+        let mut project = Project::new("app", std::path::Path::new("D:/Git/app"));
+        let line = |project: &Project| args(project).join(" ");
+        assert_eq!(line(&project), "-p --permission-mode acceptEdits --output-format json");
+        (project.model, project.thinking) = ("opus".into(), "high".into());
+        (project.session, project.fork) = (Some("abc".into()), true);
+        let claude = "-p --permission-mode acceptEdits --output-format json --model opus --effort high";
+        assert_eq!(line(&project), format!("{claude} --resume abc --fork-session"));
+        project.coder = Coder::Codex;
+        let codex =
+            "exec --json --skip-git-repo-check --sandbox workspace-write -m opus -c model_reasoning_effort=\"high\"";
+        assert_eq!(line(&project), format!("{codex} fork abc -"));
+        project.fork = false;
+        assert_eq!(line(&project), format!("{codex} resume abc -"));
+        // Nothing to branch off: a new session.
+        (project.session, project.fork) = (None, true);
+        assert_eq!(line(&project), format!("{codex} -"));
+    }
 
     #[test]
     fn claude_codes_result_is_its_report() {

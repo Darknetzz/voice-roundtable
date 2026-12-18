@@ -91,13 +91,15 @@ pub struct Spent {
     handed: Vec<(String, turns::Usage)>,
 }
 
-/// A project as the page shows it: its name and folder, who does the work handed to it, and
-/// the session that work goes on in, if there is one.
+/// A project as the page shows it: its name and folder, who does the work handed to it, with
+/// which model and how much thinking, and the session that work goes on in, if there is one.
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Shelf {
     name: String,
     path: String,
     coder: roundtable::project::Coder,
+    model: String,
+    thinking: String,
     session: Option<String>,
     fork: bool,
 }
@@ -362,6 +364,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
                 name: p.name.clone(),
                 path: p.path.display().to_string(),
                 coder: p.coder,
+                model: p.model.clone(),
+                thinking: p.thinking.clone(),
                 session: p.session.clone(),
                 fork: p.fork,
             })

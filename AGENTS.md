@@ -13,7 +13,7 @@ cargo fmt --all                          # rustfmt.toml: max_width 120, use_smal
 cargo run --release                      # the app (Tauri window), `roundtable.exe`
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
-cargo run --release -p roundtable -- --handoff [--fork] <folder> claude|codex [session] "work"   # a code agent works there
+cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
@@ -264,7 +264,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   hand-off ends in is kept on its `Project`, and the next one resumes it. `project::sessions`
   only reads Claude Code's session files (`~/.claude/projects/<folder with each non-alphanumeric
   character as ->`); tying one (`Engine::tie`) just sets that session, and `fork` makes the next
-  hand-off `--fork-session` once.
+  hand-off `--fork-session` (Codex: `exec fork`) once. Its `model` and `thinking` are the coder's
+  own settings while empty (`handoff::args`), and go with its session when the coder is changed.
 - The Connectors page asks a server for all its tools (`mcp::Session::offered`) only to tick
   the listed ones from; `tools` and `call` still go by the listed names alone.
 - A model's name is never guessed in code: an API seat without a model in its seat or its

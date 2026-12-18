@@ -299,6 +299,12 @@ pub fn set_coder(window: WebviewWindow, call: State<Call>, project: String, code
     call.with(&window, |engine| engine.set_coder(&project, coder))
 }
 
+/// The model and thinking level of the code agent of a project, empty for its own settings.
+#[tauri::command]
+pub fn tune_coder(window: WebviewWindow, call: State<Call>, project: String, model: String, thinking: String) {
+    call.with(&window, |engine| engine.tune_coder(&project, &model, &thinking))
+}
+
 /// The Claude Code sessions of a project's folder, newest first: its id, what was first asked
 /// in it, and when it last changed.
 #[tauri::command]

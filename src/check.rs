@@ -7,8 +7,8 @@
 //! `--live "..."` runs what you say through the real turn rules and the real models, as text;
 //! `--live --project <folder> "..."` lets them read that folder; `--attach <file>` sends a
 //! file with the first thing said.
-//! `--handoff [--fork] <folder> claude|codex [session] "..."` hands work to a project's code
-//! agent, after listing Claude Code's sessions of the folder.
+//! `--handoff [--fork] [--model name] [--thinking level] <folder> claude|codex [session] "..."`
+//! hands work to a project's code agent, after listing Claude Code's sessions of the folder.
 //! `--probe <seat> [--runs N] [--show] [--alternate on|off]` sends one seat's model a few fixed
 //! scenes and counts how often its replies break the form; `--show` prints what it would be sent
 //! instead, and `--alternate` sets its server's `alternate` for the run.
@@ -69,7 +69,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--hear" if !args.is_empty() => hear(config, &args),
         "--probe" if !args.is_empty() => probe(config, &args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off]]"
         ),
     }
 }
@@ -192,9 +192,19 @@ fn everyone(config: &Config) -> Config {
 
 /// Hand work to a code agent in a folder, as a task from you would be, and print its report.
 fn handoff(config: &Config, args: &[String]) -> Result<()> {
-    let fork = args[0] == "--fork";
-    let args = if fork { &args[1..] } else { args };
-    ensure!(args.len() >= 3, "--handoff [--fork] folder claude|codex [session] \"work\"");
+    let (mut args, mut fork, mut model, mut thinking) = (args, false, "", "");
+    loop {
+        match args {
+            [flag, rest @ ..] if flag == "--fork" => (fork, args) = (true, rest),
+            [flag, value, rest @ ..] if flag == "--model" => (model, args) = (value, rest),
+            [flag, value, rest @ ..] if flag == "--thinking" => (thinking, args) = (value, rest),
+            _ => break,
+        }
+    }
+    ensure!(
+        args.len() >= 3,
+        "--handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\""
+    );
     let folder = std::path::Path::new(&args[0]).canonicalize().with_context(|| format!("no folder {}", args[0]))?;
     let mut project = Project::of(&folder, &[]);
     project.coder = match args[1].as_str() {
@@ -205,6 +215,7 @@ fn handoff(config: &Config, args: &[String]) -> Result<()> {
     let work = args.last().unwrap();
     project.session = (args.len() > 3).then(|| args[2].clone());
     project.fork = fork;
+    (project.model, project.thinking) = (model.into(), thinking.into());
     for session in crate::project::sessions(&folder).iter().take(5) {
         println!("  [session] {} {}", session.id, session.label);
     }

@@ -1658,15 +1658,27 @@ impl Engine {
         });
     }
 
-    /// Who does the work handed to a project. Its session is the other coder's, so it goes.
+    /// Who does the work handed to a project. Its session, model and thinking are the other
+    /// coder's, so they go.
     pub fn set_coder(&mut self, name: &str, coder: crate::project::Coder) {
         if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name)
             && project.coder != coder
         {
             project.coder = coder;
+            project.model.clear();
+            project.thinking.clear();
             project.session = None;
             project.spent = None;
             project.fork = false;
+        }
+    }
+
+    /// The model work handed to a project is done with, and how much it thinks. Empty leaves
+    /// either to the coder's own settings.
+    pub fn tune_coder(&mut self, name: &str, model: &str, thinking: &str) {
+        if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name) {
+            project.model = model.trim().to_string();
+            project.thinking = thinking.trim().to_string();
         }
     }
 
@@ -1680,13 +1692,18 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// The session work handed to a project goes on in: one of Claude Code's, or none for a new
-    /// one. With `fork` the next hand-off starts a session of its own from it.
+    /// The session work handed to a project goes on in: one of Claude Code's, the last one of
+    /// Codex, or none for a new one. With `fork` the next hand-off starts a session of its own
+    /// from it.
     pub fn tie(&mut self, name: &str, session: Option<String>, fork: bool) {
         if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name) {
-            project.fork = fork && session.is_some() && project.coder == crate::project::Coder::Claude;
-            project.session = session.filter(|id| !id.trim().is_empty());
-            project.spent = None;
+            let session = session.filter(|id| !id.trim().is_empty());
+            project.fork = fork && session.is_some();
+            // What a session took is known only of the one it already had.
+            if project.session != session {
+                project.session = session;
+                project.spent = None;
+            }
         }
     }
 

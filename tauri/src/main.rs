@@ -336,6 +336,7 @@ fn main() -> anyhow::Result<()> {
             conversation::drop_task,
             conversation::hand_task,
             conversation::set_coder,
+            conversation::tune_coder,
             conversation::project_sessions,
             conversation::tie_session,
             workspace::ws_list,

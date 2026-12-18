@@ -362,6 +362,9 @@ Unlike a seat, the code agent is the CLI as you have it set up, with your own se
 | Shell commands, web | only those your settings allow; others are refused, since nobody is there to approve them | as its sandbox and settings allow |
 | Goes on in | its last session (`--resume`) | its last session (`exec resume`) |
 
+Its model and how much it thinks are those your settings name, unless you pick others for the
+project on the Projects page.
+
 So check what your settings let it do before you press Run. With Claude Code, a command your
 `permissions.allow` does not list is refused and reported. Your instructions still hold: if your
 `CLAUDE.md` says to commit and push, it will try, and say so when it cannot.
@@ -373,7 +376,7 @@ after").
 
 The first piece of work handed to a project starts a session of the code agent, and every later
 one goes on in it, so the code agent knows what it did before. The session is kept with the
-project in the conversation's file. Changing the code agent forgets it.
+project in the conversation's file. Changing the code agent forgets it, and the model picked for it.
 
 With Claude Code, the work can instead go on in a session you already have for that folder:
 the Projects page lists Claude Code's sessions of the folder, newest first, by the first thing
@@ -383,6 +386,8 @@ its history, where `claude --resume` shows it; pick **A new session** to start a
 A session that is open in Claude Code at the same time gets in the way: both would write to it.
 Close it there first, or tick **Branch off it**: the next piece of work then goes on in a copy
 (`--fork-session`), which later work keeps to, and the session you picked stays as it was.
+Codex can branch off the session of its last piece of work too (`exec fork`); its other sessions
+are not listed.
 
 ### Trying it without the window
 
@@ -393,6 +398,7 @@ roundtable-check --live --project . "Claude, what does src/turns.rs do?"
 roundtable-check --handoff D:\Git\app claude "Add a line to README.md"
 roundtable-check --handoff D:\Git\app codex <session> "What did you change last time?"
 roundtable-check --handoff --fork D:\Git\app claude <session> "Go on from there"
+roundtable-check --handoff --model opus --thinking high D:\Git\app claude "Find the bug in the parser"
 ```
 
 ## Workspace

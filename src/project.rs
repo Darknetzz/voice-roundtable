@@ -38,6 +38,12 @@ pub struct Project {
     /// Who does the work handed off to this project.
     #[serde(default)]
     pub coder: Coder,
+    /// The model the coder works with. Empty: the one your own settings for it name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    /// How much it thinks, as `backend::effort` takes it. Empty: as your own settings say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub thinking: String,
     /// The coder's session the next hand-off goes on with, so it keeps what it did before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
@@ -74,6 +80,8 @@ impl Project {
             name: name.into(),
             path: path.into(),
             coder: Coder::default(),
+            model: String::new(),
+            thinking: String::new(),
             session: None,
             spent: None,
             fork: false,

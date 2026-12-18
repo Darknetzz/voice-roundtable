@@ -2504,7 +2504,7 @@ function plugsPage() {
 /// pick another. The app picks the folder; the page never names one.
 function projectsPage() {
   const rows = el("div", { className: "stack plugs" });
-  for (const { name, path, coder, session, fork } of view.projects) {
+  for (const { name, path, coder, model, thinking, session, fork } of view.projects) {
     const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
     remove.onclick = () => {
       // Its files in the editor are closed with it.
@@ -2517,6 +2517,11 @@ function projectsPage() {
       ...[["claude", "Claude Code"], ["codex", "Codex"]].map(([value, label]) => el("option", { value, selected: value === coder }, label)),
     );
     who.onchange = () => invoke("set_coder", { project: name, coder: who.value });
+    const tuned = el("input", { type: "text", spellcheck: false, placeholder: "Its own default", title: "The model it works with" });
+    tuned.value = model;
+    const levels = levelsOf(coder).map(([value, label]) => el("option", { value, selected: value === thinking }, value ? label : "Its own default"));
+    const think = el("select", { title: "How long it thinks" }, ...levels);
+    tuned.onchange = think.onchange = () => invoke("tune_coder", { project: name, model: tuned.value, thinking: think.value });
     const task = el("textarea", { rows: 2, placeholder: "Work to hand to it now, such as: add a test for the parser" });
     const hand = el("button", {}, symbol("send-horizontal"), "Hand off");
     hand.onclick = () => {
@@ -2531,7 +2536,8 @@ function projectsPage() {
         el("div", { className: "pick" }, symbol("folder-code"), el("strong", {}, name), remove),
         el("span", { className: "weak" }, path),
         el("div", { className: "pick" }, el("span", {}, "Work handed off goes to"), who),
-        ...(coder === "claude" ? sessionPicker(name, session, fork) : session ? [el("span", { className: "weak" }, "It goes on in the session of its last hand-off.")] : []),
+        el("div", { className: "pick" }, el("span", {}, "Model"), tuned, el("span", {}, "Thinking"), think),
+        ...(coder === "claude" || session ? sessionPicker(name, coder, session, fork) : []),
         task,
         el("div", { className: "pick" }, hand),
       ),
@@ -2548,17 +2554,19 @@ function projectsPage() {
   ];
 }
 
-/// Which Claude Code session work handed to a project goes on in: a new one, or one of those
-/// Claude Code has for its folder, filled in once they are read. A tick branches off it.
-function sessionPicker(name, session, fork) {
+/// Which session work handed to a project goes on in: a new one, that of its last hand-off, or
+/// one of those Claude Code has for its folder, filled in once they are read (Codex's are not
+/// listed). A tick branches off it.
+function sessionPicker(name, coder, session, fork) {
+  const agent = coder === "claude" ? "Claude Code" : "Codex";
   const fresh = el("option", { value: "" }, "A new session");
   const own = session ? [el("option", { value: session, selected: true }, "The session of its last hand-off")] : [];
-  const pick = el("select", { title: "The Claude Code session hand-offs go on in" }, fresh, ...own);
+  const pick = el("select", { title: `The ${agent} session hand-offs go on in` }, fresh, ...own);
   const branch = el("input", { type: "checkbox", checked: fork, disabled: !session });
   const tie = () => invoke("tie_session", { project: name, session: pick.value || null, fork: branch.checked && !!pick.value });
   pick.onchange = () => ((branch.disabled = !pick.value), tie());
   branch.onchange = tie;
-  invoke("project_sessions", { project: name }).then((sessions) => {
+  if (coder === "claude") invoke("project_sessions", { project: name }).then((sessions) => {
     for (const each of sessions) {
       if (each.id === session) {
         own[0].textContent = `${each.label} · ${new Date(each.changed).toLocaleString()}`;
@@ -2569,7 +2577,7 @@ function sessionPicker(name, session, fork) {
   });
   return [
     el("div", { className: "pick" }, el("span", {}, "in"), pick, el("label", { className: "check", title: "Leave that session as it is and go on in a copy of it" }, branch, "Branch off it")),
-    el("span", { className: "weak" }, "A session that is open in Claude Code at the same time gets in the way: close it there, or branch off it."),
+    el("span", { className: "weak" }, `A session that is open in ${agent} at the same time gets in the way: close it there, or branch off it.`),
   ];
 }
 
