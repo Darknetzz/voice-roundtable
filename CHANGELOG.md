@@ -17,6 +17,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- In a call, Claude and Grok start speaking once the first sentence is written, not when the whole reply is. Seats with connectors or projects still wait for all of it
 - Closing the app unloads models only from the server of an Ollama seat; a server of your own is no longer asked what it holds
 - Settings, Workspace: where the files and the terminals sit is picked from small drawings of the window
 - Settings: what a seat gets when it is added to a conversation (name, voice, colour, the voices to pick from) has a page of its own, New seats, and the Agents page links to it

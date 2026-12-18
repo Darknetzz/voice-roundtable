@@ -8,17 +8,30 @@ use crate::project::{self, Project};
 use crate::turns::{Part, Turns, Usage, Used, Who};
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 pub trait Backend: Send + Sync {
     /// Blocks until the model has answered. Returns early with an error once `cancel` is set.
     /// Each tool the model uses on the way goes into `used`, there even if the reply fails.
     fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer>;
+
+    /// The same, with `part` given what is written of the reply so far each time a sentence of it
+    /// ends, by a backend that can tell. What this returns is still the reply.
+    fn stream(
+        &self,
+        system: &str,
+        prompt: &Prompt,
+        cancel: &AtomicBool,
+        used: &Uses,
+        _part: &dyn Fn(&str),
+    ) -> Result<Answer> {
+        self.reply(system, prompt, cancel, used)
+    }
 }
 
 /// A model's reply, the reasoning it showed on the way there (empty when it showed none) and the
@@ -570,6 +583,34 @@ impl Cli {
 
 impl Backend for Cli {
     fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer> {
+        self.answer(system, prompt, cancel, used, None)
+    }
+
+    /// Codex does not show a reply before it is whole. With tools a model may write something
+    /// before it uses one, which is no part of its reply: that is not known until the end.
+    fn stream(
+        &self,
+        system: &str,
+        prompt: &Prompt,
+        cancel: &AtomicBool,
+        used: &Uses,
+        part: &dyn Fn(&str),
+    ) -> Result<Answer> {
+        let able = self.kind != Kind::Codex && !self.tooled();
+        self.answer(system, prompt, cancel, used, able.then_some(part))
+    }
+}
+
+impl Cli {
+    /// One reply, in a temp folder of its own.
+    fn answer(
+        &self,
+        system: &str,
+        prompt: &Prompt,
+        cancel: &AtomicBool,
+        used: &Uses,
+        part: Option<&dyn Fn(&str)>,
+    ) -> Result<Answer> {
         static RUN: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "roundtable-{}-{}",
@@ -577,7 +618,7 @@ impl Backend for Cli {
             RUN.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir)?;
-        let result = self.run(&dir, system, prompt, cancel, used);
+        let result = self.run(&dir, system, prompt, cancel, used, part);
         let _ = std::fs::remove_dir_all(&dir);
         result
     }
@@ -607,7 +648,15 @@ impl Cli {
         }
     }
 
-    fn run(&self, dir: &Path, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer> {
+    fn run(
+        &self,
+        dir: &Path,
+        system: &str,
+        prompt: &Prompt,
+        cancel: &AtomicBool,
+        used: &Uses,
+        part: Option<&dyn Fn(&str)>,
+    ) -> Result<Answer> {
         let exe = self.exe();
         let mut command = quiet(&exe);
         command.args(&self.args);
@@ -627,6 +676,9 @@ impl Cli {
             Kind::Codex => &["--json"],
             Kind::Grok => &["--output-format", "stream-json"],
         });
+        if part.is_some() {
+            command.arg("--include-partial-messages");
+        }
         let folder = self.connect(&mut command, dir)?;
         // Claude with files reads one JSON message.
         if self.kind == Kind::Claude && !whole.is_empty() {
@@ -654,7 +706,16 @@ impl Cli {
         }
         command.current_dir(&folder);
         let limit = if self.tooled() { self.timeout.max(TOOL_TIMEOUT) } else { self.timeout };
-        let ran = match run_child(&mut command, Some(input), limit, Some(cancel))? {
+        let mut sofar = SoFar::default();
+        let mut follow = |line: &str| {
+            if let Some(part) = part
+                && sofar.add(self.kind, line)
+            {
+                part(&sofar.text);
+            }
+        };
+        let told = part.is_some().then_some(&mut follow as &mut dyn FnMut(&str));
+        let ran = match run_child_told(&mut command, Some(input), limit, Some(cancel), told)? {
             Ok(ran) => ran,
             Err(Cut::Late) => bail!("timed out"),
             Err(Cut::Cancelled) => bail!("cancelled"),
@@ -841,6 +902,36 @@ fn grok_usage(result: &serde_json::Value) -> Option<Usage> {
     usage_of(&result["usage"], &input, "cacheReadTokens", "outputTokens")
 }
 
+/// A reply as it is being written, from the pieces `--include-partial-messages` adds to the events.
+#[derive(Default)]
+struct SoFar {
+    text: String,
+    /// How many sentences had ended in it.
+    ends: usize,
+}
+
+impl SoFar {
+    /// Take in an event. True when another sentence has ended: a space after its full stop.
+    fn add(&mut self, kind: Kind, line: &str) -> bool {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else { return false };
+        let piece = match (kind, event["type"].as_str()) {
+            (Kind::Claude, Some("stream_event")) => event["event"]["delta"]["text"].as_str(),
+            // A piece has a time; the whole message that comes after them has none.
+            (Kind::Grok, Some("assistant")) if !event["timestamp_ms"].is_null() => {
+                event["message"]["content"][0]["text"].as_str()
+            }
+            _ => None,
+        };
+        self.text.push_str(piece.unwrap_or(""));
+        let mut chars = self.text.chars().peekable();
+        let mut ends = 0;
+        while let Some(c) = chars.next() {
+            ends += usize::from(matches!(c, '.' | '!' | '?') && chars.peek().is_some_and(|n| n.is_whitespace()));
+        }
+        std::mem::replace(&mut self.ends, ends) < ends
+    }
+}
+
 /// The reply in the events a CLI prints, one JSON object a line: Claude's and Grok's
 /// `stream-json`, Codex's `--json`, with the reasoning they show: Claude's `thinking` parts, Grok's
 /// `thinking` deltas, Codex's `reasoning` items. Each tool it used goes into `used`, with why it
@@ -1017,6 +1108,17 @@ pub(crate) fn run_child(
     limit: Duration,
     cancel: Option<&AtomicBool>,
 ) -> Result<std::result::Result<Ran, Cut>> {
+    run_child_told(command, input, limit, cancel, None)
+}
+
+/// The same, with each line it prints given to `told` as it comes.
+fn run_child_told(
+    command: &mut Command,
+    input: Option<String>,
+    limit: Duration,
+    cancel: Option<&AtomicBool>,
+    mut told: Option<&mut dyn FnMut(&str)>,
+) -> Result<std::result::Result<Ran, Cut>> {
     let exe = command.get_program().to_string_lossy().into_owned();
     let mut child = command
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -1028,18 +1130,37 @@ pub(crate) fn run_child(
         // Dropped when written, so the child reads the end of it.
         std::thread::spawn(move || stdin.write_all(input.as_bytes()))
     });
-    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+    fn drain(
+        pipe: Option<impl Read + Send + 'static>,
+        lines: Option<mpsc::Sender<String>>,
+    ) -> std::thread::JoinHandle<String> {
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut bytes);
+            match (pipe, lines) {
+                (Some(pipe), Some(lines)) => {
+                    let mut pipe = BufReader::new(pipe);
+                    let mut from = 0;
+                    while pipe.read_until(b'\n', &mut bytes).is_ok_and(|read| read > 0) {
+                        let _ = lines.send(String::from_utf8_lossy(&bytes[from..]).into_owned());
+                        from = bytes.len();
+                    }
+                }
+                (Some(mut pipe), None) => {
+                    let _ = pipe.read_to_end(&mut bytes);
+                }
+                (None, _) => {}
             }
             String::from_utf8_lossy(&bytes).into_owned()
         })
     }
-    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let (send, lines) = mpsc::channel();
+    let out = drain(child.stdout.take(), told.is_some().then_some(send));
+    let err = drain(child.stderr.take(), None);
     let started = Instant::now();
     let status = loop {
+        if let Some(told) = &mut told {
+            lines.try_iter().for_each(|line| told(&line));
+        }
         if let Some(status) = child.try_wait()? {
             break status;
         }
@@ -1285,6 +1406,40 @@ mod tests {
         assert!(told.contains("You may use the project tools"), "{told}");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_reply_is_followed_sentence_by_sentence_as_it_is_written() {
+        let follow = |kind, events: &[&str]| {
+            let mut sofar = SoFar::default();
+            let mut parts = Vec::new();
+            for line in events {
+                if sofar.add(kind, line) {
+                    parts.push(sofar.text.clone());
+                }
+            }
+            (parts, events_of(kind, &events.join("\n"), &Uses::default()).unwrap())
+        };
+        let claude = [
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Birds. Yes. "}}}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Herons wade. They h"}}}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"unt fish."}}}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" @me"}}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Herons wade. They hunt fish. @me"}]}}"#,
+            r#"{"type":"result","result":"Herons wade. They hunt fish. @me","is_error":false}"#,
+        ];
+        let (parts, answer) = follow(Kind::Claude, &claude);
+        assert_eq!(parts, ["Herons wade. They h", "Herons wade. They hunt fish. @me"]);
+        assert_eq!(answer, Answer::text("Herons wade. They hunt fish. @me"));
+        let grok = [
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Herons wade."}]},"timestamp_ms":1}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" They"}]},"timestamp_ms":2}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Herons wade. They"}]}}"#,
+            r#"{"type":"result","result":"Herons wade. They","is_error":false}"#,
+        ];
+        let (parts, answer) = follow(Kind::Grok, &grok);
+        assert_eq!(parts, ["Herons wade. They"]);
+        assert_eq!(answer, Answer::text("Herons wade. They"));
     }
 
     #[test]

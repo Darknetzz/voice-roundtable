@@ -26,6 +26,12 @@ enum Event {
         /// The tools it used on the way.
         used: Vec<Used>,
     },
+    /// What there is so far of a reply being written, when another sentence of it has ended.
+    Part {
+        key: Key,
+        id: u64,
+        text: String,
+    },
     Spoken {
         key: Key,
         id: u64,
@@ -55,19 +61,19 @@ enum Event {
 
 /// Work for the voice thread.
 enum Voicing {
+    /// Say what comes through `text` until that is closed, which it is once the reply is whole:
+    /// only then is it reported spoken, or the voice failed.
     Say {
         key: Key,
         id: u64,
         who: Who,
-        text: String,
+        text: Receiver<String>,
         cancel: Arc<AtomicBool>,
+        /// Set when the reply failed midway.
+        broken: Arc<AtomicBool>,
     },
     /// Play a sample of a voice being tried out in Settings, even with sound muted.
-    Preview {
-        id: u64,
-        seat: Box<Seat>,
-        cancel: Arc<AtomicBool>,
-    },
+    Preview { id: u64, seat: Box<Seat>, cancel: Arc<AtomicBool> },
     /// Settings changed: load the voices again.
     Reload(Box<Config>),
     /// The chime of a call starting or ending.
@@ -104,6 +110,13 @@ pub struct Activity {
     pub height: f32,
 }
 
+/// The reply being given to the voice thread, a piece at a time while it is written.
+struct Feed {
+    id: u64,
+    text: Sender<String>,
+    broken: Arc<AtomicBool>,
+}
+
 /// Wakes the window when something happened that it should show.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -136,6 +149,8 @@ pub struct Conversation {
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
     cancel: Arc<AtomicBool>,
+    /// The reply the voice is being given, until all of it is.
+    feed: Option<Feed>,
     /// The conversation's file, once it has been given one.
     pub current: Option<u64>,
     /// Line count and last line's length when the conversation was last written.
@@ -162,6 +177,7 @@ impl Conversation {
             flow: None,
             running: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
+            feed: None,
             current: None,
             saved,
             stamped: 0,
@@ -576,18 +592,41 @@ impl Engine {
                 Action::Silence => {
                     self.here.cancel.store(true, Ordering::Relaxed);
                     self.here.cancel = Arc::new(AtomicBool::new(false));
+                    self.here.feed = None;
                 }
                 Action::Ask { id, who, solo } => self.ask(id, who, solo),
                 // Only the conversation in the call is heard; the others' replies count as spoken.
                 Action::Speak { id, .. } if !self.calling() => {
+                    self.here.feed = None;
                     let _ = self.send.send(Event::Spoken { key: self.here.key, id });
                     (self.wake)();
                 }
                 Action::Speak { id, who, text } => {
-                    let (key, cancel) = (self.here.key, self.here.cancel.clone());
-                    let _ = self.voicing.send(Voicing::Say { key, id, who, text, cancel });
+                    self.voice(id, who, text);
+                    self.here.feed = None;
                 }
             }
+        }
+    }
+
+    /// Give the voice thread more of this reply to say.
+    fn voice(&mut self, id: u64, who: Who, text: String) {
+        if self.here.feed.as_ref().is_none_or(|feed| feed.id != id) {
+            let (send, said) = mpsc::channel();
+            let (key, cancel, broken) = (self.here.key, self.here.cancel.clone(), Arc::new(AtomicBool::new(false)));
+            let _ = self.voicing.send(Voicing::Say { key, id, who, text: said, cancel, broken: broken.clone() });
+            self.here.feed = Some(Feed { id, text: send, broken });
+        }
+        if let Some(feed) = &self.here.feed {
+            let _ = feed.text.send(text);
+        }
+    }
+
+    /// The reply with this id came to nothing: the voice stops in what it was given of it.
+    fn break_off(&mut self, id: u64) {
+        if let Some(feed) = self.here.feed.take_if(|feed| feed.id == id) {
+            feed.broken.store(true, Ordering::Relaxed);
+            self.quiet_until = Instant::now() + Duration::from_millis(400);
         }
     }
 
@@ -629,11 +668,24 @@ impl Engine {
         let names = self.here.turns.files_for(who, attach::MAX_SENT, reads);
         let files = self.here.current.map(|id| attach::folder(&self.folder(), id));
         let (send, wake, cancel, key) = (self.send.clone(), self.wake.clone(), self.here.cancel.clone(), self.here.key);
+        // Only a reply that is heard is worth following as it is written.
+        let heard = self.audible();
         std::thread::spawn(move || {
             let uses = Uses::default();
             // Read here, off the window's thread: images and PDFs can be large.
             prompt.files = files.map(|dir| attach::load(&dir, &names)).unwrap_or_default();
-            let result = backend.reply(&system, &prompt, &cancel, &uses).map_err(|e| format!("{e:#}"));
+            let part = |text: &str| {
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = send.send(Event::Part { key, id, text: text.to_string() });
+                    wake();
+                }
+            };
+            let result = if heard {
+                backend.stream(&system, &prompt, &cancel, &uses, &part)
+            } else {
+                backend.reply(&system, &prompt, &cancel, &uses)
+            };
+            let result = result.map_err(|e| format!("{e:#}"));
             if !cancel.load(Ordering::Relaxed) {
                 let used = std::mem::take(&mut *uses.lock().unwrap_or_else(|e| e.into_inner()));
                 let _ = send.send(Event::Reply { key, id, result, used });
@@ -646,6 +698,7 @@ impl Engine {
     fn route(&mut self, event: &Event) -> bool {
         let key = match event {
             Event::Reply { key, .. }
+            | Event::Part { key, .. }
             | Event::Spoken { key, .. }
             | Event::VoiceFailed { key, .. }
             | Event::Worked { key, .. } => Some(*key),
@@ -677,8 +730,18 @@ impl Engine {
                     self.here.turns.note(&why);
                 }
                 self.act(actions);
+                // Closed already when it was spoken.
+                self.break_off(id);
+            }
+            Event::Part { id, text, .. } => {
+                if self.audible()
+                    && let Some((who, text)) = self.here.turns.ready(id, &text)
+                {
+                    self.voice(id, who, text);
+                }
             }
             Event::Reply { id, result: Err(why), used, .. } => {
+                self.break_off(id);
                 self.here.turns.used(id, &used);
                 let actions = self.here.turns.failed(id, &why);
                 self.act(actions);
@@ -1963,14 +2026,14 @@ fn speak(
                 let stop = || cancel.load(Ordering::Relaxed);
                 let problem = match (engines.voice(&config, &seat), &player) {
                     _ if stop() => None,
-                    (Ok(mut voice), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
+                    (Ok(mut voice), Ok(player)) => play(voice.as_mut(), player, &whole(text), &stop),
                     (Err(e), _) => Some(format!("{e:#}")),
                     (_, Err(e)) => Some(format!("no speaker ({e:#})")),
                 };
                 report(Event::Previewed { id, problem });
             }
-            Voicing::Say { key, id, who, text, cancel } => {
-                let stop = || cancel.load(Ordering::Relaxed) || !audible(key);
+            Voicing::Say { key, id, who, text, cancel, broken } => {
+                let stop = || cancel.load(Ordering::Relaxed) || broken.load(Ordering::Relaxed) || !audible(key);
                 let mut failure = None;
                 if !stop() {
                     let voice =
@@ -1982,6 +2045,8 @@ fn speak(
                         (_, Err(e)) => Some(format!("no speaker ({e:#})")),
                     };
                 }
+                // If it was not all said, the whole reply may still be to come: that goes first.
+                while text.recv().is_ok() {}
                 if cancel.load(Ordering::Relaxed) {
                     continue;
                 }
@@ -1994,19 +2059,39 @@ fn speak(
     }
 }
 
-/// Speaks `text` and waits for it to finish playing, or for `stop`. Returns why it could not.
-fn play(voice: &mut dyn tts::Voice, player: &audio::Player, text: &str, stop: &dyn Fn() -> bool) -> Option<String> {
+/// A text that is all there, for `play`.
+fn whole(text: String) -> Receiver<String> {
+    let (send, said) = mpsc::channel();
+    let _ = send.send(text);
+    said
+}
+
+/// Speaks what comes through `text` until that is closed, and waits for it to finish playing, or
+/// for `stop`. Returns why it could not.
+fn play(
+    voice: &mut dyn tts::Voice,
+    player: &audio::Player,
+    text: &Receiver<String>,
+    stop: &dyn Fn() -> bool,
+) -> Option<String> {
     let mut failure = None;
-    for sentence in tts::sentences(text) {
-        if stop() {
-            break;
-        }
-        match voice.say(&sentence) {
-            Ok(audio) if !stop() => player.play(&audio),
-            Ok(_) => {}
-            Err(e) => {
-                failure = Some(format!("voice: {e:#}"));
-                break;
+    'text: while !stop() {
+        let more = match text.recv_timeout(Duration::from_millis(20)) {
+            Ok(more) => more,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        for sentence in tts::sentences(&more) {
+            if stop() {
+                break 'text;
+            }
+            match voice.say(&sentence) {
+                Ok(audio) if !stop() => player.play(&audio),
+                Ok(_) => {}
+                Err(e) => {
+                    failure = Some(format!("voice: {e:#}"));
+                    break 'text;
+                }
             }
         }
     }
@@ -2313,6 +2398,64 @@ mod tests {
         rig.focus(here);
         rig.close_idle(&[]);
         assert_eq!(rig.keys(), [here]);
+    }
+
+    /// What the voice thread was given for this reply.
+    fn fed(rig: &Rig, reply: u64) -> (Receiver<String>, Arc<AtomicBool>) {
+        let job = rig._jobs.try_iter().find_map(|job| match job {
+            Voicing::Say { id, text, broken, .. } if id == reply => Some((text, broken)),
+            _ => None,
+        });
+        job.expect("nothing given to the voice")
+    }
+
+    #[test]
+    fn a_reply_is_given_to_the_voice_as_it_is_written() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        for seat in &mut rig.here.cast {
+            seat.model = "slow".into();
+        }
+        rig.reseat(&[]);
+        rig.start_call();
+        rig.chiming = 0;
+        rig.say("hello");
+        let key = rig.here.key;
+        let part = |id: u64, text: &str| Event::Part { key, id, text: text.into() };
+        rig.gate();
+        assert!(rig.mic_open.load(Ordering::Relaxed), "open while it thinks");
+        rig.handle(part(1, "Herons wade in the shallows. They"));
+        rig.gate();
+        assert!(!rig.mic_open.load(Ordering::Relaxed), "shut once it is heard");
+        rig.handle(part(1, "Herons wade in the shallows. They hunt fish there. <note>"));
+
+        let (text, broken) = fed(&rig, 1);
+        assert_eq!(text.try_iter().collect::<Vec<_>>(), ["Herons wade in the shallows.", "They hunt fish there."]);
+        assert_eq!(text.try_recv(), Err(mpsc::TryRecvError::Empty), "more may come");
+        let all = "Herons wade in the shallows. They hunt fish there. <note>x1</note> Your turn. @gpt";
+        rig.handle(reply(key, 1, all));
+        assert_eq!(text.iter().collect::<Vec<_>>(), ["Your turn."], "and then it is closed");
+        assert!(!broken.load(Ordering::Relaxed));
+        assert_eq!(rig.here.turns.asked(2), None, "the next waits until it is spoken");
+        rig.handle(Event::Spoken { key, id: 1 });
+        assert_eq!(rig.here.turns.asked(2), Some(Who::new("GPT")));
+
+        // One that fails midway is silenced, and what was heard of it is kept.
+        rig.handle(part(2, "I do not agree at all. You"));
+        let (text, broken) = fed(&rig, 2);
+        rig.handle(Event::Reply { key, id: 2, result: Err("timed out".into()), used: Vec::new() });
+        assert!(broken.load(Ordering::Relaxed));
+        assert_eq!(text.iter().count(), 1);
+        assert!(rig.here.turns.lines.iter().any(|l| l.text == "I do not agree at all."));
+
+        // With sound off nothing is said early.
+        rig.cut();
+        rig.sound_on.store(false, Ordering::Relaxed);
+        rig.say("@claude again");
+        let Some(id) = (1..9).find(|id| rig.here.turns.asked(*id).is_some()) else { panic!("nobody asked") };
+        rig.handle(part(id, "Herons wade in the shallows. They"));
+        assert!(matches!(rig.here.turns.phase(), Phase::Thinking(_)));
+        rig.cut();
     }
 
     #[test]

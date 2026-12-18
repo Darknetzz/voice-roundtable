@@ -201,6 +201,13 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   reads the reply, the tools used and the reasoning from them. Grok's `result` runs all its
   messages together, so its last message is taken. Each tool used becomes a `Speaker::Tool` line
   (`Turns::used`), from `api.rs` too.
+- A reply that is heard is spoken while it is written (`Backend::stream`, `Event::Part`): by Claude
+  and Grok (`--include-partial-messages`), and only without tools, since what a model writes before
+  it uses one is no part of its reply. `Turns::ready` alone decides what may be said early: whole
+  sentences before the first mark that could begin a note, a task, a file, a tag or a link, and nothing
+  of a private answer. A new tag must begin with one of those marks. The whole reply is still what
+  makes the line and the turn; `Speak` then holds only the rest, and the voice thread reports
+  `Spoken` only once its feed is closed (`Feed`), so never before the reply is in.
 - A reply's reasoning (`backend::Answer::thought`: Claude's `thinking` parts, which need
   `showThinkingSummaries` in its `--settings`, Grok's `thinking` events, Codex's `reasoning` items,
   and from `api.rs` `reasoning_content`, `reasoning` or a `<think>` block) is kept on its line

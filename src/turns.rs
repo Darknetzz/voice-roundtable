@@ -268,6 +268,8 @@ struct Current {
     passes: bool,
     /// Answering a private message: all it writes is for the user, and nothing is spoken.
     private: bool,
+    /// What the voice was given of its reply while that was still being written (`Turns::ready`).
+    begun: String,
 }
 
 /// Who speaks next when a reply tags nobody and the table goes on (`Turns::until_tagged`).
@@ -324,6 +326,8 @@ const MAX_PROMPT_CHARS: usize = 40_000;
 const MAX_INPUT_CHARS: usize = 2_000;
 const MAX_REPLY_CHARS: usize = 1_200;
 const MAX_ASIDE_CHARS: usize = 600;
+/// Less than this is not spoken before more of the reply is there.
+const MIN_EARLY_CHARS: usize = 12;
 const MAX_ASIDES_CHARS: usize = 16_000;
 /// The user's latest message said again at the end of a prompt is cut here.
 const MAX_LATEST_CHARS: usize = 600;
@@ -491,11 +495,7 @@ impl Turns {
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
-                if cur.speaking
-                    && let Some(line) = self.lines.last_mut()
-                {
-                    line.text.push_str(&format!(" [cut off by {}]", self.me));
-                }
+                self.cut_off(&cur);
                 self.lines.push(gone);
                 out.push(Action::Silence);
                 out.extend(self.after());
@@ -541,7 +541,7 @@ impl Turns {
     pub fn phase(&self) -> Phase {
         match &self.current {
             None => Phase::Idle,
-            Some(c) if c.speaking => Phase::Speaking(c.who),
+            Some(c) if c.speaking || !c.begun.is_empty() => Phase::Speaking(c.who),
             Some(c) => Phase::Thinking(c.who),
         }
     }
@@ -750,6 +750,26 @@ impl Turns {
         self.current.as_ref().filter(|c| c.id == id && !c.speaking).map(|c| c.who)
     }
 
+    /// What can be spoken already of a reply still being written: the sentences that came since
+    /// last time, as the voice says them. It stops at the first mark that may begin something not
+    /// to be said (a note, a task, a file, a tag) or that may not be closed yet; what comes after
+    /// waits for the whole reply. Nothing of a private answer is ever spoken.
+    pub fn ready(&mut self, id: u64, so_far: &str) -> Option<(Who, String)> {
+        let cur = self.current.as_mut().filter(|c| c.id == id && !c.speaking && !c.private)?;
+        let plain = &so_far[..so_far.find(['<', '@', '[', '`', '*', '_']).unwrap_or(so_far.len())];
+        let mut ends = plain.rmatch_indices(['.', '!', '?']).map(|(i, _)| i + 1);
+        let end = ends.find(|end| plain[*end..].starts_with(char::is_whitespace))?;
+        let (text, ..) = reply_to(&plain[..end], cur.who, &self.seats, &self.me);
+        let words = crate::markdown::spoken(&text);
+        let more = words.strip_prefix(cur.begun.as_str())?.trim().to_string();
+        // One word alone ("Yes.") sounds clipped: it waits for the next sentence.
+        if more.chars().count() < MIN_EARLY_CHARS {
+            return None;
+        }
+        cur.begun = words;
+        Some((cur.who, more))
+    }
+
     /// A model's reply arrived.
     pub fn replied(&mut self, id: u64, raw: &str) -> Vec<Action> {
         self.replied_with(id, raw, Vec::new())
@@ -900,6 +920,7 @@ impl Turns {
         cur.private = false;
         cur.hands_to = hands_to;
         cur.passes = passes;
+        let begun = std::mem::take(&mut cur.begun);
         self.left = self.left.saturating_sub(1);
         self.lines.push(Line {
             speaker: Speaker::Model(who),
@@ -913,7 +934,7 @@ impl Turns {
         });
 
         // The line keeps its markdown; the voice gets the words alone.
-        vec![Action::Speak { id, who, text: crate::markdown::spoken(&text) }]
+        vec![Action::Speak { id, who, text: unsaid(&crate::markdown::spoken(&text), &begun) }]
     }
 
     /// The reply finished playing.
@@ -972,6 +993,7 @@ impl Turns {
         let Some(cur) = self.current.take_if(|c| c.id == id) else {
             return Vec::new();
         };
+        self.broke_off(&cur);
         let line = if cur.private {
             Line {
                 speaker: Speaker::Note,
@@ -1028,11 +1050,8 @@ impl Turns {
     /// waiting keeps waiting, for the next thing the user says or sends.
     pub fn cut(&mut self) -> Vec<Action> {
         let busy = self.current.is_some();
-        if let Some(cur) = self.current.take()
-            && cur.speaking
-            && let Some(line) = self.lines.last_mut()
-        {
-            line.text.push_str(&format!(" [cut off by {}]", self.me));
+        if let Some(cur) = self.current.take() {
+            self.cut_off(&cur);
         }
         self.queue.clear();
         self.asked.clear();
@@ -1040,6 +1059,32 @@ impl Turns {
         self.retrying.clear();
         self.handed_back = None;
         if busy { vec![Action::Silence] } else { Vec::new() }
+    }
+
+    /// Mark that the user cut this one off, if it was heard.
+    fn cut_off(&mut self, cur: &Current) {
+        self.broke_off(cur);
+        if (cur.speaking || !cur.begun.is_empty())
+            && let Some(line) = self.lines.last_mut()
+        {
+            line.text.push_str(&format!(" [cut off by {}]", self.me));
+        }
+    }
+
+    /// Keep what was heard of a reply that ended before it was whole.
+    fn broke_off(&mut self, cur: &Current) {
+        if !cur.begun.is_empty() {
+            self.lines.push(Line {
+                speaker: Speaker::Model(cur.who),
+                text: cur.begun.clone(),
+                to: None,
+                at: None,
+                project: None,
+                files: Vec::new(),
+                thought: String::new(),
+                usage: None,
+            });
+        }
     }
 
     pub fn clear(&mut self) -> Vec<Action> {
@@ -1432,7 +1477,8 @@ impl Turns {
     fn ask(&mut self, who: Who, private: bool) -> Vec<Action> {
         let id = self.next_id;
         self.next_id += 1;
-        self.current = Some(Current { id, who, speaking: false, hands_to: None, passes: false, private });
+        self.current =
+            Some(Current { id, who, speaking: false, hands_to: None, passes: false, private, begun: String::new() });
         vec![Action::Ask { id, who, solo: private || self.solo }]
     }
 
@@ -1631,6 +1677,17 @@ fn own<'a>(raw: &'a str, from: Who, seats: &[Who], me: &str) -> &'a str {
     }
 }
 
+/// What is left to say of a reply when the voice was given `begun` of it already. If the reply
+/// turned out otherwise, it goes on after the last sentence they share.
+fn unsaid(reply: &str, begun: &str) -> String {
+    if let Some(rest) = reply.strip_prefix(begun) {
+        return rest.trim().to_string();
+    }
+    let (reply, begun) = (crate::tts::sentences(reply), crate::tts::sentences(begun));
+    let shared = reply.iter().zip(&begun).take_while(|(a, b)| a == b).count();
+    reply[shared..].join(" ")
+}
+
 /// Split a raw model reply into the words to speak and who it hands the floor to.
 /// The last `@name` tag decides; the user's tag or a model not taking part hands back to the user.
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
@@ -1749,6 +1806,100 @@ mod tests {
         let spoke = t.replied(id, raw);
         assert!(matches!(spoke[..], [Action::Speak { .. }]), "expected speech, got {spoke:?}");
         t.spoken(id)
+    }
+
+    /// Give a reply a character at a time: what is said of it before it is whole.
+    fn early(t: &mut Turns, id: u64, raw: &str) -> Vec<String> {
+        let ends = raw.char_indices().map(|(i, c)| i + c.len_utf8());
+        ends.filter_map(|end| t.ready(id, &raw[..end])).map(|(_, text)| text).collect()
+    }
+
+    fn spoken_text(actions: &[Action]) -> &str {
+        match actions {
+            [Action::Speak { text, .. }] => text,
+            other => panic!("expected speech, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reply_is_spoken_as_it_is_written_and_nothing_twice() {
+        let mut t = two(4);
+        t.heard("Claude, tell me of herons");
+        let raw = "Yes. Herons wade in the shallows. They hunt fish! Do you like them? @me";
+        let said = ["Yes. Herons wade in the shallows.", "They hunt fish!", "Do you like them?"];
+        assert_eq!(early(&mut t, 1, raw), said);
+        assert_eq!(t.phase(), Phase::Speaking(Claude));
+        assert!(t.lines.iter().all(|l| l.speaker == Speaker::Human), "the line comes with the whole reply");
+        assert_eq!(spoken_text(&t.replied(1, raw)), "");
+        assert_eq!(t.lines.last().unwrap().text, said.join(" "));
+        assert_eq!(t.ready(1, "More of it now. And"), None, "it is whole");
+        assert_eq!(t.spoken(1), vec![]);
+        assert_eq!(t.phase(), Phase::Idle);
+    }
+
+    #[test]
+    fn what_is_not_for_the_voice_is_never_spoken_early() {
+        for (raw, said, rest) in [
+            (
+                "I have my word now. <note>It is HERON. Keep it.</note> Ask away, please. @me",
+                "I have my word now.",
+                "Ask away, please.",
+            ),
+            (
+                "I will have it done. <task project=\"app\">Fix it. Now.</task> Wait a bit.",
+                "I will have it done.",
+                "Wait a bit.",
+            ),
+            ("It is your move now. Your turn, @gpt. Go on.", "It is your move now.", "Your turn, GPT. Go on."),
+            (
+                "See the board here. [The game. Now](https://a.example/b.c) is on.",
+                "See the board here.",
+                "The game. Now is on.",
+            ),
+            ("I say this much. \nGPT: And I say that. Yes.", "I say this much.", ""),
+        ] {
+            let mut t = two(4);
+            t.heard("Claude, go on");
+            assert_eq!(early(&mut t, 1, raw), [said], "{raw}");
+            assert_eq!(spoken_text(&t.replied(1, raw)), rest, "{raw}");
+        }
+        let mut t = two(4);
+        assert_eq!(t.tell(Claude, "What is your word?", true), ask(1, Claude, true));
+        assert!(early(&mut t, 1, "It is the word HERON. Do not tell them. ").is_empty(), "a private answer");
+    }
+
+    #[test]
+    fn a_reply_that_turns_out_otherwise_goes_on_from_what_it_shares() {
+        assert_eq!(unsaid("Herons wade a lot. They sleep.", "Herons wade a lot. They hunt fish."), "They sleep.");
+        assert_eq!(unsaid("They sleep by day.", "Herons wade a lot."), "They sleep by day.");
+        assert_eq!(unsaid("Herons wade a lot.", ""), "Herons wade a lot.");
+    }
+
+    #[test]
+    fn what_was_heard_of_a_reply_that_broke_off_is_kept() {
+        let begin = || {
+            let mut t = two(4);
+            t.heard("Claude, tell me of herons");
+            assert!(t.ready(1, "Herons wade in the shallows. They").is_some());
+            t
+        };
+        let mut t = begin();
+        assert_eq!(t.cut(), vec![Action::Silence]);
+        let last = t.lines.last().unwrap();
+        assert!(last.text.starts_with("Herons wade in the shallows. [cut off by "), "{}", last.text);
+        assert_eq!(t.replied(1, "Herons wade in the shallows. They hunt."), vec![]);
+
+        let mut t = begin();
+        t.failed(1, "timed out");
+        let last: Vec<_> = t.lines[1..].iter().map(|l| (l.speaker, l.text.as_str())).collect();
+        let heard = (Speaker::Model(Claude), "Herons wade in the shallows.");
+        assert_eq!(last, [heard, (Speaker::Failed(Claude), "timed out")]);
+
+        // The voice failing once the reply is whole does not write it twice.
+        let mut t = begin();
+        t.replied(1, "Herons wade in the shallows. They hunt.");
+        t.failed(1, "no speaker");
+        assert_eq!(t.lines.iter().filter(|l| l.speaker == Speaker::Model(Claude)).count(), 1);
     }
 
     #[test]
