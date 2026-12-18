@@ -23,6 +23,8 @@ pub struct Api {
     model: String,
     /// Sent as `reasoning_effort` when set; empty leaves it to the model.
     thinking: String,
+    /// Its seat's agent is Ollama: only then is its model unloaded when the app closes.
+    ollama: bool,
     timeout: Duration,
     /// The MCP servers this model may use. Empty, with no projects, means plain conversation.
     connectors: Vec<Mcp>,
@@ -44,11 +46,17 @@ impl Api {
             provider,
             model,
             thinking: String::new(),
+            ollama: false,
             timeout: Duration::from_secs(timeout_secs.max(5)),
             connectors,
             projects: Vec::new(),
             plugins: Vec::new(),
         })
+    }
+
+    /// The same, for a seat whose agent is Ollama or is not.
+    pub fn ollama(self, ollama: bool) -> Api {
+        Api { ollama, ..self }
     }
 
     /// The same, thinking this much before it answers: "none", "low", "medium" or "high".
@@ -187,7 +195,9 @@ impl Backend for Api {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         std::thread::spawn(move || done.send(api.converse(&system, &prompt, &stopped, &used)));
-        asked(&self.provider, &self.model);
+        if self.ollama {
+            asked(&self.provider, &self.model);
+        }
         let started = Instant::now();
         let result = loop {
             match result.recv_timeout(Duration::from_millis(20)) {
@@ -207,8 +217,9 @@ impl Backend for Api {
     }
 }
 
-/// Models asked of servers without a key this run, which may be Ollama's: it keeps a model loaded
-/// for minutes after its last request. Paid services always take a key, so they are left out.
+/// Models asked of Ollama this run by its own seats: it keeps a model loaded for minutes after its
+/// last request. A server of one's own is never noted, whatever its address: it may be a gateway
+/// others share. Nor is one with a key, or one not at Ollama's `/v1`.
 static ASKED: Mutex<Vec<(Provider, String)>> = Mutex::new(Vec::new());
 
 fn asked(provider: &Provider, model: &str) {
@@ -227,8 +238,8 @@ fn ollama_root(url: &str) -> Option<&str> {
 }
 
 /// Unload the models asked this run that an Ollama server still holds, to free its memory now
-/// rather than minutes later. Others' models on it stay. A server that is not Ollama has no
-/// `api/ps` and is left alone.
+/// rather than minutes later. Others' models on it stay. Only the servers of Ollama seats are
+/// asked (`asked`); no other server is sent anything.
 pub fn unload() {
     let asked = std::mem::take(&mut *ASKED.lock().unwrap_or_else(PoisonError::into_inner));
     let agent = agent(Duration::from_secs(2));
@@ -853,5 +864,9 @@ mod tests {
         assert!(loaded("404 page not found", &["qwen3:8b"]).is_empty());
         assert_eq!(ollama_root("http://localhost:11434/v1/"), Some("http://localhost:11434"));
         assert_eq!(ollama_root("https://x.example/api"), None);
+        // A seat is Ollama's only when told so: an address that looks like it is not enough.
+        let local: Provider = toml::from_str("url = \"http://localhost:11434/v1\"\nmodel = \"m\"").unwrap();
+        let api = Api::new(local, "", 60, vec![]).unwrap();
+        assert!(!api.ollama && api.ollama(true).ollama);
     }
 }

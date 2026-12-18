@@ -263,7 +263,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - What a model can do is known for Ollama alone (`api::abilities`, the `model_abilities` command):
   `api/show` at Ollama's own address (`ollama_root`, not `/v1`), which reads a description and loads
   no model. Only the server of an Ollama seat (`Agent::Ollama`), keyless and at `/v1`, is asked, and
-  only from an agent's page: a table of one's own may be a shared gateway, so it never is. Never find out by
+  only from an agent's page: a table of one's own may be a shared gateway, so it never is. The
+  unload on close (`api::unload`) keeps to the same seats. Never find out by
   sending a model a request: a load can overfill the graphics memory. No server says which
   thinking levels a model takes.
 - ureq reports a failed request with its address; `api::plain` makes the error that is shown.

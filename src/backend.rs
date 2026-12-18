@@ -373,6 +373,7 @@ impl Source {
                 let provider = providers.for_seat(seat).with_context(|| format!("no [{key}] in providers.toml"))?;
                 let provider = provider.expanded().with_context(|| format!("[{key}] in providers.toml"))?;
                 let api = Api::new(provider, &seat.model, timeout_secs, connectors)?;
+                let api = api.ollama(seat.agent == Agent::Ollama);
                 Arc::new(api.thinking(&seat.thinking).projects(projects, plugins))
             }
             #[cfg(test)]
