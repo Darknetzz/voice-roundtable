@@ -360,6 +360,7 @@ fn main() -> anyhow::Result<()> {
             settings::hush,
             settings::told,
             conversation::told_here,
+            conversation::notes_here,
             conversation::new_conversation,
             conversation::new_like,
             conversation::open_conversation,

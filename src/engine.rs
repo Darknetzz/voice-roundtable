@@ -1227,6 +1227,11 @@ impl Engine {
         ))
     }
 
+    /// The notes the seat at this place in the cast works from, oldest first, as its prompt has them.
+    pub fn notes(&self, place: usize) -> Option<Vec<String>> {
+        Some(self.here.turns.asides(self.here.cast.get(place)?.who()))
+    }
+
     /// Give the conversation on screen a seat of its own, copied from the one of this name in
     /// the settings, unless that one is hidden. If the name is taken here it gets a number,
     /// "Claude 2", or the name and voice the settings say (`config::recast`).
@@ -2398,6 +2403,18 @@ mod tests {
         rig.focus(here);
         rig.close_idle(&[]);
         assert_eq!(rig.keys(), [here]);
+    }
+
+    #[test]
+    fn a_seats_notes_are_those_it_wrote_and_was_passed() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        rig.say("hello");
+        let key = rig.here.key;
+        rig.handle(reply(key, 1, "Hi. <note>I am W1</note><note to=\"gpt\">you are B2</note> @me"));
+        assert_eq!(rig.notes(0).unwrap(), ["I am W1", "(to GPT) you are B2"]);
+        assert_eq!(rig.notes(1).unwrap(), ["(from Claude) you are B2"]);
+        assert_eq!(rig.notes(2), None);
     }
 
     /// What the voice thread was given for this reply.

@@ -20,7 +20,7 @@ class Element {
   classList = { add() {}, contains: () => false, remove() {}, toggle() {} };
   dataset = {};
   scrollTop = 0;
-  style = {};
+  style = { setProperty() {} };
   drawn = 0;
   append(...children) {
     this.children.push(...children);
@@ -56,6 +56,7 @@ function start() {
   const elements = Object.fromEntries(IDS.map((id) => [id, new Element()]));
   elements.settings.hidden = elements.back.hidden = true;
   const asked = [];
+  const notes = { now: [] }; // what `notes_here` answers
   const held = { default_settings: null, import_pick: null, import_take: null };
   const window = { appearance() {} };
   const view = { current: 1, cast: [], absent: [], templates: [], connectors: [], projects: [], brief: "" };
@@ -64,7 +65,7 @@ function start() {
       ? new Promise((resolve) => (held[command] = resolve))
       : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
-      : Promise.resolve(null);
+      : Promise.resolve(command === "notes_here" ? notes.now : null);
   const context = vm.createContext({
     clearTimeout,
     console,
@@ -73,11 +74,12 @@ function start() {
     rgb: String,
     setTimeout,
     structuredClone,
+    tagged: () => ({ loose: [], groups: [] }),
     view,
     window,
   });
   for (const file of [SHARED, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
-  return { asked, elements, held, view, window };
+  return { asked, elements, held, notes, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -286,6 +288,28 @@ test("Servers and Connectors are drawn with something in their lists", async () 
   await press({ elements: { page: ui.elements.nav } }, "Connectors");
   shows(ui, "app", "connectors");
   assert.ok(holds(ui.elements.page, "[chess]"));
+});
+
+test("a seat's page lists its notes as text and follows new ones", async () => {
+  const ui = start();
+  const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "" };
+  ui.view.cast = [["Ada"]];
+  ui.view.lines = [{ kind: "aside", name: "Ada notes", text: "<b>W1</b>" }];
+  ui.notes.now = ["<b>W1</b>"];
+  const open = ui.window.settingsOpen("seat:Ada");
+  await settled();
+  ui.asked.splice(0)[0].answer({ cast: [seat], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
+  await open;
+  await settled();
+  shows(ui, "conversation", "cast-0");
+  assert.ok(holds(ui.elements.page, "<b>W1</b>"));
+  const { drawn } = ui.elements.page;
+  ui.view.lines.push({ kind: "aside", name: "Bob notes for Ada", text: "B2" });
+  ui.notes.now = ["<b>W1</b>", "(from Bob) B2"];
+  ui.window.settingsSeen(ui.view);
+  await settled();
+  assert.ok(holds(ui.elements.page, "(from Bob) B2"));
+  assert.equal(ui.elements.page.drawn, drawn, "the page itself is not drawn again");
 });
 
 /// Answer whatever is read until nothing more is.

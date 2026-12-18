@@ -2349,6 +2349,28 @@ details pre {
   cursor: auto;
 }
 
+/* A seat's notes on its page: a line between them, and past some height they scroll. */
+.notes {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  user-select: text;
+  cursor: auto;
+}
+
+.notes p {
+  margin: 0;
+  padding: 6px 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes p + p {
+  border-top: 1px solid var(--edge);
+}
+
 #foot {
   display: flex;
   align-items: center;

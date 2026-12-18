@@ -28,6 +28,7 @@ let applying = Promise.resolve(); // what closing was still putting into effect
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
+let noted = null; // the notes box of the seat's page on show: see `notesBox`
 
 /// What a control reads and writes one value with: `check(...bind(draft, "keep_empty"), "Keep")`.
 const bind = (obj, key) => [() => obj[key], (v) => (obj[key] = v)];
@@ -2596,6 +2597,39 @@ function levelsOf(agent) {
   ];
 }
 
+/// The notes a seat of the conversation works from, in a box that starts folded when notes are
+/// folded in the transcript. Drawn again in place, it stays open or folded as it was.
+function notesBox(own) {
+  const { name } = cast[own];
+  const count = el("summary", {}, "Notes");
+  const list = el("div", { className: "notes" });
+  const about =
+    "What it wrote down for itself, and what it and the others passed to each other. The oldest fade from its memory in a long conversation; they stay in the transcript.";
+  const box = el("details", { open: noted?.name === name ? noted.box.open : !draft.fold_notes }, count, el("small", {}, about), list);
+  // The newest are at the end.
+  box.ontoggle = () => box.open && (list.scrollTop = list.scrollHeight);
+  noted = { own, name, box, count, list, key: null };
+  return box;
+}
+
+/// Fill the notes box on show, when a note was written or taken back since it last was.
+async function fillNotes(view) {
+  const it = noted;
+  if (!it) return;
+  const key = JSON.stringify((view.lines ?? []).filter((line) => line.kind === "aside").map((line) => [line.name, line.text]));
+  if (key === it.key) return;
+  it.key = key;
+  const notes = await invoke("notes_here", { seat: it.own }).catch((e) => String(e));
+  if (it !== noted || it.key !== key) return; // left, or asked again since
+  const { list } = it;
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 8;
+  if (typeof notes === "string") return list.replaceChildren(el("p", { className: "bad" }, notes));
+  it.count.textContent = notes.length ? `Notes (${notes.length})` : "Notes";
+  const none = el("p", { className: "weak" }, "No notes yet.");
+  list.replaceChildren(...(notes.length ? notes.map((note) => el("p", {}, note)) : [none]));
+  if (atEnd) list.scrollTop = list.scrollHeight;
+}
+
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
 /// no switch and is not removed here, and its name stays once a line names it.
@@ -2811,7 +2845,7 @@ function seatPage(i, own = -1) {
       else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
       up("people");
     };
-    return [people, el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, box, out];
+    return [people, el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, notesBox(own), box, out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
@@ -3400,7 +3434,10 @@ function show() {
   const known = pages[page] || kindOf(page)?.known(page);
   if (!known) page = scope === "app" ? "agents" : "people";
   const moved = here?.scope !== scope || here.page !== page;
-  if (moved) remember(left());
+  if (moved) {
+    remember(left());
+    noted = null;
+  }
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
   backButton();
   nav();
@@ -3439,6 +3476,7 @@ function backButton() {
 /// is only offered while nobody has the floor, since it would wait behind a reply.
 function settingsSeen(view) {
   if (draft && scope === "conversation") follow(view);
+  if (draft && view) fillNotes(view);
   const play = $("preview");
   if (!play || !view) return;
   const playing = view.previewing === page;
@@ -3545,7 +3583,7 @@ function settingsClose(back = false) {
   applying.then(() => window.askSetup?.());
   $("settings").hidden = true;
   unseek();
-  draft = null;
+  draft = noted = null;
   return true;
 }
 

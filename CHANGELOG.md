@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- A seat's page in the conversation's settings lists its notes: click a name in the conversation to see them
 - Thinking setting for Claude, GPT and Grok seats, from Low to Max: less makes for shorter waits in a call
 - Projects: the code agent's model and how much it thinks can be picked for each project, and work handed to Codex can branch off its last session or start a new one
 - Settings, "Token usage": each reply shows the tokens it took, and the top of the conversation its total, by seat, with work handed to Claude Code or Codex kept apart. Off by default; replies are counted either way from this version on

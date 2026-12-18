@@ -262,6 +262,12 @@ pub fn told_here(window: WebviewWindow, call: State<Call>, seat: usize, draft: S
     call.lock(&window).told(seat, &draft).ok_or_else(|| "no such seat".into())
 }
 
+/// The notes the seat at this place in the conversation on screen works from, oldest first.
+#[tauri::command]
+pub fn notes_here(window: WebviewWindow, call: State<Call>, seat: usize) -> Result<Vec<String>, String> {
+    call.lock(&window).notes(seat).ok_or_else(|| "no such seat".into())
+}
+
 /// Pick a folder for the seats of the conversation on screen to read. The page never names one.
 #[tauri::command(async)]
 pub fn add_project(window: WebviewWindow) {
