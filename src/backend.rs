@@ -12,7 +12,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub trait Backend: Send + Sync {
@@ -308,11 +308,65 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
 const MAX_INSTRUCTIONS_CHARS: usize = 4_000;
 const MAX_ABOUT_CHARS: usize = 2_000;
 
+/// Codex's features that give a model tools of its own. Most are on unless turned off, and new
+/// versions bring more: look through `codex features list` now and then.
+const CODEX_TOOLS: [&str; 17] = [
+    "shell_tool",
+    "unified_exec",
+    "apps",
+    "plugins",
+    "hooks",
+    "multi_agent",
+    "view_image",
+    "image_generation",
+    "browser_use",
+    "browser_use_external",
+    "browser_use_full_cdp_access",
+    "in_app_browser",
+    "computer_use",
+    "memories",
+    "goals",
+    "sleep_tool",
+    "tool_suggest",
+];
+
+/// The arguments that turn Codex's own tools off, given what `codex features list` and
+/// `codex exec --help` print. Codex refuses to run with a feature or flag it does not know, so
+/// an older one is told only of those it has. With no list to go by it is told of them all:
+/// better no reply than a seat with tools.
+fn codex_shut(features: &str, help: &str) -> Vec<String> {
+    let known: Vec<&str> = features.lines().filter_map(|line| line.split_whitespace().next()).collect();
+    let off = CODEX_TOOLS.iter().filter(|name| known.is_empty() || known.contains(name));
+    let mut args: Vec<String> = off.flat_map(|name| ["--disable".to_string(), name.to_string()]).collect();
+    if help.is_empty() || help.contains("--no-subagents") {
+        args.push("--no-subagents".into());
+    }
+    args
+}
+
+/// The same for this Codex, which is asked what it has.
+fn codex_shut_of(exe: &Path) -> Vec<String> {
+    std::thread::scope(|scope| {
+        let help = scope.spawn(|| codex_says(exe, &["exec", "--help"]));
+        codex_shut(&codex_says(exe, &["features", "list"]), &help.join().unwrap_or_default())
+    })
+}
+
+/// What Codex prints for these arguments, or nothing if it fails.
+fn codex_says(exe: &Path, args: &[&str]) -> String {
+    match run_child(quiet(exe).args(args), None, Duration::from_secs(10), None) {
+        Ok(Ok(ran)) if ran.status.success() => ran.out,
+        _ => String::new(),
+    }
+}
+
 /// A model reached by starting its CLI once per reply.
 #[derive(Clone)]
 pub struct Cli {
     exe: PathBuf,
     args: Vec<String>,
+    /// What turns Codex's own tools off (`codex_shut`), once it is known. Empty for the others.
+    shut: Arc<OnceLock<Vec<String>>>,
     /// Flag that selects the model, and the model. Empty leaves the CLI's default.
     model: (&'static str, String),
     kind: Kind,
@@ -422,6 +476,7 @@ impl Cli {
         Ok(Cli {
             exe,
             args: args.map(String::from).to_vec(),
+            shut: Arc::default(),
             model: ("--model", String::new()),
             kind: Kind::Claude,
             timeout: Duration::ZERO,
@@ -443,26 +498,19 @@ impl Cli {
             "--ignore-rules",
             "--sandbox",
             "read-only",
-            "--disable",
-            "shell_tool",
-            "--disable",
-            "unified_exec",
-            "--disable",
-            "apps",
-            "--disable",
-            "plugins",
-            "--disable",
-            "hooks",
-            "--disable",
-            "multi_agent",
             "-c",
             "web_search=\"disabled\"",
             "-c",
             "project_doc_max_bytes=0",
         ];
+        // Asking takes most of a second, so it is done beside the start of the app.
+        let shut = Arc::new(OnceLock::new());
+        let (told, asked) = (shut.clone(), exe.clone());
+        std::thread::spawn(move || told.get_or_init(|| codex_shut_of(&asked)).len());
         Ok(Cli {
             exe,
             args: args.map(String::from).to_vec(),
+            shut,
             model: ("-m", String::new()),
             kind: Kind::Codex,
             timeout: Duration::ZERO,
@@ -479,6 +527,7 @@ impl Cli {
         Ok(Cli {
             exe,
             args: args.map(String::from).to_vec(),
+            shut: Arc::default(),
             model: ("-m", String::new()),
             kind: Kind::Grok,
             timeout: Duration::ZERO,
@@ -541,6 +590,9 @@ impl Cli {
         let exe = self.exe();
         let mut command = quiet(&exe);
         command.args(&self.args);
+        if self.kind == Kind::Codex {
+            command.args(self.shut.get_or_init(|| codex_shut_of(&exe)));
+        }
         let takes = |kind| self.takes(kind);
         let mut input = prompt.written(takes);
         let whole = prompt.whole(takes);
@@ -1118,6 +1170,16 @@ mod tests {
     }
 
     #[test]
+    fn codex_is_told_to_turn_off_the_tools_it_knows() {
+        let all = codex_shut("", "");
+        assert_eq!(all.len(), CODEX_TOOLS.len() * 2 + 1);
+        let older = codex_shut("shell_tool   stable  true\npets   stable  true\n", "--disable <FEATURE>");
+        assert_eq!(older, ["--disable", "shell_tool"]);
+        let newer = codex_shut("view_image  stable  true\n", "      --no-subagents\n");
+        assert_eq!(newer, ["--disable", "view_image", "--no-subagents"]);
+    }
+
+    #[test]
     fn groks_config_holds_no_keys() {
         let chess = Mcp {
             name: "chess".into(),
@@ -1142,6 +1204,7 @@ mod tests {
         let cli = |kind| Cli {
             exe: PathBuf::from("x.exe"),
             args: Vec::new(),
+            shut: Arc::default(),
             model: ("-m", String::new()),
             kind,
             timeout: Duration::ZERO,

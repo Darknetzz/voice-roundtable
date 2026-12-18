@@ -34,6 +34,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- A GPT seat can no longer open pictures on this computer, start agents of its own or use other tools newer versions of Codex come with
 - The microphone and sound buttons show their icon, tooltip and muted state again
 - Esc in a menu of the settings window closes that menu, not the settings
 - Conversations and settings are written through a new file, so a crash while saving leaves the old one whole

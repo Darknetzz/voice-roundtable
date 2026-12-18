@@ -188,6 +188,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Cli::exe` looks it up again when the old path is gone. Do not cache CLI paths elsewhere.
 - Variables starting with `CLAUDE` are removed from child processes: a Claude Code session's
   own variables break a nested `claude` login.
+- Codex gives a model its own tools unless each is turned off by name, and new versions bring more
+  (`view_image` opened any picture on the disk). `CODEX_TOOLS` in `backend.rs` is the list: go through
+  `codex features list` when Codex is updated. It refuses to run with a name it does not know, so
+  `codex_shut` passes only those the installed one lists.
 - Grok reads MCP servers only from the `.grok/config.toml` of a folder it trusts, and `--agent`
   files do not work headless. A Grok seat with connectors therefore runs with `--trust` in a temp
   folder named after its servers, kept from reply to reply (`Cli::connect`); the file holds
