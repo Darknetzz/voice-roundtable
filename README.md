@@ -170,7 +170,9 @@ The button left of the message box chooses who a typed message is for: everyone,
 seat alone. A private message is shown with a 🔒, to you and that seat only, and unlike notes it
 is never cut short and does not fade. **Ask** (Enter) has the seat answer at once, privately and
 without a word spoken; **Tell** (Ctrl+Enter) only delivers it. A seat writes to you privately
-with `<note to="yourname">` (or `to="moderator"`).
+with `<note to="yourname">` (or `to="moderator"`). In a private answer, what it puts inside
+`<chat>…</chat>` is said aloud to everyone, and its tag hands on: ask a seat privately to tell
+another something and it can.
 
 The quote button beside the message box puts a snippet there: a message kept under a name in
 Settings → Snippets, such as a small experiment to run with the seats, to change and send.
