@@ -1472,6 +1472,10 @@ function scenarioBox(peek, failed) {
       clash.hidden = !clash.textContent;
       go.disabled = !agents.length || twice >= 0 || alone;
     };
+    const actions = el("input", { type: "checkbox", checked: peek.actions });
+    const acts = el("label", { className: "tick" }, actions, el("span", {}, "Actions"));
+    acts.title = "Characters may show what they do between asterisks. You see it in italics; the voice leaves it out.";
+    panel.append(acts);
     const ticks = peek.modifiers.map(([name, about]) => {
       const row = el("label", { className: "tick" });
       row.title = about || name;
@@ -1499,6 +1503,7 @@ function scenarioBox(peek, failed) {
           agents: picks.map(({ pick }) => pick.value),
           plays: mine < 0 ? null : mine,
           modifiers,
+          actions: actions.checked,
         });
         if (opening) {
           const typed = $("typed");

@@ -254,6 +254,7 @@ Scenarios/
   Modifiers/*.md          extra rules, ticked at import, added to those
   07-The-Lighthouse/      the folder you pick; its title is "The Lighthouse"
     Summary.md            a line or two on what it is, shown in the lists
+    Actions.md            optional: the word `on` ticks Actions when it starts
     Tags.md               optional: tags to find it by, one a line or split at commas
     Opening.md            put in the message box for you to send
     Personalities/
@@ -269,7 +270,8 @@ An imported scenario is in character mode: each seat is told it plays a characte
 its instructions describe, not that it is an AI assistant in a call. The switch is on the
 conversation's Instructions page, for any conversation. **Actions**, below it, lets characters show
 what they do between asterisks, such as *takes a step back*: you see it in italics and the voice
-leaves it out. It is off at first, also for a scenario.
+leaves it out. It is off at first; a scenario can have it on (Settings, Scenarios), and a tick
+where it is started says so for that conversation.
 
 ## Projects
 

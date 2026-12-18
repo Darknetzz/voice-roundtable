@@ -3,7 +3,8 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `Summary.md`, `Tags.md`, `System.md`, `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
+//! `Summary.md`, `Tags.md`, `Actions.md`, `System.md`, `Opening.md`, `Personalities/NN-Name.md` and
+//! `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
 use crate::config::{MAX_NAME_CHARS, MAX_SEATS_LIMIT, plain_name};
@@ -23,6 +24,10 @@ pub struct Scenario {
     /// Words it is found by in the lists: `Tags.md`, one a line or split at commas.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Its characters show what they do (`Turns::actions`) unless told otherwise as it starts:
+    /// `Actions.md`, which says `on`.
+    #[serde(default)]
+    pub actions: bool,
     /// What every seat is told: `System.md`. Empty when the characters' files hold it themselves.
     pub shared: String,
     /// Each character's name and private instructions, in the order of their files' names.
@@ -119,7 +124,8 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
     };
     let summary = file(&folder.join("Summary.md"))?.unwrap_or_default();
     let tags = crate::config::tags(&file(&folder.join("Tags.md"))?.unwrap_or_default().lines().collect::<Vec<_>>());
-    Ok(Scenario { title, summary, tags, shared, characters: named, modifiers, opening })
+    let actions = file(&folder.join("Actions.md"))?.is_some_and(|text| text.eq_ignore_ascii_case("on"));
+    Ok(Scenario { title, summary, tags, actions, shared, characters: named, modifiers, opening })
 }
 
 /// Largest hover summary of a character or modifier, in characters.
@@ -318,6 +324,9 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
     if !tags.is_empty() {
         out.push(("Tags.md".into(), tags.join("\n")));
     }
+    if scenario.actions {
+        out.push(("Actions.md".into(), "on".into()));
+    }
     let mut seen: Vec<String> = Vec::new();
     for (i, (name, text)) in scenario.characters.iter().enumerate() {
         let plain = plain_name(name);
@@ -370,7 +379,7 @@ pub fn file_ok(path: &str) -> bool {
     let md =
         |name: &str| name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && id_ok(&name[..name.len() - 3]);
     match parts.as_slice() {
-        [name] => matches!(*name, "Title.md" | "Summary.md" | "Tags.md" | "System.md" | "Opening.md"),
+        [name] => matches!(*name, "Title.md" | "Summary.md" | "Tags.md" | "Actions.md" | "System.md" | "Opening.md"),
         ["Personalities" | "Modifiers", name] => md(name),
         _ => false,
     }
@@ -612,6 +621,7 @@ mod tests {
             title: "The Lighthouse".into(),
             summary: "Twelve keepers and one lamp.".into(),
             tags: vec!["Sea".into(), "dark".into()],
+            actions: true,
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],
@@ -686,6 +696,7 @@ mod tests {
         }
         assert!(id_ok("The-Lighthouse 2"));
         assert!(file_ok("Personalities/01-Ada.md") && file_ok("Title.md") && file_ok("Tags.md"));
+        assert!(file_ok("Actions.md"));
         for bad in ["../x.md", "Personalities/../x.md", "Other/a.md", "Personalities/a.txt", "x.md"] {
             assert!(!file_ok(bad), "{bad}");
         }

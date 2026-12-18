@@ -16,6 +16,7 @@ pub struct Peek {
     characters: Vec<(String, String, String)>,
     modifiers: Vec<(String, String)>,
     opening: bool,
+    actions: bool,
     /// The app's names to pick one at random from.
     names: Vec<&'static str>,
 }
@@ -84,6 +85,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
             .collect(),
         modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),
+        actions: read.actions,
         names: FEMALE_NAMES.iter().chain(MALE_NAMES).copied().collect(),
     };
     *locked(&call.scenario) = Some(read);
@@ -92,7 +94,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 
 /// Start a conversation from the scenario picked last, each character played by the agent at
 /// its place in `agents` under its name in `names`, but the one at `plays`, if any, by the user.
-/// Gives back its opening, for the message box.
+/// With `actions` the characters show what they do. Gives back its opening, for the message box.
 #[tauri::command]
 pub fn scenario_take(
     window: WebviewWindow,
@@ -101,9 +103,11 @@ pub fn scenario_take(
     agents: Vec<String>,
     plays: Option<usize>,
     modifiers: Vec<usize>,
+    actions: bool,
 ) -> Result<String, String> {
     let taken = locked(&call.scenario).take();
-    let read = said(taken.ok_or("no scenario picked")?.renamed(&names))?;
+    let mut read = said(taken.ok_or("no scenario picked")?.renamed(&names))?;
+    read.actions = actions;
     call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers, plays));
     Ok(read.opening)
 }

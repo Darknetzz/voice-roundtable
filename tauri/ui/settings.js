@@ -3024,6 +3024,8 @@ function scenarioPage(id) {
   const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
   const summary = sceneArea(...bind(data, "summary"), "A line or two on what it is", 2);
   const tags = tagInput(sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short"), { id });
+  const actions = el("input", { type: "checkbox", checked: !!data.actions });
+  actions.onchange = () => ((data.actions = actions.checked), sceneEdited());
   const shared = sceneArea(...bind(data, "shared"), "The setting and the rules of play", 6);
   const opening = sceneArea(...bind(data, "opening"), "What you say to start it", 3);
 
@@ -3076,6 +3078,7 @@ function scenarioPage(id) {
       ["Summary", summary, "Shown under the title where scenarios are listed"],
       ["Tags", tags, "Comma between tags. The lists narrow by them."],
       ["Shared rules", shared, "What every character is told"],
+      ["Actions", actions, "Ticked when it starts: characters may show what they do between asterisks, which the voice leaves out"],
       ["Opening", opening, "Put in the message box when it starts, for you to send"],
     ),
     el("h3", {}, "Characters"),
