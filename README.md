@@ -177,7 +177,9 @@ Each model is shown the last 200 lines of the conversation and its latest notes.
 The button left of the message box chooses who a typed message is for: everyone, aloud, or one
 seat alone. A private message is shown with a 🔒, to you and that seat only, and unlike notes it
 is never cut short and does not fade. **Ask** (Enter) has the seat answer at once, privately and
-without a word spoken; **Tell** (Ctrl+Enter) only delivers it. A seat writes to you privately
+without a word spoken; **Tell** (Ctrl+Enter) only delivers it. Ctrl+click seats in that menu to
+write to several at once: each gets a copy of its own, is not told of the others, and answers in
+turn. A seat writes to you privately
 with `<note to="yourname">` (or `to="moderator"`). In a private answer, what it puts inside
 `<chat>…</chat>` is said aloud to everyone, and its tag hands on: ask a seat privately to tell
 another something and it can.

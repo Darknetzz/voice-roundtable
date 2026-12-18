@@ -857,7 +857,7 @@ function entries(box, list) {
     button.onclick = (e) => {
       e.stopPropagation();
       unmenu();
-      act();
+      act(e);
       conversations();
     };
     box.append(button);
@@ -1510,27 +1510,36 @@ function unask() {
   return !!box;
 }
 
-// Who the message box writes to: everyone, aloud, or one seat alone, by name. It stays on
-// that seat until changed, so nothing meant for one is sent to all.
-let dm = null;
+// Who the message box writes to: everyone, aloud (none named), or some seats alone, by name,
+// each sent a copy of its own. It stays on them until changed, so nothing meant for one is sent to all.
+let dm = [];
 const ALOUD = $("typed").placeholder;
 
+/// Names in a sentence: "A", "A and B", "A, B and C".
+const sentence = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
 function addressing() {
-  if (dm && !view.cast.some(([name]) => name === dm)) dm = null;
-  $("typing").classList.toggle("private", !!dm);
-  // Writing to one seat alone: the box takes that seat's colour.
-  const seat = dm && view.cast.find(([name]) => name === dm);
+  dm = dm.filter((who) => view.cast.some(([name]) => name === who));
+  const some = dm.length > 0;
+  const who = sentence(dm);
+  $("typing").classList.toggle("private", some);
+  // Writing to one seat alone: the box takes that seat's colour. To several, the accent.
+  const seat = dm.length === 1 && view.cast.find(([name]) => name === dm[0]);
   if (seat) $("typing").style.setProperty("--dm", rgb(seat[1]));
   else $("typing").style.removeProperty("--dm");
-  $("to").querySelector("span").textContent = dm ?? "Everyone";
-  icon($("to").querySelector(".icon"), dm ? "lock" : "users");
-  // A long name is cut short on the button: the tooltip has it whole.
-  $("to").title = dm ? `Only ${dm} · who this message is for` : "Who this message is for";
+  $("to").querySelector("span").textContent = some ? dm.join(", ") : "Everyone";
+  icon($("to").querySelector(".icon"), some ? "lock" : "users");
+  // Long names are cut short on the button: the tooltip has them whole.
+  $("to").title = some ? `Only ${who} · who this message is for` : "Who this message is for";
   $("to").hidden = !view.cast.length;
-  $("tell").hidden = !dm;
-  $("tell").title = dm ? `Only ${dm} sees it, and is not asked to answer · Ctrl+Enter` : "";
-  $("send").title = dm ? `Ask ${dm} alone: answers you privately · Enter` : "Send · Enter";
-  $("send").ariaLabel = dm ? "Ask" : "Send";
+  $("tell").hidden = !some;
+  $("tell").title = some ? `Only ${who} ${dm.length > 1 ? "see" : "sees"} it, not asked to answer · Ctrl+Enter` : "";
+  $("send").title = !some
+    ? "Send · Enter"
+    : dm.length > 1
+      ? `Ask ${who}, each alone: each answers you privately · Enter`
+      : `Ask ${who} alone: answers you privately · Enter`;
+  $("send").ariaLabel = some ? "Ask" : "Send";
   // Nobody to answer: nothing can be sent until someone is added.
   const empty = !view.cast.length;
   $("typed").disabled = empty;
@@ -1538,31 +1547,54 @@ function addressing() {
   $("attach").disabled = empty;
   $("typed").placeholder = empty
     ? "Add someone to this conversation to start"
-    : dm
-      ? `Private message to ${dm} · Enter asks for an answer, Ctrl+Enter only tells`
+    : dm.length
+      ? `Private message to ${sentence(dm)} · Enter asks for an answer, Ctrl+Enter only tells`
       : ALOUD;
   sendable();
 }
 
+/// Write to one seat alone, or with `null` to everyone.
 function choose(name) {
-  dm = name;
+  dm = name ? [name] : [];
   addressing();
   $("typed").focus();
 }
 
+/// Ctrl+click in the To menu: add a seat to those written to, or take it off.
+function toggle(name) {
+  dm = dm.includes(name) ? dm.filter((who) => who !== name) : [...dm, name];
+  addressing();
+}
+
+// A click picks one seat; Ctrl+click picks several and keeps the menu open, drawn again where it was.
+function toMenu(at) {
+  popup(at, [
+    ["Everyone, aloud", () => choose(null), false, "users"],
+    ...view.cast.map(([name, colour, agent]) => [
+      `${dm.includes(name) ? "✓" : "🔒"} ${name} alone`,
+      (e) => {
+        if (!e?.ctrlKey) return choose(name);
+        toggle(name);
+        toMenu(at);
+      },
+      false,
+      agent,
+      rgb(colour),
+    ]),
+    ...(view.cast.length > 1 ? [null, "Ctrl+click to pick several"] : []),
+  ]);
+}
+
 $("to").onclick = (e) => {
   e.stopPropagation();
-  popup(e, [
-    ["Everyone, aloud", () => choose(null), false, "users"],
-    ...view.cast.map(([name, colour, agent]) => [`🔒 ${name} alone`, () => choose(name), false, agent, rgb(colour)]),
-  ]);
+  toMenu({ clientX: e.clientX, clientY: e.clientY });
 };
 
-/// Send what was typed: aloud, or to one seat alone, which is asked to answer if `answer`.
+/// Send what was typed: aloud, or to some seats alone, each asked to answer if `answer`.
 function send(answer) {
   const typed = $("typed");
   if (typed.disabled || (!typed.value.trim() && !view?.attached.length)) return;
-  if (dm) invoke("tell", { name: dm, text: typed.value, answer });
+  if (dm.length) invoke("tell", { names: dm, text: typed.value, answer });
   else invoke("say", { text: typed.value });
   typed.value = "";
   sendable();

@@ -2391,6 +2391,16 @@ mod tests {
         assert_eq!(t.handed_back(), Some(Gpt));
         assert_eq!(t.private(Gpt), ["Me to you: And you?", "Me to you: Be honest.", "You to Me: Claude."]);
 
+        // The same message to two seats: a copy each, answered one after the other.
+        let mut t = two(4);
+        assert_eq!(t.tell(Claude, "Vote.", true), ask(1, Claude, true));
+        assert_eq!(t.tell(Gpt, "Vote.", true), vec![]);
+        assert_eq!(t.replied(1, "GPT."), ask(2, Gpt, true));
+        assert_eq!(t.replied(2, "Claude."), vec![]);
+        assert_eq!(t.private(Claude), ["Me to you: Vote.", "You to Me: GPT."]);
+        assert_eq!(t.private(Gpt), ["Me to you: Vote.", "You to Me: Claude."]);
+        assert_eq!(t.transcript(), "");
+
         // The last to speak handed back, private answer or not; the cap stays reached.
         let mut t = two(1);
         t.heard("hello");

@@ -746,11 +746,20 @@ impl Engine {
         self.act(actions);
     }
 
-    /// You wrote to one seat alone, with the files attached: only that seat is sent them. With
-    /// `answer` it is asked to answer, privately.
-    pub fn tell(&mut self, name: &str, text: &str, answer: bool) {
+    /// You wrote to some seats alone, with the files attached: each gets its own copy and the
+    /// files, and none is told of the others. With `answer` each is asked to answer, privately.
+    pub fn tell(&mut self, to: &[String], text: &str, answer: bool) {
         let Some(names) = self.keep_files() else { return };
-        let actions = self.here.turns.tell_with(Who::new(name), text, answer, names);
+        let mut actions = Vec::new();
+        let mut done = Vec::new();
+        for name in to {
+            let who = Who::new(name);
+            if done.contains(&who) {
+                continue;
+            }
+            done.push(who);
+            actions.extend(self.here.turns.tell_with(who, text, answer, names.clone()));
+        }
         self.act(actions);
     }
 

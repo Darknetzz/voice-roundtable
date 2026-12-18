@@ -671,10 +671,10 @@ fn picture(window: WebviewWindow, call: State<Call>, name: String) -> Result<tau
     }
 }
 
-/// Write to one seat alone. With `answer` it is asked to answer, privately.
+/// Write to some seats alone, each its own copy. With `answer` each is asked to answer, privately.
 #[tauri::command]
-fn tell(window: WebviewWindow, call: State<Call>, name: String, text: String, answer: bool) {
-    call.with(&window, |engine| engine.tell(&name, &text, answer))
+fn tell(window: WebviewWindow, call: State<Call>, names: Vec<String>, text: String, answer: bool) {
+    call.with(&window, |engine| engine.tell(&names, &text, answer))
 }
 
 /// Send a waiting message now, cutting off whoever has the floor.
