@@ -1,20 +1,23 @@
 //! Commands about the app's scenarios.
 
 use crate::{Call, dialog, locked, said};
+use roundtable::config::{FEMALE_NAMES, MALE_NAMES};
 use roundtable::scenario::{self, Scenario};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{Manager, State, WebviewWindow};
 
-/// What the page is shown of a scenario before it is imported: names, each with its file's
-/// first paragraph for hover help.
+/// What the page is shown of a scenario before it starts: names, each with its file's first
+/// paragraph for hover help and, for a character, its role.
 #[derive(Serialize)]
 pub struct Peek {
     title: String,
     summary: String,
-    characters: Vec<(String, String)>,
+    characters: Vec<(String, String, String)>,
     modifiers: Vec<(String, String)>,
     opening: bool,
+    /// The app's names to pick one at random from.
+    names: Vec<&'static str>,
 }
 
 /// The folder of the app's own scenarios, beside the conversations.
@@ -74,9 +77,14 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
     let peek = Peek {
         title: read.title.clone(),
         summary: read.summary.clone(),
-        characters: read.characters.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
+        characters: read
+            .characters
+            .iter()
+            .map(|(name, text)| (name.clone(), scenario::gist(text), scenario::role(text).to_string()))
+            .collect(),
         modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),
+        names: FEMALE_NAMES.iter().chain(MALE_NAMES).copied().collect(),
     };
     *locked(&call.scenario) = Some(read);
     Ok(peek)

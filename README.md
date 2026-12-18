@@ -234,7 +234,8 @@ A scenario, such as a roleplay, is a set of characters that becomes a new conver
 masks button beside New conversation lists yours: pick one, then which agent plays each
 character and which modifiers to add. A character can be given another name there, which the
 scenario's texts then use too, and **Me** plays it yourself: nobody is seated for it, the others are
-told it is you, and its own instructions are shown to you alone. **Import a folder…** there copies a folder of Markdown in
+told it is you, and its own instructions are shown to you alone. The dice pick names at random. A character whose
+text starts with a line such as `Role: Guard` has that shown beside its name. **Import a folder…** there copies a folder of Markdown in
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and
 Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type. Tags (in

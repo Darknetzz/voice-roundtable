@@ -1426,7 +1426,9 @@ function scenarioBox(peek, failed) {
     const players = [[ME, "Me", "lucide/user"], ...(view?.templates ?? []).map(([name, colour, face]) => [name, name, face, colour])];
     panel.append(el("h3", {}, peek.title || "Scenario"));
     if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
-    const picks = peek.characters.map(([name, about], i) => {
+    panel.classList.add("casting");
+    const roles = peek.characters.some(([, , role]) => role);
+    const picks = peek.characters.map(([name, about, role], i) => {
       const row = el("div", { className: "row" });
       row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${name} is called, and who plays them.`;
       const called = el("input", { type: "text", value: name, placeholder: name, maxLength: 24, spellcheck: false, ariaLabel: `Name of ${name}` });
@@ -1437,17 +1439,33 @@ function scenarioBox(peek, failed) {
         if (pick.value === ME) for (const other of picks) if (other.pick !== pick && other.pick.value === ME) other.pick.value = other.agent;
         ready();
       });
-      row.append(called, pick.button);
+      const roll = squareButton("dices", `Another name for ${name}, at random`, () => {
+        called.value = anyName(name);
+        ready();
+      });
+      row.append(called, roll, ...(roles ? [el("span", { className: "role weak", title: role }, role)] : []), pick.button);
       panel.append(row);
       return { called, pick, agent, name };
     });
+    // One of the app's names that nobody here has; a character called by a number gets a number as long.
+    const anyName = (name) => {
+      const taken = [...picks.map(nameOf), ...peek.characters.map(([name]) => name), view?.me?.[0]].map(plainOf);
+      const digits = /^\d{1,6}$/.test(name) ? name.length : 0;
+      const free = digits ? [] : peek.names.filter((one) => !taken.includes(plainOf(one)));
+      for (let tries = 0; tries < 200; tries++) {
+        const least = digits > 1 ? 10 ** (digits - 1) : 1;
+        const one = digits ? `${least + Math.floor(Math.random() * (10 ** digits - least))}` : free[Math.floor(Math.random() * free.length)];
+        if (one && !taken.includes(plainOf(one))) return one;
+      }
+      return name;
+    };
     const clash = el("p", { className: "weak" });
     clash.setAttribute("role", "status");
     panel.append(clash);
     const nameOf = ({ called, name }) => called.value.trim() || name;
     // Two names are the same to the app when their letters and digits are.
     const ready = () => {
-      const tags = picks.map((p) => nameOf(p).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+      const tags = picks.map((p) => plainOf(nameOf(p)));
       const twice = tags.findIndex((tag, i) => tags.indexOf(tag) !== i);
       const alone = picks.every(({ pick }) => pick.value === ME);
       clash.textContent = twice >= 0 ? `Two characters are called ${nameOf(picks[twice])}.` : alone && agents.length ? "Somebody else has to play too." : "";
@@ -1489,7 +1507,12 @@ function scenarioBox(peek, failed) {
           typed.focus();
         }
       });
-    buttons.append(go, close);
+    const shuffle = el("button", { className: "shuffle", title: "Give every character another name, at random" }, symbol("dices"), "Random names");
+    shuffle.onclick = () => {
+      for (const { called, name } of picks) called.value = anyName(name);
+      ready();
+    };
+    buttons.append(shuffle, go, close);
     panel.append(buttons);
   }
   overlay(panel);

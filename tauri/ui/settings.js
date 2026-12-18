@@ -3032,7 +3032,7 @@ function scenarioPage(id) {
     what: "character",
     called: "Character",
     name: [24, "Their name in the conversation: letters, digits and spaces"],
-    words: ["Who they are, what they want, how they speak", 5],
+    words: ["Role: Guard\n\nWho they are, what they want, how they speak", 5],
     least: 1,
     most: limit,
   });
@@ -3079,7 +3079,7 @@ function scenarioPage(id) {
       ["Opening", opening, "Put in the message box when it starts, for you to send"],
     ),
     el("h3", {}, "Characters"),
-    el("p", { className: "weak" }, `Each is a seat, played by the agent picked when it starts. Up to ${limit}.`),
+    el("p", { className: "weak" }, `Each is a seat, played by the agent picked when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`),
     people,
     el("div", { className: "buttons" }, addPerson),
     el("h3", {}, "Modifiers"),

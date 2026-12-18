@@ -128,6 +128,7 @@ const MAX_GIST: usize = 280;
 /// A file's first paragraph that is not a heading, as plain text, for hover help. Cut at
 /// `MAX_GIST` with an ellipsis.
 pub fn gist(text: &str) -> String {
+    let text = role_of(text).map_or(text, |(_, rest)| rest);
     let lines = text.lines().map(str::trim).skip_while(|l| l.is_empty() || l.starts_with('#'));
     let first: Vec<&str> = lines.take_while(|l| !l.is_empty() && !l.starts_with('#')).collect();
     let plain = crate::markdown::spoken(&first.join(" "));
@@ -138,6 +139,25 @@ pub fn gist(text: &str) -> String {
     let cut: String = plain.chars().take(MAX_GIST).collect();
     let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
     format!("{}…", cut.trim_end_matches([',', ';', ':', '.', ' ']))
+}
+
+/// Longest role shown, in characters: more than that is a sentence, not a role.
+const MAX_ROLE_CHARS: usize = 24;
+
+/// What a character is in a word or two, such as Guard: the first line of its file, when that is
+/// `Role: Guard`. Empty if it has none. The line stays in its instructions.
+pub fn role(text: &str) -> &str {
+    role_of(text).map_or("", |(role, _)| role)
+}
+
+/// The role, and the text after its line.
+fn role_of(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let (line, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let (key, role) = line.split_once(':')?;
+    let role = role.trim();
+    let fits = !role.is_empty() && role.chars().count() <= MAX_ROLE_CHARS;
+    (key.trim().eq_ignore_ascii_case("role") && fits).then_some((role, rest))
 }
 
 /// A file's name less a number in front that orders it: `01-Ada` is `Ada`, `1984` stays.
@@ -554,6 +574,18 @@ mod tests {
         assert_eq!(read.title, "Duel");
         assert_eq!(read.opening, "");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_role_is_the_first_line_when_it_says_so() {
+        assert_eq!(role("Role: Head guard\n\nYou are Harlan."), "Head guard");
+        assert_eq!(gist("Role: Head guard\n\nYou are Harlan."), "You are Harlan.");
+        assert_eq!(role("\nrole:Spy"), "Spy");
+        for none in
+            ["You are Harlan.\nRole: Guard", "Role:", "", "Role: you keep the light on all night long", "Goal: Win"]
+        {
+            assert_eq!(role(none), "", "{none}");
+        }
     }
 
     #[test]

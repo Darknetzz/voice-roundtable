@@ -8,7 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
-- Start a scenario: each character can be given another name, used wherever the scenario names it, and you can play one yourself by picking Me
+- Start a scenario: each character can be given another name, used wherever the scenario names it, and you can play one yourself by picking Me. Dice pick a name at random, for one or for all, and a character's role is shown beside its name when its text starts with a line such as `Role: Guard`
 - Actions, under Instructions for a conversation in character mode: characters may show what they do (*takes a step back*). You see it in italics, and the voice leaves it out. Off by default
 - Whispers, in Settings and for one conversation under Instructions: encourages the seats to write to each other alone, beside what they say aloud. You see what they write; the other seats do not. Off by default
 - A seat's page in the conversation's settings lists its notes: click a name in the conversation to see them

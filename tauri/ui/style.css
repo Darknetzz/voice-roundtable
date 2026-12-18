@@ -1302,6 +1302,27 @@ body.dropping #field {
   width: 340px;
 }
 
+/* Who plays whom: a name, its dice, what they are, and who plays them. */
+#ask .scenario.casting {
+  width: 520px;
+  max-width: calc(100vw - 24px);
+}
+
+#ask .casting .role {
+  flex: none;
+  width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#ask .casting .shuffle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+
 #ask .scenario h3 {
   margin: 0 0 10px;
 }
