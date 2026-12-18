@@ -3481,6 +3481,8 @@ function settingsClose(back = false) {
   flushScene();
   scene = scenes = null;
   invoke("hush");
+  // An agent hidden or a server added may be all that was missing.
+  applying.then(() => window.askSetup?.());
   $("settings").hidden = true;
   unseek();
   draft = null;

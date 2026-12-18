@@ -323,6 +323,7 @@ fn main() -> anyhow::Result<()> {
             conversation::open_link,
             settings::settings,
             settings::default_settings,
+            settings::setup,
             settings::save_servers,
             settings::list_models,
             settings::server_models,

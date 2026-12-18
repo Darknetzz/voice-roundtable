@@ -153,6 +153,11 @@ pub fn ping() -> Audio {
 
 pub const MIC_RATE: u32 = 16_000;
 
+/// Whether there is a default microphone that says how it records. It is not opened.
+pub fn has_mic() -> bool {
+    cpal::default_host().default_input_device().is_some_and(|device| device.default_input_config().is_ok())
+}
+
 /// Opens the default microphone and sends mono 16 kHz samples until the stream is dropped.
 pub fn open_mic(samples: Sender<Vec<f32>>) -> Result<cpal::Stream> {
     let device = cpal::default_host().default_input_device().context("no microphone found")?;

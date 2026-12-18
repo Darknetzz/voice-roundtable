@@ -1730,6 +1730,11 @@ impl Engine {
         Ok(())
     }
 
+    /// Whether an agent's CLI was found when the app started, which is when it is looked for.
+    pub fn has_cli(&self, agent: Agent) -> bool {
+        matches!(self.sources[agent as usize], Ok(Source::Cli(_)))
+    }
+
     /// A new seat of each agent, then of each server in `providers.toml` not named after one.
     pub fn fresh_seats(&self) -> Vec<Seat> {
         let mut seats = Agent::ALL.map(Seat::of).to_vec();

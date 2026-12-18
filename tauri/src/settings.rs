@@ -1,11 +1,11 @@
 //! Commands of the settings window: the settings, voices, servers and connectors.
 
 use crate::{Call, locked, said, zoom};
-use roundtable::config::{self, Config, Seat};
+use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::Engine;
 use roundtable::mcp::{self, Probed};
 use roundtable::turns::Who;
-use roundtable::{api, appearance, backend, plugin};
+use roundtable::{api, appearance, audio, backend, check, plugin};
 use serde::Serialize;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -74,6 +74,17 @@ pub fn settings(window: WebviewWindow, call: State<Call>) -> Settings {
         plugins: plugin::listed(),
         config,
     }
+}
+
+/// What the app needs and whether it is there, for the list in an empty conversation. The lock
+/// is not held while the devices and files are looked at.
+#[tauri::command(async)]
+pub fn setup(call: State<'_, Call>) -> Vec<check::Need> {
+    let (config, found) = {
+        let engine = locked(&call.engine);
+        (engine.config.clone(), Agent::SEATED.map(|agent| (agent, engine.has_cli(agent))))
+    };
+    check::setup(&config, audio::has_mic(), |agent| found.contains(&(agent, true)))
 }
 
 /// The settings as shipped, for the Defaults button. Nothing is applied.

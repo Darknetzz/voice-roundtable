@@ -29,6 +29,37 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::time::Instant;
 
+/// Something the app uses that has to be put in place by hand, for the list a new user sees.
+#[derive(Debug, serde::Serialize)]
+pub struct Need {
+    /// What the page knows it by: "speech", "voice", "microphone", an agent's key, "providers".
+    pub name: &'static str,
+    pub found: bool,
+    /// Something does not work without it: a hidden agent's CLI is not needed.
+    pub needed: bool,
+}
+
+/// What there is and what is missing. Names and yes or no only, for the page: never a path.
+pub fn setup(config: &Config, microphone: bool, cli: impl Fn(Agent) -> bool) -> Vec<Need> {
+    let kokoro = &config.kokoro;
+    let voice = [&kokoro.model, &kokoro.tokenizer].into_iter().all(|file| config.path(file).is_file());
+    let seated = |agent: Agent| config.seats.iter().any(|seat| seat.enabled && seat.agent == agent);
+    let need = |name, found| Need { name, found, needed: true };
+    let mut needs = vec![
+        need("speech", config.path(&config.stt.model).is_file()),
+        need("voice", voice && !config.voices().is_empty()),
+        need("microphone", microphone),
+    ];
+    needs.extend(Agent::SEATED.map(|agent| Need { name: agent.key(), found: cli(agent), needed: seated(agent) }));
+    needs.push(Need {
+        name: "providers",
+        found: config.base.join("providers.toml").is_file(),
+        // An Ollama seat does without: it falls back to the one on this computer.
+        needed: [Agent::Gemini, Agent::Deepseek, Agent::Custom].into_iter().any(seated),
+    });
+    needs
+}
+
 pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
     match mode {
         "--selftest" => selftest(config),
@@ -642,4 +673,40 @@ fn wav(audio: &Audio) -> Vec<u8> {
         out.extend(((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn missing(needs: &[Need]) -> Vec<&str> {
+        needs.iter().filter(|need| need.needed && !need.found).map(|need| need.name).collect()
+    }
+
+    #[test]
+    fn the_setup_list_names_what_is_missing_and_needed() {
+        let base = std::env::temp_dir().join(format!("roundtable-setup-{}", std::process::id()));
+        let mut config = Config { base: base.clone(), ..Config::default() };
+        let needs = setup(&config, false, |agent| agent == Agent::Claude);
+        assert_eq!(missing(&needs), ["speech", "voice", "microphone", "gpt", "grok"]);
+        assert!(needs.iter().any(|need| need.name == "providers" && !need.found && !need.needed));
+
+        std::fs::create_dir_all(base.join(&config.kokoro.voices)).unwrap();
+        for file in [&config.stt.model, &config.kokoro.model, &config.kokoro.tokenizer] {
+            std::fs::write(base.join(file), "").unwrap();
+        }
+        assert_eq!(missing(&setup(&config, true, |_| true)), ["voice"], "the model has no voices to speak with");
+        std::fs::write(base.join(&config.kokoro.voices).join("af_heart.bin"), "").unwrap();
+        assert!(missing(&setup(&config, true, |_| true)).is_empty());
+
+        // A hidden agent needs no CLI; a seat at a server needs the file that says where it is.
+        for seat in &mut config.seats {
+            seat.enabled = seat.agent == Agent::Claude;
+        }
+        config.seats.push(Seat::of(Agent::Gemini));
+        assert_eq!(missing(&setup(&config, true, |agent| agent == Agent::Claude)), ["providers"]);
+        std::fs::write(base.join("providers.toml"), "").unwrap();
+        assert!(missing(&setup(&config, true, |agent| agent == Agent::Claude)).is_empty());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

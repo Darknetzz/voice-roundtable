@@ -58,7 +58,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
 | `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
-| `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live` |
+| `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`; what the app needs and whether it is there (`setup`), for an empty conversation |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |

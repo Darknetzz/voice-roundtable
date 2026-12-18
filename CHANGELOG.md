@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - Settings: a search box over the sidebar finds a setting by its name or hint and goes to it
+- An empty conversation lists what the app needs and how to get it, while something needed is missing: the speech and voice models, a microphone, the agents' CLIs, `providers.toml`
 
 ### Changed
 

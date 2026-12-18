@@ -571,8 +571,64 @@ function draw(next) {
   drawn.length = view.lines.length;
   queued();
   attachedChips();
-  $("empty").hidden = view.lines.length > 0 || view.queued.length > 0;
+  emptied();
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
+}
+
+/// Each thing the app needs, by the name `setup` gives it: what it is, how to get it, and where
+/// that is told.
+const MODELS = "https://gitlab.roste.org/claude/voice-roundtable#build";
+const NEEDS = {
+  speech: ["Speech recognition", "Download the Whisper model into the models folder.", "How", MODELS],
+  voice: ["Voices", "Download the Kokoro model and its voices into the models folder.", "How", MODELS],
+  microphone: ["Microphone", "Plug one in and make it the default in Windows' sound settings. Typing works without."],
+  claude: ["Claude", "Install Claude Code and sign in.", "Claude Code", "https://code.claude.com/docs/en/setup"],
+  gpt: ["GPT", "Install Codex from the Microsoft Store and sign in.", "Codex", "https://developers.openai.com/codex"],
+  grok: ["Grok", "Install Grok's CLI and sign in.", "Grok's CLI", "https://docs.x.ai/build/overview"],
+  providers: ["Servers", "Only for Gemini, DeepSeek and servers of your own: add one under Settings, Servers."],
+};
+let needs = []; // what `setup` said last
+let neededFor = null; // the conversation it was asked for
+
+/// Nothing said yet: the way to the conversation's settings, and while something needed is
+/// missing the list of what there is. The app's own notes, such as of a model it could not
+/// load, do not count as said.
+function emptied() {
+  const silent = !view.queued.length && view.lines.every((line) => line.kind === "note");
+  if (!silent) neededFor = null;
+  else if (neededFor !== (view.current ?? "new")) askSetup();
+  const lacking = silent && needs.some((need) => need.needed && !need.found);
+  $("setup").hidden = !lacking;
+  $("empty").classList.toggle("listed", lacking);
+  $("empty").hidden = !lacking && (view.lines.length > 0 || view.queued.length > 0);
+}
+
+/// Ask again what there is: something may have been put in place since.
+function askSetup() {
+  neededFor = view.current ?? "new";
+  invoke("setup").then((found) => {
+    if (JSON.stringify(found) === JSON.stringify(needs)) return;
+    needs = found;
+    drawSetup();
+    emptied();
+  });
+}
+window.addEventListener("focus", () => view && !$("empty").hidden && askSetup());
+
+function drawSetup() {
+  const rows = needs.map(({ name, found, needed }) => {
+    const [label, how, place, url] = NEEDS[name];
+    const mark = symbol(found ? "check" : needed ? "x" : "lucide/minus");
+    const about = found ? "Found" : how;
+    const row = el("li", { className: found ? "found" : needed ? "lacking" : "" }, mark, el("strong", {}, label), el("span", {}, about));
+    if (!found && url) row.lastChild.append(" ", el("a", { href: url, title: url }, place));
+    return row;
+  });
+  $("setup").replaceChildren(
+    el("h3", {}, "Something is missing"),
+    el("ul", {}, ...rows),
+    el("p", { className: "weak" }, "Start the app again once it is in place. An agent you do not use can be hidden under Settings, Agents."),
+  );
 }
 
 // What was typed while a model had the floor. It goes in when that reply ends, or at once

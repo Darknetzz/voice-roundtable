@@ -3029,6 +3029,67 @@ details pre {
   height: 20px;
 }
 
+/* With something missing, what the app needs is listed under its notes, not over them. */
+#empty.listed {
+  position: static;
+  flex-direction: column;
+}
+
+#setup {
+  max-width: 620px;
+  padding: 14px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  pointer-events: auto;
+}
+
+#setup[hidden] {
+  display: none;
+}
+
+#setup h3,
+#setup p {
+  margin: 0;
+}
+
+#setup ul {
+  margin: 10px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: max-content max-content 1fr;
+  gap: 8px 12px;
+}
+
+#setup li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  color: var(--weak);
+}
+
+#setup li strong {
+  color: var(--text);
+}
+
+#setup li .icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+#setup li.found .icon {
+  color: var(--good);
+}
+
+#setup li.lacking .icon {
+  color: var(--warn);
+}
+
+#setup a {
+  color: var(--accent);
+}
+
 .line.brief {
   max-width: 85%;
   text-align: center;
