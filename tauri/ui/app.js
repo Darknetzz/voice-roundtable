@@ -37,6 +37,9 @@ function markdown(text) {
   });
 }
 
+/// The tag for the whole table (`turns::EVERYONE`): no seat has it, and it has no colour.
+const EVERYONE = "everyone";
+
 function tag(name, colour) {
   const span = document.createElement("span");
   span.className = "tag";
@@ -58,6 +61,7 @@ function colourTags(root, tags) {
     if (parts.length === 1) continue;
     const pieces = parts.map((part, i) => {
       if (i % 2 === 0) return document.createTextNode(part);
+      if (part.toLowerCase() === EVERYONE) return tag(part);
       const colour = tags.get(part.toLowerCase());
       return colour ? tag(part, colour) : document.createTextNode(`@${part}`);
     });
@@ -1627,6 +1631,8 @@ function suggest() {
   const found = typed.selectionStart === typed.selectionEnd && /(^|[^\p{L}\p{N}])@([\p{L}\p{N}]*)$/u.exec(before);
   const begun = found ? found[2].toLowerCase() : "";
   const seats = found ? view.cast.filter(([name]) => tagOf(name).toLowerCase().startsWith(begun)) : [];
+  // With more than one seat, the whole table comes first.
+  if (found && view.cast.length > 1 && EVERYONE.startsWith(begun)) seats.unshift(EVERYONE);
   if (!seats.length) return unmention();
   const at = mention ? Math.min(mention.at, seats.length - 1) : 0;
   mention = { from: before.length - found[2].length - 1, seats, at };
@@ -1636,7 +1642,7 @@ function suggest() {
     ...seats.map((seat, i) => {
       const button = document.createElement("button");
       button.classList.toggle("on", i === at);
-      button.append(seatName(seat));
+      button.append(seat === EVERYONE ? "Everyone" : seatName(seat));
       // Kept from taking the focus, so the message box stays the one typed in.
       button.onmousedown = (e) => e.preventDefault();
       button.onclick = (e) => {
@@ -1656,7 +1662,8 @@ function suggest() {
 /// Put the chosen seat's tag where the @ was begun.
 function take() {
   const typed = $("typed");
-  const tag = `@${tagOf(mention.seats[mention.at][0])} `;
+  const seat = mention.seats[mention.at];
+  const tag = `@${seat === EVERYONE ? EVERYONE : tagOf(seat[0])} `;
   const rest = typed.value.slice(typed.selectionStart);
   typed.value = typed.value.slice(0, mention.from) + tag + rest;
   typed.selectionStart = typed.selectionEnd = mention.from + tag.length;

@@ -168,11 +168,17 @@ pub fn system_prompt(
         )
     } else {
         let tags: Vec<String> = others.iter().map(|w| format!("@{}", w.tag())).collect();
+        // With several others, @everyone asks them all; offered last, so it is not the one picked by habit.
+        let all = if others.len() > 1 {
+            format!(" Use @everyone only when every other {one} must answer the question now.")
+        } else {
+            String::new()
+        };
         // The usual tag first: a small model takes the first one it is offered.
         format!(
             "End your reply with exactly one tag. Almost always that is @{back}, which gives the turn back to \
              {h}: also when you answer, agree with or mention another {one}. Use {} instead only when you ask \
-             that {one} a question it must answer now, or it is its move in a game.",
+             that {one} a question it must answer now, or it is its move in a game.{all}",
             tags.join(" or ")
         )
     };

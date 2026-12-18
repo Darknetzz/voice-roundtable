@@ -21,10 +21,19 @@ const KNOWN: [Who; 3] = [Who("Claude"), Who("GPT"), Who("Grok")];
 /// The user as one end of a private message. No seat has the name: `Config::tidy` keeps it free.
 pub const HUMAN: Who = Who("Moderator");
 
-/// What a model may call the user in a note's `to`, as tags: their name and `moderator`. No
-/// seat may be named either.
+/// The whole table as one end of a hand-off: `@everyone`. No seat has the name.
+pub const EVERYONE: Who = Who("everyone");
+
+/// What a model may call the user in a note's `to`, as tags: their name and `moderator`.
+fn user_tags(me: &str) -> [String; 2] {
+    [tag(me), "moderator".into()]
+}
+
+/// Tags no seat may have: the user's (`user_tags`) and `everyone`.
 pub fn reserved(me: &str) -> Vec<String> {
-    vec![tag(me), "moderator".into()]
+    let mut taken = user_tags(me).to_vec();
+    taken.push(EVERYONE.tag());
+    taken
 }
 
 impl Who {
@@ -776,7 +785,19 @@ impl Turns {
         let Some(cur) = self.current.take_if(|c| c.id == id && c.speaking) else {
             return Vec::new();
         };
-        if let Some(to) = cur.hands_to
+        if cur.hands_to == Some(EVERYONE) {
+            // Every other seat goes next, in seating order from the one who asked, in place of
+            // any turns they already had coming. The reply cap still ends it.
+            let at = self.seats.iter().position(|who| *who == cur.who).unwrap_or(0);
+            let mut others: Vec<Who> = self.seats.iter().copied().filter(|who| *who != cur.who).collect();
+            let turn = at.min(others.len());
+            others.rotate_left(turn);
+            self.queue.retain(|who| !others.contains(who));
+            for who in others.into_iter().rev() {
+                self.queue.push_front(who);
+            }
+            self.solo = false;
+        } else if let Some(to) = cur.hands_to
             && to != cur.who
         {
             // The model asked goes next, in place of any turn it already had coming. This holds
@@ -1258,12 +1279,13 @@ enum Addressed {
     Nobody,
 }
 
-static EVERYONE: LazyLock<Regex> = LazyLock::new(|| {
+static ALL_OF_YOU: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b(both of you|you both|you two|all of you|you three|all three|each of you|dere begge|begge to|alle tre|dere tre|alle sammen)\b",
     )
     .unwrap()
 });
+static EVERYONE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(^|[^\w@])@everyone\b").unwrap());
 /// Names side by side: "Claude and GPT", "GPT, Claude", "Claude, GPT and Grok".
 fn together(seats: &[Who]) -> Regex {
     let name = any_of(seats, Who::pattern);
@@ -1307,8 +1329,20 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
     named.sort_by_key(|n| n.at);
     let in_order = |these: &[&Named]| Addressed::Several(these.iter().map(|n| n.who).collect());
 
+    // Nobody named means everyone already, starting with whoever spoke last.
     if named.is_empty() {
         return Addressed::Nobody;
+    }
+    // Everyone answers, starting with whoever was named first.
+    let everyone = || {
+        let first = seats.iter().position(|w| *w == named[0].who).unwrap_or(0);
+        let mut all = seats.to_vec();
+        all.rotate_left(first);
+        Addressed::Several(all)
+    };
+    // `@everyone` wins over a tag or a name of one: "@everyone, is Claude right?"
+    if EVERYONE_TAG.is_match(text) && seats.len() > 1 {
+        return everyone();
     }
     // A tag is as plain as addressing gets: those tagged answer, in the order they come.
     let tagged: Vec<&Named> = named.iter().filter(|n| n.tagged).collect();
@@ -1323,12 +1357,8 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
     if together.len() > 1 {
         return in_order(&together);
     }
-    if EVERYONE.is_match(text) && seats.len() > 1 {
-        // Everyone answers, starting with whoever was named first.
-        let first = seats.iter().position(|w| *w == named[0].who).unwrap_or(0);
-        let mut all = seats.to_vec();
-        all.rotate_left(first);
-        return Addressed::Several(all);
+    if ALL_OF_YOU.is_match(text) && seats.len() > 1 {
+        return everyone();
     }
     if let [only] = &named[..] {
         return Addressed::One(only.who);
@@ -1369,7 +1399,7 @@ fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(W
         .map(|c| {
             let named = c.get(1).map(|to| tag(to.as_str())).and_then(|to| {
                 let seat = seats.iter().copied().find(|w| w.tag() == to);
-                seat.or_else(|| reserved(me).contains(&to).then_some(HUMAN))
+                seat.or_else(|| user_tags(me).contains(&to).then_some(HUMAN))
             });
             (named.unwrap_or(from), squash(&c[2]).chars().take(MAX_ASIDE_CHARS).collect::<String>())
         })
@@ -1396,14 +1426,25 @@ fn own<'a>(raw: &'a str, from: Who, seats: &[Who], me: &str) -> &'a str {
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
 fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>) {
     let raw = own(raw, from, seats, me);
-    let handoff =
-        Regex::new(&format!(r"(?i)\s*@\s*({}|{})\b([.!?]*)", any_of(seats, Who::tag), regex::escape(&tag(me))))
-            .unwrap();
+    let handoff = Regex::new(&format!(
+        r"(?i)\s*@\s*({}|{}|{})\b([.!?]*)",
+        any_of(seats, Who::tag),
+        regex::escape(&tag(me)),
+        EVERYONE.tag()
+    ))
+    .unwrap();
     let label = Regex::new(&format!(r"(?i)^\s*({})\s*:\s*", any_of(seats, Who::pattern))).unwrap();
-    let named = |name: &str| seats.iter().chain(&KNOWN).copied().find(|who| who.tag() == tag(name));
+    let named = |name: &str| seats.iter().chain(&KNOWN).chain([&EVERYONE]).copied().find(|who| who.tag() == tag(name));
     let tag = handoff.captures_iter(raw).last();
     let tagged = tag.is_some();
-    let hands_to = tag.and_then(|c| named(&c[1])).filter(|who| seats.contains(who));
+    let others: Vec<Who> = seats.iter().copied().filter(|who| *who != from).collect();
+    let hands_to = tag.and_then(|c| named(&c[1])).and_then(|who| match (who, &others[..]) {
+        // With one other seat, everyone is that seat.
+        (EVERYONE, [one]) => Some(*one),
+        (EVERYONE, []) => None,
+        (EVERYONE, _) => Some(EVERYONE),
+        (who, _) => seats.contains(&who).then_some(who),
+    });
     let text = handoff.replace_all(raw, |tag: &regex::Captures| {
         let before = raw[..tag.get(0).unwrap().start()].trim_end();
         if before.ends_with(',') {
@@ -1838,6 +1879,66 @@ mod tests {
         // A model that is not taking part cannot be addressed.
         assert_eq!(addressed("Grok, hello", &[Claude, Gpt]), Nobody);
         assert_eq!(addressed("Claude, ask Grok", &[Claude, Gpt]), One(Claude));
+    }
+
+    #[test]
+    fn everyone_tagged_answers() {
+        use Addressed::*;
+        for (text, want) in [
+            // Over a tag or a name of one, starting with whoever is named.
+            ("@everyone, is Grok right?", Several(vec![Grok, Claude, Gpt])),
+            ("@gpt @everyone thoughts?", Several(vec![Gpt, Grok, Claude])),
+            ("@Everyone what does Claude think", Several(vec![Claude, Gpt, Grok])),
+            // Nobody named is everyone already.
+            ("@everyone say hi", Nobody),
+            // Only a tag of its own counts.
+            ("mail me@everyone.com, Grok", One(Grok)),
+        ] {
+            assert_eq!(addressed(text, &ALL), want, "{text}");
+        }
+        assert_eq!(addressed("@everyone, Claude?", &[Claude]), One(Claude));
+
+        let mut t = three(6);
+        assert_eq!(t.heard("@everyone, is GPT right?"), ask(1, Gpt, false));
+        assert_eq!(say(&mut t, 1, "Yes. @me"), ask(2, Grok, false));
+        assert_eq!(say(&mut t, 2, "No. @me"), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "Maybe. @me"), vec![]);
+    }
+
+    #[test]
+    fn a_seat_may_hand_to_everyone() {
+        assert_eq!(parse_reply("Thoughts? @everyone", Gpt, &ALL, "Me"), ("Thoughts?".into(), Some(EVERYONE)));
+        assert_eq!(
+            parse_reply("Over to you, @everyone.", Gpt, &ALL, "Me"),
+            ("Over to you, everyone.".into(), Some(EVERYONE))
+        );
+        // With one other seat, everyone is that seat; alone, it is the user.
+        assert_eq!(parse_reply("You? @EVERYONE", Gpt, &[Claude, Gpt], "Me").1, Some(Claude));
+        assert_eq!(parse_reply("Anyone? @everyone", Gpt, &[Gpt], "Me"), ("Anyone?".into(), None));
+
+        // The others answer in seating order after GPT, in place of turns they had coming.
+        let mut t = three(5);
+        assert_eq!(t.heard("GPT, start a round"), ask(1, Gpt, true));
+        assert_eq!(say(&mut t, 1, "Name a colour. @everyone"), ask(2, Grok, false));
+        assert_eq!(t.lines.last().unwrap().to, Some(EVERYONE));
+        assert_eq!(say(&mut t, 2, "Red. @me"), ask(3, Claude, false));
+        // Tagging everyone back and forth still stops at the cap.
+        assert_eq!(say(&mut t, 3, "Blue. Again? @everyone"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "Green. @everyone"), ask(5, Grok, false));
+        assert_eq!(say(&mut t, 5, "Pink. @everyone"), vec![]);
+        // Its tag goes back into the prompt, and the line keeps it in its file.
+        assert!(t.parts(Gpt).0.iter().any(|p| p.mine && p.text.contains("Name a colour. @everyone")));
+        let saved = serde_json::to_string(&t.lines[1]).unwrap();
+        let loaded: Line = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.to, Some(EVERYONE));
+    }
+
+    #[test]
+    fn no_seat_may_be_called_everyone() {
+        assert!(reserved("Me").contains(&"everyone".to_string()));
+        // A note to everyone is not one to the user.
+        let (_, notes) = take_asides("<note to=\"everyone\">mine</note>", Gpt, &ALL, "Me");
+        assert_eq!(notes, [(Gpt, "mine".to_string())]);
     }
 
     #[test]
@@ -2443,7 +2544,7 @@ mod tests {
         assert_eq!(t.heard("again"), ask(2, Claude, false));
         say(&mut t, 2, "<note to=\"moderator\">two</note> Fine. @me");
         assert_eq!(t.private(Claude)[1], "You to Ada Lovelace: two");
-        assert_eq!(reserved("Ada Lovelace"), ["adalovelace", "moderator"]);
+        assert_eq!(reserved("Ada Lovelace"), ["adalovelace", "moderator", "everyone"]);
     }
 
     #[test]

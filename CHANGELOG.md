@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - The Agents settings page can list the agents grouped by server: the CLIs, then each server with its agents under it
+- `@everyone` makes every seat answer, even when one is named ("@everyone, is Claude right?"); a seat can end its reply with it too, to ask all the others. No seat may be called Everyone
 
 ## [0.7.0] - 2026-12-18
 

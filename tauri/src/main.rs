@@ -208,7 +208,7 @@ struct Shown {
     colour: Option<[u8; 3]>,
     text: String,
     /// The tag the reply ended on, and its colour.
-    to: Option<(String, [u8; 3])>,
+    to: Option<(String, Option<[u8; 3]>)>,
     /// When it was said, Unix milliseconds: none in files from before lines kept one.
     at: Option<u64>,
     /// The seat a reply to it goes to, by name and tag: one still in the conversation.
@@ -260,7 +260,7 @@ fn view(engine: &Engine, elsewhere: &[Key]) -> View {
                 ("aside", format!("{} notes for {}", from.name(), to.name()), Some(colour_of(from)))
             }
         };
-        let to = line.to.map(|to| (to.tag(), colour_of(to)));
+        let to = line.to.map(|to| (to.tag(), (to != turns::EVERYONE).then(|| colour_of(to))));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Task { by, .. } if by != HUMAN => agent(by),

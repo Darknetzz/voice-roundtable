@@ -44,6 +44,8 @@ The window is a webview (Tauri).
 - Typing @ in the message box suggests who is in the conversation. Everyone tagged
   ("… @Claude and @Grok?") answers, wherever in the sentence the tags are.
 - Name nobody, or say "all of you", and everyone answers once. Whoever spoke last goes first.
+  `@everyone` does the same even with a seat named, which then goes first; a seat can end
+  its reply with `@everyone` to ask all the others.
 - A model can hand the floor to another with a direct question. That continues until
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
 - Only your speech or typed text refills the cap.

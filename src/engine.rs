@@ -1254,7 +1254,7 @@ impl Engine {
         if let Some((name, _)) =
             scenario.characters.iter().find(|(name, _)| reserved.contains(&crate::turns::tag(name)))
         {
-            return self.here.turns.note(&format!("Not imported: {name} is your own name"));
+            return self.here.turns.note(&format!("Not imported: no seat may be called {name}"));
         }
         if scenario.characters.len() > self.config.max_seats {
             return self.here.turns.note(&format!(
