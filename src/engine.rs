@@ -1452,26 +1452,32 @@ impl Engine {
 
     /// Start afresh with a scenario's characters as its seats: each a copy of the seat in the
     /// settings named in `agents`, at the same place, with the character's name and text as its
-    /// instructions. The shared rules and the `modifiers` ticked become the conversation's.
-    pub fn scenario(&mut self, scenario: &crate::scenario::Scenario, agents: &[String], modifiers: &[usize]) {
+    /// instructions. The user takes the place of the one at `plays`. The shared rules and the `modifiers` ticked become the conversation's.
+    pub fn scenario(
+        &mut self,
+        scenario: &crate::scenario::Scenario,
+        agents: &[String],
+        modifiers: &[usize],
+        plays: Option<usize>,
+    ) {
         let me = self.here.turns.me().to_owned();
         let reserved = crate::turns::reserved(&me);
-        if let Some((name, _)) =
-            scenario.characters.iter().find(|(name, _)| reserved.contains(&crate::turns::tag(name)))
-        {
+        // The user's own character takes no seat, and may have the user's name.
+        let others = || scenario.characters.iter().enumerate().filter(|(i, _)| Some(*i) != plays).map(|(_, c)| c);
+        if let Some((name, _)) = others().find(|(name, _)| reserved.contains(&crate::turns::tag(name))) {
             return self.here.turns.note(&format!("Not imported: no seat may be called {name}"));
         }
-        if scenario.characters.len() > self.config.max_seats {
+        let seats = others().count();
+        if seats > self.config.max_seats {
             return self.here.turns.note(&format!(
                 "Not imported: {} characters, and a conversation holds {} seats (see Settings)",
-                scenario.characters.len(),
-                self.config.max_seats
+                seats, self.config.max_seats
             ));
         }
         let mut cast: Vec<Seat> = Vec::new();
         let voices = self.config.voices();
         let keep = config::Auto { when: config::Recast::Clash, ..self.config.auto.clone() };
-        for (i, (name, text)) in scenario.characters.iter().enumerate() {
+        for (i, (name, text)) in scenario.characters.iter().enumerate().filter(|(i, _)| Some(*i) != plays) {
             let agent = agents.get(i).map(String::as_str).unwrap_or_default();
             let Some(seat) = self.config.seat(Who::new(agent)).filter(|seat| self.providers.offered(seat)).cloned()
             else {
@@ -1484,8 +1490,17 @@ impl Engine {
             let colour = if self.config.auto.colour { config::random_colour(&here, roll) } else { seat.colour };
             cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions: text.clone(), ..seat });
         }
+        // The files know the user's character by its name, the lines know the user by theirs.
+        let mine = plays.and_then(|i| scenario.characters.get(i));
+        let playing = mine.map_or(String::new(), |(name, _)| {
+            format!(
+                "{me} plays {name} in this scene: wherever these instructions name {name}, they mean {me}. Call \
+                 them {name}. Never speak, act or decide for {name}."
+            )
+        });
         let brief: Vec<&str> = std::iter::once(scenario.shared.as_str())
             .chain(modifiers.iter().filter_map(|i| scenario.modifiers.get(*i)).map(|(_, text)| text.as_str()))
+            .chain([playing.as_str()])
             .filter(|text| !text.trim().is_empty())
             .collect();
         self.keep();
@@ -1498,6 +1513,9 @@ impl Engine {
         self.list_now();
         if let Some(id) = self.here.current {
             self.rename(id, &scenario.title);
+        }
+        if let Some((name, text)) = mine {
+            self.here.turns.note(&format!("You play {name}. Only you see this:\n\n{text}"));
         }
     }
 
@@ -2301,6 +2319,31 @@ mod tests {
         rig.config.max_seats = 3;
         rig.add("GPT");
         assert_eq!(rig.seats().len(), 3);
+    }
+
+    #[test]
+    fn the_user_may_play_a_character_of_a_scenario() {
+        let mut rig = rig();
+        let scene = crate::scenario::Scenario {
+            title: "Keep".into(),
+            shared: "Cy guards Bo.".into(),
+            characters: vec![("Cy".into(), "CYSECRET".into()), ("Bo".into(), "You are Bo.".into())],
+            ..Default::default()
+        };
+        rig.scenario(&scene, &["".into(), "Claude".into()], &[], Some(0));
+        assert_eq!(rig.here.turns.seats(), [Who::new("Bo")]);
+        let me = rig.here.turns.me().to_owned();
+        assert!(rig.here.turns.brief().contains(&format!("{me} plays Cy in this scene")));
+        let note = rig.here.turns.lines.last().unwrap();
+        assert!(note.speaker == Speaker::Note && note.text.contains("CYSECRET"), "{note:?}");
+        assert!(!rig.here.turns.prompt(Who::new("Bo")).contains("CYSECRET"));
+        rig.scenario(&scene, &["Claude".into(), "Claude".into()], &[], None);
+        assert_eq!(rig.here.turns.seats().len(), 2);
+        assert_eq!(rig.here.turns.brief(), "Cy guards Bo.");
+        // Its name may be the user's own, which no seat may have.
+        let named = scene.renamed(&[me]).unwrap();
+        rig.scenario(&named, &["".into(), "Claude".into()], &[], Some(0));
+        assert_eq!(rig.here.turns.seats(), [Who::new("Bo")]);
     }
 
     #[test]

@@ -1409,6 +1409,10 @@ function scenarioPicker(list) {
   (list.length > 1 ? find : items.querySelector("button") ?? take).focus();
 }
 
+/// Who plays a character when the user does: no agent's name, since none is empty.
+const ME = "";
+
+/// Ask what each character of a scenario is called and who plays it, then start it.
 function scenarioBox(peek, failed) {
   const panel = el("section", { className: "scenario" });
   const buttons = el("div", { className: "buttons" });
@@ -1422,15 +1426,38 @@ function scenarioBox(peek, failed) {
     panel.append(el("h3", {}, peek.title || "Scenario"));
     if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
     const picks = peek.characters.map(([name, about], i) => {
-      const row = el("label", { className: "row" });
-      row.title = about ? `${about}\n\nThe agent that plays ${name}.` : `The agent that plays ${name}.`;
+      const row = el("div", { className: "row" });
+      row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${name} is called, and who plays them.`;
+      const called = el("input", { type: "text", value: name, placeholder: name, maxLength: 24, spellcheck: false, ariaLabel: `Name of ${name}` });
+      called.oninput = () => ready();
       const pick = document.createElement("select");
       for (const agent of agents) pick.append(el("option", {}, agent));
-      if (agents.length) pick.value = agents[i % agents.length];
-      row.append(el("span", {}, name), pick);
+      pick.append(el("option", { value: ME }, "Me"));
+      pick.ariaLabel = `Who plays ${name}`;
+      const agent = agents[i % agents.length] ?? ME;
+      pick.value = agent;
+      // The user plays one character at most: picking another gives the first back to its agent.
+      pick.onchange = () => {
+        if (pick.value === ME) for (const other of picks) if (other.pick !== pick && other.pick.value === ME) other.pick.value = other.agent;
+        ready();
+      };
+      row.append(called, pick);
       panel.append(row);
-      return pick;
+      return { called, pick, agent, name };
     });
+    const clash = el("p", { className: "weak" });
+    clash.setAttribute("role", "status");
+    panel.append(clash);
+    const nameOf = ({ called, name }) => called.value.trim() || name;
+    // Two names are the same to the app when their letters and digits are.
+    const ready = () => {
+      const tags = picks.map((p) => nameOf(p).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+      const twice = tags.findIndex((tag, i) => tags.indexOf(tag) !== i);
+      const alone = picks.every(({ pick }) => pick.value === ME);
+      clash.textContent = twice >= 0 ? `Two characters are called ${nameOf(picks[twice])}.` : alone && agents.length ? "Somebody else has to play too." : "";
+      clash.hidden = !clash.textContent;
+      go.disabled = !agents.length || twice >= 0 || alone;
+    };
     const ticks = peek.modifiers.map(([name, about]) => {
       const row = el("label", { className: "tick" });
       row.title = about || name;
@@ -1447,12 +1474,18 @@ function scenarioBox(peek, failed) {
     }
     if (!agents.length) panel.append(el("p", { className: "weak" }, "No agents to play them: turn one on in Settings, Agents."));
     const go = el("button", {}, "Start");
-    go.disabled = !agents.length;
+    ready();
     go.onclick = () =>
       leaving("A new conversation", async () => {
         unask();
         const modifiers = ticks.flatMap(([, tick], i) => (tick.checked ? [i] : []));
-        const opening = await invoke("scenario_take", { agents: picks.map((pick) => pick.value), modifiers });
+        const mine = picks.findIndex(({ pick }) => pick.value === ME);
+        const opening = await invoke("scenario_take", {
+          names: picks.map(nameOf),
+          agents: picks.map(({ pick }) => pick.value),
+          plays: mine < 0 ? null : mine,
+          modifiers,
+        });
         if (opening) {
           const typed = $("typed");
           typed.value = opening;

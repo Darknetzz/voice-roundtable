@@ -131,7 +131,9 @@
     line.tabIndex = 0;
     const open = () => work.openFile?.(project, p.path, p.line, p.col);
     line.onclick = open;
-    line.onkeydown = (e) => e.key === "Enter" && open();
+    line.onkeydown = (e) => {
+      if (e.key === "Enter") open();
+    };
     return line;
   }
 
@@ -176,7 +178,9 @@
         head.tabIndex = 0;
         const open = () => work.openFile?.(project, path);
         head.onclick = open;
-        head.onkeydown = (e) => e.key === "Enter" && open();
+        head.onkeydown = (e) => {
+          if (e.key === "Enter") open();
+        };
         out.push(head, ...list.map((p) => problemRow(project, p)));
       }
       if (problems.length > MOST) out.push(note(`${problems.length - MOST} more not listed`, false));

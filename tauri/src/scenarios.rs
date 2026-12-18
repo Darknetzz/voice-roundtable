@@ -83,16 +83,19 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 }
 
 /// Start a conversation from the scenario picked last, each character played by the agent at
-/// its place in `agents`. Gives back its opening, for the message box.
+/// its place in `agents` under its name in `names`, but the one at `plays`, if any, by the user.
+/// Gives back its opening, for the message box.
 #[tauri::command]
 pub fn scenario_take(
     window: WebviewWindow,
     call: State<Call>,
+    names: Vec<String>,
     agents: Vec<String>,
+    plays: Option<usize>,
     modifiers: Vec<usize>,
 ) -> Result<String, String> {
     let taken = locked(&call.scenario).take();
-    let read = taken.ok_or("no scenario picked")?;
-    call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers));
+    let read = said(taken.ok_or("no scenario picked")?.renamed(&names))?;
+    call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers, plays));
     Ok(read.opening)
 }

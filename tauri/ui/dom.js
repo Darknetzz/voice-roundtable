@@ -54,7 +54,10 @@ function overlay(content, className = "") {
   unask();
   askedFrom = document.activeElement;
   const box = el("div", { id: "ask", className, role: "dialog", ariaModal: "true" }, content);
-  box.onpointerdown = (e) => e.target === box && unask();
+  // Braces: a handler that returns false cancels the press, and no list opens or field gets the focus.
+  box.onpointerdown = (e) => {
+    if (e.target === box) unask();
+  };
   box.onclick = (e) => e.stopPropagation();
   box.onkeydown = (e) => {
     if (e.key !== "Tab") return;
@@ -141,7 +144,9 @@ function tabStrip(tabs, { show, close, shut }) {
     button.title = tab.title;
     button.onclick = () => show(i);
     button.onauxclick = (e) => e.button === 1 && close(i);
-    button.onkeydown = (e) => e.key === "Delete" && close(i);
+    button.onkeydown = (e) => {
+      if (e.key === "Delete") close(i);
+    };
     strip.append(button);
   });
   return strip;

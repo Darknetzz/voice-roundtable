@@ -131,7 +131,9 @@
     const untracked = file.staged === "?";
     const open = () => show({ project, path: file.path, staged, untracked });
     line.onclick = open;
-    line.onkeydown = (e) => e.key === "Enter" && open();
+    line.onkeydown = (e) => {
+      if (e.key === "Enter") open();
+    };
     const gone = (staged ? file.staged : file.unstaged) === "D";
     line.append(
       squareButton("lucide/file-pen", "Open the file", () => work.openFile?.(project, file.path), gone),

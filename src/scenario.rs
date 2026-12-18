@@ -32,6 +32,43 @@ pub struct Scenario {
     pub opening: String,
 }
 
+impl Scenario {
+    /// The scenario with its characters called `names`, by place: one left out or empty keeps its
+    /// name. Every text that names one, the opening's tags too, gets the new name.
+    pub fn renamed(&self, names: &[String]) -> Result<Scenario> {
+        let mut new: Vec<String> = Vec::new();
+        for (i, (old, _)) in self.characters.iter().enumerate() {
+            let name = names.get(i).map(|name| plain_name(name)).filter(|name| !name.is_empty());
+            let name = name.unwrap_or_else(|| old.clone());
+            if new.iter().any(|other| crate::turns::tag(other) == crate::turns::tag(&name)) {
+                bail!("Two characters are called {name}");
+            }
+            new.push(name);
+        }
+        let mut pairs: Vec<(&str, &str)> =
+            self.characters.iter().zip(&new).map(|((old, _), new)| (old.as_str(), new.as_str())).collect();
+        // Longest first, so "Ada Two" is not read as "Ada"; all at once, so two may swap names.
+        pairs.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
+        let any = pairs.iter().map(|(old, _)| regex::escape(old)).collect::<Vec<_>>().join("|");
+        let any = regex::Regex::new(&format!(r"(@?)\b({any})\b"))?;
+        let put = |text: &str| {
+            any.replace_all(text, |c: &regex::Captures| {
+                let name = pairs.iter().find(|(old, _)| *old == &c[2]).map_or(&c[2], |(_, new)| new);
+                // A tag is one word.
+                if c[1].is_empty() { name.to_string() } else { format!("@{}", name.replace(' ', "")) }
+            })
+            .into_owned()
+        };
+        Ok(Scenario {
+            shared: put(&self.shared),
+            characters: new.iter().zip(&self.characters).map(|(name, (_, text))| (name.clone(), put(text))).collect(),
+            modifiers: self.modifiers.iter().map(|(name, text)| (name.clone(), put(text))).collect(),
+            opening: put(&self.opening),
+            ..self.clone()
+        })
+    }
+}
+
 /// Read the scenario in `folder`. `System.md` and `Modifiers/` may also sit in the folder above,
 /// beside other scenarios.
 pub fn read(folder: &Path) -> Result<Scenario> {
@@ -463,6 +500,24 @@ mod tests {
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn characters_are_renamed_wherever_they_are_named() {
+        let scenario = Scenario {
+            shared: "Ada and 416 live here. Adaptable folk.".into(),
+            characters: vec![("Ada".into(), "You are Ada. 416's friend.".into()), ("416".into(), "Trust Ada.".into())],
+            modifiers: vec![("Log".into(), "Ada reads a log.".into())],
+            opening: "@Ada, begin.".into(),
+            ..Scenario::default()
+        };
+        let new = scenario.renamed(&["Big Jo".into(), "Ada".into()]).unwrap();
+        assert_eq!(new.shared, "Big Jo and Ada live here. Adaptable folk.");
+        let cast = [("Big Jo", "You are Big Jo. Ada's friend."), ("Ada", "Trust Big Jo.")];
+        assert_eq!(new.characters, cast.map(|(name, text)| (name.to_string(), text.to_string())));
+        assert_eq!((new.modifiers[0].1.as_str(), new.opening.as_str()), ("Big Jo reads a log.", "@BigJo, begin."));
+        assert_eq!(scenario.renamed(&[" ".into()]).unwrap(), scenario);
+        assert!(scenario.renamed(&["416".into()]).is_err());
     }
 
     #[test]

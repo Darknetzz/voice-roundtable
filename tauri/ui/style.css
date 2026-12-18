@@ -1318,6 +1318,11 @@ body.dropping #field {
   width: 170px;
 }
 
+#ask .scenario .row input {
+  flex: 1;
+  min-width: 0;
+}
+
 #ask .scenario .tick {
   display: flex;
   align-items: center;

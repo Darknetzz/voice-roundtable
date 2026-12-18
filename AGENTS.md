@@ -208,6 +208,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   of a private answer. A new tag must begin with one of those marks. The whole reply is still what
   makes the line and the turn; `Speak` then holds only the rest, and the voice thread reports
   `Spoken` only once its feed is closed (`Feed`), so never before the reply is in.
+- `Scenario::renamed` puts a character's new name in all the scenario's texts as it starts; the files
+  keep theirs. A character the user plays (`Engine::scenario`'s `plays`) gets no seat: the brief says
+  who it is, and its instructions are an app note, which no model is sent.
 - With `Turns::actions` on (a conversation's own, character mode only: `Engine::set_actions`) what a
   reply has between single asterisks is an action: kept on the line and in the prompts, left out of
   the voice by `markdown::without_actions`, in `Turns::ready` and `speak` alike.
