@@ -22,6 +22,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - The Changes and Problems panels were blank for a project just added to a conversation
 - The message box no longer shows a scrollbar
 - Switching quickly between the app's settings and a conversation's could show the page of one in the other
+- Closing Settings while an import or Restore defaults was finishing could keep the app's settings from opening again
 - A seat answering you privately no longer shows a reminder for itself as a message to you: a note it tags for you beside its answer is kept as its own note, and it is told that its answer already goes to you
 - A seat answering you privately speaks to the table only when you ask it to: some models put their private answer in `<chat>`, which read it aloud to everyone
 

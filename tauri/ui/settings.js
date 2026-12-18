@@ -604,7 +604,7 @@ function importBox() {
         incoming = null;
       }
       taking = Object.fromEntries(PARTS.map(([key]) => [key, Boolean(incoming?.[key])]));
-      show();
+      if (draft) show();
     };
     return el("div", {}, el("div", { className: "buttons" }, button), result);
   }
@@ -624,7 +624,11 @@ function importBox() {
       imported = `Not imported: ${e}`;
     }
     incoming = null;
-    meta = await invoke("settings");
+    // Closed meanwhile, the window reads them when it is opened again.
+    if (!draft) return;
+    const fresh = await invoke("settings");
+    if (!draft) return;
+    meta = fresh;
     draft = meta.config;
     draftEdited = false;
     nav();
@@ -649,7 +653,9 @@ function defaultsButton() {
       return;
     }
     reset();
-    draft = await invoke("default_settings");
+    const defaults = await invoke("default_settings");
+    if (!draft) return;
+    draft = defaults;
     invoke("set_volume", { percent: draft.volume });
     edited();
     show();

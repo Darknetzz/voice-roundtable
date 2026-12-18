@@ -1,5 +1,6 @@
-// The settings window (tauri/ui/settings.js) opened faster than the app answers: the last one
-// opened must win, whatever order the answers come in. Run with
+// The settings window (tauri/ui/settings.js) opened, left or closed faster than the app answers:
+// the last one opened must win, and one closed stays closed, whatever order the answers come in.
+// Run with
 //   node --test scripts/ui-tests/settings.test.js
 // It needs Node alone: the page's own file runs against a DOM just big enough for it.
 
@@ -14,7 +15,7 @@ const IDS = ["about", "back", "close-x", "me-settings", "nav", "open-settings", 
 
 class Element {
   children = [];
-  classList = { add() {}, remove() {}, toggle() {} };
+  classList = { add() {}, contains: () => false, remove() {}, toggle() {} };
   dataset = {};
   scrollTop = 0;
   style = {};
@@ -46,15 +47,19 @@ const answer = () => ({
 /// Let everything that can go on do so.
 const settled = () => new Promise((done) => setImmediate(done));
 
-/// The page with its settings closed. Each `settings` it asks for waits in `asked`.
+/// The page with its settings closed. Each `settings` it asks for waits in `asked`, and the
+/// commands of Import/Export in `held`, by name, to be called with their answer.
 function start() {
   const elements = Object.fromEntries(IDS.map((id) => [id, new Element()]));
   elements.settings.hidden = elements.back.hidden = true;
   const asked = [];
-  const window = {};
+  const held = { default_settings: null, import_pick: null, import_take: null };
+  const window = { appearance() {} };
   const view = { current: 1, cast: [], absent: [], templates: [], connectors: [], projects: [], brief: "" };
   const invoke = (command) =>
-    command === "settings"
+    command in held
+      ? new Promise((resolve) => (held[command] = resolve))
+      : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: () => resolve(answer()), fail: () => reject(new Error("no answer")) }))
       : Promise.resolve(null);
   vm.runInNewContext(fs.readFileSync(SOURCE, "utf8"), {
@@ -70,7 +75,7 @@ function start() {
     view,
     window,
   }, { filename: SOURCE });
-  return { asked, elements, view, window };
+  return { asked, elements, held, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -208,4 +213,101 @@ test("an answer about the conversation's seats is not drawn over settings opened
   await settled();
   shows(ui, "app", "about");
   assert.equal(ui.elements.page.drawn, drawn);
+});
+
+/// The button on the page that says `label`, pressed.
+async function press(ui, label) {
+  const find = (node) => (node.children ?? []).includes(label) && node.onclick ? node : (node.children ?? []).map(find).find(Boolean);
+  const button = find(ui.elements.page);
+  assert.ok(button, `a button "${label}"`);
+  button.onclick();
+  await settled();
+}
+
+/// Answer whatever is read until nothing more is.
+async function answered(ui) {
+  while (ui.asked.length) {
+    for (const each of ui.asked.splice(0)) each.answer();
+    await settled();
+  }
+}
+
+/// Import/Export open, with something under way there: picking files, importing or restoring.
+const UNDER_WAY = {
+  "picking files": async (ui) => {
+    await press(ui, "Choose files…");
+    return () => ui.held.import_pick({ settings: 1 });
+  },
+  "an import": async (ui) => {
+    await press(ui, "Choose files…");
+    ui.held.import_pick({ settings: 1 });
+    await settled();
+    await press(ui, "Import");
+    return () => ui.held.import_take("Added.");
+  },
+  "restoring defaults": async (ui) => {
+    await press(ui, "Restore defaults");
+    // The first press only asks.
+    const find = (node) => (node.textContent === "Restore all?" ? node : (node.children ?? []).map(find).find(Boolean));
+    find(ui.elements.page).onclick();
+    await settled();
+    return () => ui.held.default_settings(answer().config);
+  },
+};
+
+for (const [name, begin] of Object.entries(UNDER_WAY)) {
+  test(`closed during ${name}, the settings stay closed and open again`, async () => {
+    const ui = start();
+    await opened(ui, "transfer");
+    const finish = await begin(ui);
+    ui.window.settingsClose();
+    await answered(ui);
+    finish();
+    await settled();
+    await answered(ui);
+    assert.equal(ui.window.settingsClose(), false, "nothing is open to close");
+    assert.equal(ui.elements.settings.hidden, true);
+    await opened(ui, "about");
+    shows(ui, "app", "about");
+  });
+
+  test(`left for the conversation's during ${name}, its page stays`, async () => {
+    const ui = start();
+    await opened(ui, "transfer");
+    const finish = await begin(ui);
+    await opened(ui, "conversation:projects");
+    finish();
+    await settled();
+    await answered(ui);
+    shows(ui, "conversation", "projects");
+  });
+}
+
+test("closed while an import's settings are read, they stay closed", async () => {
+  const ui = start();
+  await opened(ui, "transfer");
+  (await UNDER_WAY["an import"](ui))();
+  await settled();
+  const [read] = ui.asked.splice(0);
+  ui.window.settingsClose();
+  await answered(ui);
+  read.answer();
+  await settled();
+  assert.equal(ui.window.settingsClose(), false);
+  await opened(ui, "about");
+  shows(ui, "app", "about");
+});
+
+test("an import finished after the settings were opened again is read into them", async () => {
+  const ui = start();
+  await opened(ui, "transfer");
+  const finish = await UNDER_WAY["an import"](ui);
+  ui.window.settingsClose();
+  await answered(ui);
+  await opened(ui, "about");
+  finish();
+  await settled();
+  assert.equal(ui.asked.length, 1, "or the next edit would undo the import");
+  await answered(ui);
+  shows(ui, "app", "about");
 });

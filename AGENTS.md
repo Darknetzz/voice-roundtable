@@ -15,7 +15,7 @@ cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text o
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
-node --test scripts/ui-tests/settings.test.js   # the settings window opened faster than it is read: run it after changing `open`, `load` or `follow`
+node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
@@ -335,7 +335,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   saved with a button or on close, never while typed.
 - The settings can be opened again while they are still being read, so `load` in `settings.js` sets
   nothing the window shows until after its last `await`, and only if no newer load has started
-  (`loads`). What reads them later for the open window (`follow`) checks `loads` too.
+  (`loads`). What reads them later for the open window (`follow`) checks `loads` too. Anything else that sets `draft` or calls `show()` after an `await`
+  (Import, Restore defaults) first checks that `draft` is still there: without it the window is closed.
 - The settings window's Back button goes by `trail`, which `show()` in `settings.js` adds to when the
   page changed: set `page` and call `show()`, and a link is covered. An item's page goes up to its
   list through `up(list)`, and an item removed by its page's key is told to `forget`.
