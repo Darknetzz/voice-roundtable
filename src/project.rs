@@ -520,6 +520,95 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
+    /// Why `resolve` refuses a path.
+    fn refused(projects: &[Project], path: &str) -> String {
+        resolve(projects, path).map(|(_, _, full)| full).expect_err(path).to_string()
+    }
+
+    #[test]
+    fn a_path_inside_the_project_is_resolved() {
+        let (base, projects) = folder();
+        let root = base.join("app").canonicalize().unwrap();
+        for path in ["app/src/main.rs", " APP\\src\\main.rs ", "/app/./src/main.rs"] {
+            let (project, at, full) = resolve(&projects, path).unwrap();
+            assert_eq!((project.name.as_str(), at, full), ("app", root.clone(), root.join("src/main.rs")), "{path}");
+        }
+        assert_eq!(resolve(&projects, "app").unwrap().2, root);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_path_outside_the_project_is_refused() {
+        let (base, projects) = folder();
+        // A folder beside it whose name starts the same is outside too.
+        std::fs::create_dir_all(base.join("app-other")).unwrap();
+        std::fs::write(base.join("app-other/x.txt"), "x").unwrap();
+        for path in ["app/../outside.txt", "app/src/../../outside.txt", "app\\..\\app-other\\x.txt", "app/.."] {
+            assert!(refused(&projects, path).ends_with("is outside the project"), "{path}");
+        }
+        assert!(refused(&projects, "app-other/x.txt").starts_with("no project"));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn ignored_and_denied_files_are_refused() {
+        let (base, projects) = folder();
+        let root = base.join("app");
+        std::fs::write(root.join("src/.gitignore"), "made.rs\n").unwrap();
+        std::fs::write(root.join("src/made.rs"), "").unwrap();
+        for path in ["app/local.toml", "app/target", "app/target/out.txt", "app/src/made.rs"] {
+            assert!(refused(&projects, path).contains("ignored by git"), "{path}");
+        }
+        // Denied by name, also in a folder, in other letters and without any `.gitignore`.
+        std::fs::remove_file(root.join(".gitignore")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for file in [".git/config", "src/server.PEM", "src/providers.toml", "src/ID_RSA"] {
+            std::fs::write(root.join(file), "secret").unwrap();
+        }
+        for path in ["app/.env", "app/.git/config", "app/src/server.PEM", "app/src/providers.toml", "app/src/ID_RSA"] {
+            assert!(refused(&projects, path).ends_with("may not be read"), "{path}");
+        }
+        assert!(resolve(&projects, "app/local.toml").is_ok(), "only git's rules held it back");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// A link to a folder. On Windows a junction, which any account may make.
+    fn link(to: &Path, at: &Path) {
+        #[cfg(windows)]
+        {
+            let made =
+                crate::backend::quiet(Path::new("cmd")).args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(to, at).unwrap();
+    }
+
+    #[test]
+    fn a_link_is_followed_only_to_what_may_be_read() {
+        let (base, projects) = folder();
+        let root = base.join("app");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".git/config"), "secret").unwrap();
+        let links = [("out", base.clone()), ("built", root.join("target")), ("repo", root.join(".git"))];
+        for (name, to) in &links {
+            link(to, &root.join(name));
+        }
+        link(&root.join("src"), &root.join("code"));
+        assert!(refused(&projects, "app/out").ends_with("is outside the project"));
+        assert!(refused(&projects, "app/out/outside.txt").ends_with("is outside the project"));
+        assert!(refused(&projects, "app/built/out.txt").contains("ignored by git"));
+        assert!(refused(&projects, "app/repo/config").ends_with("may not be read"));
+        let full = resolve(&projects, "app/code/main.rs").unwrap().2;
+        assert_eq!(full, root.canonicalize().unwrap().join("src/main.rs"));
+        // The links go first, so that no removal follows one.
+        for name in ["out", "built", "repo", "code"] {
+            let at = root.join(name);
+            std::fs::remove_dir(&at).or_else(|_| std::fs::remove_file(&at)).unwrap();
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn claude_codes_sessions_are_found_by_folder_and_first_question() {
         assert_eq!(mangled(Path::new(r"D:\Kriss\Git\voice-roundtable")), "D--Kriss-Git-voice-roundtable");

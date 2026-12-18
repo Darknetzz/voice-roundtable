@@ -337,6 +337,9 @@ pub(crate) const TOOL_TIMEOUT: Duration = Duration::from_secs(150);
 pub enum Source {
     Cli(Cli),
     Api,
+    /// What a test answers with, made from the seat and the timeout: nothing is started or sent.
+    #[cfg(test)]
+    Stub(fn(&Seat, u64) -> Arc<dyn Backend>),
 }
 
 impl Source {
@@ -372,6 +375,8 @@ impl Source {
                 let api = Api::new(provider, &seat.model, timeout_secs, connectors)?;
                 Arc::new(api.thinking(&seat.thinking).projects(projects, plugins))
             }
+            #[cfg(test)]
+            Source::Stub(make) => make(seat, timeout_secs),
         })
     }
 }

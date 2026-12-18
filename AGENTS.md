@@ -105,6 +105,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Transcriber`, `Voice`), not into either `main.rs`.
 - What the call does goes in `engine.rs`. The window only draws the engine's state and
   calls its methods.
+  Its tests make one with `Engine::wired` on stubs (`rig` in `engine.rs`, `Source::Stub`) in a temp
+  folder: no device, CLI or settings file. Keep what `Engine::new` starts out of `wired`.
 - A model's text is untrusted in the page: it reaches the DOM only through `markdown()` in
   `app.js` (marked, then DOMPurify), or as `textContent`. No pictures from its text, no remote
   resources, and links only through the `open_link` command, which takes web addresses alone.

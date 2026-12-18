@@ -326,28 +326,53 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
     roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
 }
 
-impl Engine {
-    pub fn new(config: Config, wake: Wake) -> Engine {
-        let (send, events) = mpsc::channel();
-        let live = Arc::new(AtomicBool::new(false));
-        let mic_open = Arc::new(AtomicBool::new(false));
-        let sound_on = Arc::new(AtomicBool::new(config.sound));
-        let volume = Arc::new(AtomicU32::new(config.volume));
-        let mic_level = Arc::new(AtomicU32::new(0));
-        let out_level = Arc::new(AtomicU32::new(0));
+/// What the engine shares with the threads that listen and speak, and where events come in.
+struct Wires {
+    send: Sender<Event>,
+    events: Receiver<Event>,
+    live: Arc<AtomicBool>,
+    calling: Arc<AtomicU64>,
+    mic_open: Arc<AtomicBool>,
+    sound_on: Arc<AtomicBool>,
+    volume: Arc<AtomicU32>,
+    mic_level: Arc<AtomicU32>,
+    out_level: Arc<AtomicU32>,
+}
 
+impl Wires {
+    fn new(config: &Config) -> Wires {
+        let (send, events) = mpsc::channel();
+        Wires {
+            send,
+            events,
+            live: Arc::new(AtomicBool::new(false)),
+            calling: Arc::new(AtomicU64::new(0)),
+            mic_open: Arc::new(AtomicBool::new(false)),
+            sound_on: Arc::new(AtomicBool::new(config.sound)),
+            volume: Arc::new(AtomicU32::new(config.volume)),
+            mic_level: Arc::new(AtomicU32::new(0)),
+            out_level: Arc::new(AtomicU32::new(0)),
+        }
+    }
+
+    /// Start the thread that listens at the microphone. It takes changed settings.
+    fn listen(&self, config: &Config, wake: &Wake) -> Sender<config::Stt> {
         let (listening, changes) = mpsc::channel();
-        let (notify, woken) = (send.clone(), wake.clone());
-        stt::listen(&config, live.clone(), mic_open.clone(), mic_level.clone(), changes, move |heard| {
+        let (notify, woken) = (self.send.clone(), wake.clone());
+        let (live, open, level) = (self.live.clone(), self.mic_open.clone(), self.mic_level.clone());
+        stt::listen(config, live, open, level, changes, move |heard| {
             let _ = notify.send(Event::Mic(heard));
             woken();
         });
+        listening
+    }
 
+    /// Start the thread that speaks. It takes what to say and changed settings.
+    fn speak(&self, config: &Config, wake: &Wake) -> Sender<Voicing> {
         let (voicing, jobs) = mpsc::channel();
-        let (notify, woken, settings, loudness, played) =
-            (send.clone(), wake.clone(), config.clone(), volume.clone(), out_level.clone());
-        let calling = Arc::new(AtomicU64::new(0));
-        let (sound, on_call, in_call) = (sound_on.clone(), live.clone(), calling.clone());
+        let (notify, woken, settings) = (self.send.clone(), wake.clone(), config.clone());
+        let (loudness, played) = (self.volume.clone(), self.out_level.clone());
+        let (sound, on_call, in_call) = (self.sound_on.clone(), self.live.clone(), self.calling.clone());
         // Replies are heard only in the conversation in the call, with sound on; otherwise they
         // are text alone.
         let audible = move |key: Key| {
@@ -359,7 +384,29 @@ impl Engine {
                 woken();
             })
         });
+        voicing
+    }
+}
 
+impl Engine {
+    pub fn new(config: Config, wake: Wake) -> Engine {
+        let wires = Wires::new(&config);
+        let listening = wires.listen(&config, &wake);
+        let voicing = wires.speak(&config, &wake);
+        let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
+        Engine::wired(config, wake, wires, listening, voicing, sources)
+    }
+
+    /// The engine on threads already started, with the agents already found: it opens no device
+    /// and looks for no CLI, and reads and writes only in the settings' folder (`Config::base`).
+    fn wired(
+        config: Config,
+        wake: Wake,
+        wires: Wires,
+        listening: Sender<config::Stt>,
+        voicing: Sender<Voicing>,
+        sources: [Result<Source, String>; Agent::ALL.len()],
+    ) -> Engine {
         let mut problems = Vec::new();
         let connectors = Connectors::load(&config.base).unwrap_or_else(|e| {
             problems.push(format!("Connectors are off: {e:#}"));
@@ -369,7 +416,6 @@ impl Engine {
             problems.push(format!("Providers are off: {e:#}"));
             Providers::default()
         });
-        let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
         let folder = config.path("conversations".as_ref());
         history::adopt(&folder, &config.seats, &connectors.defaults());
         // A conversation starts with nobody in it: seats are added from the bar above it.
@@ -377,6 +423,7 @@ impl Engine {
         for problem in problems {
             here.turns.note(&problem);
         }
+        let Wires { send, events, live, calling, mic_open, sound_on, volume, mic_level, out_level } = wires;
         Engine {
             history: history::list(&folder),
             here,
@@ -1948,6 +1995,413 @@ fn play(voice: &mut dyn tts::Voice, player: &audio::Player, text: &str, stop: &d
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::Answer;
+    use anyhow::{Result, bail};
+    use std::ops::{Deref, DerefMut};
+
+    /// A model that says who it is and how long it was given. With the model "slow" it thinks
+    /// until it is cut off.
+    struct Echo {
+        seat: Seat,
+        timeout: u64,
+    }
+
+    impl Backend for Echo {
+        fn reply(&self, _: &str, _: &Prompt, cancel: &AtomicBool, _: &Uses) -> Result<Answer> {
+            if self.seat.model == "slow" {
+                while !cancel.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                bail!("cut off");
+            }
+            let text = format!("{} here, {} seconds", self.seat.name, self.timeout);
+            Ok(Answer { text, thought: String::new() })
+        }
+    }
+
+    /// An engine on stubs in a folder of its own, which goes with it.
+    struct Rig {
+        engine: Engine,
+        dir: PathBuf,
+        /// What the voice thread would be sent, kept so that sending works.
+        _jobs: Receiver<Voicing>,
+        _changes: Receiver<config::Stt>,
+    }
+
+    impl Deref for Rig {
+        type Target = Engine;
+        fn deref(&self) -> &Engine {
+            &self.engine
+        }
+    }
+
+    impl DerefMut for Rig {
+        fn deref_mut(&mut self) -> &mut Engine {
+            &mut self.engine
+        }
+    }
+
+    impl Drop for Rig {
+        fn drop(&mut self) {
+            for key in self.engine.keys() {
+                self.engine.focus(key);
+                self.engine.cut();
+            }
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const CONNECTORS: &str = r#"
+        [chess]
+        url = "http://localhost:9/mcp"
+        tools = ["move"]
+        [chess.claude]
+
+        [casino]
+        url = "http://localhost:9/mcp"
+        tools = ["act"]
+        default = false
+        [casino.claude]
+    "#;
+
+    /// Claude, GPT and Grok in the settings, two connectors, and nobody in the conversation.
+    fn rig() -> Rig {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("roundtable-engine-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("connectors.toml"), CONNECTORS).unwrap();
+        let auto = config::Auto { when: config::Recast::Never, colour: false, ..config::Auto::default() };
+        let config = Config { base: dir.clone(), name: "Ada".into(), auto, ..Config::default() };
+        let (engine, _jobs, _changes) = start(config);
+        Rig { engine, dir, _jobs, _changes }
+    }
+
+    fn start(config: Config) -> (Engine, Receiver<Voicing>, Receiver<config::Stt>) {
+        let wires = Wires::new(&config);
+        let (voicing, jobs) = mpsc::channel();
+        let (listening, changes) = mpsc::channel();
+        let stub = |seat: &Seat, timeout| Arc::new(Echo { seat: seat.clone(), timeout }) as Arc<dyn Backend>;
+        let sources = Agent::ALL.map(|_| Ok(Source::Stub(stub)));
+        (Engine::wired(config, Arc::new(|| {}), wires, listening, voicing, sources), jobs, changes)
+    }
+
+    impl Rig {
+        fn add_all(&mut self, names: &[&str]) {
+            names.iter().for_each(|name| self.add(name));
+        }
+
+        /// Take in events until nothing goes on in the conversation being worked on.
+        fn settle(&mut self) {
+            let until = Instant::now() + Duration::from_secs(10);
+            self.drain();
+            while !self.here.idle() {
+                assert!(Instant::now() < until, "still going on");
+                std::thread::sleep(Duration::from_millis(2));
+                self.drain();
+            }
+        }
+
+        fn seats(&self) -> Vec<&'static str> {
+            self.here.turns.seats().iter().map(|who| who.name()).collect()
+        }
+
+        fn cast(&self) -> Vec<&str> {
+            self.here.cast.iter().map(|seat| seat.name.as_str()).collect()
+        }
+
+        /// Who came and went, as the conversation's lines say.
+        fn traffic(&self) -> Vec<String> {
+            let line = |speaker| match speaker {
+                Speaker::Joined(who) => Some(format!("+{}", who.name())),
+                Speaker::Left(who) => Some(format!("-{}", who.name())),
+                _ => None,
+            };
+            self.here.turns.lines.iter().filter_map(|l| line(l.speaker)).collect()
+        }
+
+        /// What the seats said.
+        fn replies(&self) -> Vec<&str> {
+            let said = self.here.turns.lines.iter().filter(|l| matches!(l.speaker, Speaker::Model(_)));
+            said.map(|l| l.text.as_str()).collect()
+        }
+
+        /// A new conversation in the list. An id is the time it was made, in milliseconds.
+        fn aside(&mut self) -> Key {
+            std::thread::sleep(Duration::from_millis(3));
+            self.open_aside(None)
+        }
+    }
+
+    /// The reply `id` of a conversation, as its backend's thread reports it.
+    fn reply(key: Key, id: u64, text: &str) -> Event {
+        let answer = Answer { text: text.into(), thought: String::new() };
+        Event::Reply { key, id, result: Ok(answer), used: Vec::new() }
+    }
+
+    #[test]
+    fn a_seat_added_is_a_copy_of_the_settings_seat() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT", "Claude", "Nobody"]);
+        assert_eq!(rig.seats(), ["Claude", "GPT", "Claude 2"]);
+        assert_eq!(rig.cast(), ["Claude", "GPT", "Claude 2"]);
+        assert!(rig.here.turns.lines.is_empty(), "before anything is said nobody is told");
+        rig.config.seats[0].model = "changed".into();
+        assert_ne!(rig.seat_of(Who::new("Claude")).unwrap().model, "changed");
+        // One hidden in the settings is not offered, and a full table takes nobody.
+        rig.config.seats[2].enabled = false;
+        rig.add("Grok");
+        assert_eq!(rig.seats().len(), 3);
+        rig.config.max_seats = 3;
+        rig.add("GPT");
+        assert_eq!(rig.seats().len(), 3);
+    }
+
+    #[test]
+    fn who_leaves_before_anything_is_said_was_never_there() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        rig.leave("GPT");
+        assert_eq!((rig.seats(), rig.cast()), (vec!["Claude"], vec!["Claude"]));
+        assert!(rig.here.turns.lines.is_empty());
+        rig.join("GPT");
+        assert_eq!(rig.seats(), ["Claude"], "its seat is gone");
+    }
+
+    #[test]
+    fn coming_and_going_leaves_lines_once_somebody_has_spoken() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        rig.say("@claude hello");
+        rig.settle();
+        assert_eq!(rig.replies()[0], format!("Claude here, {} seconds", rig.config.request_timeout_secs));
+        rig.leave("GPT");
+        rig.leave("GPT");
+        assert_eq!(rig.traffic(), ["-GPT"]);
+        assert_eq!(rig.seats(), ["Claude"]);
+        assert_eq!(rig.cast(), ["Claude", "GPT"], "its seat is kept for when it comes back");
+        rig.join("GPT");
+        rig.join("GPT");
+        rig.add("Grok");
+        assert_eq!(rig.traffic(), ["-GPT", "+GPT", "+Grok"]);
+        assert_eq!(rig.seats(), ["Claude", "GPT", "Grok"]);
+        rig.say("@gpt hello");
+        rig.settle();
+        assert!(rig.replies().iter().any(|said| said.starts_with("GPT here")), "{:?}", rig.replies());
+    }
+
+    #[test]
+    fn an_edited_seat_keeps_a_name_that_was_spoken() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        let edited = |rig: &Rig, at: usize, name: &str| {
+            let mut cast = rig.here.cast.clone();
+            cast[at].name = name.into();
+            cast[at].model = format!("model of {name}");
+            cast
+        };
+        let cast = edited(&rig, 0, "Iris");
+        assert_eq!(rig.edit(cast), ["Iris", "GPT"]);
+        assert_eq!(rig.seats(), ["Iris", "GPT"]);
+        let cast = edited(&rig, 1, "Iris");
+        assert_eq!(rig.edit(cast), ["Iris", "GPT"], "the name is taken");
+        rig.say("@iris hello");
+        rig.settle();
+        assert!(rig.replies()[0].starts_with("Iris here"), "{:?}", rig.replies());
+        let cast = edited(&rig, 0, "Vera");
+        assert_eq!(rig.edit(cast), ["Iris", "GPT"], "lines know it as Iris");
+        assert_eq!(rig.here.cast[0].model, "model of Vera", "the rest is changed all the same");
+        assert!(rig.traffic().is_empty());
+        // Another number of seats is not an edit.
+        rig.edit(Vec::new());
+        assert_eq!(rig.cast(), ["Iris", "GPT"]);
+    }
+
+    #[test]
+    fn a_new_order_cuts_nobody_off_and_leaves_no_line() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT", "Grok"]);
+        rig.here.cast[0].model = "slow".into();
+        rig.reseat(&[]);
+        rig.say("@claude hello");
+        let lines = rig.here.turns.lines.len();
+        rig.order(&["Grok".into(), "Claude".into(), "GPT".into()]);
+        assert_eq!(rig.seats(), ["Grok", "Claude", "GPT"]);
+        assert_eq!(rig.here.seated.iter().map(|s| s.who.name()).collect::<Vec<_>>(), rig.seats());
+        assert_eq!(rig.cast(), ["Claude", "GPT", "Grok"], "the settings know a seat by its place here");
+        assert_eq!(rig.here.turns.lines.len(), lines);
+        assert!(matches!(rig.here.turns.phase(), Phase::Thinking(who) if who.name() == "Claude"));
+        rig.order(&["Grok".into(), "Claude".into()]);
+        assert_eq!(rig.seats(), ["Grok", "Claude", "GPT"], "not the same seats");
+    }
+
+    #[test]
+    fn focus_swaps_conversations_by_key() {
+        let mut rig = rig();
+        let first = rig.here.key;
+        rig.add("Claude");
+        let second = rig.aside();
+        assert_eq!(rig.here.key, first, "the one worked on stays");
+        assert!(rig.focus(second));
+        assert!(rig.seats().is_empty());
+        rig.add("GPT");
+        assert_eq!(rig.conversation(first).unwrap().turns.seats(), [Who::new("Claude")]);
+        assert!(!rig.focus(99));
+        assert_eq!(rig.here.key, second);
+        assert!(rig.focus(first) && rig.focus(first));
+        assert_eq!(rig.seats(), ["Claude"]);
+        let mut keys = rig.keys();
+        keys.sort();
+        assert_eq!(keys, [first, second]);
+    }
+
+    #[test]
+    fn only_conversations_done_and_not_shown_are_closed() {
+        let mut rig = rig();
+        let here = rig.here.key;
+        let [idle, shown, tasked, thinking, called] = std::array::from_fn(|_| rig.aside());
+        rig.focus(tasked);
+        rig.here.running.push((0, Arc::new(AtomicBool::new(false))));
+        rig.focus(thinking);
+        rig.add("Claude");
+        rig.here.cast[0].model = "slow".into();
+        rig.reseat(&[]);
+        rig.say("hello");
+        rig.focus(called);
+        rig.add("GPT");
+        rig.start_call();
+        rig.focus(here);
+
+        rig.close_idle(&[shown]);
+        assert!(!rig.keys().contains(&idle));
+        for (key, why) in
+            [(here, "worked on"), (shown, "shown"), (tasked, "task"), (thinking, "reply"), (called, "call")]
+        {
+            assert!(rig.keys().contains(&key), "closed in spite of: {why}");
+        }
+        assert_eq!(rig.here.key, here);
+
+        rig.end_call();
+        rig.focus(tasked);
+        rig.here.running.clear();
+        rig.focus(thinking);
+        rig.cut();
+        rig.focus(here);
+        rig.close_idle(&[]);
+        assert_eq!(rig.keys(), [here]);
+    }
+
+    #[test]
+    fn an_event_goes_to_its_conversation_and_is_dropped_once_that_is_closed() {
+        let mut rig = rig();
+        let slow = |rig: &mut Rig| {
+            rig.add("Claude");
+            rig.here.cast[0].model = "slow".into();
+            rig.reseat(&[]);
+            rig.say("hello");
+        };
+        let here = rig.here.key;
+        slow(&mut rig);
+        let [other, closed] = std::array::from_fn(|_| rig.aside());
+        for key in [other, closed] {
+            rig.focus(key);
+            slow(&mut rig);
+        }
+        let id = rig.here.current.unwrap();
+        rig.focus(here);
+        rig.delete(id);
+        assert!(!rig.keys().contains(&closed));
+        // Each waits for a reply 1, so one that goes astray would be taken.
+        assert_eq!(rig.here.turns.asked(1), Some(Who::new("Claude")));
+
+        rig.send.send(reply(closed, 1, "too late")).unwrap();
+        rig.drain();
+        assert!(rig.replies().is_empty());
+        assert_eq!(rig.here.key, here);
+
+        rig.send.send(reply(other, 1, "in time")).unwrap();
+        rig.drain();
+        assert!(rig.replies().is_empty());
+        assert_eq!(rig.here.key, here, "the window's conversation is back after the other's event");
+        rig.focus(other);
+        assert_eq!(rig.replies(), ["in time"]);
+    }
+
+    #[test]
+    fn a_conversation_is_read_back_as_it_was() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        assert_eq!(rig.here.on, ["chess"], "casino is off by default");
+        rig.set_connectors(&["casino".into()]);
+        let project = rig.dir.join("app");
+        std::fs::create_dir_all(&project).unwrap();
+        rig.add_project(&project);
+        rig.here.cast[0].instructions = "Be brief.".into();
+        rig.say("@claude hello");
+        rig.settle();
+        rig.leave("GPT");
+        rig.tick(&[]);
+        let id = rig.here.current.expect("it was given a file");
+        let (cast, projects) = (rig.here.cast.clone(), rig.here.projects.clone());
+        let lines: Vec<_> = rig.here.turns.lines.iter().map(|l| (l.speaker, l.text.clone())).collect();
+
+        // As after a restart, with other seats in the settings by then.
+        let mut config = rig.config.clone();
+        config.seats.clear();
+        let (mut again, _jobs, _changes) = start(config);
+        assert_eq!(again.history.iter().map(|s| s.id).collect::<Vec<_>>(), [id]);
+        again.open(id);
+        assert_eq!(again.here.current, Some(id));
+        assert_eq!(again.here.turns.seats(), [Who::new("Claude")]);
+        assert_eq!(again.here.cast, cast);
+        assert_eq!(again.here.on, ["casino"]);
+        assert_eq!(again.here.projects, projects);
+        assert_eq!(again.here.turns.lines.iter().map(|l| (l.speaker, l.text.clone())).collect::<Vec<_>>(), lines);
+        assert_eq!(again.here.seated[0].connectors, ["casino"]);
+        assert_eq!(again.here.seated[0].projects, ["app"]);
+        // Opened and left alone, it is not written again.
+        assert!(again.written() == again.here.saved);
+        // Open already: no second copy of it.
+        let key = again.here.key;
+        assert_eq!(again.open_aside(Some(id)), key);
+    }
+
+    #[test]
+    fn new_settings_leave_every_conversations_own_seats() {
+        let mut rig = rig();
+        let first = rig.here.key;
+        rig.add_all(&["Claude", "GPT"]);
+        let second = rig.aside();
+        rig.focus(second);
+        rig.add("Grok");
+        rig.focus(first);
+        let casts = [first, second].map(|key| rig.conversation(key).unwrap().cast.clone());
+
+        let mut new = rig.config.clone();
+        new.seats.truncate(1);
+        new.seats[0].name = "Iris".into();
+        new.seats[0].model = "other".into();
+        new.request_timeout_secs = 7;
+        new.reply_cap = 1;
+        new.name = "Grace".into();
+        assert!(rig.apply(new));
+        assert!(rig.dir.join("roundtable.toml").is_file());
+        assert_eq!(rig.here.key, first);
+
+        for (key, (cast, seats)) in
+            [first, second].into_iter().zip(casts.iter().zip([vec!["Claude", "GPT"], vec!["Grok"]]))
+        {
+            rig.focus(key);
+            assert_eq!(&rig.here.cast, cast);
+            assert_eq!(rig.seats(), seats);
+            assert!(rig.here.turns.lines.is_empty());
+            assert_eq!((rig.here.turns.cap, rig.here.turns.me()), (1, "Grace"));
+            // Seated anew: the same seat answers, with the new timeout.
+            rig.say("hello");
+            rig.settle();
+            assert_eq!(rig.replies(), [format!("{} here, 7 seconds", seats[0])]);
+        }
+    }
 
     #[test]
     fn a_conversation_with_a_task_running_is_not_idle() {
