@@ -1962,6 +1962,7 @@ const serverIcon = (table) => (["gemini", "deepseek", "ollama"].includes(table) 
 
 function serversPage() {
   const rows = el("div", { className: "grid servers" });
+  const failed = el("p", { className: "bad" });
   meta.servers.forEach((server, i) => {
     const label = el("span", { className: "named" }, symbol(serverIcon(server.table)), `[${server.table}]`);
     if (!server.enabled) label.classList.add("weak");
@@ -1996,7 +1997,6 @@ function serversPage() {
     );
     rows.append(on, state(server.enabled, "Hidden"), named, url, key, test, more, drop);
   });
-  const failed = el("p", { className: "bad" });
   const taken = new Set(meta.servers.map((server) => server.table));
   const add = adder(
     PRESETS.map(([table, label, icon]) => [table || "other", label, icon]),

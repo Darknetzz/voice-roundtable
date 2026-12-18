@@ -30,6 +30,7 @@ class Element {
     this.drawn += 1;
   }
   addEventListener() {}
+  setAttribute() {}
   querySelector() {
     return new Element();
   }
@@ -265,6 +266,26 @@ test("what new seats get has a page of its own, with the voices to pick from", a
   ui.elements.back.onclick();
   await settled();
   shows(ui, "app", "seats");
+});
+
+/// Whether `text` is somewhere under `node`.
+const holds = (node, text) => (node.children ?? []).some((child) => child === text || holds(child, text));
+
+test("Servers and Connectors are drawn with something in their lists", async () => {
+  const ui = start();
+  const open = ui.window.settingsOpen("servers");
+  await settled();
+  const [read] = ui.asked.splice(0);
+  read.answer({
+    servers: [{ table: "ollama", was: "ollama", name: "", url: "http://localhost:11434/v1", model: "", tools: "sent", has_key: false, headers: [], enabled: true, alternate: false }],
+    connectors: [{ name: "chess", was: "chess", url: "https://example.com/mcp", tools: [], headers: [], seats: [], enabled: true, default: true }],
+  });
+  await open;
+  shows(ui, "app", "servers");
+  assert.ok(holds(ui.elements.page, "[ollama]"));
+  await press({ elements: { page: ui.elements.nav } }, "Connectors");
+  shows(ui, "app", "connectors");
+  assert.ok(holds(ui.elements.page, "[chess]"));
 });
 
 /// Answer whatever is read until nothing more is.
