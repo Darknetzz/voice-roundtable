@@ -846,6 +846,7 @@ button.square {
 
 /* The box is the field: the text and, beside it, Send. */
 #field {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -857,6 +858,21 @@ button.square {
 
 #field:focus-within {
   border-color: var(--accent);
+}
+
+/* Dragged up to make the message box taller; a double click puts it back to its text's height. */
+#typed-grip {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 7px;
+  cursor: row-resize;
+  z-index: 1;
+}
+
+#typed-grip:hover {
+  background: var(--edge);
 }
 
 /* The text box and, behind it, the same text with the @tags coloured (`shade` in app.js). */
@@ -914,6 +930,8 @@ button.square {
   min-width: 0;
   max-height: 50vh;
   resize: none;
+  /* It still scrolls by wheel and keys; a bar would only crowd the buttons. */
+  scrollbar-width: none;
   border: 0;
   background: transparent;
   color: transparent;

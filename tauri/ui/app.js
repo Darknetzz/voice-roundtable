@@ -1652,15 +1652,32 @@ function shade() {
   back.scrollTop = typed.scrollTop;
 }
 
-/// The message box is as tall as its text, up to half the window; the transcript keeps its end in view.
+/// The message box is as tall as its text, or as it was dragged to, up to half the window; the
+/// transcript keeps its end in view.
 function grow() {
   const typed = $("typed");
   const transcript = $("transcript");
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
   typed.style.height = "auto";
-  typed.style.height = `${typed.scrollHeight + typed.offsetHeight - typed.clientHeight}px`;
+  const fits = typed.scrollHeight + typed.offsetHeight - typed.clientHeight;
+  typed.style.height = `${Math.max(fits, Number(localStorage.getItem("typed-height")) || 0)}px`;
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
+$("typed-grip").onpointerdown = (e) => {
+  const grip = e.currentTarget;
+  grip.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  const bottom = $("typed").getBoundingClientRect().bottom;
+  grip.onpointermove = (m) => {
+    localStorage.setItem("typed-height", Math.round(Math.min(Math.max(bottom - m.clientY, 0), innerHeight / 2)));
+    shade();
+  };
+  grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
+};
+$("typed-grip").ondblclick = () => {
+  localStorage.removeItem("typed-height");
+  shade();
+};
 
 // Inline markdown as `markdown()` reads it: code, bold, strike, italic; and @tags.
 const INLINE = new RegExp(
