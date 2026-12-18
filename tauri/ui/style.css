@@ -3902,6 +3902,20 @@ button.tag.on {
   color: var(--back);
 }
 
+/* Tags in use, offered under a tags box. */
+.tag-input {
+  display: flex;
+  flex-direction: column;
+}
+
+.tags.offer {
+  margin: 6px 0 0;
+}
+
+.tags.offer[hidden] {
+  display: none;
+}
+
 .tagline {
   margin-left: 8px;
   font-size: 0.85em;

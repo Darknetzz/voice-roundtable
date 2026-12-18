@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- A Tags box in Settings offers the tags already used in presets, snippets and scenarios, matching what you type; click one to add it
+
 ## [0.8.0] - 2026-12-18
 
 ### Added

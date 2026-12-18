@@ -71,6 +71,51 @@ const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => 
 const PLUGIN_PAGES = { git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
 /// Tags as typed, comma between them; the app tidies them when it saves.
 const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
+/// The scenarios as last listed, for their tags: `scenes` is emptied on every page change.
+let listedScenes = null;
+/// Every tag in use in presets, snippets and scenarios but `own` (the one being edited, whose
+/// tags change as they are typed), each once (case ignored), sorted.
+function knownTags(own) {
+  const kept = [...draft.preset, ...draft.snippet].filter((item) => item !== own);
+  const listed = (listedScenes ?? []).filter((scene) => scene.id !== own?.id);
+  const all = [...kept, ...listed].flatMap((item) => item.tags ?? []);
+  return tagged(all.map((tag) => ({ tags: [tag] }))).groups.map(([tag]) => tag);
+}
+/// A tags box with the tags already in use under it: those matching the one being typed and not
+/// yet in the box. Clicking one puts it in.
+function tagInput(input, own) {
+  const offer = el("div", { className: "tags offer" });
+  const fill = () => {
+    const known = knownTags(own);
+    const typed = input.value.split(",");
+    const part = typed.pop().trim().toLowerCase();
+    const have = new Set(typed.map((tag) => tag.trim().toLowerCase()).filter(Boolean));
+    // A tag typed out in full counts as in the box: the others are offered after it.
+    const whole = known.some((tag) => tag.toLowerCase() === part);
+    if (whole) have.add(part);
+    const fits = known.filter((tag) => !have.has(tag.toLowerCase()) && (whole || tag.toLowerCase().includes(part)));
+    offer.replaceChildren(
+      ...fits.slice(0, 16).map((tag) => {
+        const button = el("button", { className: "tag", type: "button", title: `Add the tag ${tag}` }, tag);
+        button.onmousedown = (e) => e.preventDefault(); // keep the box focused
+        button.onclick = () => {
+          const kept = typed.map((t) => t.trim()).filter(Boolean);
+          if (whole) kept.push(input.value.split(",").pop().trim());
+          input.value = [...kept, tag].join(", ") + ", ";
+          input.dispatchEvent(new Event("input"));
+          input.focus();
+        };
+        return button;
+      }),
+    );
+    offer.hidden = !fits.length;
+  };
+  input.addEventListener("input", fill);
+  fill();
+  if (listedScenes === null)
+    invoke("scenarios").then((list) => ((listedScenes = list), input.isConnected && fill()), () => {});
+  return el("div", { className: "tall tag-input" }, input, offer);
+}
 /// The tag picked to narrow a list by, per list ("preset", "snippet", "scenario"); "" for all.
 const narrowed = {};
 /// A row of a list's tags to narrow it by: All, then each tag. `redraw` draws the list again.
@@ -2523,7 +2568,7 @@ function keptPage(kind, i) {
   const name = text(() => item.name, (v) => ((item.name = v), (heading.textContent = keptName(item))), "Name");
   const words = area(() => item.text, (v) => (item.text = v), placeholder);
   words.rows = 10;
-  const tags = text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug");
+  const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
   const back = el("button", { className: "back" }, `‹ ${title}`);
   back.onclick = () => ((page = list), show());
   const remove = el("button", { className: "remove danger" }, symbol("trash"), `Remove ${kind}`);
@@ -2615,6 +2660,7 @@ function scenariosPage() {
   if (scenes === null) {
     invoke("scenarios").then((list) => {
       scenes = list;
+      listedScenes = list;
       if (page === "scenarios" && draft) show();
     });
   }
@@ -2679,7 +2725,7 @@ function scenarioPage(id) {
   const heading = el("span", {}, data.title || "Untitled");
   const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
   const summary = sceneArea(() => data.summary, (v) => (data.summary = v), "A line or two on what it is", 2);
-  const tags = sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short");
+  const tags = tagInput(sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short"), { id });
   const shared = sceneArea(() => data.shared, (v) => (data.shared = v), "The setting and the rules of play", 6);
   const opening = sceneArea(() => data.opening, (v) => (data.opening = v), "What you say to start it", 3);
 
