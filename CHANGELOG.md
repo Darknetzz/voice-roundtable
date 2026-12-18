@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Whispers, in Settings and for one conversation under Instructions: encourages the seats to write to each other alone, beside what they say aloud. You see what they write; the other seats do not. Off by default
 - A seat's page in the conversation's settings lists its notes: click a name in the conversation to see them
 - Thinking setting for Claude, GPT and Grok seats, from Low to Max: less makes for shorter waits in a call
 - Projects: the code agent's model and how much it thinks can be picked for each project, and work handed to Codex can branch off its last session or start a new one
@@ -38,6 +39,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- A note that a small model closes with `</>` ends there: the rest of its reply, and its tag, no longer go into the note
 - A GPT seat can no longer open pictures on this computer, start agents of its own or use other tools newer versions of Codex come with
 - The microphone and sound buttons show their icon, tooltip and muted state again
 - Esc in a menu of the settings window closes that menu, not the settings

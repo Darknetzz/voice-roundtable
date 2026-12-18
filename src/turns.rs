@@ -1643,10 +1643,11 @@ fn take_chat(raw: &str) -> (String, Option<String>) {
 }
 
 static ASIDE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</note>|$)"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</(?:note)?>|$)"#).unwrap());
 
 /// Take the `<note>` blocks out of a raw reply. Returns the rest, and each note with who it is
 /// for: the model named in `to="..."`, the user for their name or `moderator`, otherwise the writer.
+/// A small model may close one with `</>`.
 /// A note left open runs to the end, so a forgotten closing tag cannot get a secret read aloud.
 /// One with no letters or digits (an example copied as `...`) is dropped.
 fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(Who, String)>) {
@@ -2494,6 +2495,13 @@ mod tests {
         assert!(t.asides(Claude).is_empty());
         assert_eq!(t.lines.len(), lines + 1);
         assert_eq!(t.transcript(), "Me: hi\nClaude: Hello.");
+    }
+
+    #[test]
+    fn a_note_closed_without_its_name_ends_there() {
+        let (rest, notes) = take_asides("Fine. <note to=\"gpt\">psst</> @gpt", Claude, &ALL, "Me");
+        assert_eq!(notes, [(Gpt, "psst".to_string())]);
+        assert_eq!(squash(&rest), "Fine. @gpt");
     }
 
     #[test]

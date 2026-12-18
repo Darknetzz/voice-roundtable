@@ -987,6 +987,12 @@ const pages = {
     };
     nextBy.disabled = !own;
     until.onchange = nextBy.onchange = sendFlow;
+    // Whether the seats are encouraged to whisper, or as in the settings (none); also at once.
+    const hushed = { true: "on", false: "off" }[view?.whispers] ?? "app";
+    const whispers = el("select", {},
+      ...[["app", `As in Settings (${draft?.whispers ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
+        el("option", { value, selected: value === hushed }, label)));
+    whispers.onchange = () => invoke("set_whispers", { on: whispers.value === "app" ? null : whispers.value === "on" });
     return [
       el("h2", {}, "Instructions"),
       el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
@@ -998,6 +1004,9 @@ const pages = {
       el("h3", {}, "Go on until tagged"),
       el("div", { className: "buttons" }, until, nextBy),
       el("p", { className: "weak" }, "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
+      el("h3", {}, "Whispers"),
+      el("div", { className: "buttons" }, whispers),
+      el("p", { className: "weak" }, "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
     ];
   },
 
@@ -1270,6 +1279,11 @@ const pages = {
         "Next to speak",
         choice(...bind(draft, "next_by"), NEXT_BY),
         "Who goes on when a reply tags nobody.",
+      ],
+      [
+        "Whispers",
+        check(...bind(draft, "whispers"), "Encourage seats to whisper to each other"),
+        "In notes only the two of them and you see. A conversation can choose its own.",
       ],
       [
         "Seats in a conversation",

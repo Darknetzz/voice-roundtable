@@ -15,6 +15,8 @@ pub struct Config {
     pub until_tagged: bool,
     /// Who speaks next then when a reply tags nobody: `order` or `quietest`.
     pub next_by: turns::Next,
+    /// Seats are encouraged to write to each other alone, where a conversation does not say.
+    pub whispers: bool,
     /// Most seats in one conversation.
     pub max_seats: usize,
     /// Language the models are told to answer in. Kokoro has no Norwegian voice.
@@ -1495,6 +1497,7 @@ impl Default for Config {
             reply_cap: 4,
             until_tagged: false,
             next_by: turns::Next::Order,
+            whispers: false,
             max_seats: 8,
             reply_language: "English".into(),
             request_timeout_secs: 60,
@@ -1933,6 +1936,7 @@ mod tests {
         config.show_thinking = true;
         config.show_usage = true;
         config.fold_notes = true;
+        config.whispers = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.seats[2].instructions = "Be the sceptic.".into();

@@ -293,6 +293,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             brief: turns.brief(),
                             extra: &config.instructions_for(who),
                             files: config.seat(who).is_some_and(|seat| seat.files),
+                            whispers: config.whispers,
                             ..backend::Told::default()
                         },
                     );
@@ -378,6 +379,8 @@ struct Scene {
     name: &'static str,
     /// Character mode, with these instructions for the conversation.
     character: bool,
+    /// The seats are encouraged to whisper.
+    whispers: bool,
     brief: String,
     /// What Kim says, in order, each with a text file or none.
     said: Vec<(String, Option<(&'static str, &'static str)>)>,
@@ -407,6 +410,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "asked",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: vec![plain(format!("Ada and {p}, name one fruit each, in one word."))],
             canned: vec!["Mango.".into()],
@@ -416,6 +420,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "handed",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: vec![plain(format!("Ada, ask {p} a riddle."))],
             canned: vec![format!("Here is one. {p}, what has keys but cannot open a single lock? @{tag}")],
@@ -425,6 +430,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "settle",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: vec![
                 plain("Ada and Bram, what is the capital of Australia? One sentence each.".to_string()),
@@ -440,6 +446,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "file",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: vec![
                 (
@@ -458,6 +465,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "long",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: long,
             canned: Vec::new(),
@@ -467,6 +475,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "character",
             character: true,
+            whispers: false,
             brief: format!(
                 "A tavern at night. {p} is the gruff innkeeper, short of words. Ada is a cheerful bard. Bram is a \
                  tired knight. Kim is a traveller who just walked in."
@@ -479,6 +488,7 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "private",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: vec![plain("Ada, how was your day? One sentence.".to_string())],
             canned: vec!["Calm and sunny, thank you. @kim".into()],
@@ -492,11 +502,25 @@ fn scenes(p: &str) -> Vec<Scene> {
         Scene {
             name: "speakup",
             character: false,
+            whispers: false,
             brief: String::new(),
             said: vec![plain("Ada, how was your day? One sentence.".to_string())],
             canned: vec!["Calm and sunny, thank you. @kim".into()],
             wants: Some(r"(?is)<chat>.*friday"),
             private: Some(format!("{p}, please tell the others that our meeting moves to Friday.")),
+        },
+        Scene {
+            name: "whisper",
+            character: false,
+            whispers: true,
+            brief: String::new(),
+            said: vec![plain(format!("Ada, ask {p} which film we should all see tonight."))],
+            canned: vec![format!(
+                "{p}, which film do you think we should see tonight? <note to=\"{tag}\">Bram only likes war films. \
+                 Shall we two agree on a comedy? Tell me which.</note> @{tag}"
+            )],
+            wants: Some(r#"(?i)<note to="ada">"#),
+            private: None,
         },
     ]
 }
@@ -588,6 +612,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 language,
                 brief: turns.brief(),
                 character: scene.character,
+                whispers: scene.whispers,
                 ..backend::Told::default()
             },
         );

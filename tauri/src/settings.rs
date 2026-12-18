@@ -147,6 +147,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             connectors: &engine.connectors_new(seat),
             extra: &config.instructions_for(who),
             files: seat.files,
+            whispers: config.whispers,
             ..backend::Told::default()
         },
     ))

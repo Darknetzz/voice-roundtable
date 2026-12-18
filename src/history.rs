@@ -42,6 +42,9 @@ struct Conversation {
     /// How its turns run, if not as the settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flow: Option<Flow>,
+    /// Whether its seats are encouraged to whisper, if not as the settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    whispers: Option<bool>,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -175,8 +178,8 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let seats = conversation.seats.clone().or_else(spoke);
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
-    let (character, flow) = (conversation.character, conversation.flow);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, flow })
+    let (character, flow, whispers) = (conversation.character, conversation.flow, conversation.whispers);
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, flow, whispers })
 }
 
 /// A conversation as it is opened.
@@ -191,6 +194,7 @@ pub struct Loaded {
     pub projects: Vec<Project>,
     pub character: bool,
     pub flow: Option<Flow>,
+    pub whispers: Option<bool>,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -250,6 +254,8 @@ pub struct Kept<'a> {
     pub character: bool,
     /// How its turns run, if not as the settings say.
     pub flow: Option<Flow>,
+    /// Whether its seats are encouraged to whisper, if not as the settings say.
+    pub whispers: Option<bool>,
 }
 
 /// Whether anything was said in these lines that would title a conversation.
@@ -271,8 +277,22 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (character, flow) = (false, None);
-    Conversation { id, title, archived, named, seats, cast, connectors, projects, character, flow, changed, lines }
+    let (character, flow, whispers) = (false, None, None);
+    Conversation {
+        id,
+        title,
+        archived,
+        named,
+        seats,
+        cast,
+        connectors,
+        projects,
+        character,
+        flow,
+        whispers,
+        changed,
+        lines,
+    }
 }
 
 /// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
@@ -292,9 +312,22 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
-    let (named, character, flow) = (name.is_some(), kept.character, kept.flow);
-    let conversation =
-        Conversation { id, title, archived, named, seats, cast, connectors, projects, character, flow, changed, lines };
+    let (named, character, flow, whispers) = (name.is_some(), kept.character, kept.flow, kept.whispers);
+    let conversation = Conversation {
+        id,
+        title,
+        archived,
+        named,
+        seats,
+        cast,
+        connectors,
+        projects,
+        character,
+        flow,
+        whispers,
+        changed,
+        lines,
+    };
     write(&path, &conversation)?;
     Ok(Some(conversation.summary()))
 }
@@ -676,7 +709,7 @@ mod tests {
         super::save(
             dir,
             id,
-            Kept { lines, seats, cast, connectors: &[], projects: &[], character: false, flow: None },
+            Kept { lines, seats, cast, connectors: &[], projects: &[], character: false, flow: None, whispers: None },
             archived,
             name,
         )
@@ -797,7 +830,16 @@ mod tests {
         let made = create(
             &dir,
             7,
-            Kept { lines: &[], seats: &[], cast: &[], connectors: &[], projects: &[], character: false, flow: None },
+            Kept {
+                lines: &[],
+                seats: &[],
+                cast: &[],
+                connectors: &[],
+                projects: &[],
+                character: false,
+                flow: None,
+                whispers: None,
+            },
         )
         .unwrap();
         assert_eq!((made.title.as_str(), made.named, made.changed), (UNTITLED, false, 7));

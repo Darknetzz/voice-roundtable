@@ -65,6 +65,8 @@ pub struct View {
     character: bool,
     /// How its turns run, where it does not follow the settings.
     flow: Option<turns::Flow>,
+    /// Whether its seats are encouraged to whisper, where it does not follow the settings.
+    whispers: Option<bool>,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
     /// The code projects its seats may read.
@@ -347,6 +349,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
         flow: engine.here.flow,
+        whispers: engine.here.whispers,
         connectors: engine
             .connected()
             .into_iter()

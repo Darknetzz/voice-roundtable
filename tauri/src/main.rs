@@ -390,6 +390,7 @@ fn main() -> anyhow::Result<()> {
             conversation::set_brief,
             conversation::set_character,
             conversation::set_flow,
+            conversation::set_whispers,
             conversation::snippets
         ])
         .build(tauri::generate_context!())?

@@ -116,6 +116,7 @@ pub struct Told<'a> {
     pub extra: &'a str,
     pub character: bool,
     pub files: bool,
+    pub whispers: bool,
 }
 
 /// The instructions each model gets. `human` is what the user is called; `others` are the
@@ -126,10 +127,24 @@ pub struct Told<'a> {
 /// every model in it is given; `extra` is what the user wrote under Instructions in the
 /// settings, for everyone and for this model. With `character` (character mode) each seat
 /// plays a character in a scene instead of being an AI assistant in a call. With `files` it is
-/// told how to hand the user a file.
+/// told how to hand the user a file. With `whispers` it is encouraged to write to the other
+/// seats alone, not only told that it can.
 pub fn system_prompt(who: Who, told: &Told) -> String {
-    let Told { human, others, solo, goes_on, language, about, connectors, projects, brief, extra, character, files } =
-        *told;
+    let Told {
+        human,
+        others,
+        solo,
+        goes_on,
+        language,
+        about,
+        connectors,
+        projects,
+        brief,
+        extra,
+        character,
+        files,
+        whispers,
+    } = *told;
     let me = who.name();
     let (h, back) = (human, crate::turns::tag(human));
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
@@ -252,24 +267,40 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
         String::new()
     };
     // Every model is told about notes, and about each of the others it may write to.
-    let pass = if others.is_empty() {
+    let whispers = whispers && !others.is_empty();
+    let tags = others.iter().map(|w| w.tag()).collect::<Vec<_>>().join(" or ");
+    let pass = if others.is_empty() || whispers {
         String::new()
     } else {
-        let tags: Vec<String> = others.iter().map(|w| w.tag()).collect();
         format!(
             " To pass something to one other {one} alone, write <note to=\"name\">what to pass</note> with its \
-             name, {}: it is not read aloud and the others do not see it. Pass only what is meant for \
-             that {one}, never your own secrets.",
-            tags.join(" or ")
+             name, {tags}: it is not read aloud and the others do not see it. Pass only what is meant for \
+             that {one}, never your own secrets."
         )
     };
+    let few = if whispers { "Most replies need no note to yourself." } else { "Most replies need no note at all." };
     let notes = format!(
-        "Most replies need no note at all. Every reply is a fresh start: you remember only this transcript \
+        "{few} Every reply is a fresh start: you remember only this transcript \
          and your notes. Put what you must remember but must not say aloud, such as ids and secret tokens, \
          inside <note>what to remember</note>: notes are never read aloud and only you see them. Write one only \
          when there is such a thing to remember: what the transcript or these instructions already say needs \
          none. Old notes fade, so while an id or secret still matters, write it again in a new note.{pass}"
     );
+    // Said to come after what is spoken: speech starts early only up to the first mark.
+    let whispers = if whispers {
+        format!(
+            "Whispers: You are encouraged to whisper to another {one}, as people around a table do: to compare \
+             views, agree on a plan, take sides together, share a doubt or react to somebody. Do it whenever you \
+             have a reason to, though not in every reply. Write <note to=\"name\">your whisper</note> with its name, \
+             {tags}: one or two sentences, after what you say aloud and before the tag that ends your reply. It \
+             is not read aloud and no other {one} sees it. Whispers to you are among your notes, marked with who \
+             they are from: answer one with a whisper of your own. Never repeat a whisper aloud or say that you \
+             are whispering, and always say something aloud as well. What {h} wrote to you privately is never \
+             passed on."
+        )
+    } else {
+        String::new()
+    };
     // Every model is told, tools or none: one that cannot answer privately cannot keep a secret.
     let private = format!(
         "{h} may write to you privately: those messages are listed apart from the conversation and no \
@@ -309,6 +340,7 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
         links,
         format!("Private messages: {private}"),
         format!("Notes: {notes}"),
+        whispers,
         format!("Tools: {tools}{code}{files}"),
         about,
         brief,
@@ -1284,6 +1316,26 @@ mod tests {
         assert!(!off.contains("<file"), "{off}");
         let on = system_prompt(claude, &Told { human: "Ada", language: "English", files: true, ..Told::default() });
         assert!(on.contains(r#"<file name="name.ext">"#) && on.contains("SVG"), "{on}");
+    }
+
+    #[test]
+    fn seats_are_encouraged_to_whisper_only_with_whispers_on_and_others_there() {
+        let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
+        let told = |others: &[Who], whispers, character| {
+            system_prompt(
+                ada,
+                &Told { human: "Kim", others, language: "English", whispers, character, ..Told::default() },
+            )
+        };
+        let on = told(&[bo], true, false);
+        assert!(on.contains("\n\nWhispers: You are encouraged") && on.contains("with its name, bo:"), "{on}");
+        assert_eq!(on.matches(r#"<note to="name">"#).count(), 1, "{on}");
+        assert!(!on.contains("no note at all") && !on.contains("never your own secrets"), "{on}");
+        let off = told(&[bo], false, false);
+        assert!(!off.contains("Whispers:") && off.contains("no note at all"), "{off}");
+        assert_eq!(told(&[], true, false), told(&[], false, false), "nobody to whisper to");
+        let scene = told(&[bo], true, true);
+        assert!(scene.contains("whisper to another character") && !scene.contains("assistant"), "{scene}");
     }
 
     #[test]

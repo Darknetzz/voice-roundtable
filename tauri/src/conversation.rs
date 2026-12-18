@@ -243,6 +243,13 @@ pub fn set_flow(window: WebviewWindow, call: State<Call>, flow: Option<turns::Fl
     call.with(&window, |engine| engine.set_flow(flow))
 }
 
+/// Have the seats in the conversation on screen encouraged to whisper to each other or not, or
+/// (none) as the settings say.
+#[tauri::command]
+pub fn set_whispers(window: WebviewWindow, call: State<Call>, on: Option<bool>) {
+    call.with(&window, |engine| engine.set_whispers(on))
+}
+
 /// Turn these connectors on in the conversation on screen, and the others off.
 #[tauri::command]
 pub fn set_connectors(window: WebviewWindow, call: State<Call>, on: Vec<String>) {
