@@ -1,5 +1,5 @@
 // What every part of the page builds with: elements, icons, the box over the window, the
-// notes at its foot, a grip to drag and a strip of tabs. Loaded first; all of it is global.
+// notes at its foot, a list to pick from, a grip to drag and a strip of tabs. Loaded first; all of it is global.
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,6 +35,137 @@ const squareButton = (face, title, run, disabled = false) => {
   };
   return button;
 };
+
+/// Add a seat: a button that opens a list of what can be added, each with its agent's icon.
+/// A native select draws no pictures. Options are [value, text, icon, colour?, words?]; one
+/// with the value null is a heading. With `find`, a search box on top keeps the options whose
+/// text or words hold what is typed, and the headings over them. `now` says which value is the
+/// one picked already, for a list that has one (`picker`).
+function adder(options, pick, full, title, find = false, now = null) {
+  const empty = !options.length;
+  const button = el("button", { className: "adder", disabled: full || empty, title });
+  button.append(symbol("plus"), el("span", {}, empty ? "Nothing to add" : "Choose…"), symbol("chevron-down"));
+  button.setAttribute("aria-haspopup", "listbox");
+  let menu = null;
+  const close = () => {
+    menu?.remove();
+    menu = null;
+    button.setAttribute("aria-expanded", "false");
+    removeEventListener("pointerdown", outside, true);
+    removeEventListener("blur", close);
+  };
+  const outside = (e) => menu && !menu.contains(e.target) && !button.contains(e.target) && close();
+  const choose = (value) => (close(), pick(value));
+  button.onclick = () => {
+    if (menu) return close();
+    menu = el("div", { className: "adder-menu", role: "listbox", tabIndex: -1 });
+    let search = null;
+    if (find) {
+      search = el("input", { type: "search", className: "find", placeholder: "Search", spellcheck: false });
+      search.oninput = () => {
+        const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        let head = null;
+        let under = 0;
+        const settle = () => head && (head.hidden = !under);
+        for (const row of menu.querySelectorAll(".adder-item, .adder-head")) {
+          if (row.classList.contains("adder-head")) {
+            settle();
+            [head, under] = [row, 0];
+            continue;
+          }
+          row.hidden = !words.every((word) => row.dataset.hay.includes(word));
+          if (!row.hidden) under++;
+        }
+        settle();
+      };
+      search.onkeydown = (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        menu.querySelector(".adder-item:not([hidden])")?.click();
+      };
+      menu.append(search);
+    }
+    for (const [value, text, agent, colour, words = ""] of options) {
+      if (value === null) {
+        menu.append(el("div", { className: "adder-head" }, text));
+        continue;
+      }
+      const item = el("div", { className: "adder-item", role: "option", tabIndex: -1 }, ...(agent ? [symbol(agent)] : []), text);
+      if (now) item.ariaSelected = `${value === now()}`;
+      item.dataset.hay = `${text}\n${words}`.toLowerCase();
+      if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
+      item.onclick = () => choose(value);
+      item.onkeydown = (e) => {
+        if (e.key === "Enter") choose(value);
+      };
+      menu.append(item);
+    }
+    menu.onkeydown = (e) => {
+      const items = [...menu.querySelectorAll(".find, .adder-item:not([hidden])")];
+      const at = items.indexOf(document.activeElement);
+      // Esc closes the menu alone: the page's own Esc would close the settings too.
+      if (e.key === "Escape") (e.stopPropagation(), close(), button.focus());
+      // Tab goes on from the button, not from the end of the page, where the list is.
+      else if (e.key === "Tab") (close(), button.focus());
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        items[(at + step + items.length) % items.length].focus();
+      }
+    };
+    // Fixed to the window, so a scrolling page cannot cut it off; above the button if there is
+    // more room there.
+    const box = button.getBoundingClientRect();
+    const below = innerHeight - box.bottom - 8;
+    const above = box.top - 8;
+    Object.assign(menu.style, { left: `${box.left}px`, minWidth: `${box.width}px` });
+    if (below >= 240 || below >= above) {
+      Object.assign(menu.style, { top: `${box.bottom + 2}px`, maxHeight: `${below}px` });
+    } else {
+      Object.assign(menu.style, { bottom: `${innerHeight - box.top + 2}px`, maxHeight: `${above}px` });
+    }
+    document.body.append(menu);
+    button.setAttribute("aria-expanded", "true");
+    addEventListener("pointerdown", outside, true);
+    addEventListener("blur", close);
+    // The page is redrawn and the settings closed under it: the list goes with its button.
+    const watch = () => menu && (button.isConnected && button.offsetParent ? requestAnimationFrame(watch) : close());
+    requestAnimationFrame(watch);
+    (search ?? menu.querySelector('[aria-selected="true"]') ?? menu.querySelector(".adder-item"))?.focus();
+  };
+  button.onkeydown = (e) => {
+    if (e.key !== "ArrowDown" || menu) return;
+    e.preventDefault();
+    button.onclick();
+  };
+  return button;
+}
+
+/// The same list to pick one of: the button shows the one picked, with its icon in its colour.
+/// Gives back the button and its `value`, which may be set; `changed` is told when the user picks.
+function picker(options, value, title, changed) {
+  const find = options.length > 10;
+  const button = adder(options, (to) => ((picked.value = to), button.focus(), changed(to)), false, title, find, () => value);
+  const draw = () => {
+    const [, text, face, colour] = options.find(([one]) => one === value) ?? [null, "Choose…"];
+    const mark = face ? [symbol(face)] : [];
+    if (colour) mark[0]?.style.setProperty("color", rgb(colour));
+    button.replaceChildren(...mark, el("span", {}, text), symbol("chevron-down"));
+    button.ariaLabel = `${title}: ${text}`;
+  };
+  const picked = {
+    button,
+    get value() {
+      return value;
+    },
+    set value(to) {
+      value = to;
+      draw();
+    },
+  };
+  draw();
+  return picked;
+}
 
 /// A path's folder and its last name, with `/` between the parts.
 const folderOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");

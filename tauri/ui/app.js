@@ -1423,6 +1423,7 @@ function scenarioBox(peek, failed) {
     panel.append(el("p", {}, failed), buttons);
   } else {
     const agents = (view?.templates ?? []).map(([name]) => name);
+    const players = [[ME, "Me", "lucide/user"], ...(view?.templates ?? []).map(([name, colour, face]) => [name, name, face, colour])];
     panel.append(el("h3", {}, peek.title || "Scenario"));
     if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
     const picks = peek.characters.map(([name, about], i) => {
@@ -1430,18 +1431,13 @@ function scenarioBox(peek, failed) {
       row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${name} is called, and who plays them.`;
       const called = el("input", { type: "text", value: name, placeholder: name, maxLength: 24, spellcheck: false, ariaLabel: `Name of ${name}` });
       called.oninput = () => ready();
-      const pick = document.createElement("select");
-      for (const agent of agents) pick.append(el("option", {}, agent));
-      pick.append(el("option", { value: ME }, "Me"));
-      pick.ariaLabel = `Who plays ${name}`;
       const agent = agents[i % agents.length] ?? ME;
-      pick.value = agent;
       // The user plays one character at most: picking another gives the first back to its agent.
-      pick.onchange = () => {
+      const pick = picker(players, agent, `Who plays ${name}`, () => {
         if (pick.value === ME) for (const other of picks) if (other.pick !== pick && other.pick.value === ME) other.pick.value = other.agent;
         ready();
-      };
-      row.append(called, pick);
+      });
+      row.append(called, pick.button);
       panel.append(row);
       return { called, pick, agent, name };
     });

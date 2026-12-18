@@ -1314,13 +1314,32 @@ body.dropping #field {
   margin-bottom: 6px;
 }
 
-#ask .scenario .row select {
-  width: 170px;
+#ask .scenario .row .adder {
+  flex: none;
+  width: 180px;
+}
+
+#ask .scenario .row .adder span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #ask .scenario .row input {
   flex: 1;
   min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+#ask .scenario .row input:focus {
+  border-color: var(--accent);
 }
 
 #ask .scenario .tick {
@@ -4449,6 +4468,15 @@ span.tag.fixed {
 }
 
 /* What a search or a tag leaves out; their own display would show them otherwise. */
+.adder-item[aria-selected="true"] {
+  background: var(--select);
+}
+
+.adder-item[aria-selected="true"]:hover,
+.adder-item[aria-selected="true"]:focus {
+  background: var(--button-over);
+}
+
 .adder-item[hidden],
 .adder-head[hidden] {
   display: none;
