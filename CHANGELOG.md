@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
 ### Added
 
 - Tags on presets, snippets and scenarios. The snippet menu has a submenu per tag, the preset list a heading per tag, and both a search box; Start a scenario has a search box and its tags to narrow by; their Settings pages filter by tag. A scenario keeps its tags in `Tags.md`
@@ -186,7 +188,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.7.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.8.0...tauri
+[0.8.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.8.0
 [0.7.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.7.0
 [0.6.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.6.0
 [0.5.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.5.0
