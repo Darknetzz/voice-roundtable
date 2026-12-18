@@ -73,7 +73,8 @@ instructions = ""
 colour = [155, 135, 245]
 
 # Instructions kept under a name, picked beside any instructions box. Add, change or remove them
-# freely; with no [[preset]] at all, these are the ones.
+# freely; with no [[preset]] at all, these are the ones. `tags = ["debate", "short"]` groups one
+# in the pickers.
 
 [[preset]]
 name = "Brief"
@@ -100,7 +101,7 @@ name = "Interview me"
 text = "Ask me one question at a time and follow up on my answers."
 
 # Messages kept under a name, put in the message box with the button beside it. With no
-# [[snippet]] at all, these are the ones.
+# [[snippet]] at all, these are the ones. `tags = [...]` groups them, as for presets.
 
 [[snippet]]
 name = "Pick a number"

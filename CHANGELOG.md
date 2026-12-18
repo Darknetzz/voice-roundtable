@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Tags on presets, snippets and scenarios. The snippet menu has a submenu per tag, the preset list a heading per tag, and both a search box; Start a scenario has a search box and its tags to narrow by; their Settings pages filter by tag. A scenario keeps its tags in `Tags.md`
 - The Agents settings page can list the agents grouped by server: the CLIs, then each server with its agents under it
 - `@everyone` makes every seat answer, even when one is named ("@everyone, is Claude right?"); a seat can end its reply with it too, to ask all the others. No seat may be called Everyone
 - A seat answering you privately can speak to the table too: what it writes inside `<chat>…</chat>` is said aloud, and its tag hands on

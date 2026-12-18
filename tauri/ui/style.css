@@ -3847,3 +3847,79 @@ details.colours .grid {
   text-decoration: underline wavy var(--warn);
   text-underline-offset: 3px;
 }
+
+/* Tags: a search box on top of a menu or list, a row of tags to narrow it by, and an item's
+   tags beside its name. */
+input.find {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+input.find:focus {
+  border-color: var(--accent);
+}
+
+#menu .found {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+/* The tag submenus open beside the list, so the list itself does not scroll them away. */
+#menu .found:has(.sub) {
+  overflow-y: visible;
+  max-height: none;
+}
+
+#menu .note {
+  padding: 5px 11px;
+  color: var(--weak);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 10px;
+}
+
+button.tag {
+  padding: 2px 9px;
+  border-radius: 10px;
+  font-size: 0.9em;
+}
+
+button.tag.on {
+  background: var(--accent);
+  color: var(--back);
+}
+
+.tagline {
+  margin-left: 8px;
+  font-size: 0.85em;
+}
+
+#ask .scenario .tagline {
+  margin-left: 0;
+}
+
+.adder-head {
+  padding: 6px 10px 2px;
+  color: var(--weak);
+  font-size: 0.85em;
+}
+
+/* What a search or a tag leaves out; their own display would show them otherwise. */
+.adder-item[hidden],
+.adder-head[hidden],
+#ask .scenario .scenes button[hidden] {
+  display: none;
+}

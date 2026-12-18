@@ -805,11 +805,16 @@ function naming(id, title) {
 }
 
 /// The entries of a menu: each a label, what it does (or a list of entries, for a submenu
-/// opened from it), whether it is the dangerous one and an icon. `null` is a line between groups.
+/// opened from it), whether it is the dangerous one and an icon. `null` is a line between groups,
+/// a string a line of text.
 function entries(box, list) {
   for (const entry of list) {
     if (!entry) {
       box.append(Object.assign(document.createElement("hr"), { className: "rule" }));
+      continue;
+    }
+    if (typeof entry === "string") {
+      box.append(Object.assign(document.createElement("span"), { className: "note", textContent: entry }));
       continue;
     }
     const [label, act, danger, symbol, colour] = entry;
@@ -849,11 +854,30 @@ function entries(box, list) {
 }
 
 /// A menu at the pointer. Submenus open to the right, or to the left when there is no room.
-function popup(at, list) {
+/// With `search`, a box on top: what is typed there shows `search(typed)` in place of `list`.
+function popup(at, list, search) {
   unmenu();
   const box = document.createElement("div");
   box.id = "menu";
-  entries(box, list);
+  if (search) {
+    const find = Object.assign(document.createElement("input"), { type: "search", className: "find", placeholder: "Search", spellcheck: false });
+    const body = Object.assign(document.createElement("div"), { className: "found" });
+    find.onclick = (e) => e.stopPropagation();
+    find.oninput = () => {
+      body.replaceChildren();
+      entries(body, find.value.trim() ? search(find.value.trim()) : list);
+    };
+    // Enter takes the first match.
+    find.onkeydown = (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      body.querySelector(":scope > button")?.click();
+    };
+    entries(body, list);
+    box.append(find, body);
+  } else {
+    entries(box, list);
+  }
   document.body.append(box);
   box.style.left = `${Math.min(at.clientX, innerWidth - box.offsetWidth - 4)}px`;
   box.style.top = `${Math.min(at.clientY, innerHeight - box.offsetHeight - 4)}px`;
@@ -863,6 +887,38 @@ function popup(at, list) {
     if (right + sub.offsetWidth > innerWidth - 4) sub.classList.add("left");
     sub.style.display = "";
   }
+  box.querySelector("input.find")?.focus();
+}
+
+/// Items by their tags: `loose`, those with none, and `groups`, each tag (case ignored, its
+/// first spelling shown) with every item that has it, in alphabetical order.
+function tagged(items) {
+  const loose = [];
+  const byTag = new Map();
+  for (const item of items) {
+    const tags = item.tags ?? [];
+    if (!tags.length) loose.push(item);
+    for (const tag of tags) {
+      const key = tag.toLowerCase();
+      if (!byTag.has(key)) byTag.set(key, [tag, []]);
+      if (!byTag.get(key)[1].includes(item)) byTag.get(key)[1].push(item);
+    }
+  }
+  const groups = [...byTag.values()].sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  return { loose, groups };
+}
+
+/// Whether every word `typed` is in the item's name, text or tags, case ignored.
+function matches(item, typed) {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = [item.name, item.title, item.text, item.summary, ...(item.tags ?? [])].filter(Boolean).join("\n").toLowerCase();
+  return words.every((word) => hay.includes(word));
+}
+
+/// Whether the item has every tag in `picked` (lower case).
+function hasTags(item, picked) {
+  const own = (item.tags ?? []).map((tag) => tag.toLowerCase());
+  return [...picked].every((tag) => own.includes(tag));
 }
 
 /// What an export can be saved as, for a menu: `act` gets the one chosen.
@@ -1157,17 +1213,55 @@ function scenarioPicker(list) {
   panel.append(make("h3", "Start a scenario"));
   if (!list.length) panel.append(make("p", "No scenarios yet: import a folder, or make one in Settings, Scenarios.", "weak"));
   const items = make("div", undefined, "scenes");
-  for (const { id, title, summary, characters } of list) {
+  const cards = [];
+  for (const scene of list) {
+    const { id, title, summary, characters, tags = [] } = scene;
     const pick = make("button", undefined, "plain");
     const top = make("span", undefined, "top");
     top.append(make("span", title), make("span", characters === 1 ? "1 character" : `${characters} characters`, "weak"));
     pick.append(top);
     if (summary) pick.append(make("span", summary, "summary weak"));
+    if (tags.length) pick.append(make("span", tags.join(" · "), "tagline weak"));
     pick.title = `Start ${title}`;
     pick.onclick = () => window.scenarioStart(id);
     items.append(pick);
+    cards.push([scene, pick]);
   }
-  if (list.length) panel.append(items);
+  // A search box and the tags to narrow the list by: a card shows when it has every tag picked
+  // and every word typed.
+  const picked = new Set();
+  const none = make("p", "No scenario matches.", "weak");
+  none.hidden = true;
+  const find = make("input", undefined, "find");
+  Object.assign(find, { type: "search", placeholder: "Search scenarios", spellcheck: false });
+  const narrow = () => {
+    let shown = 0;
+    for (const [scene, pick] of cards) {
+      pick.hidden = !(hasTags(scene, picked) && matches(scene, find.value));
+      if (!pick.hidden) shown++;
+    }
+    none.hidden = shown > 0;
+  };
+  find.oninput = narrow;
+  find.onkeydown = (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    items.querySelector("button:not([hidden])")?.click();
+  };
+  const chips = make("div", undefined, "tags");
+  for (const [tag] of tagged(list).groups) {
+    const chip = make("button", tag, "tag");
+    chip.onclick = () => {
+      const key = tag.toLowerCase();
+      picked.has(key) ? picked.delete(key) : picked.add(key);
+      chip.classList.toggle("on", picked.has(key));
+      narrow();
+    };
+    chips.append(chip);
+  }
+  if (list.length > 1) panel.append(find);
+  if (chips.childElementCount) panel.append(chips);
+  if (list.length) panel.append(items, none);
   const take = make("button", "Import a folder…");
   take.title = "Copy a scenario's folder among yours and start it";
   take.onclick = async () => {
@@ -1195,7 +1289,7 @@ function scenarioPicker(list) {
   };
   box.onclick = (e) => e.stopPropagation();
   document.body.append(box);
-  (items.querySelector("button") ?? take).focus();
+  (list.length > 1 ? find : items.querySelector("button") ?? take).focus();
 }
 
 function scenarioBox(peek, failed) {
@@ -1478,9 +1572,18 @@ $("snippets").onclick = async (e) => {
     typed.setSelectionRange(typed.value.length, typed.value.length);
   };
   const named = (snippet) => snippet.name.trim() || snippet.text.trim().slice(0, 40) || "Unnamed";
-  const shown = kept.filter((snippet) => snippet.text.trim()).map((snippet) => [named(snippet), () => put(snippet.text)]);
+  const usable = kept.filter((snippet) => snippet.text.trim());
+  const entry = (snippet) => [named(snippet), () => put(snippet.text)];
   const manage = ["Snippets…", () => window.settingsOpen("snippets"), false, "settings"];
-  popup(e, shown.length ? [...shown, null, manage] : [manage]);
+  if (!usable.length) return popup(e, [manage]);
+  // Those with no tag first, then a submenu per tag; typing searches them all.
+  const { loose, groups } = tagged(usable);
+  const list = [...loose.map(entry), ...groups.map(([tag, items]) => [tag, items.map(entry), false, "lucide/tag"])];
+  const search = (typed) => {
+    const found = usable.filter((snippet) => matches(snippet, typed)).map(entry);
+    return [...(found.length ? found : ["No match"]), null, manage];
+  };
+  popup(e, [...list, null, manage], search);
 };
 
 /// Send is dimmed while there is nothing to send, or nobody to send it to.

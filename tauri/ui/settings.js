@@ -69,6 +69,25 @@ const pluginKey = (id) => `plugin-${id}`;
 const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => pluginKey(p.id) === key) ?? null : null);
 /// What is on a plugin's page below its switch, by plugin; one not here has no settings.
 const PLUGIN_PAGES = { git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
+/// Tags as typed, comma between them; the app tidies them when it saves.
+const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
+/// The tag picked to narrow a list by, per list ("preset", "snippet", "scenario"); "" for all.
+const narrowed = {};
+/// A row of a list's tags to narrow it by: All, then each tag. `redraw` draws the list again.
+function tagRow(kind, items, redraw) {
+  const tags = tagged(items).groups.map(([tag]) => tag);
+  if (!tags.length) return "";
+  const on = narrowed[kind] ?? "";
+  if (on && !tags.some((tag) => tag.toLowerCase() === on)) narrowed[kind] = "";
+  const chip = (label, key) => {
+    const button = el("button", { className: `tag${(narrowed[kind] ?? "") === key ? " on" : ""}` }, label);
+    button.onclick = () => ((narrowed[kind] = key), redraw());
+    return button;
+  };
+  return el("div", { className: "tags" }, chip("All", ""), ...tags.map((tag) => chip(tag, tag.toLowerCase())));
+}
+/// Whether an item shows under the tag picked for its list.
+const shownFor = (kind, item) => !narrowed[kind] || hasTags(item, [narrowed[kind]]);
 /// What a preset or snippet is listed as: its name, or its first words when it has none.
 const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
 const symbol = (name) => {
@@ -268,13 +287,16 @@ function area(get, set, placeholder) {
 /// The presets as a menu: picking one adds its text to what `get` gives, on a line of its own,
 /// and `done` is told. Beside it, a link to the page where presets are made.
 function presetPicker(get, set, done) {
-  const options = draft.preset.map((preset, i) => [i, keptName(preset)]);
+  // Those with no tag first, then each tag over its presets.
+  const option = (preset) => [draft.preset.indexOf(preset), keptName(preset), null, null, [preset.text, ...(preset.tags ?? [])].join("\n")];
+  const { loose, groups } = tagged(draft.preset);
+  const options = [...loose.map(option), ...groups.flatMap(([tag, presets]) => [[null, tag], ...presets.map(option)])];
   const pick = adder(options, (i) => {
     const text = draft.preset[i].text.trim();
     const now = get().trimEnd();
     set(now ? `${now}\n${text}` : text);
     done();
-  }, false, "Add a preset's text to these instructions");
+  }, false, "Add a preset's text to these instructions", draft.preset.length > 1);
   if (options.length) pick.querySelector("span").textContent = "Add a preset…";
   const manage = el("button", { className: "plain link" }, "Presets…");
   manage.onclick = () => (scope === "app" ? ((page = "presets"), show()) : window.settingsOpen("presets"));
@@ -575,8 +597,10 @@ function defaultsButton() {
 
 /// A seat of the conversation by name, with its agent's icon, in its colour.
 /// Add a seat: a button that opens a list of what can be added, each with its agent's icon.
-/// A native select draws no pictures. Options are [value, text, icon, colour?].
-function adder(options, pick, full, title) {
+/// A native select draws no pictures. Options are [value, text, icon, colour?, words?]; one
+/// with the value null is a heading. With `find`, a search box on top keeps the options whose
+/// text or words hold what is typed, and the headings over them.
+function adder(options, pick, full, title, find = false) {
   const empty = !options.length;
   const button = el("button", { className: "adder", disabled: full || empty, title });
   button.append(symbol("plus"), el("span", {}, empty ? "Nothing to add" : "Choose…"), symbol("chevron-down"));
@@ -594,8 +618,39 @@ function adder(options, pick, full, title) {
   button.onclick = () => {
     if (menu) return close();
     menu = el("div", { className: "adder-menu", role: "listbox", tabIndex: -1 });
-    for (const [value, text, agent, colour] of options) {
+    let search = null;
+    if (find) {
+      search = el("input", { type: "search", className: "find", placeholder: "Search", spellcheck: false });
+      search.oninput = () => {
+        const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        let head = null;
+        let under = 0;
+        const settle = () => head && (head.hidden = !under);
+        for (const row of menu.querySelectorAll(".adder-item, .adder-head")) {
+          if (row.classList.contains("adder-head")) {
+            settle();
+            [head, under] = [row, 0];
+            continue;
+          }
+          row.hidden = !words.every((word) => row.dataset.hay.includes(word));
+          if (!row.hidden) under++;
+        }
+        settle();
+      };
+      search.onkeydown = (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        menu.querySelector(".adder-item:not([hidden])")?.click();
+      };
+      menu.append(search);
+    }
+    for (const [value, text, agent, colour, words = ""] of options) {
+      if (value === null) {
+        menu.append(el("div", { className: "adder-head" }, text));
+        continue;
+      }
       const item = el("div", { className: "adder-item", role: "option", tabIndex: -1 }, ...(agent ? [symbol(agent)] : []), text);
+      item.dataset.hay = `${text}\n${words}`.toLowerCase();
       if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
       item.onclick = () => choose(value);
       item.onkeydown = (e) => {
@@ -604,7 +659,7 @@ function adder(options, pick, full, title) {
       menu.append(item);
     }
     menu.onkeydown = (e) => {
-      const items = [...menu.children];
+      const items = [...menu.querySelectorAll(".find, .adder-item:not([hidden])")];
       const at = items.indexOf(document.activeElement);
       if (e.key === "Escape") (close(), button.focus());
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -631,7 +686,7 @@ function adder(options, pick, full, title) {
     // The page is redrawn and the settings closed under it: the list goes with its button.
     const watch = () => menu && (button.isConnected && button.offsetParent ? requestAnimationFrame(watch) : close());
     requestAnimationFrame(watch);
-    menu.firstChild?.focus();
+    (search ?? menu.querySelector(".adder-item"))?.focus();
   };
   button.onkeydown = (e) => {
     if (e.key !== "ArrowDown" || menu) return;
@@ -2432,7 +2487,9 @@ function keptList(kind) {
   const items = draft[kind];
   const list = el("div", { className: "grid presets" });
   items.forEach((item, i) => {
+    if (!shownFor(kind, item)) return;
     const open = el("button", { className: "plain", title: `Edit ${keptName(item)}` }, keptName(item));
+    if (item.tags?.length) open.append(el("span", { className: "tagline weak" }, item.tags.join(" · ")));
     open.onclick = () => ((page = keptKey(kind, i)), show());
     const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => {
       items.splice(i, 1);
@@ -2452,6 +2509,7 @@ function keptList(kind) {
   return [
     el("h2", {}, title),
     el("p", { className: "weak" }, KEPT[kind].about),
+    tagRow(kind, items, show),
     items.length ? list : el("p", { className: "weak" }, `No ${key}.`),
     el("div", { className: "buttons ender" }, add),
   ];
@@ -2465,6 +2523,7 @@ function keptPage(kind, i) {
   const name = text(() => item.name, (v) => ((item.name = v), (heading.textContent = keptName(item))), "Name");
   const words = area(() => item.text, (v) => (item.text = v), placeholder);
   words.rows = 10;
+  const tags = text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug");
   const back = el("button", { className: "back" }, `‹ ${title}`);
   back.onclick = () => ((page = list), show());
   const remove = el("button", { className: "remove danger" }, symbol("trash"), `Remove ${kind}`);
@@ -2474,7 +2533,7 @@ function keptPage(kind, i) {
     edited();
     show();
   };
-  return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint]), remove];
+  return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), remove];
 }
 
 // Scenarios: the app's own, kept as folders of Markdown and saved through their own commands,
@@ -2560,8 +2619,11 @@ function scenariosPage() {
     });
   }
   const list = el("div", { className: "grid scenes" });
-  for (const { id, title, summary, characters } of scenes ?? []) {
+  for (const listed of scenes ?? []) {
+    const { id, title, summary, characters, tags = [] } = listed;
+    if (!shownFor("scenario", listed)) continue;
     const open = el("button", { className: "plain", title: summary ? `${summary}\n\nEdit ${title}` : `Edit ${title}` }, title);
+    if (tags.length) open.append(el("span", { className: "tagline weak" }, tags.join(" · ")));
     open.onclick = () => toScene(id);
     const count = el("span", { className: "weak" }, characters === 1 ? "1 character" : `${characters} characters`);
     const start = el("button", { title: `Start a conversation from ${title}` }, symbol("play"), "Start");
@@ -2593,6 +2655,7 @@ function scenariosPage() {
       { className: "weak" },
       "Characters, the rules they share, modifiers to add to those and an opening. Start one with the masks button beside New conversation, or here. Each is a folder in scenarios, beside the conversations.",
     ),
+    tagRow("scenario", scenes ?? [], show),
     scenes === null ? el("p", { className: "weak" }, "Looking…") : scenes.length ? list : el("p", { className: "weak" }, "No scenarios yet."),
     el("div", { className: "buttons ender" }, add, take),
     sceneNote ? el("p", { className: "weak" }, sceneNote) : "",
@@ -2616,6 +2679,7 @@ function scenarioPage(id) {
   const heading = el("span", {}, data.title || "Untitled");
   const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
   const summary = sceneArea(() => data.summary, (v) => (data.summary = v), "A line or two on what it is", 2);
+  const tags = sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short");
   const shared = sceneArea(() => data.shared, (v) => (data.shared = v), "The setting and the rules of play", 6);
   const opening = sceneArea(() => data.opening, (v) => (data.opening = v), "What you say to start it", 3);
 
@@ -2717,6 +2781,7 @@ function scenarioPage(id) {
     grid(
       ["Title", title, "The conversation's name when it starts"],
       ["Summary", summary, "Shown under the title where scenarios are listed"],
+      ["Tags", tags, "Comma between tags. The lists narrow by them."],
       ["Shared rules", shared, "What every character is told"],
       ["Opening", opening, "Put in the message box when it starts, for you to send"],
     ),

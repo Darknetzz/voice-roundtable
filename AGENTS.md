@@ -346,7 +346,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The app's scenarios (`scenario.rs`) are folders in `scenarios/`, named on the page by id
   (`id_ok`) alone, never a path; a backup's files go through `file_ok`. A save writes a whole
   folder beside it and swaps it in, so what the page leaves out is gone. Files are numbered
-  (`01-Ada.md`) for their order, and `unnumbered` drops that when read. A kept scenario takes
+  (`01-Ada.md`) for their order, and `unnumbered` drops that when read. `Tags.md` holds its tags,
+  tidied by `config::tags` as presets' and snippets' are. A kept scenario takes
   nothing from the folder above it (`load`, not `read`). The Scenarios settings page saves
   through its own commands, not `apply_settings`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.

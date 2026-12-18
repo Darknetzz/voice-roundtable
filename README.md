@@ -79,7 +79,8 @@ The window is a webview (Tauri).
   "Saved" confirms it. The play
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
-- **Presets** are instructions kept under a name, picked beside any instructions box.
+- **Presets** are instructions kept under a name, picked beside any instructions box. Tags
+  group them there, and the list narrows by tag or by what you type.
 - **Appearance** sets how the window looks: a theme (Dark, Black, Dim, Light, Sepia, High
   contrast), an accent and any of the theme's colours by hand, the fonts and sizes of the
   window, the messages and code (from the fonts installed), line spacing, a compact density,
@@ -180,6 +181,7 @@ another something and it can.
 
 The quote button beside the message box puts a snippet there: a message kept under a name in
 Settings → Snippets, such as a small experiment to run with the seats, to change and send.
+Snippets with tags sit in a submenu per tag; type in the menu's box to search them all.
 
 Settings has an Instructions box: what you write there is added to what every model is told.
 A conversation can have instructions of its own too (the scroll button beside who is in it):
@@ -220,7 +222,8 @@ masks button beside New conversation lists yours: pick one, then which agent pla
 character and which modifiers to add. **Import a folder…** there copies a folder of Markdown in
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and
-Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type.
+Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type. Tags (in
+`Tags.md`) let Start a scenario and the Settings list narrow by them.
 
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
 with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
@@ -235,6 +238,7 @@ Scenarios/
   Modifiers/*.md          extra rules, ticked at import, added to those
   07-The-Lighthouse/      the folder you pick; its title is "The Lighthouse"
     Summary.md            a line or two on what it is, shown in the lists
+    Tags.md               optional: tags to find it by, one a line or split at commas
     Opening.md            put in the message box for you to send
     Personalities/
       Ada-The-Keeper.md   a seat named Ada, this text its own instructions

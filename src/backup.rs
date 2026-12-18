@@ -435,8 +435,8 @@ mod tests {
         std::fs::write(from.join(SERVERS), SERVERS_TEXT).unwrap();
         std::fs::write(from.join(CONNECTORS), LINKS_TEXT).unwrap();
         let mut config = Config { base: from.clone(), reply_cap: 9, ..Config::default() };
-        config.presets.push(config::Preset { name: "Mine".into(), text: "Be kind.".into() });
-        config.snippets.push(config::Snippet { name: "Hi".into(), text: "Say hi.".into() });
+        config.presets.push(config::Preset { name: "Mine".into(), text: "Be kind.".into(), ..Default::default() });
+        config.snippets.push(config::Snippet { name: "Hi".into(), text: "Say hi.".into(), ..Default::default() });
         config.seats[0].name = "Claudia".into();
 
         let zip = from.join("backup.zip");

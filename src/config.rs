@@ -221,6 +221,9 @@ pub enum Dock {
 pub struct Preset {
     pub name: String,
     pub text: String,
+    /// Words it is found by and grouped under in the pickers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// The presets the settings start with.
@@ -239,6 +242,28 @@ pub const PRESETS: [(&str, &str); 6] = [
 pub struct Snippet {
     pub name: String,
     pub text: String,
+    /// Words it is found by and grouped under in the pickers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+/// Longest tag, in characters.
+pub const MAX_TAG_CHARS: usize = 30;
+/// Most tags on one preset, snippet or scenario.
+pub const MAX_TAGS: usize = 12;
+
+/// Tags made fit to keep: split at commas, trimmed, cut to `MAX_TAG_CHARS`, empty ones and
+/// repeats (case ignored, the first spelling kept) dropped, at most `MAX_TAGS`.
+pub fn tags<S: AsRef<str>>(list: &[S]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for tag in list.iter().flat_map(|t| t.as_ref().split(',')) {
+        let tag: String = tag.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TAG_CHARS).collect();
+        let tag = tag.trim().to_string();
+        if !tag.is_empty() && !out.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) && out.len() < MAX_TAGS {
+            out.push(tag);
+        }
+    }
+    out
 }
 
 /// The snippets the settings start with: small experiments to run with the seats.
@@ -1496,8 +1521,12 @@ impl Default for Config {
             git: Git::default(),
             diagnostics: Diagnostics::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
-            presets: PRESETS.map(|(name, text)| Preset { name: name.into(), text: text.into() }).to_vec(),
-            snippets: SNIPPETS.map(|(name, text)| Snippet { name: name.into(), text: text.into() }).to_vec(),
+            presets: PRESETS
+                .map(|(name, text)| Preset { name: name.into(), text: text.into(), tags: Vec::new() })
+                .to_vec(),
+            snippets: SNIPPETS
+                .map(|(name, text)| Snippet { name: name.into(), text: text.into(), tags: Vec::new() })
+                .to_vec(),
             base: PathBuf::new(),
         }
     }
@@ -1659,6 +1688,8 @@ impl Config {
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());
         self.snippets.retain(|snippet| !snippet.name.trim().is_empty() || !snippet.text.trim().is_empty());
+        self.presets.iter_mut().for_each(|preset| preset.tags = tags(&preset.tags));
+        self.snippets.iter_mut().for_each(|snippet| snippet.tags = tags(&snippet.tags));
         let mut taken = turns::reserved(&self.me());
         for seat in &mut self.seats {
             let plain = plain_name(&seat.name);
@@ -2407,7 +2438,7 @@ mod tests {
         assert!(Config::parse("preset = []").unwrap().presets.is_empty());
         let own =
             Config::parse("[[preset]]\nname = \"Mine\"\ntext = \"Be kind.\"\n\n[[preset]]\nname = \" \"").unwrap();
-        assert_eq!(own.presets, vec![Preset { name: "Mine".into(), text: "Be kind.".into() }]);
+        assert_eq!(own.presets, vec![Preset { name: "Mine".into(), text: "Be kind.".into(), ..Default::default() }]);
     }
 
     #[test]
@@ -2415,7 +2446,26 @@ mod tests {
         assert_eq!(Config::parse("").unwrap().snippets.len(), SNIPPETS.len());
         assert!(Config::parse("snippet = []").unwrap().snippets.is_empty());
         let own = Config::parse("[[snippet]]\nname = \"Hi\"\ntext = \"Say hi.\"\n\n[[snippet]]\ntext = \" \"").unwrap();
-        assert_eq!(own.snippets, vec![Snippet { name: "Hi".into(), text: "Say hi.".into() }]);
+        assert_eq!(own.snippets, vec![Snippet { name: "Hi".into(), text: "Say hi.".into(), ..Default::default() }]);
+    }
+
+    #[test]
+    fn tags_are_split_trimmed_and_kept_once() {
+        assert_eq!(tags(&[" games, Debug ", "GAMES", "", "a  b"]), vec!["games", "Debug", "a b"]);
+        assert_eq!(tags(&["x".repeat(40)])[0].chars().count(), MAX_TAG_CHARS);
+        let many: Vec<String> = (0..20).map(|i| i.to_string()).collect();
+        assert_eq!(tags(&many).len(), MAX_TAGS);
+    }
+
+    #[test]
+    fn tags_are_read_tidied_and_left_out_when_none() {
+        let mut own =
+            Config::parse("[[snippet]]\nname = \"Hi\"\ntext = \"Say hi.\"\ntags = [\"games, fun\", \"Games\"]")
+                .unwrap();
+        own.tidy();
+        assert_eq!(own.snippets[0].tags, vec!["games", "fun"]);
+        let written = toml::to_string(&Config::default()).unwrap();
+        assert!(!written.contains("tags"));
     }
 
     #[test]

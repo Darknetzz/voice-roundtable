@@ -3,7 +3,7 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `Summary.md`, `System.md`, `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
+//! `Summary.md`, `Tags.md`, `System.md`, `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
 use crate::config::{MAX_NAME_CHARS, MAX_SEATS_LIMIT, plain_name};
@@ -20,6 +20,9 @@ pub struct Scenario {
     /// A line or two on what it is, for the lists: `Summary.md`.
     #[serde(default)]
     pub summary: String,
+    /// Words it is found by in the lists: `Tags.md`, one a line or split at commas.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// What every seat is told: `System.md`. Empty when the characters' files hold it themselves.
     pub shared: String,
     /// Each character's name and private instructions, in the order of their files' names.
@@ -78,7 +81,8 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
         _ => title_of(&folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
     };
     let summary = file(&folder.join("Summary.md"))?.unwrap_or_default();
-    Ok(Scenario { title, summary, shared, characters: named, modifiers, opening })
+    let tags = crate::config::tags(&file(&folder.join("Tags.md"))?.unwrap_or_default().lines().collect::<Vec<_>>());
+    Ok(Scenario { title, summary, tags, shared, characters: named, modifiers, opening })
 }
 
 /// Largest hover summary of a character or modifier, in characters.
@@ -175,6 +179,7 @@ pub struct Entry {
     pub id: String,
     pub title: String,
     pub summary: String,
+    pub tags: Vec<String>,
     pub characters: usize,
 }
 
@@ -213,7 +218,13 @@ pub fn list(dir: &Path) -> Vec<Entry> {
         .filter_map(|entry| {
             let id = entry.file_name().to_string_lossy().into_owned();
             let scenario = id_ok(&id).then(|| load(dir, &id).ok()).flatten()?;
-            Some(Entry { id, title: scenario.title, summary: scenario.summary, characters: scenario.characters.len() })
+            Some(Entry {
+                id,
+                title: scenario.title,
+                summary: scenario.summary,
+                tags: scenario.tags,
+                characters: scenario.characters.len(),
+            })
         })
         .collect();
     found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
@@ -245,6 +256,10 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
         if !text.trim().is_empty() {
             out.push((name.into(), text.trim().to_string()));
         }
+    }
+    let tags = crate::config::tags(&scenario.tags);
+    if !tags.is_empty() {
+        out.push(("Tags.md".into(), tags.join("\n")));
     }
     let mut seen: Vec<String> = Vec::new();
     for (i, (name, text)) in scenario.characters.iter().enumerate() {
@@ -298,7 +313,7 @@ pub fn file_ok(path: &str) -> bool {
     let md =
         |name: &str| name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && id_ok(&name[..name.len() - 3]);
     match parts.as_slice() {
-        [name] => matches!(*name, "Title.md" | "Summary.md" | "System.md" | "Opening.md"),
+        [name] => matches!(*name, "Title.md" | "Summary.md" | "Tags.md" | "System.md" | "Opening.md"),
         ["Personalities" | "Modifiers", name] => md(name),
         _ => false,
     }
@@ -509,6 +524,7 @@ mod tests {
         Scenario {
             title: "The Lighthouse".into(),
             summary: "Twelve keepers and one lamp.".into(),
+            tags: vec!["Sea".into(), "dark".into()],
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],
@@ -522,16 +538,24 @@ mod tests {
         let id = add(&dir, &lighthouse()).unwrap();
         assert_eq!(id, "The-Lighthouse");
         assert_eq!(load(&dir, &id).unwrap(), lighthouse());
+        assert!(dir.join(&id).join("Tags.md").is_file());
         assert!(dir.join(&id).join("Personalities/02-Cast 2.md").is_file());
         // Saving again replaces the folder: a character taken out is gone.
         let mut fewer = lighthouse();
         fewer.characters.truncate(1);
         fewer.title = "Renamed".into();
+        fewer.tags = vec!["Sea".into()];
         save(&dir, &id, &fewer).unwrap();
         assert_eq!(load(&dir, &id).unwrap(), fewer);
         assert_eq!(
             list(&dir),
-            [Entry { id: id.clone(), title: "Renamed".into(), summary: fewer.summary.clone(), characters: 1 }]
+            [Entry {
+                id: id.clone(),
+                title: "Renamed".into(),
+                summary: fewer.summary.clone(),
+                tags: fewer.tags.clone(),
+                characters: 1
+            }]
         );
         assert_eq!(copy(&dir, &id).unwrap(), "Renamed-copy");
         assert_eq!(add(&dir, &lighthouse()).unwrap(), "The-Lighthouse-2");
@@ -544,7 +568,7 @@ mod tests {
         write(&dir.join("System.md"), "Not mine.");
         write(&dir.join("Modifiers/Other.md"), "Not mine.");
         let mut bare = lighthouse();
-        (bare.shared, bare.modifiers) = (String::new(), Vec::new());
+        (bare.shared, bare.modifiers, bare.tags) = (String::new(), Vec::new(), Vec::new());
         let id = add(&dir, &bare).unwrap();
         assert_eq!(load(&dir, &id).unwrap(), bare);
         fs::remove_dir_all(dir).unwrap();
@@ -557,12 +581,14 @@ mod tests {
         write(&root.join("System.md"), "Shared.");
         write(&root.join("Modifiers/Short-Answers.md"), "Be brief.");
         write(&here.join("Personalities/Ada-The-Keeper.md"), "You keep the light.");
+        write(&here.join("Tags.md"), "sea, night\nSea\n");
         let dir = root.join("library");
         let id = import(&dir, &here).unwrap();
         let kept = load(&dir, &id).unwrap();
         assert_eq!(kept.shared, "Shared.");
         assert_eq!(kept.modifiers, [("Short Answers".into(), "Be brief.".into())]);
         assert_eq!(kept.characters, [("Ada".into(), "You keep the light.".into())]);
+        assert_eq!(kept.tags, ["sea", "night"]);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -572,7 +598,7 @@ mod tests {
             assert!(!id_ok(bad), "{bad}");
         }
         assert!(id_ok("The-Lighthouse 2"));
-        assert!(file_ok("Personalities/01-Ada.md") && file_ok("Title.md"));
+        assert!(file_ok("Personalities/01-Ada.md") && file_ok("Title.md") && file_ok("Tags.md"));
         for bad in ["../x.md", "Personalities/../x.md", "Other/a.md", "Personalities/a.txt", "x.md"] {
             assert!(!file_ok(bad), "{bad}");
         }
