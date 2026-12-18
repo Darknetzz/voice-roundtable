@@ -1,0 +1,330 @@
+//! Commands about the conversation a window shows: its call, messages, files, seats and
+//! projects, and the list of the saved ones.
+
+use crate::{Call, dialog, raise, said};
+use roundtable::attach;
+use roundtable::config::{self, Seat};
+use roundtable::engine::Engine;
+use roundtable::project::{Coder, Session};
+use roundtable::turns;
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
+
+#[tauri::command]
+pub fn start_call(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::start_call)
+}
+
+#[tauri::command]
+pub fn end_call(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::end_call)
+}
+
+#[tauri::command]
+pub fn set_mic(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_mic(on))
+}
+
+#[tauri::command]
+pub fn set_sound(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_sound(on))
+}
+
+#[tauri::command]
+pub fn cut(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::cut)
+}
+
+#[tauri::command]
+pub fn say(window: WebviewWindow, call: State<Call>, text: String) {
+    call.with(&window, |engine| engine.say(&text))
+}
+
+/// Write to some seats alone, each its own copy. With `answer` each is asked to answer, privately.
+#[tauri::command]
+pub fn tell(window: WebviewWindow, call: State<Call>, names: Vec<String>, text: String, answer: bool) {
+    call.with(&window, |engine| engine.tell(&names, &text, answer))
+}
+
+/// Send a waiting message now, cutting off whoever has the floor.
+#[tauri::command]
+pub fn send_now(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.send_now(index))
+}
+
+/// Try a failed turn again, by its line.
+#[tauri::command]
+pub fn retry(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.retry(index))
+}
+
+/// Take a waiting message back into the message box: returns its text, its files are attached.
+#[tauri::command]
+pub fn unqueue(window: WebviewWindow, call: State<Call>, index: usize) -> Option<String> {
+    call.with(&window, |engine| engine.recall(index))
+}
+
+/// Pick files to attach to the message being typed. What cannot be attached is said in a note.
+#[tauri::command(async)]
+pub fn attach_pick(window: WebviewWindow) {
+    let picked = dialog(&window)
+        .set_title("Attach")
+        .add_filter("Images, text and PDFs", &["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "json"])
+        .add_filter("All files", &["*"])
+        .pick_files()
+        .unwrap_or_default();
+    let call = window.state::<Call>();
+    for path in picked {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let taken = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|bytes| attach::upload(&name, bytes));
+        call.with(&window, |engine| {
+            if let Err(why) = said(taken).and_then(|upload| engine.attach(upload)) {
+                engine.here.turns.note(&format!("Not attached: {why}"));
+            }
+        });
+    }
+}
+
+/// Attach a pasted or dropped file: its bytes are the body, its name the `name` header.
+#[tauri::command]
+pub fn attach_bytes(window: WebviewWindow, call: State<Call>, request: tauri::ipc::Request) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("no file".into());
+    };
+    let name = request.headers().get("name").and_then(|v| v.to_str().ok()).unwrap_or("pasted");
+    let name = percent_decoded(name);
+    let upload = said(attach::upload(&name, bytes.clone()))?;
+    call.with(&window, |engine| engine.attach(upload))
+}
+
+/// A header value the page wrote with `encodeURIComponent`.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+        match (bytes[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Take a file off the message being typed.
+#[tauri::command]
+pub fn unattach(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.unattach(index))
+}
+
+/// Open a file attached in the conversation on screen. Images and PDFs open in their viewer;
+/// anything else is shown in Explorer, so a file named `.bat` is never run.
+#[tauri::command]
+pub fn open_file(window: WebviewWindow, app: AppHandle, name: String) -> Result<(), String> {
+    let path = app.state::<Call>().lock(&window).file_path(&name).ok_or("that file is gone")?;
+    if std::fs::read(&path).is_ok_and(|bytes| attach::viewable(&path, &bytes)) {
+        said(app.opener().open_path(path.to_string_lossy(), None::<&str>))
+    } else {
+        said(app.opener().reveal_item_in_dir(path))
+    }
+}
+
+/// The bytes of a picture attached in the conversation on screen, to be shown in the page:
+/// an image by its first bytes, or an SVG drawing. Anything else is refused.
+#[tauri::command]
+pub fn picture(window: WebviewWindow, call: State<Call>, name: String) -> Result<tauri::ipc::Response, String> {
+    let path = call.lock(&window).file_path(&name).ok_or("that file is gone")?;
+    let bytes = said(std::fs::read(&path))?;
+    match attach::kind_of(&bytes) {
+        Some(attach::Kind::Image(_)) => Ok(tauri::ipc::Response::new(bytes)),
+        Some(attach::Kind::Text) if attach::is_svg(&bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        _ => Err("not a picture".into()),
+    }
+}
+
+/// Open a link from a message in the browser. Web addresses only: the text is a model's.
+#[tauri::command]
+pub fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("not a web address".into());
+    }
+    said(app.opener().open_url(url, None::<&str>))
+}
+
+/// Start afresh. A call that is running carries on in the new conversation.
+#[tauri::command]
+pub fn new_conversation(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::new_listed)
+}
+
+/// Start afresh with the seats and instructions of conversation `id`.
+#[tauri::command]
+pub fn new_like(window: WebviewWindow, call: State<Call>, id: u64) {
+    call.with(&window, |engine| engine.new_like(id))
+}
+
+/// Show a saved conversation. Any call ends: resuming it takes Start call.
+#[tauri::command]
+pub fn open_conversation(window: WebviewWindow, call: State<Call>, id: u64) {
+    if !raise(&window, &call, id) {
+        call.with(&window, |engine| engine.open(id))
+    }
+}
+
+#[tauri::command]
+pub fn delete_conversation(window: WebviewWindow, call: State<Call>, id: u64) {
+    call.with(&window, |engine| engine.delete(id))
+}
+
+/// Move a conversation out of the main list, or back into it.
+#[tauri::command]
+pub fn archive_conversation(window: WebviewWindow, call: State<Call>, id: u64, archived: bool) {
+    call.with(&window, |engine| engine.archive(id, archived))
+}
+
+/// Give a conversation a title. An empty one gives it back the title it had by itself.
+#[tauri::command]
+pub fn rename_conversation(window: WebviewWindow, call: State<Call>, id: u64, title: String) {
+    call.with(&window, |engine| engine.rename(id, &title))
+}
+
+/// Give the conversation on screen a seat of its own, copied from one in the settings.
+#[tauri::command]
+pub fn add_seat(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.add(&name))
+}
+
+/// Change the seats of the conversation on screen. Returns their names as they now are.
+#[tauri::command]
+pub fn edit_seats(window: WebviewWindow, call: State<Call>, seats: Vec<Seat>) -> Vec<String> {
+    call.with(&window, |engine| engine.edit(seats))
+}
+
+/// Seat those in the conversation on screen in this order.
+#[tauri::command]
+pub fn order_seats(window: WebviewWindow, call: State<Call>, names: Vec<String>) {
+    call.with(&window, |engine| engine.order(&names))
+}
+
+/// Bring back somebody who left the conversation on screen.
+#[tauri::command]
+pub fn join_conversation(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.join(&name))
+}
+
+/// Take a seat out of the conversation on screen.
+#[tauri::command]
+pub fn leave_conversation(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.leave(&name))
+}
+
+/// Set the instructions for the conversation on screen.
+#[tauri::command]
+pub fn set_brief(window: WebviewWindow, call: State<Call>, text: String) {
+    call.with(&window, |engine| engine.brief(&text))
+}
+
+/// Turn character mode on or off for the conversation on screen.
+#[tauri::command]
+pub fn set_character(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_character(on))
+}
+
+/// Give the conversation on screen its own way of running turns, or (none) the settings' again.
+#[tauri::command]
+pub fn set_flow(window: WebviewWindow, call: State<Call>, flow: Option<turns::Flow>) {
+    call.with(&window, |engine| engine.set_flow(flow))
+}
+
+/// Turn these connectors on in the conversation on screen, and the others off.
+#[tauri::command]
+pub fn set_connectors(window: WebviewWindow, call: State<Call>, on: Vec<String>) {
+    call.with(&window, |engine| engine.set_connectors(&on))
+}
+
+/// The snippets, for the message box's menu.
+#[tauri::command]
+pub fn snippets(window: WebviewWindow, call: State<Call>) -> Vec<config::Snippet> {
+    call.lock(&window).config.snippets.clone()
+}
+
+/// What the seat at this place in the conversation on screen is told, with `draft` as its
+/// settings, as asked when you name nobody.
+#[tauri::command]
+pub fn told_here(window: WebviewWindow, call: State<Call>, seat: usize, draft: Seat) -> Result<String, String> {
+    call.lock(&window).told(seat, &draft).ok_or_else(|| "no such seat".into())
+}
+
+/// Pick a folder for the seats of the conversation on screen to read. The page never names one.
+#[tauri::command(async)]
+pub fn add_project(window: WebviewWindow) {
+    let Some(folder) = dialog(&window).set_title("A project the seats may read").pick_folder() else { return };
+    window.state::<Call>().with(&window, |engine| engine.add_project(&folder));
+}
+
+/// Stop the seats of the conversation on screen reading a project.
+#[tauri::command]
+pub fn remove_project(window: WebviewWindow, call: State<Call>, name: String) {
+    call.with(&window, |engine| engine.remove_project(&name))
+}
+
+/// Let the task at this line of the conversation on screen run.
+#[tauri::command]
+pub fn run_task(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.run_task(index))
+}
+
+/// Do not run the task at this line, or stop it.
+#[tauri::command]
+pub fn drop_task(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.drop_task(index))
+}
+
+/// Hand work to a project's code agent yourself.
+#[tauri::command]
+pub fn hand_task(window: WebviewWindow, call: State<Call>, project: String, text: String) {
+    call.with(&window, |engine| engine.hand(&project, &text))
+}
+
+/// Who does the work handed to a project.
+#[tauri::command]
+pub fn set_coder(window: WebviewWindow, call: State<Call>, project: String, coder: Coder) {
+    call.with(&window, |engine| engine.set_coder(&project, coder))
+}
+
+/// The Claude Code sessions of a project's folder, newest first: its id, what was first asked
+/// in it, and when it last changed.
+#[tauri::command]
+pub fn project_sessions(window: WebviewWindow, call: State<Call>, project: String) -> Vec<Session> {
+    call.lock(&window).sessions_of(&project)
+}
+
+/// The session work handed to a project goes on in, none for a new one; `fork` branches off it.
+#[tauri::command]
+pub fn tie_session(window: WebviewWindow, call: State<Call>, project: String, session: Option<String>, fork: bool) {
+    call.with(&window, |engine| engine.tie(&project, session, fork))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percent_decoded;
+
+    #[test]
+    fn names_from_the_page_are_decoded() {
+        assert_eq!(percent_decoded("plain.txt"), "plain.txt");
+        assert_eq!(percent_decoded("bl%C3%A5b%C3%A6r%20(1).png"), "blåbær (1).png");
+        assert_eq!(percent_decoded("%E2%82%ac%25"), "€%");
+        // What is no escape stays as it is, also at the end.
+        assert_eq!(percent_decoded("100%"), "100%");
+        assert_eq!(percent_decoded("5%2"), "5%2");
+        assert_eq!(percent_decoded("%zz%"), "%zz%");
+        assert_eq!(percent_decoded("%ff"), "\u{fffd}");
+    }
+}

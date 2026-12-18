@@ -110,7 +110,7 @@ connectors.
 ### Commands
 
 `command()` does what the page asks, and is always the user's doing. The window has one Tauri
-command for every plugin, `plugin` (`tauri/src/main.rs`):
+command for every plugin, `plugin` (`tauri/src/workspace.rs`):
 
 ```js
 invoke("plugin", { id: "git", name: "status", args: { project: 0 } })
@@ -149,7 +149,7 @@ A plugin with settings of its own gets a table of its own (Git's is `[git]`, `co
 3. The page that edits them: a function in `settings.js`, listed in `PLUGIN_PAGES` by id. It
    is drawn on the plugin's own page, under Settings. A plugin not in `PLUGIN_PAGES` is said to
    have no settings.
-4. If the page needs them, a field in the window's state (`State` in `tauri/src/main.rs`, as
+4. If the page needs them, a field in the window's state (`View` in `tauri/src/view.rs`, as
    `git: config.git`), read there as `view.<id>`.
 
 ## The page side

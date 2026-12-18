@@ -518,7 +518,7 @@ be on PATH.
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
 | `src/check.rs` | Headless checks | |
 | `src/main.rs` | The `roundtable-check` program: the checks, no window | |
-| `tauri/src/main.rs` | The Tauri window: ticks the engine, tells the page what changed | |
+| `tauri/src/` | The Tauri window: ticks the engine, tells the page what changed; the page's commands, a file per area | |
 | `tauri/ui/` | The page: plain HTML, CSS and JavaScript, no build step | |
 | `tauri/ui/plugins/` | Each plugin's part of the page | `work` hooks |
 | `scripts/editor.ps1`, `scripts/editor/` | Builds the editor library (CodeMirror 6) into one file in `tauri/ui/vendor/`, by hand, when it is bumped | |

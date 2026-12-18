@@ -4,6 +4,7 @@
 use crate::api::{agent, plain};
 use crate::config::Mcp;
 use anyhow::{Context, Result, bail};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -171,6 +172,34 @@ fn text_of(result: &Value) -> String {
         text = text.chars().take(MAX_RESULT_CHARS).collect::<String>() + "\n[cut short]";
     }
     text
+}
+
+/// What asking a connector's server for its tools found.
+#[derive(Serialize, Default)]
+pub struct Probed {
+    /// Every tool the server has, with what it says of it. Empty if nobody reached it.
+    pub tools: Vec<(String, String)>,
+    /// Each seat's or agent's table (empty for a connector with none), and why the server
+    /// could not be asked with its headers, if it could not.
+    pub tables: Vec<(String, Option<String>)>,
+}
+
+/// Ask a connector's server for all its tools, with the headers of each of its tables in turn.
+/// Each request may take as long as `limit`.
+pub fn probe(tables: Vec<(String, Mcp)>, limit: Duration) -> Probed {
+    let mut probed = Probed::default();
+    for (table, mcp) in tables {
+        match mcp.expanded().and_then(|mcp| Session::open(&mcp, limit)?.offered()) {
+            Ok(tools) => {
+                if probed.tools.is_empty() {
+                    probed.tools = tools.into_iter().map(|tool| (tool.name, tool.description)).collect();
+                }
+                probed.tables.push((table, None));
+            }
+            Err(e) => probed.tables.push((table, Some(format!("{e:#}")))),
+        }
+    }
+    probed
 }
 
 #[cfg(test)]

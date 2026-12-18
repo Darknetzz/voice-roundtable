@@ -62,7 +62,13 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
-| `tauri/src/main.rs` | The Tauri windows: owns the `Engine`, ticks it, sends each window `state` and `level` for its conversation, takes their commands |
+| `tauri/src/main.rs` | The Tauri windows: owns the `Engine` (`Call`), ticks it and sends each window `state` and `level` for its conversation (`pump`), makes windows, registers the commands; `said` makes an error the text the page shows |
+| `tauri/src/view.rs` | What `state` holds (`View`) and how it is built |
+| `tauri/src/conversation.rs` | Commands about the conversation in a window: call, messages, attached files, seats, projects and tasks, the list of saved ones |
+| `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
+| `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
+| `tauri/src/scenarios.rs` | The `scenario_*` commands |
+| `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
 | `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`), `toast`, `dragged` for grips, `tabStrip` |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |

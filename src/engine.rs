@@ -792,6 +792,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Take a file off the message being typed.
+    pub fn unattach(&mut self, index: usize) {
+        if index < self.here.attached.len() {
+            self.here.attached.remove(index);
+        }
+    }
+
     /// Keep the attached files with the conversation, which gets its id now if it had none.
     /// None if that failed: the files stay attached, and the note says why.
     fn keep_files(&mut self) -> Option<Vec<String>> {

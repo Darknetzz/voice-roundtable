@@ -1,0 +1,368 @@
+//! What the page is sent of the conversation its window shows, and how it is built.
+
+use crate::{Call, elsewhere, locked};
+use roundtable::config::{self, Seat};
+use roundtable::engine::{Engine, Key, Mic};
+use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
+use roundtable::{attach, history, plugin};
+use serde::Serialize;
+use std::sync::atomic::Ordering;
+use tauri::{State, WebviewWindow};
+
+/// Everything the page shows but the activity bars.
+#[derive(Serialize, Clone, PartialEq)]
+pub struct View {
+    status: String,
+    live: bool,
+    mic_on: bool,
+    sound_on: bool,
+    mic_broken: bool,
+    mic_loading: bool,
+    /// A model is thinking or speaking.
+    busy: bool,
+    /// The seat that is, by name.
+    holder: Option<&'static str>,
+    /// The model that is, as its icon and colour.
+    floor: Option<(Option<String>, [u8; 3])>,
+    /// Colour the whole message, not only the name.
+    whole: bool,
+    /// Reply buttons quote the message.
+    reply_quote: bool,
+    /// Seats' notes are folded.
+    fold_notes: bool,
+    /// What the page calls the seat whose voice preview is playing.
+    previewing: Option<String>,
+    /// Who an `@tag` in a message names, lower case, and their colour.
+    tags: Vec<(String, [u8; 3])>,
+    /// What the models call you, and your colour.
+    me: (String, [u8; 3]),
+    /// The emoji drawn for you, or nothing for your initials.
+    picture: String,
+    lines: Vec<Shown>,
+    /// What you typed that waits for the reply in progress to end.
+    queued: Vec<String>,
+    /// The files attached to the message being typed: name, kind and size.
+    attached: Vec<(String, &'static str, String)>,
+    /// The saved conversations, newest first.
+    history: Vec<Listed>,
+    /// The models in the conversation on screen, in seating order.
+    cast: Vec<Cast>,
+    /// Those who left it, and so can come back.
+    absent: Vec<Cast>,
+    /// The seats in the settings: each can be copied into it as a seat of its own.
+    templates: Vec<Cast>,
+    /// It holds as many seats as a conversation may.
+    full: bool,
+    /// Dots in the conversation list for who took part.
+    dots: bool,
+    /// The conversation list shows the last message and who said it.
+    last: bool,
+    /// The conversation on screen, once it has been given a file.
+    current: Option<u64>,
+    /// The instructions for it, which every seat in it is given.
+    brief: String,
+    /// Character mode: its seats play characters in a scene.
+    character: bool,
+    /// How its turns run, where it does not follow the settings.
+    flow: Option<turns::Flow>,
+    /// Every connector, and how it stands in the conversation on screen.
+    connectors: Vec<Plug>,
+    /// The code projects its seats may read.
+    projects: Vec<Shelf>,
+    /// Where the file tree and the terminals of those sit in the window.
+    layout: config::Workspace,
+    /// Terminals are closed when another conversation opens.
+    close_terminals: bool,
+    /// The ids of the plugins that are on.
+    plugins: Vec<String>,
+    /// How Git draws diffs and how often it fetches.
+    git: config::Git,
+    /// When Diagnostics checks.
+    diagnostics: config::Diagnostics,
+}
+
+/// A project as the page shows it: its name and folder, who does the work handed to it, and
+/// the session that work goes on in, if there is one.
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Shelf {
+    name: String,
+    path: String,
+    coder: roundtable::project::Coder,
+    session: Option<String>,
+    fork: bool,
+}
+
+/// A connector in the conversation on screen: whether it is on, and each seat with a table for
+/// it by name, with whether that seat uses it.
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Plug {
+    name: String,
+    on: bool,
+    seats: Vec<(&'static str, bool)>,
+}
+
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Listed {
+    id: u64,
+    title: String,
+    /// How long ago it started.
+    age: String,
+    archived: bool,
+    /// The models that spoke in it, and their colours.
+    cast: Vec<Cast>,
+    /// The title was typed in.
+    named: bool,
+    /// How long ago its last message was said, short.
+    ago: String,
+    /// Who said its last message, and the start of it.
+    last: Option<(Cast, String)>,
+    /// When it last changed, Unix milliseconds: the page marks it unread by this.
+    changed: u64,
+    /// Its last message is a seat's, to you or everyone.
+    from_seat: bool,
+    /// Its projects' names.
+    projects: Vec<String>,
+    /// Character mode: its seats play a scenario's characters.
+    character: bool,
+    /// Something goes on in it: a reply, seats answering each other, a task.
+    working: bool,
+    /// It is in the call.
+    calling: bool,
+    /// Another window shows it.
+    elsewhere: bool,
+}
+
+/// A model by name, its colour, and its icon: none for one nobody knows.
+pub type Cast = (&'static str, [u8; 3], Option<String>);
+
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Shown {
+    /// `me`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going,
+    /// `brief` for new instructions for the conversation, or `tool` for a tool a model used.
+    kind: &'static str,
+    /// A private message between you and one model.
+    locked: bool,
+    name: String,
+    /// The icon that goes before the name.
+    icon: Option<String>,
+    colour: Option<[u8; 3]>,
+    text: String,
+    /// The tag the reply ended on, and its colour.
+    to: Option<(String, Option<[u8; 3]>)>,
+    /// When it was said, Unix milliseconds: none in files from before lines kept one.
+    at: Option<u64>,
+    /// The seat a reply to it goes to, by name and tag: one still in the conversation.
+    who: Option<(&'static str, String)>,
+    /// The seat the line is from, in the conversation or gone: its name opens its settings.
+    seat: Option<&'static str>,
+    /// For `task`, work handed to a project's code agent: how far it got (`asked`, `running`,
+    /// `done`, `failed`, `dropped`). `worked` is what the code agent reported.
+    job: Option<turns::Job>,
+    /// The project a task or report is about.
+    project: Option<String>,
+    /// The files attached to it, by name.
+    files: Vec<String>,
+    /// A failed turn that may be tried again.
+    retry: bool,
+    /// The reasoning shown before it, when the setting is on.
+    thought: Option<String>,
+}
+
+/// The view of the conversation the engine is working on, for its window. `elsewhere` are the
+/// conversations other windows show.
+pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
+    let config = &engine.config;
+    let agent = |who| engine.seat_of(who).map(|seat| seat.icon().to_owned());
+    let colour_of = |who| engine.colour_of(who);
+    let lines = engine.here.turns.lines.iter().enumerate().map(|(index, line)| {
+        let (kind, name, colour) = match line.speaker {
+            Speaker::Human => ("me", engine.here.turns.me().to_string(), Some(config.colour)),
+            Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
+            Speaker::Note | Speaker::Failed(_) => ("note", String::new(), None),
+            Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
+            Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
+            Speaker::Brief => ("brief", String::new(), None),
+            Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
+            Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Worked(_) => {
+                let project = engine.here.projects.iter().find(|p| Some(&p.name) == line.project.as_ref());
+                ("worked", project.map_or("The code agent", |p| p.coder.name()).to_string(), None)
+            }
+            Speaker::Aside { from, to } if from == HUMAN => ("me", format!("You → {}", to.name()), Some(config.colour)),
+            Speaker::Aside { from, to } if to == HUMAN => {
+                ("model", format!("{} → You", from.name()), Some(colour_of(from)))
+            }
+            Speaker::Aside { from, to } if from == to => {
+                ("aside", format!("{} notes", from.name()), Some(colour_of(from)))
+            }
+            Speaker::Aside { from, to } => {
+                ("aside", format!("{} notes for {}", from.name(), to.name()), Some(colour_of(from)))
+            }
+        };
+        let to = line.to.map(|to| (to.tag(), (to != turns::EVERYONE).then(|| colour_of(to))));
+        let icon = match line.speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
+            Speaker::Task { by, .. } if by != HUMAN => agent(by),
+            Speaker::Task { .. } | Speaker::Worked(_) => None,
+            Speaker::Human
+            | Speaker::Note
+            | Speaker::Failed(_)
+            | Speaker::Joined(_)
+            | Speaker::Left(_)
+            | Speaker::Brief => None,
+        };
+        let locked = matches!(line.speaker, Speaker::Aside { from, to } if from == HUMAN || to == HUMAN);
+        let text = match line.speaker {
+            Speaker::Failed(who) => format!("{} failed: {}", who.name(), line.text),
+            _ => line.text.clone(),
+        };
+        let who = match line.speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => Some(who),
+            _ => None,
+        };
+        let seat = match line.speaker {
+            Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) => Some(who.name()),
+            Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
+            _ => who.map(|who| who.name()),
+        };
+        let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
+        let job = match line.speaker {
+            Speaker::Task { job, .. } => Some(job),
+            _ => None,
+        };
+        let (project, files) = (line.project.clone(), line.files.clone());
+        let retry = engine.here.turns.retryable(index);
+        let thought = (config.show_thinking && !line.thought.is_empty()).then(|| line.thought.clone());
+        Shown {
+            kind,
+            locked,
+            name,
+            icon,
+            colour,
+            text,
+            to,
+            at: line.at,
+            who,
+            seat,
+            job,
+            project,
+            files,
+            retry,
+            thought,
+        }
+    });
+    let now = history::now();
+    let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
+    let cast = |who: &[Who]| who.iter().map(|w| (w.name(), colour_of(*w), agent(*w))).collect::<Vec<_>>();
+    // Each conversation in the list is drawn with its own seats.
+    let listed = |s: &history::Summary| {
+        let one = |who: &Who| s.cast.iter().find(|seat| seat.who() == *who).or(config.seat(*who));
+        let one = |who: &Who| one(who).map_or((who.name(), [200, 200, 200], None), drawn);
+        let sender = |speaker| match speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => one(&who),
+            _ => ("You", config.colour, None),
+        };
+        Listed {
+            id: s.id,
+            title: s.title.clone(),
+            age: history::age(s.id, now),
+            archived: s.archived,
+            cast: s.who.iter().map(one).collect(),
+            named: s.named,
+            ago: history::short_age(s.changed, now),
+            last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
+            changed: s.changed,
+            from_seat: match s.last {
+                Some((Speaker::Model(_), _)) => true,
+                Some((Speaker::Aside { to, .. }, _)) => to == HUMAN,
+                _ => false,
+            },
+            projects: s.projects.clone(),
+            character: s.character,
+            working: engine.going(s.id).0,
+            calling: engine.going(s.id).1,
+            elsewhere: elsewhere.iter().any(|key| engine.conversation(*key).is_some_and(|c| c.current == Some(s.id))),
+        }
+    };
+    let seated = engine.here.turns.seats();
+    let absent: Vec<Who> = engine.here.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
+    let mut tags: Vec<_> = engine.here.cast.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
+    tags.push((turns::tag(engine.here.turns.me()), config.colour));
+    View {
+        status: engine.status(),
+        live: engine.calling(),
+        mic_on: engine.mic_on,
+        sound_on: engine.sound(),
+        mic_broken: engine.mic == Mic::Broken,
+        mic_loading: engine.mic == Mic::Loading,
+        busy: engine.here.turns.phase() != Phase::Idle,
+        holder: match engine.here.turns.phase() {
+            Phase::Thinking(who) | Phase::Speaking(who) => Some(who.name()),
+            Phase::Idle => None,
+        },
+        floor: match engine.here.turns.phase() {
+            Phase::Thinking(who) | Phase::Speaking(who) => Some((agent(who), colour_of(who))),
+            Phase::Idle => None,
+        },
+        whole: config.colour_messages,
+        reply_quote: config.reply_quote,
+        fold_notes: config.fold_notes,
+        previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
+        tags,
+        me: (engine.here.turns.me().to_owned(), config.colour),
+        picture: config.picture.clone(),
+        lines: lines.collect(),
+        queued: engine.here.turns.held().into_iter().map(String::from).collect(),
+        attached: engine
+            .here
+            .attached
+            .iter()
+            .map(|file| (file.name.clone(), file.kind.label(), attach::size(file.bytes.len() as u64)))
+            .collect(),
+        history: engine.history.iter().map(listed).collect(),
+        cast: cast(seated),
+        absent: cast(&absent),
+        templates: config.seats.iter().filter(|seat| engine.offered(seat)).map(drawn).collect(),
+        full: seated.len() >= config.max_seats,
+        dots: config.list_dots,
+        last: config.list_last,
+        current: engine.here.current,
+        brief: engine.here.turns.brief().to_string(),
+        character: engine.here.character,
+        flow: engine.here.flow,
+        connectors: engine
+            .connected()
+            .into_iter()
+            .map(|c| Plug {
+                name: c.name,
+                on: c.on,
+                seats: c.seats.into_iter().map(|(who, uses)| (who.name(), uses)).collect(),
+            })
+            .collect(),
+        projects: engine
+            .here
+            .projects
+            .iter()
+            .map(|p| Shelf {
+                name: p.name.clone(),
+                path: p.path.display().to_string(),
+                coder: p.coder,
+                session: p.session.clone(),
+                fork: p.fork,
+            })
+            .collect(),
+        layout: config.workspace,
+        close_terminals: config.terminal.close_on_switch,
+        plugins: plugin::on(config),
+        git: config.git,
+        diagnostics: config.diagnostics,
+    }
+}
+
+#[tauri::command]
+pub fn state(window: WebviewWindow, call: State<Call>) -> View {
+    call.fresh.store(true, Ordering::Relaxed);
+    let engine = call.lock(&window);
+    view(&engine, &elsewhere(&locked(&call.windows), window.label()))
+}

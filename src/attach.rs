@@ -153,6 +153,17 @@ pub fn is_svg(bytes: &[u8]) -> bool {
         && rest[4..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/')
 }
 
+/// Whether a kept file is safe to open in its viewer: an image or a PDF by its bytes and by its
+/// name, since the name picks the program that opens it.
+pub fn viewable(name: &Path, bytes: &[u8]) -> bool {
+    let ext = name.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match kind_of(bytes) {
+        Some(Kind::Image(_)) => ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()),
+        Some(Kind::Pdf) => ext == "pdf",
+        _ => false,
+    }
+}
+
 /// A size the way people read it.
 pub fn size(bytes: u64) -> String {
     match bytes {
@@ -190,6 +201,11 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         _ => (name, String::new()),
     };
     (2..).map(|n| format!("{stem} ({n}){ext}")).find(|name| !taken(name)).unwrap()
+}
+
+/// A path in `dir` like `name` that is not taken yet: `name (2).ext` and on if it is.
+pub fn untaken(dir: &Path, name: &str) -> PathBuf {
+    dir.join(free_name(name, |name| dir.join(name).exists()))
 }
 
 /// Read kept files back for a reply. One gone or unreadable is left out.
@@ -320,6 +336,29 @@ mod tests {
         assert_eq!(free_name("b.png", taken), "b.png");
         assert_eq!(free_name("a.png", taken), "a (3).png");
         assert_eq!(free_name("README", taken), "README (2)");
+    }
+
+    #[test]
+    fn a_taken_path_gets_a_number() {
+        let dir = std::env::temp_dir().join(format!("roundtable-untaken-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Talk")).unwrap();
+        std::fs::write(dir.join("a.zip"), b"").unwrap();
+        assert_eq!(untaken(&dir, "b.zip"), dir.join("b.zip"));
+        assert_eq!(untaken(&dir, "a.zip"), dir.join("a (2).zip"));
+        assert_eq!(untaken(&dir, "Talk"), dir.join("Talk (2)"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_images_and_pdfs_open_in_a_viewer() {
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        assert!(viewable(Path::new("a.PNG"), png));
+        assert!(viewable(Path::new("a.pdf"), b"%PDF-1.7"));
+        assert!(!viewable(Path::new("a.bat"), png));
+        assert!(!viewable(Path::new("a.png"), b"%PDF-1.7"));
+        assert!(!viewable(Path::new("a.pdf"), b"@echo off"));
+        assert!(!viewable(Path::new("a.txt"), b"text"));
+        assert!(!viewable(Path::new("png"), png));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! connectors in their own files, without their keys unless those were asked for. The app's
 //! scenarios go under `scenarios/`, one folder each.
 
+use crate::attach;
 use crate::config::{self, Config, Connectors, Providers};
 use crate::history::{self, Format, Imported};
 use crate::scenario;
@@ -41,6 +42,50 @@ impl Parts {
             || self.servers
             || self.connectors
             || self.scenarios)
+    }
+}
+
+/// An export of every conversation, or of everything picked: what it is called and how it is
+/// written. With more than conversations picked it is one backup, and so always a zip.
+pub struct Export {
+    parts: Parts,
+    format: Format,
+    zip: bool,
+}
+
+impl Export {
+    pub fn new(parts: Parts, format: Format, zip: bool) -> Export {
+        Export { parts, format, zip: zip || !parts.conversations_only() }
+    }
+
+    /// One zip file, not a folder with a file for each conversation.
+    pub fn zipped(&self) -> bool {
+        self.zip
+    }
+
+    /// The name of its file, or of its folder.
+    pub fn name(&self) -> String {
+        let what = if self.parts.conversations_only() { "conversations" } else { "backup" };
+        let ext = if self.zip { ".zip" } else { "" };
+        format!("Roundtable {what} {}{ext}", history::today())
+    }
+
+    /// Where it goes in `dir` when nobody is asked: a name not taken yet. A folder is made.
+    pub fn place(&self, dir: &Path) -> Result<PathBuf> {
+        let to = attach::untaken(dir, &self.name());
+        if !self.zip {
+            std::fs::create_dir(&to)?;
+        }
+        Ok(to)
+    }
+
+    /// Write it to `to`. `dir` is the conversations folder, `me` what the user is called.
+    pub fn write(&self, config: &Config, dir: &Path, to: &Path, me: &str) -> Result<usize> {
+        match (self.parts.conversations_only(), self.zip) {
+            (false, _) => write(config, dir, to, self.parts, self.format, me),
+            (true, true) => history::export_zip(dir, to, self.format, me),
+            (true, false) => history::export_all(dir, to, self.format, me),
+        }
     }
 }
 
@@ -368,6 +413,27 @@ pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_is_named_and_placed() {
+        let dir = std::env::temp_dir().join(format!("roundtable-place-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let talks = Parts { conversations: true, ..Parts::default() };
+        let today = history::today();
+        let folder = Export::new(talks, Format::Json, false);
+        assert_eq!((folder.zipped(), folder.name()), (false, format!("Roundtable conversations {today}")));
+        assert_eq!(folder.place(&dir).unwrap(), dir.join(folder.name()));
+        let second = folder.place(&dir).unwrap();
+        assert_eq!(second, dir.join(format!("{} (2)", folder.name())));
+        assert!(second.is_dir());
+        let zip = Export::new(talks, Format::Json, true);
+        assert_eq!((zip.zipped(), zip.name()), (true, format!("Roundtable conversations {today}.zip")));
+        // A backup is a zip, asked for or not, and its file is not made ahead.
+        let backup = Export::new(Parts { settings: true, ..talks }, Format::Json, false);
+        assert_eq!((backup.zipped(), backup.name()), (true, format!("Roundtable backup {today}.zip")));
+        assert!(!backup.place(&dir).unwrap().exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("roundtable-backup-{name}-{}", std::process::id()));
