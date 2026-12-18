@@ -245,6 +245,27 @@ test("a plugin's page opens from Plugins and goes back to it", async () => {
   shows(ui, "app", "plugins");
 });
 
+test("what new seats get has a page of its own, with the voices to pick from", async () => {
+  const ui = start();
+  const open = ui.window.settingsOpen("seats");
+  await settled();
+  const [read] = ui.asked.splice(0);
+  read.answer({
+    voices: ["af_heart", "bm_lewis"],
+    config: { ...answer().config, auto: { when: "always", name: "random", colour: true, excluded: ["bm_lewis"] } },
+  });
+  await open;
+  const has = (node, text) => (node.children ?? []).some((child) => child === text || has(child, text));
+  shows(ui, "app", "seats");
+  assert.ok(has(ui.elements.page, "1 of 2 voices"));
+  assert.ok(has(ui.elements.nav, "New seats"), "listed in the sidebar");
+  await press({ elements: { page: ui.elements.nav } }, "Plugins");
+  shows(ui, "app", "plugins");
+  ui.elements.back.onclick();
+  await settled();
+  shows(ui, "app", "seats");
+});
+
 /// Answer whatever is read until nothing more is.
 async function answered(ui) {
   while (ui.asked.length) {

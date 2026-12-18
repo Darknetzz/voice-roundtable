@@ -1331,8 +1331,9 @@ body.dropping #field {
   }
 }
 
+/* Grows with the app's window, within limits; a small one still holds it. */
 #window {
-  width: 1080px;
+  width: clamp(1080px, 72vw, 1500px);
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
   display: flex;
@@ -1369,7 +1370,7 @@ button.plain {
 #body {
   display: flex;
   gap: 14px;
-  height: 680px;
+  height: clamp(680px, 78vh, 1000px);
   min-height: 120px;
   flex-shrink: 1;
 }

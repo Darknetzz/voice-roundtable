@@ -1398,6 +1398,8 @@ const pages = {
       "Add an agent",
       true,
     );
+    const newSeats = el("button", { className: "plain link" }, symbol("lucide/user-plus"), "Names, voices and colours of new seats…");
+    newSeats.onclick = () => ((page = "seats"), show());
     return [
       el("h2", {}, "Agents"),
       el(
@@ -1413,9 +1415,14 @@ const pages = {
         el("span", { className: "weak" }, "Add an agent"),
         add,
       ),
-      ...autoSection(),
+      el("div", { className: "buttons ender" }, newSeats),
     ];
   },
+  seats: () => [
+    el("h2", {}, "New seats"),
+    el("p", { className: "weak" }, "What a seat gets when it is added to a conversation. It can be changed there afterwards."),
+    ...autoSection(),
+  ],
 };
 
 /// Who goes on when a reply tags nobody, as `turns::Next` names it.
@@ -1709,7 +1716,6 @@ function autoSection() {
   rest.classList.toggle("disabled", off);
   rest.children[2].className = "top";
   return [
-    el("h3", {}, "Added to a conversation"),
     grid([
       "Name and voice",
       choice(() => auto.when, (v) => (auto.when = v), [
@@ -1717,7 +1723,7 @@ function autoSection() {
         ["clash", "New ones when its own are taken"],
         ["always", "Always new ones"],
       ]),
-      "What a seat gets when it is added to a conversation. It can be changed there afterwards.",
+      "Its own are the ones on the agent's page.",
     ], [
       "Colour",
       check(() => auto.colour, (on) => (auto.colour = on), "A colour at random"),
@@ -3113,6 +3119,7 @@ function nav() {
     item("scenarios", "Scenarios", "lucide/drama"),
     el("small", {}, "Models"),
     item("agents", "Agents", "users"),
+    item("seats", "New seats", "lucide/user-plus"),
     item("servers", "Servers", "custom"),
     item("connectors", "Connectors", "plug"),
     el("small", {}, "Workspace"),
