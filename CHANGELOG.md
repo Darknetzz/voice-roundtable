@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
 ### Added
 
 - A Tags box in Settings offers the tags already used in presets, snippets, agents and scenarios, matching what you type; click one to add it
@@ -208,7 +210,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.8.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.9.0...tauri
+[0.9.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.9.0
 [0.8.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.8.0
 [0.7.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.7.0
 [0.6.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.6.0
