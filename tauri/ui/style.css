@@ -2797,11 +2797,14 @@ details pre {
   z-index: -1;
 }
 
-#menu .sub:hover > .submenu {
+/* Also by a click or the keyboard: the entry that opens it has the focus then. */
+#menu .sub:hover > .submenu,
+#menu .sub:focus-within > .submenu {
   display: flex;
 }
 
-#menu .sub:hover > button {
+#menu .sub:hover > button,
+#menu .sub:focus-within > button {
   background: var(--button);
 }
 
@@ -3946,6 +3949,22 @@ details.colours .grid {
   animation: none !important;
   transition: none !important;
   scroll-behavior: auto !important;
+}
+
+/* The same when Windows is set to show no animations. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A line drawn again in its place does not arrive twice. */
+.line.again {
+  animation: none;
 }
 
 /* Diagnostics' Problems: each project, then its files and their problems. */

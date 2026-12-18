@@ -18,6 +18,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Delete closes the editor or terminal tab that has the focus
 - Settings: a page drawn again after a tick keeps the keyboard focus where it was
 - Settings: a click on a row's label goes to its control, and the row's hint shows over the control too
+- Ctrl+, opens Settings
+- Animations are off when Windows is set to show none, not only with Reduce motion ticked
+- A submenu (Export, Copy) also opens with a click or the keyboard
+- Remove from the table on an agent's page asks before it removes, as the bin in the Agents list does
+- The Call button says why when the microphone cannot be used
 
 ### Fixed
 
@@ -26,6 +31,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Conversations and settings are written through a new file, so a crash while saving leaves the old one whole
 - Settings that could not be saved say so at the foot of the settings window, and why
 - A project folder whose changes cannot be followed is named in the conversation
+- A reply no longer fades in again each time it grows
+- The activity bars are drawn only while they move, not on every frame
 - The More button of a conversation in the list, and the buttons under the editor, show when reached with the keyboard
 
 ## [0.9.0] - 2026-12-18

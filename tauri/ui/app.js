@@ -515,7 +515,7 @@ function draw(next) {
   icon(call.querySelector(".icon"), view.live ? "phone-off" : "phone");
   // An icon alone: the phone, red while in a call. No call with nobody at the table.
   const empty = !view.cast.length;
-  call.title = view.live ? "End call" : empty ? "Add someone first" : "Start call";
+  call.title = view.live ? "End call" : empty ? "Add someone first" : view.mic_broken ? "No call: the microphone cannot be used" : "Start call";
   call.ariaLabel = view.live ? "End call" : "Start call";
   call.classList.toggle("off", view.live);
   call.disabled = !view.live && (view.mic_broken || empty);
@@ -562,7 +562,8 @@ function draw(next) {
     const key = JSON.stringify(shown) + style;
     if (drawn[i] === key) return;
     const el = line(shown, tags, view.whole, view.picture);
-    if (i < lines.children.length) lines.children[i].replaceWith(el);
+    // Drawn again where it was (a reply growing), it does not fade in a second time.
+    if (i < lines.children.length) (el.classList.add("again"), lines.children[i].replaceWith(el));
     else lines.append(el);
     drawn[i] = key;
   });
@@ -1418,6 +1419,7 @@ function fit() {
   if (count === bars.length) return;
   bars = Array.from({ length: count }, () => document.createElement("i"));
   $("bars").replaceChildren(...bars);
+  moveBars();
 }
 new ResizeObserver(fit).observe($("bars"));
 
@@ -1426,8 +1428,20 @@ function tone(t) {
   return { voice: "var(--voice)", muted: "var(--muted)", idle: "var(--weak)" }[t];
 }
 
+// The bars are drawn once for each `level`, and frame after frame only while they move.
+let barsMoving = false;
+function moveBars() {
+  if (barsMoving) return;
+  barsMoving = true;
+  requestAnimationFrame(animate);
+}
+/// Whether the settings or Windows ask for no motion: the bars then stand still at their height.
+const still = () => document.documentElement.dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function animate(now) {
+  barsMoving = false;
   const time = now / 1000;
+  const wobbles = level.moving && !still();
   const mid = (bars.length - 1) / 2;
   const reach = Math.min(Math.max(level.height, 0), 1);
   const edge = reach > 0 ? Math.max(reach * mid, CORE) : -1;
@@ -1435,14 +1449,14 @@ function animate(now) {
   bars.forEach((bar, i) => {
     const away = Math.abs(i - mid);
     const lit = away <= edge;
-    const wobble = level.moving ? 0.6 + 0.4 * Math.sin(time * 9 + i * 1.7) * Math.cos(time * 4 - i * 0.6) : 1;
+    const wobble = wobbles ? 0.6 + 0.4 * Math.sin(time * 9 + i * 1.7) * Math.cos(time * 4 - i * 0.6) : 1;
     const tall = lit ? 4 + 20 * strength * (1 - 0.75 * (away / edge)) * wobble : 3;
     bar.classList.toggle("lit", lit);
     bar.style.height = `${tall}px`;
   });
   $("bars").style.setProperty("--spread", `${Math.max(reach * 115, 4)}%`);
   $("bars").style.setProperty("--glow", edge < 0 ? 0 : 0.3 + 0.7 * reach);
-  requestAnimationFrame(animate);
+  if (wobbles) moveBars();
 }
 
 // Doing something that would stop a reply in progress asks first. `what` names the doing,
@@ -1813,6 +1827,10 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return invoke("open_window", { id: null });
   }
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
+    e.preventDefault();
+    return $("me-settings").click();
+  }
   // In the editor and the terminals Esc is theirs.
   if (e.key !== "Escape" || e.target.closest?.("#work-main, #term-bottom")) return;
   // Esc closes the question, the menu or the settings if one is open, and cuts a model off otherwise.
@@ -1841,8 +1859,9 @@ document.addEventListener("contextmenu", (e) => {
   await listen("level", (e) => {
     level = e.payload;
     $("bars").style.color = tone(level.tone);
+    moveBars();
   });
   draw(await invoke("state"));
-  requestAnimationFrame(animate);
+  moveBars();
   $("typed").focus();
 })();

@@ -2615,7 +2615,15 @@ function seatPage(i, own = -1) {
   else where.replaceChildren(el("span", { className: "weak" }, "Servers are added under "), link);
 
   const remove = el("button", { className: "remove danger" }, symbol("trash"), "Remove from the table");
+  // Asked twice, as the bin in the Agents list does.
+  let sure = 0;
   remove.onclick = () => {
+    if (!sure) {
+      remove.lastChild.textContent = "Remove? Click again";
+      sure = setTimeout(() => ((sure = 0), (remove.lastChild.textContent = "Remove from the table")), 4000);
+      return;
+    }
+    clearTimeout(sure);
     invoke("hush");
     draft.seat.splice(i, 1);
     edited();
