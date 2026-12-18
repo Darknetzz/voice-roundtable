@@ -235,7 +235,8 @@ masks button beside New conversation lists yours: pick one, then which agent pla
 character and which modifiers to add. A character can be given another name there, which the
 scenario's texts then use too, and **Me** plays it yourself: nobody is seated for it, the others are
 told it is you, and its own instructions are shown to you alone. The dice pick names at random. A character whose
-text starts with a line such as `Role: Guard` has that shown beside its name. **Import a folder…** there copies a folder of Markdown in
+text starts with a line such as `Role: Guard` has that shown beside its name. Who plays whom at first
+is set beside each character in **Settings, Scenarios**; the others get your agents in order. **Import a folder…** there copies a folder of Markdown in
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and
 Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type. Tags (in
@@ -255,6 +256,7 @@ Scenarios/
   07-The-Lighthouse/      the folder you pick; its title is "The Lighthouse"
     Summary.md            a line or two on what it is, shown in the lists
     Actions.md            optional: the word `on` ticks Actions when it starts
+    Players.md            optional: who plays whom at first, a line each: `Ada: Claude`
     Tags.md               optional: tags to find it by, one a line or split at commas
     Opening.md            put in the message box for you to send
     Personalities/

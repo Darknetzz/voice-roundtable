@@ -17,6 +17,8 @@ pub struct Peek {
     modifiers: Vec<(String, String)>,
     opening: bool,
     actions: bool,
+    /// The agent each character is offered with, empty for any; none when no character has one.
+    players: Vec<String>,
     /// The app's names to pick one at random from.
     names: Vec<&'static str>,
 }
@@ -86,6 +88,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
         modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),
         actions: read.actions,
+        players: read.players.clone(),
         names: FEMALE_NAMES.iter().chain(MALE_NAMES).copied().collect(),
     };
     *locked(&call.scenario) = Some(read);

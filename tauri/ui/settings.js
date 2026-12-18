@@ -2866,7 +2866,10 @@ function flushScene() {
 async function saveScene() {
   const { id, data } = scene;
   try {
-    await invoke("scenario_save", { id, scenario: data });
+    // Here a character is [name, text, agent], so the agent moves with it; the app keeps the agents apart.
+    const characters = data.characters.map(([name, text]) => [name, text]);
+    const players = data.characters.map(([, , agent]) => agent ?? "");
+    await invoke("scenario_save", { id, scenario: { ...data, characters, players } });
     scenes = null;
     sceneState("");
     showSaved();
@@ -2882,8 +2885,8 @@ function sceneState(line) {
 }
 
 /// A scenario's characters or its modifiers, each a name and its text, to edit, reorder and
-/// remove, with the button that adds one. `place` is which `.scene-list` of the page it is.
-function sceneList(items, place, { what, called, name: [max, tip], words: [about, rows], least = 0, most = Infinity }) {
+/// remove, with the button that adds one. `beside` makes what stands beside the name. `place` is which `.scene-list` of the page it is.
+function sceneList(items, place, { what, called, name: [max, tip], words: [about, rows], least = 0, most = Infinity, beside = null }) {
   const list = el("div", { className: "scene-list" });
   const changed = () => (sceneEdited(), show());
   const moving = [];
@@ -2893,7 +2896,7 @@ function sceneList(items, place, { what, called, name: [max, tip], words: [about
     name.title = tip;
     const drop = confirming(`Remove ${item[0] || `this ${what}`}`, () => (items.splice(i, 1), changed()));
     drop.disabled = items.length <= least;
-    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, drop), sceneArea(...bind(item, 1), about, rows));
+    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, ...(beside ? [beside(item)] : []), drop), sceneArea(...bind(item, 1), about, rows));
     list.append(row);
     if (items.length > 1) moving.push([row, item[0], grip]);
   });
@@ -2929,6 +2932,15 @@ function sceneArea(get, set, placeholder, rows = 3) {
   input.value = get();
   input.oninput = () => (set(input.value), sceneEdited());
   return input;
+}
+
+/// The agent a character is offered with when its scenario starts, kept third in `item`.
+function playedBy(item) {
+  const offered = view?.templates ?? [];
+  const options = [["", "Any agent"], ...offered.map(([name, colour, face]) => [name, name, face, colour])];
+  // One since removed or turned off is still shown: it may come back.
+  if (item[2] && !offered.some(([name]) => name === item[2])) options.push([item[2], `${item[2]} (not there)`]);
+  return picker(options, item[2] ?? "", `Who plays ${item[0] || "this character"} unless you pick another`, (to) => ((item[2] = to), sceneEdited())).button;
 }
 
 /// Open a scenario's page after the list changed under it.
@@ -3014,7 +3026,11 @@ function scenarioPage(id) {
     scene = { id, data: null, error: "", timer: null };
     const asked = scene;
     invoke("scenario_get", { id }).then(
-      (data) => ((asked.data = data), scene === asked && show()),
+      (data) => {
+        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? ""]);
+        asked.data = data;
+        if (scene === asked) show();
+      },
       (e) => ((asked.error = `${e}`), scene === asked && show()),
     );
   }
@@ -3037,6 +3053,7 @@ function scenarioPage(id) {
     words: ["Role: Guard\n\nWho they are, what they want, how they speak", 5],
     least: 1,
     most: limit,
+    beside: playedBy,
   });
   const [rules, addRule] = sceneList(data.modifiers, 1, {
     what: "modifier",
@@ -3082,7 +3099,7 @@ function scenarioPage(id) {
       ["Opening", opening, "Put in the message box when it starts, for you to send"],
     ),
     el("h3", {}, "Characters"),
-    el("p", { className: "weak" }, `Each is a seat, played by the agent picked when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`),
+    el("p", { className: "weak" }, `Each is a seat. The agent beside the name plays it unless you pick another when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`),
     people,
     el("div", { className: "buttons" }, addPerson),
     el("h3", {}, "Modifiers"),

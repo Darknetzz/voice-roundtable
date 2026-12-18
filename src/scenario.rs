@@ -3,8 +3,8 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `Summary.md`, `Tags.md`, `Actions.md`, `System.md`, `Opening.md`, `Personalities/NN-Name.md` and
-//! `Modifiers/NN-Name.md`, `NN` the order.
+//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `System.md`, `Opening.md`,
+//! `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
 use crate::config::{MAX_NAME_CHARS, MAX_SEATS_LIMIT, plain_name};
@@ -32,6 +32,10 @@ pub struct Scenario {
     pub shared: String,
     /// Each character's name and private instructions, in the order of their files' names.
     pub characters: Vec<(String, String)>,
+    /// The agent each character is offered with, at its place, empty for any: `Players.md`, with a
+    /// line such as `Ada: Claude` for each that has one. Empty when none has.
+    #[serde(default)]
+    pub players: Vec<String>,
     /// Extra rules the user may add to the shared ones, by name.
     pub modifiers: Vec<(String, String)>,
     pub opening: String,
@@ -125,7 +129,20 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
     let summary = file(&folder.join("Summary.md"))?.unwrap_or_default();
     let tags = crate::config::tags(&file(&folder.join("Tags.md"))?.unwrap_or_default().lines().collect::<Vec<_>>());
     let actions = file(&folder.join("Actions.md"))?.is_some_and(|text| text.eq_ignore_ascii_case("on"));
-    Ok(Scenario { title, summary, tags, actions, shared, characters: named, modifiers, opening })
+    let players = players_of(&file(&folder.join("Players.md"))?.unwrap_or_default(), &named);
+    Ok(Scenario { title, summary, tags, actions, players, shared, characters: named, modifiers, opening })
+}
+
+/// Who plays each of `characters` by the lines of a `Players.md`. Empty when it names none of them.
+fn players_of(text: &str, characters: &[(String, String)]) -> Vec<String> {
+    let lines: Vec<(String, &str)> = text
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, agent)| (crate::turns::tag(name), agent.trim()))
+        .collect();
+    let agent = |name: &str| lines.iter().find(|(line, _)| *line == crate::turns::tag(name)).map_or("", |(_, a)| a);
+    let players: Vec<String> = characters.iter().map(|(name, _)| agent(name).to_string()).collect();
+    if players.iter().all(String::is_empty) { Vec::new() } else { players }
 }
 
 /// Largest hover summary of a character or modifier, in characters.
@@ -327,6 +344,17 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
     if scenario.actions {
         out.push(("Actions.md".into(), "on".into()));
     }
+    let players: Vec<String> = scenario
+        .characters
+        .iter()
+        .zip(&scenario.players)
+        .map(|((name, _), agent)| (plain_name(name), agent.split_whitespace().collect::<Vec<_>>().join(" ")))
+        .filter(|(_, agent)| !agent.is_empty())
+        .map(|(name, agent)| format!("{name}: {agent}"))
+        .collect();
+    if !players.is_empty() {
+        out.push(("Players.md".into(), players.join("\n")));
+    }
     let mut seen: Vec<String> = Vec::new();
     for (i, (name, text)) in scenario.characters.iter().enumerate() {
         let plain = plain_name(name);
@@ -379,7 +407,10 @@ pub fn file_ok(path: &str) -> bool {
     let md =
         |name: &str| name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && id_ok(&name[..name.len() - 3]);
     match parts.as_slice() {
-        [name] => matches!(*name, "Title.md" | "Summary.md" | "Tags.md" | "Actions.md" | "System.md" | "Opening.md"),
+        [name] => matches!(
+            *name,
+            "Title.md" | "Summary.md" | "Tags.md" | "Actions.md" | "Players.md" | "System.md" | "Opening.md"
+        ),
         ["Personalities" | "Modifiers", name] => md(name),
         _ => false,
     }
@@ -586,6 +617,26 @@ mod tests {
     }
 
     #[test]
+    fn who_plays_whom_is_kept_by_name() {
+        let dir = folder("players");
+        let mut scenario = lighthouse();
+        scenario.characters.truncate(3);
+        scenario.players = vec!["Claude".into(), String::new(), "Gemma4: 26B".into()];
+        let id = add(&dir, &scenario).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join(&id).join("Players.md")).unwrap(),
+            "Cast 1: Claude\nCast 3: Gemma4: 26B"
+        );
+        assert_eq!(load(&dir, &id).unwrap(), scenario);
+        // A new name in the pop-up leaves them at their places; with none picked there is no file.
+        assert_eq!(scenario.renamed(&["Ada".into()]).unwrap().players, scenario.players);
+        scenario.players = vec![String::new(); 3];
+        save(&dir, &id, &scenario).unwrap();
+        assert!(!dir.join(&id).join("Players.md").exists() && load(&dir, &id).unwrap().players.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_role_is_the_first_line_when_it_says_so() {
         assert_eq!(role("Role: Head guard\n\nYou are Harlan."), "Head guard");
         assert_eq!(gist("Role: Head guard\n\nYou are Harlan."), "You are Harlan.");
@@ -622,6 +673,7 @@ mod tests {
             summary: "Twelve keepers and one lamp.".into(),
             tags: vec!["Sea".into(), "dark".into()],
             actions: true,
+            players: Vec::new(),
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],
@@ -696,7 +748,7 @@ mod tests {
         }
         assert!(id_ok("The-Lighthouse 2"));
         assert!(file_ok("Personalities/01-Ada.md") && file_ok("Title.md") && file_ok("Tags.md"));
-        assert!(file_ok("Actions.md"));
+        assert!(file_ok("Actions.md") && file_ok("Players.md"));
         for bad in ["../x.md", "Personalities/../x.md", "Other/a.md", "Personalities/a.txt", "x.md"] {
             assert!(!file_ok(bad), "{bad}");
         }

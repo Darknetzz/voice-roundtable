@@ -1815,6 +1815,11 @@ input.missing::placeholder {
   flex: 1;
 }
 
+.scene-head .adder {
+  flex: none;
+  width: 190px;
+}
+
 .scene-item .grip {
   display: flex;
   align-items: center;

@@ -1433,7 +1433,9 @@ function scenarioBox(peek, failed) {
       row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${name} is called, and who plays them.`;
       const called = el("input", { type: "text", value: name, placeholder: name, maxLength: 24, spellcheck: false, ariaLabel: `Name of ${name}` });
       called.oninput = () => ready();
-      const agent = agents[i % agents.length] ?? ME;
+      // The scenario's own pick while there is such an agent, else the next in order.
+      const own = peek.players[i];
+      const agent = (agents.includes(own) ? own : agents[i % agents.length]) ?? ME;
       // The user plays one character at most: picking another gives the first back to its agent.
       const pick = picker(players, agent, `Who plays ${name}`, () => {
         if (pick.value === ME) for (const other of picks) if (other.pick !== pick && other.pick.value === ME) other.pick.value = other.agent;
