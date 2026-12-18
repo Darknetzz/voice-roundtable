@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - A Tags box in Settings offers the tags already used in presets, snippets, agents and scenarios, matching what you type; click one to add it
 - Tags on agents, and one for the server their replies come from, added by itself: the Agents list narrows by them, and Add a seat and Add an agent list agents under them, with a search box
 - A private message can go to several seats at once: Ctrl+click them in the To menu. Each gets its own copy and answers you privately in turn
+- Sort by name and group by tag in the lists of presets, snippets, scenarios and agents in Settings, and in Start a scenario. Each list keeps its choice; Group by server for agents is now in its Group menu
 - The Markdown export has each seat's reasoning, folded under its reply
 - The message box can be dragged taller by its top edge; a double click puts it back
 - A Back button in Settings: it returns to the page you came from, also from the app's settings to the conversation's. Alt+Left and the mouse's back button do the same

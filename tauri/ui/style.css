@@ -1711,19 +1711,19 @@ input.missing::placeholder {
   grid-template-columns: max-content max-content 1fr max-content max-content;
 }
 
-/* Grouped by server: each server's name over its agents. */
-.grid.agents .group {
+/* Grouped by tag or server: its name over what is under it. */
+.grid.agents .group,
+.grid.presets .group,
+.grid.scenes .group {
   grid-column: 1 / -1;
   margin-top: 6px;
   font-size: 12px;
 }
 
-.grid.agents .group:first-child {
+.grid.agents .group:first-child,
+.grid.presets .group:first-child,
+.grid.scenes .group:first-child {
   margin-top: 0;
-}
-
-.pick.add label.check {
-  margin-left: auto;
 }
 
 /* The conversation's people: who, whether in it, their page, and taking out or back. */
@@ -3913,6 +3913,48 @@ input.find:focus {
   margin: 4px 0 10px;
 }
 
+/* The Sort and Group menus of a list, at the end of its row of tags. */
+.arrange {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-left: auto;
+  font-size: 0.9em;
+}
+
+.arrange label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arrange select,
+#page .arrange select {
+  width: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.arrange select:focus,
+#page .arrange select:focus {
+  border-color: var(--accent);
+}
+
+#ask .scenario .scenes .group {
+  margin-top: 6px;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+
+#ask .scenario .scenes .group:first-child {
+  margin-top: 0;
+}
+
 button.tag {
   padding: 2px 9px;
   border-radius: 10px;
@@ -3977,7 +4019,6 @@ span.tag.fixed {
 
 /* What a search or a tag leaves out; their own display would show them otherwise. */
 .adder-item[hidden],
-.adder-head[hidden],
-#ask .scenario .scenes button[hidden] {
+.adder-head[hidden] {
   display: none;
 }

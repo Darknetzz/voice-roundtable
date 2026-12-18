@@ -127,10 +127,12 @@ function tagInput(input, own, fixed = []) {
 }
 /// The tag picked to narrow a list by, per list ("preset", "snippet", "scenario"); "" for all.
 const narrowed = {};
-/// A row of a list's tags to narrow it by: All, then each tag. `redraw` draws the list again.
-function tagRow(kind, items, redraw) {
+/// A row of a list's tags to narrow it by, All, then each tag, and the menus that arrange it.
+/// `redraw` draws the list again. Made before the list, since a tag no longer in use is let go.
+function tagRow(kind, items, redraw, menus = arrangeMenus(kind, items, redraw)) {
   const tags = tagged(items).groups.map(([tag]) => tag);
-  if (!tags.length) return "";
+  if (!tags.length) narrowed[kind] = "";
+  if (!tags.length) return menus && el("div", { className: "tags" }, menus);
   const on = narrowed[kind] ?? "";
   if (on && !tags.some((tag) => tag.toLowerCase() === on)) narrowed[kind] = "";
   const chip = (label, key) => {
@@ -138,8 +140,16 @@ function tagRow(kind, items, redraw) {
     button.onclick = () => ((narrowed[kind] = key), redraw());
     return button;
   };
-  return el("div", { className: "tags" }, chip("All", ""), ...tags.map((tag) => chip(tag, tag.toLowerCase())));
+  return el("div", { className: "tags" }, chip("All", ""), ...tags.map((tag) => chip(tag, tag.toLowerCase())), menus);
 }
+/// The items shown of a list, as `arranged` gives them. Under one picked tag there are no others
+/// to group by.
+function laidOut(kind, items, nameOf) {
+  const how = arrangement(kind);
+  return arranged(items, narrowed[kind] && how.group === "tag" ? { ...how, group: "none" } : how, nameOf);
+}
+/// A group's heading in a list, if it has one.
+const groupHead = (heading) => (heading === null ? [] : [el("div", { className: "group weak" }, heading)]);
 /// Whether an item shows under the tag picked for its list.
 const shownFor = (kind, item) => !narrowed[kind] || hasTags(item, [narrowed[kind]]);
 /// What a preset or snippet is listed as: its name, or its first words when it has none.
@@ -1313,19 +1323,22 @@ const pages = {
   agents: () => {
     const on = draft.seat.filter((seat) => seat.enabled).length;
     const rows = el("div", { className: "grid agents" });
-    // Grouped, the list is drawn server by server; the seats keep their places in the settings.
-    const grouped = localStorage.getItem("agents-grouped") === "1";
-    const group = el("input", { type: "checkbox", checked: grouped });
-    group.onchange = () => (localStorage.setItem("agents-grouped", group.checked ? "1" : "0"), show());
-    const order = draft.seat.map((seat, i) => [seat, i, grouped ? groupOf(seat) : null]);
-    if (grouped) order.sort((a, b) => a[2].at - b[2].at);
-    let under = null;
-    order.forEach(([seat, i, where]) => {
-      if (!shownFor("agent", { tags: agentTags(seat) })) return;
-      if (where && where.label !== under) {
-        under = where.label;
-        rows.append(el("div", { className: "group weak" }, where.label));
-      }
+    const tags = tagRow(
+      "agent",
+      draft.seat.map((seat) => ({ tags: agentTags(seat) })),
+      show,
+      arrangeMenus("agent", draft.seat, show, [["server", "Server"]]),
+    );
+    // Grouped by tag, only those typed count: the server's is what grouping by server is for.
+    const shown = draft.seat
+      .map((seat, i) => ({ seat, i, tags: seat.tags }))
+      .filter(({ seat }) => shownFor("agent", { tags: agentTags(seat) }));
+    let groups = laidOut("agent", shown, ({ seat }) => seat.name);
+    if (arrangement("agent").group === "server") {
+      const placed = groups[0][1].map((item) => [item, groupOf(item.seat)]).sort((a, b) => a[1].at - b[1].at);
+      groups = [...Map.groupBy(placed, ([, where]) => where.label)].map(([label, items]) => [label, items.map(([item]) => item)]);
+    }
+    const row = ({ seat, i }) => {
       const label = el("span", { className: "named" }, symbol(iconOf(seat)), seat.name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
@@ -1348,7 +1361,11 @@ const pages = {
         more,
         drop,
       );
-    });
+    };
+    for (const [heading, items] of groups) {
+      rows.append(...groupHead(heading));
+      items.forEach(row);
+    }
     // The same agent can sit more than once: each seat has its own name, voice and model.
     // Several entries may share an agent (each server in providers.toml), so they go by place.
     // A bare Custom is left out: it needs a server, and each one is listed by its own name.
@@ -1379,14 +1396,13 @@ const pages = {
         { className: "weak" },
         `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
-      tagRow("agent", draft.seat.map((seat) => ({ tags: agentTags(seat) })), show),
+      tags,
       rows,
       el(
         "div",
         { className: "pick add" },
         el("span", { className: "weak" }, "Add an agent"),
         add,
-        el("label", { className: "check", title: "List them under the CLIs and each server their replies come from" }, group, "Group by server"),
       ),
       ...autoSection(),
     ];
@@ -2646,9 +2662,9 @@ function seatPage(i, own = -1) {
 function keptList(kind) {
   const { list: key, title } = KEPT[kind];
   const items = draft[kind];
+  const tags = tagRow(kind, items, show);
   const list = el("div", { className: "grid presets" });
-  items.forEach((item, i) => {
-    if (!shownFor(kind, item)) return;
+  const row = ({ item, i }) => {
     const open = el("button", { className: "plain", title: `Edit ${keptName(item)}` }, keptName(item));
     if (item.tags?.length) open.append(el("span", { className: "tagline weak" }, item.tags.join(" · ")));
     open.onclick = () => ((page = keptKey(kind, i)), show());
@@ -2658,7 +2674,13 @@ function keptList(kind) {
       show();
     });
     list.append(open, drop);
-  });
+  };
+  // Each with its place in the settings, which its page and its removal go by.
+  const shown = items.map((item, i) => ({ item, i, tags: item.tags })).filter(({ item }) => shownFor(kind, item));
+  for (const [heading, group] of laidOut(kind, shown, ({ item }) => keptName(item))) {
+    list.append(...groupHead(heading));
+    group.forEach(row);
+  }
   const add = el("button", {}, symbol("plus"), `Add a ${kind}`);
   add.onclick = () => {
     items.push({ name: `New ${kind}`, text: "" });
@@ -2670,7 +2692,7 @@ function keptList(kind) {
   return [
     el("h2", {}, title),
     el("p", { className: "weak" }, KEPT[kind].about),
-    tagRow(kind, items, show),
+    tags,
     items.length ? list : el("p", { className: "weak" }, `No ${key}.`),
     el("div", { className: "buttons ender" }, add),
   ];
@@ -2779,10 +2801,11 @@ function scenariosPage() {
       if (page === "scenarios" && draft) show();
     });
   }
+  // Not while the list is asked for, which would let go of the tag picked.
+  const narrowing = scenes === null ? "" : tagRow("scenario", scenes, show);
   const list = el("div", { className: "grid scenes" });
-  for (const listed of scenes ?? []) {
+  const row = (listed) => {
     const { id, title, summary, characters, tags = [] } = listed;
-    if (!shownFor("scenario", listed)) continue;
     const open = el("button", { className: "plain", title: summary ? `${summary}\n\nEdit ${title}` : `Edit ${title}` }, title);
     if (tags.length) open.append(el("span", { className: "tagline weak" }, tags.join(" · ")));
     open.onclick = () => toScene(id);
@@ -2796,6 +2819,11 @@ function scenariosPage() {
       show();
     });
     list.append(open, count, start, drop);
+  };
+  const shown = (scenes ?? []).filter((listed) => shownFor("scenario", listed));
+  for (const [heading, group] of laidOut("scenario", shown, (listed) => listed.title)) {
+    list.append(...groupHead(heading));
+    group.forEach(row);
   }
   const made = (doing) => async () => {
     try {
@@ -2817,7 +2845,7 @@ function scenariosPage() {
       { className: "weak" },
       "Characters, the rules they share, modifiers to add to those and an opening. Start one with the masks button beside New conversation, or here. Each is a folder in scenarios, beside the conversations.",
     ),
-    tagRow("scenario", scenes ?? [], show),
+    narrowing,
     scenes === null ? el("p", { className: "weak" }, "Looking…") : scenes.length ? list : el("p", { className: "weak" }, "No scenarios yet."),
     el("div", { className: "buttons ender" }, add, take),
     sceneNote ? el("p", { className: "weak" }, sceneNote) : "",

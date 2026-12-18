@@ -80,10 +80,13 @@ The window is a webview (Tauri).
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
 - **Presets** are instructions kept under a name, picked beside any instructions box. Tags
-  group them there, and the list narrows by tag or by what you type.
+  group them there, and the list narrows by tag or by what you type. In Settings, **Sort** and
+  **Group** above the list put the presets by name or under their tags, as they do for snippets,
+  scenarios and agents; only the view changes, not the order they are kept in.
 - **Agents** have tags too, and each one the name of the server its replies come from (`CLI`
-  for the three CLIs), added by itself. The Agents list narrows by them, and Add a seat and Add
-  an agent list the agents under them, with a search box.
+  for the three CLIs), added by itself. The Agents list narrows by them and
+  groups by your tags or by server, and Add a seat and Add an agent list the agents under them,
+  with a search box.
 - **Appearance** sets how the window looks: a theme (Dark, Black, Dim, Light, Sepia, High
   contrast), an accent and any of the theme's colours by hand, the fonts and sizes of the
   window, the messages and code (from the fonts installed), line spacing, a compact density,
@@ -228,7 +231,7 @@ character and which modifiers to add. **Import a folder…** there copies a fold
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and
 Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type. Tags (in
-`Tags.md`) let Start a scenario and the Settings list narrow by them.
+`Tags.md`) let Start a scenario and the Settings list narrow, and group, by them.
 
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
 with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
