@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings, Workspace: where the files and the terminals sit is picked from small drawings of the window
 - Settings: what a seat gets when it is added to a conversation (name, voice, colour, the voices to pick from) has a page of its own, New seats, and the Agents page links to it
 - The settings window is bigger on a large screen
+- Settings: Servers comes first under Models, before Agents, New seats and Connectors
 - Settings, Plugins: each plugin has an icon and tags, and its page a drawing, what it does, its version, what it needs and the tools it gives seats
 
 ## [0.9.0] - 2026-12-18
