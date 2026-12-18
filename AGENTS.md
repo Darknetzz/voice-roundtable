@@ -202,6 +202,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   and from `api.rs` `reasoning_content`, `reasoning` or a `<think>` block) is kept on its line
   (`Line::thought`, `Turns::replied_thinking`). It is never put in a prompt and never spoken; the
   page gets it only with `show_thinking` on.
+- The tokens a reply took (`turns::Usage`, on one line of it, `Line::usage`) are what its CLI or
+  server said, put in one form where they are read: `input` is all that was sent, with the `cached`
+  part in it. Claude and Grok count the cache apart, Codex and the servers do not. Codex counts a
+  whole session, so a resumed hand-off is the difference to `Project::spent`; Claude's `usage` is the
+  run's, its `modelUsage` the session's. A count not given is `None`, never zero, and none is ever put
+  in a prompt; the page gets them only with `show_usage` on.
 - `Agent::ALL` is every agent and `Agent::SEATED` the three with a CLI: the default table and the
   example settings file hold only those, since a Gemini or DeepSeek seat needs `providers.toml`.
   Arrays indexed by agent (`Engine::sources`) follow the order of the enum.

@@ -665,7 +665,7 @@ impl Engine {
                 self.here.turns.used(id, &used);
                 let (text, files, refused) = self.files_in(id, answer.text);
                 let before = self.here.turns.lines.len();
-                let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought);
+                let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought, answer.usage);
                 let said = self.here.turns.lines[before.min(self.here.turns.lines.len())..].iter().any(|line| {
                     matches!(line.speaker, Speaker::Model(_))
                         || matches!(line.speaker, Speaker::Aside { to, .. } if to == HUMAN)
@@ -711,11 +711,12 @@ impl Engine {
                             && report.session.is_some()
                         {
                             p.session = report.session;
+                            p.spent = report.spent;
                             p.fork = false;
                         }
-                        self.here.turns.worked(index, &report.text, true)
+                        self.here.turns.worked(index, &report.text, true, report.usage)
                     }
-                    Err(why) => self.here.turns.worked(index, &why, false),
+                    Err(why) => self.here.turns.worked(index, &why, false, None),
                 };
                 self.act(actions);
             }
@@ -1664,6 +1665,7 @@ impl Engine {
         {
             project.coder = coder;
             project.session = None;
+            project.spent = None;
             project.fork = false;
         }
     }
@@ -1684,6 +1686,7 @@ impl Engine {
         if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name) {
             project.fork = fork && session.is_some() && project.coder == crate::project::Coder::Claude;
             project.session = session.filter(|id| !id.trim().is_empty());
+            project.spent = None;
         }
     }
 
@@ -2020,7 +2023,7 @@ mod tests {
                 bail!("cut off");
             }
             let text = format!("{} here, {} seconds", self.seat.name, self.timeout);
-            Ok(Answer { text, thought: String::new() })
+            Ok(Answer::text(text))
         }
     }
 
@@ -2140,8 +2143,7 @@ mod tests {
 
     /// The reply `id` of a conversation, as its backend's thread reports it.
     fn reply(key: Key, id: u64, text: &str) -> Event {
-        let answer = Answer { text: text.into(), thought: String::new() };
-        Event::Reply { key, id, result: Ok(answer), used: Vec::new() }
+        Event::Reply { key, id, result: Ok(Answer::text(text)), used: Vec::new() }
     }
 
     #[test]

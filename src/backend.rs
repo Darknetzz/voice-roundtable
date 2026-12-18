@@ -5,7 +5,7 @@ use crate::api::Api;
 use crate::attach::{self, Attachment, Kind as FileKind};
 use crate::config::{Agent, Mcp, Providers, Seat};
 use crate::project::{self, Project};
-use crate::turns::{Part, Turns, Used, Who};
+use crate::turns::{Part, Turns, Usage, Used, Who};
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
@@ -21,17 +21,20 @@ pub trait Backend: Send + Sync {
     fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, used: &Uses) -> Result<Answer>;
 }
 
-/// A model's reply, and the reasoning it showed on the way there (empty when it showed none).
-/// The reasoning is kept for the page alone: no seat is sent it and it is never spoken.
+/// A model's reply, the reasoning it showed on the way there (empty when it showed none) and the
+/// tokens it took. The last two are kept for the page alone: no seat is sent them and they are
+/// never spoken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Answer {
     pub text: String,
     pub thought: String,
+    /// The tokens it took, when the CLI or server said.
+    pub usage: Option<Usage>,
 }
 
 impl Answer {
     pub fn text(text: impl Into<String>) -> Answer {
-        Answer { text: text.into(), thought: String::new() }
+        Answer { text: text.into(), ..Answer::default() }
     }
 }
 
@@ -735,6 +738,35 @@ fn claude_message(text: &str, files: &[&Attachment]) -> String {
     format!("{message}\n")
 }
 
+/// The tokens in a `usage` object, `input` being the sum of those fields: none without one.
+fn usage_of(usage: &serde_json::Value, input: &[&str], cached: &str, output: &str) -> Option<Usage> {
+    let count = |name: &str| usage[name].as_u64().unwrap_or(0);
+    usage.is_object().then(|| Usage {
+        input: input.iter().map(|name| count(name)).sum(),
+        cached: count(cached),
+        output: count(output),
+    })
+}
+
+/// What a run took, from Claude's `result` event: it counts what it read from the cache and what
+/// it put there apart from the rest. Its `modelUsage` is of the whole session, so it is not used.
+pub fn claude_usage(result: &serde_json::Value) -> Option<Usage> {
+    let input = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
+    usage_of(&result["usage"], &input, "cache_read_input_tokens", "output_tokens")
+}
+
+/// What a session took up to now, from Codex's `turn.completed` event: a resumed one counts on
+/// from where it was.
+pub fn codex_usage(event: &serde_json::Value) -> Option<Usage> {
+    usage_of(&event["usage"], &["input_tokens"], "cached_input_tokens", "output_tokens")
+}
+
+/// What a run took, from Grok's `result` event: the cache is counted apart, as Claude's is.
+fn grok_usage(result: &serde_json::Value) -> Option<Usage> {
+    let input = ["inputTokens", "cacheReadTokens", "cacheWriteTokens"];
+    usage_of(&result["usage"], &input, "cacheReadTokens", "outputTokens")
+}
+
 /// The reply in the events a CLI prints, one JSON object a line: Claude's and Grok's
 /// `stream-json`, Codex's `--json`, with the reasoning they show: Claude's `thinking` parts, Grok's
 /// `thinking` deltas, Codex's `reasoning` items. Each tool it used goes into `used`, with why it
@@ -749,6 +781,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
     // Claude names a tool `mcp__server__tool` when it asks, and says how it went in a later event.
     let mut asked: Vec<(String, String)> = Vec::new();
     let mut reply = None;
+    let mut usage = None;
     // Grok's result runs together all it wrote, what it said before using a tool too: its last
     // message is the reply.
     let mut last = None;
@@ -810,6 +843,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
             (Kind::Grok, "thinking") => think(&std::mem::take(&mut thinking), &mut thoughts),
             (Kind::Grok, "assistant") => last = Some(text(&event["message"]["content"])),
             (Kind::Claude | Kind::Grok, "result") => {
+                usage = if kind == Kind::Grok { grok_usage(&event) } else { claude_usage(&event) };
                 let said = if kind == Kind::Grok {
                     last.as_deref().or(event["result"].as_str())
                 } else {
@@ -824,6 +858,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
                     said => Err(anyhow::anyhow!("{}", said.unwrap_or("stopped before answering"))),
                 });
             }
+            (Kind::Codex, "turn.completed") => usage = codex_usage(&event),
             (Kind::Codex, "item.completed") => {
                 let item = &event["item"];
                 match item["type"].as_str().unwrap_or("") {
@@ -849,7 +884,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
     }
     think(&thinking, &mut thoughts);
     let text = reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))?;
-    Ok(Answer { text, thought: thoughts.join("\n\n") })
+    Ok(Answer { text, thought: thoughts.join("\n\n"), usage })
 }
 
 /// Whether a child process is started without this environment variable: a Claude Code
@@ -1167,7 +1202,7 @@ mod tests {
                 r#"{"type":"result","result":"12","is_error":false}"#,
             ],
         );
-        assert_eq!(claude, Answer { text: "12".into(), thought: "Twelve primes.".into() });
+        assert_eq!(claude, Answer { text: "12".into(), thought: "Twelve primes.".into(), usage: None });
         let grok = answer(
             Kind::Grok,
             &[
@@ -1178,7 +1213,7 @@ mod tests {
                 r#"{"type":"result","result":"No.","is_error":false}"#,
             ],
         );
-        assert_eq!(grok, Answer { text: "No.".into(), thought: "The user asks.".into() });
+        assert_eq!(grok, Answer { text: "No.".into(), thought: "The user asks.".into(), usage: None });
         let codex = answer(
             Kind::Codex,
             &[
@@ -1186,9 +1221,24 @@ mod tests {
                 r#"{"type":"item.completed","item":{"type":"agent_message","text":"12"}}"#,
             ],
         );
-        assert_eq!(codex, Answer { text: "12".into(), thought: "**Counting**".into() });
+        assert_eq!(codex, Answer { text: "12".into(), thought: "**Counting**".into(), usage: None });
         let plain = answer(Kind::Codex, &[r#"{"type":"item.completed","item":{"type":"agent_message","text":"12"}}"#]);
         assert_eq!(plain, Answer::text("12"));
+    }
+
+    #[test]
+    fn the_tokens_each_cli_counts_are_read_alike() {
+        let used = |kind, events: &[&str]| events_of(kind, &events.join("\n"), &Uses::default()).unwrap().usage;
+        let claude = r#"{"type":"result","result":"Hi!","is_error":false,"usage":{"input_tokens":2,"cache_creation_input_tokens":4073,"cache_read_input_tokens":649,"output_tokens":12}}"#;
+        assert_eq!(used(Kind::Claude, &[claude]), Some(Usage { input: 4724, cached: 649, output: 12 }));
+        let grok = r#"{"type":"result","result":"Hi.","is_error":false,"usage":{"inputTokens":17083,"outputTokens":40,"cacheReadTokens":6784,"cacheWriteTokens":0,"reasoningTokens":30}}"#;
+        assert_eq!(used(Kind::Grok, &[grok]), Some(Usage { input: 23867, cached: 6784, output: 40 }));
+        let codex = [
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"Hi."}}"#,
+            r#"{"type":"turn.completed","usage":{"input_tokens":18821,"cached_input_tokens":11264,"cache_write_input_tokens":0,"output_tokens":11,"reasoning_output_tokens":0}}"#,
+        ];
+        assert_eq!(used(Kind::Codex, &codex), Some(Usage { input: 18821, cached: 11264, output: 11 }));
+        assert_eq!(used(Kind::Codex, &codex[..1]), None);
     }
 
     #[test]

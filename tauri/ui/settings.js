@@ -1208,6 +1208,11 @@ const pages = {
         "Folded above its reply. Never spoken or sent to other seats.",
       ],
       [
+        "Token usage",
+        check(...bind(draft, "show_usage"), "Show the tokens used"),
+        "On each reply, and for the whole conversation at its top.",
+      ],
+      [
         "Notes",
         check(...bind(draft, "fold_notes"), "Fold the seats' notes"),
         "Only who wrote one shows until it is opened.",

@@ -41,6 +41,10 @@ pub struct Project {
     /// The coder's session the next hand-off goes on with, so it keeps what it did before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What that session took up to now, where the coder counts a session and not a run (Codex).
+    /// None when it is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent: Option<crate::turns::Usage>,
     /// The next hand-off starts a session of its own from `session`, leaving that one as it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fork: bool,
@@ -66,7 +70,14 @@ impl Coder {
 
 impl Project {
     pub fn new(name: &str, path: &Path) -> Project {
-        Project { name: name.into(), path: path.into(), coder: Coder::default(), session: None, fork: false }
+        Project {
+            name: name.into(),
+            path: path.into(),
+            coder: Coder::default(),
+            session: None,
+            spent: None,
+            fork: false,
+        }
     }
 
     /// A project for this folder, named after it, with a number if `taken` has that name.

@@ -79,6 +79,16 @@ pub struct View {
     git: config::Git,
     /// When Diagnostics checks.
     diagnostics: config::Diagnostics,
+    /// The tokens it used, when the setting is on.
+    usage: Option<Spent>,
+}
+
+/// The tokens a conversation used: each seat's, and those of the work handed to each project,
+/// by who did it and where.
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Spent {
+    seats: Vec<(Cast, turns::Usage)>,
+    handed: Vec<(String, turns::Usage)>,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, and
@@ -166,6 +176,8 @@ pub struct Shown {
     retry: bool,
     /// The reasoning shown before it, when the setting is on.
     thought: Option<String>,
+    /// The tokens it took, when the setting is on.
+    usage: Option<turns::Usage>,
 }
 
 /// The view of the conversation the engine is working on, for its window. `elsewhere` are the
@@ -174,6 +186,10 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
     let config = &engine.config;
     let agent = |who| engine.seat_of(who).map(|seat| seat.icon().to_owned());
     let colour_of = |who| engine.colour_of(who);
+    let coder = |project: Option<&String>| {
+        let project = engine.here.projects.iter().find(|p| Some(&p.name) == project);
+        project.map_or("The code agent", |p| p.coder.name())
+    };
     let lines = engine.here.turns.lines.iter().enumerate().map(|(index, line)| {
         let (kind, name, colour) = match line.speaker {
             Speaker::Human => ("me", engine.here.turns.me().to_string(), Some(config.colour)),
@@ -185,10 +201,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
-            Speaker::Worked(_) => {
-                let project = engine.here.projects.iter().find(|p| Some(&p.name) == line.project.as_ref());
-                ("worked", project.map_or("The code agent", |p| p.coder.name()).to_string(), None)
-            }
+            Speaker::Worked(_) => ("worked", coder(line.project.as_ref()).to_string(), None),
             Speaker::Aside { from, to } if from == HUMAN => ("me", format!("You → {}", to.name()), Some(config.colour)),
             Speaker::Aside { from, to } if to == HUMAN => {
                 ("model", format!("{} → You", from.name()), Some(colour_of(from)))
@@ -250,6 +263,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             files,
             retry,
             thought,
+            usage: line.usage.filter(|_| config.show_usage),
         }
     });
     let now = history::now();
@@ -357,6 +371,15 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         plugins: plugin::on(config),
         git: config.git,
         diagnostics: config.diagnostics,
+        usage: config.show_usage.then(|| {
+            let spent = engine.here.turns.spent();
+            let seat = |who: Who| (who.name(), colour_of(who), agent(who));
+            let named = |project: String| format!("{} in {project}", coder(Some(&project)));
+            Spent {
+                seats: spent.seats.into_iter().map(|(who, usage)| (seat(who), usage)).collect(),
+                handed: spent.handed.into_iter().map(|(project, usage)| (named(project), usage)).collect(),
+            }
+        }),
     }
 }
 

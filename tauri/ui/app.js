@@ -216,6 +216,7 @@ function line(shown, tags, whole, picture) {
     const head = document.createElement("div");
     head.className = "name";
     head.textContent = `${shown.name} in ${shown.project}`;
+    if (shown.usage) head.append(took(shown.usage));
     const text = document.createElement("div");
     text.className = "text";
     text.innerHTML = markdown(shown.text);
@@ -275,6 +276,7 @@ function line(shown, tags, whole, picture) {
     time.title = new Date(shown.at).toLocaleString();
     name.append(time);
   }
+  if (shown.usage) name.append(took(shown.usage));
   name.append(actions(shown));
   if (shown.colour) {
     name.style.color = rgb(shown.colour);
@@ -324,6 +326,51 @@ function thought(shown) {
   const fold = folded(shown, "Thinking", body);
   fold.classList.add("thought");
   return fold;
+}
+
+/// A count of tokens, short: 950, 12.4k, 1.2M.
+const short = (n) => (n < 1000 ? `${n}` : n < 999_950 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1e6).toFixed(1)}M`);
+const tokens = (usage) => usage.input + usage.output;
+const added = (rows) => {
+  const sum = { input: 0, cached: 0, output: 0 };
+  for (const [, usage] of rows) for (const part in sum) sum[part] += usage[part];
+  return sum;
+};
+
+/// The tokens a line took, beside its time.
+function took(usage) {
+  const { input, cached, output } = usage;
+  return el("small", {
+    className: "took",
+    textContent: `${short(tokens(usage))} tokens`,
+    title: `${input.toLocaleString()} sent, ${cached.toLocaleString()} of them from the cache · ${output.toLocaleString()} written`,
+  });
+}
+
+/// The seats' tokens in this conversation, as a button that shows whose they are.
+function spent() {
+  const { seats = [], handed = [] } = view.usage ?? {};
+  if (!seats.length && !handed.length) return [];
+  const button = el("button", { id: "spent", title: "Tokens used in this conversation", onclick: spentTable });
+  button.append(symbol("lucide/coins"), `${seats.length ? short(tokens(added(seats))) : "Handed-off"} tokens`);
+  return [button];
+}
+
+function spentTable() {
+  const { seats, handed } = view.usage;
+  const row = (name, { input, cached, output }, className = "") =>
+    make("tr", className, make("th", "", name), ...[input, cached, output].map((n) => make("td", "", n.toLocaleString())));
+  const table = make("table", "");
+  table.append(make("tr", "head", ...["", "Sent", "Of it cached", "Written"].map((name) => make("th", "", name))));
+  table.append(...seats.map(([seat, usage]) => row(seatName(seat), usage)));
+  if (seats.length > 1) table.append(row("All seats", added(seats), "sum"));
+  // Work handed off is a code agent's, not the talk's: kept out of the seats' sum.
+  if (handed.length) table.append(make("tr", "head", el("th", { colSpan: 4, textContent: "Handed off" })));
+  table.append(...handed.map(([name, usage]) => row(name, usage)));
+  const close = el("button", { textContent: "Close", onclick: unask });
+  const note = "Replies that finished and came with a count. What an agent's CLI adds of its own is in what was sent.";
+  overlay(make("section", "", make("h3", "", "Tokens used"), table, make("p", "", note), make("div", "buttons", close)), "spent");
+  close.focus();
 }
 
 /// The icon a file is shown with, by what it is or by its name.
@@ -1158,7 +1205,7 @@ function seatName([name, colour, agent]) {
 /// settings: who is in it, its instructions and each seat's voice and model.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.brief, view.connectors, view.projects]);
+  const key = JSON.stringify([view.cast, view.brief, view.connectors, view.projects, view.usage]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
@@ -1182,7 +1229,7 @@ function cast() {
   }
   const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
   const work = window.work?.buttons?.() ?? [];
-  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), open, $("call"), ...work);
+  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), ...spent(), open, $("call"), ...work);
 }
 
 /// A seat's name that opens its page in the conversation's settings.

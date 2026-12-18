@@ -162,6 +162,41 @@ pub struct Used {
     pub failed: Option<String>,
 }
 
+/// Tokens a reply or a piece of work took, as its CLI or server counted them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    /// Sent to the model, with what it read from its cache.
+    pub input: u64,
+    /// The part of `input` read from the cache.
+    pub cached: u64,
+    /// Written by the model, its reasoning too.
+    pub output: u64,
+}
+
+impl Usage {
+    /// Two counts in one. One that is not known adds nothing.
+    pub fn plus(one: Option<Usage>, other: Option<Usage>) -> Option<Usage> {
+        let (Some(a), Some(b)) = (one, other) else { return one.or(other) };
+        Some(Usage { input: a.input + b.input, cached: a.cached + b.cached, output: a.output + b.output })
+    }
+
+    /// What was used after `before`, of a count that goes on from it.
+    pub fn since(self, before: Usage) -> Usage {
+        Usage {
+            input: self.input.saturating_sub(before.input),
+            cached: self.cached.saturating_sub(before.cached),
+            output: self.output.saturating_sub(before.output),
+        }
+    }
+}
+
+/// What a conversation used: each seat's replies, and the work handed to each project.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Spent {
+    pub seats: Vec<(Who, Usage)>,
+    pub handed: Vec<(String, Usage)>,
+}
+
 const MAX_FAILURE_CHARS: usize = 160;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -186,6 +221,10 @@ pub struct Line {
     /// never spoken and never put in a prompt.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub thought: String,
+    /// The tokens it took, on one line of each reply and on the report of handed-off work. For
+    /// the page alone, as `thought` is; none when the model's CLI or server did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
 }
 
 /// A stretch of the transcript as one seat is sent it in turns: what it said itself, or what
@@ -425,6 +464,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                usage: None,
             });
         }
     }
@@ -447,6 +487,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
@@ -492,6 +533,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         });
         true
     }
@@ -567,6 +609,7 @@ impl Turns {
             project: None,
             files,
             thought: String::new(),
+            usage: None,
         });
         if !answer {
             return Vec::new();
@@ -645,6 +688,7 @@ impl Turns {
             project: None,
             files,
             thought: String::new(),
+            usage: None,
         }));
 
         match to {
@@ -696,6 +740,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                usage: None,
             });
         }
     }
@@ -710,9 +755,17 @@ impl Turns {
         self.replied_with(id, raw, Vec::new())
     }
 
-    /// The same, with the reasoning it showed: kept on its reply's line, or on the first thing it
-    /// wrote to someone when it said nothing aloud.
-    pub fn replied_thinking(&mut self, id: u64, raw: &str, files: Vec<String>, thought: &str) -> Vec<Action> {
+    /// The same, with the reasoning it showed and the tokens it took: kept on its reply's line, or
+    /// on the first thing it wrote to someone when it said nothing aloud. The tokens of a reply
+    /// that wrote to nobody are on the task it handed off, or on its failure.
+    pub fn replied_thinking(
+        &mut self,
+        id: u64,
+        raw: &str,
+        files: Vec<String>,
+        thought: &str,
+        usage: Option<Usage>,
+    ) -> Vec<Action> {
         let start = self.lines.len();
         let actions = self.replied_with(id, raw, files);
         let end = self.lines.len();
@@ -721,6 +774,10 @@ impl Turns {
         let aside = new.iter().position(|l| matches!(l.speaker, Speaker::Aside { .. }));
         if let Some(i) = model.or(aside) {
             new[i].thought = thought.trim().to_string();
+        }
+        let other = || new.iter().position(|l| matches!(l.speaker, Speaker::Task { .. } | Speaker::Failed(_)));
+        if let Some(i) = model.or(aside).or_else(other) {
+            new[i].usage = usage;
         }
         actions
     }
@@ -758,6 +815,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -768,6 +826,7 @@ impl Turns {
             project: Some(project),
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -784,6 +843,7 @@ impl Turns {
                     project: None,
                     files,
                     thought: String::new(),
+                    usage: None,
                 });
             } else if !confided && said.is_none() {
                 return self.failed(id, "empty reply");
@@ -814,6 +874,7 @@ impl Turns {
                     project: None,
                     files,
                     thought: String::new(),
+                    usage: None,
                 });
             }
             // It wrote to the user alone, or only handed over files: its turn is over without a word.
@@ -848,6 +909,7 @@ impl Turns {
             project: None,
             files,
             thought: String::new(),
+            usage: None,
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -919,6 +981,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                usage: None,
             }
         } else {
             Line {
@@ -929,6 +992,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                usage: None,
             }
         };
         self.lines.push(line);
@@ -1038,13 +1102,14 @@ impl Turns {
             project,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         });
         Some(self.lines.len() - 1)
     }
 
     /// A running task ended: what the code agent said, or why it failed. The model that handed
     /// it off then tells everyone, once the floor is free.
-    pub fn worked(&mut self, index: usize, report: &str, ok: bool) -> Vec<Action> {
+    pub fn worked(&mut self, index: usize, report: &str, ok: bool, usage: Option<Usage>) -> Vec<Action> {
         let Some(line) = self.lines.get_mut(index) else { return Vec::new() };
         let Speaker::Task { by, job: job @ Job::Running } = &mut line.speaker else { return Vec::new() };
         *job = if ok { Job::Done } else { Job::Failed };
@@ -1059,6 +1124,7 @@ impl Turns {
             project,
             files: Vec::new(),
             thought: String::new(),
+            usage,
         });
         if !self.seats.contains(&by) {
             return Vec::new();
@@ -1067,6 +1133,30 @@ impl Turns {
             self.reporting.push_back(by);
         }
         if self.current.is_some() { Vec::new() } else { self.after() }
+    }
+
+    /// What the conversation used so far, seats and projects in the order they first did. Replies
+    /// that were cut off or whose model did not say are not in it.
+    pub fn spent(&self) -> Spent {
+        fn add<K: PartialEq>(rows: &mut Vec<(K, Usage)>, key: K, usage: Usage) {
+            match rows.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, sum)) => *sum = Usage::plus(Some(*sum), Some(usage)).unwrap_or_default(),
+                None => rows.push((key, usage)),
+            }
+        }
+        let mut spent = Spent::default();
+        for line in &self.lines {
+            let Some(usage) = line.usage else { continue };
+            match line.speaker {
+                Speaker::Model(who)
+                | Speaker::Aside { from: who, .. }
+                | Speaker::Failed(who)
+                | Speaker::Task { by: who, .. } => add(&mut spent.seats, who, usage),
+                Speaker::Worked(_) => add(&mut spent.handed, line.project.clone().unwrap_or_default(), usage),
+                _ => {}
+            }
+        }
+        spent
     }
 
     /// Add an app message to the window.
@@ -1079,6 +1169,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         });
     }
 
@@ -1677,11 +1768,11 @@ mod tests {
             t.transcript().contains("(Claude handed work to the code agent of app, waiting for approval: Add a test")
         );
         // It cannot end before it runs, and a dropped one cannot run.
-        assert!(t.worked(at, "Done.", true).is_empty());
+        assert!(t.worked(at, "Done.", true, None).is_empty());
         assert!(t.set_job(at, Job::Running));
         assert!(!t.set_job(at, Job::Asked));
         // Once it ends, the one who handed it off tells everyone.
-        let out = t.worked(at, "Added parser_test.rs.", true);
+        let out = t.worked(at, "Added parser_test.rs.", true, None);
         assert!(matches!(out[..], [Action::Ask { who, .. }] if who == claude), "{out:?}");
         assert_eq!(t.task(at).unwrap().1, Job::Done);
         assert!(t.transcript().contains("(The code agent of app reported to Claude: Added parser_test.rs.)"));
@@ -1699,7 +1790,7 @@ mod tests {
         assert_eq!(t.hand("app", "  "), None);
         let at = t.hand("app", "Fix the build.").unwrap();
         assert_eq!(t.task(at).unwrap().1, Job::Running);
-        assert!(t.worked(at, "Fixed.", true).is_empty());
+        assert!(t.worked(at, "Fixed.", true, None).is_empty());
         assert!(matches!(t.lines.last().unwrap().speaker, Speaker::Worked(who) if who == HUMAN));
     }
 
@@ -1716,6 +1807,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         });
         assert!(!t.names(claude));
         t.lines.push(Line {
@@ -1726,6 +1818,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -1735,6 +1828,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -2213,6 +2307,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -2493,16 +2588,53 @@ mod tests {
     }
 
     #[test]
+    fn the_tokens_of_a_reply_are_on_one_line_and_never_sent() {
+        let used = |input| Some(Usage { input, cached: 7, output: 1 });
+        let with = |t: &Turns| t.lines.iter().filter(|l| l.usage.is_some()).count();
+        let mut t = two(4);
+        // A reply beside a note, a note alone, a task alone, and nothing at all.
+        for (i, (text, kind)) in [
+            ("Hi. <note to=\"me\">Psst.</note> @me", "Model"),
+            ("<note to=\"me\">Psst.</note>", "Aside"),
+            ("<task project=\"app\">Test it.</task>", "Task"),
+            ("", "Failed"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = match &t.heard("Claude, go")[..] {
+                [.., Action::Ask { id, .. }] => *id,
+                other => panic!("{other:?}"),
+            };
+            t.replied_thinking(id, text, vec![], "", used(987_001));
+            assert_eq!(with(&t), i + 1, "{text}");
+            let line = t.lines.iter().rev().find(|l| l.usage.is_some()).unwrap();
+            assert!(format!("{:?}", line.speaker).starts_with(kind), "{text}: {:?}", line.speaker);
+            t.spoken(id);
+        }
+        let at = t.hand("app", "Fix it.").unwrap();
+        t.worked(at, "Fixed.", true, used(5));
+        let seats = vec![(Claude, Usage { input: 4 * 987_001, cached: 28, output: 4 })];
+        assert_eq!(t.spent(), Spent { seats, handed: vec![("app".into(), used(5).unwrap())] });
+        assert!(!t.prompt(Claude).contains("987001"));
+        assert!(!format!("{:?}", t.parts(Claude)).contains("987001"));
+        // A file from before lines kept them still opens.
+        let old: Line = serde_json::from_str(r#"{"speaker":{"Model":"GPT"},"text":"Hi."}"#).unwrap();
+        assert_eq!(old.usage, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("usage"));
+    }
+
+    #[test]
     fn reasoning_is_kept_on_the_reply_but_never_spoken_or_sent() {
         let mut t = two(4);
         t.heard("Claude, is 391 prime?");
-        let spoke = t.replied_thinking(1, "No, it is 17 times 23. @me", vec![], " SECRETSUM 17*23 ");
+        let spoke = t.replied_thinking(1, "No, it is 17 times 23. @me", vec![], " SECRETSUM 17*23 ", None);
         assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "No, it is 17 times 23.".into() }]);
         assert_eq!(t.lines.last().unwrap().thought, "SECRETSUM 17*23");
         t.spoken(1);
         // Only a note for the user: the thought goes with it.
         t.heard("Claude, tell me alone");
-        t.replied_thinking(2, "<note to=\"me\">It is 391.</note>", vec![], "WHISPERED");
+        t.replied_thinking(2, "<note to=\"me\">It is 391.</note>", vec![], "WHISPERED", None);
         let note = t.lines.iter().find(|l| l.text == "It is 391.").unwrap();
         assert_eq!(note.thought, "WHISPERED");
         for who in [Claude, Gpt] {
@@ -2662,7 +2794,7 @@ mod tests {
         say(&mut t, 1, "On it. <task project=\"app\">Fix the typo in README</task>");
         let task = t.lines.iter().position(|l| matches!(l.speaker, Speaker::Task { .. })).unwrap();
         assert!(t.set_job(task, Job::Running));
-        t.worked(task, "Fixed it.", true);
+        t.worked(task, "Fixed it.", true, None);
         assert!(t.prompt(Claude).ends_with("Tell everyone what came of the work, in your own words."));
         assert!(t.prompt(Claude).contains("The code agent of app reported back to you"));
         assert!(t.prompt(Gpt).contains("The latest message from Me"));
@@ -2689,6 +2821,7 @@ mod tests {
             project: None,
             files: vec!["old.png".into()],
             thought: String::new(),
+            usage: None,
         });
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
@@ -2792,6 +2925,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
@@ -2804,6 +2938,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            usage: None,
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

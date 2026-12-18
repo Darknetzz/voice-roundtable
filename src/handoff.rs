@@ -2,8 +2,9 @@
 //! project's folder, where it may change files. Unlike a seat's CLI it keeps your own settings,
 //! so your permission rules decide what else it may do; edits are let through.
 
-use crate::backend::{Cut, codex_store_install, find, quiet, run_child};
+use crate::backend::{Cut, claude_usage, codex_store_install, codex_usage, find, quiet, run_child};
 use crate::project::{Coder, Project};
+use crate::turns::Usage;
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
@@ -14,6 +15,10 @@ use std::time::Duration;
 pub struct Report {
     pub text: String,
     pub session: Option<String>,
+    /// The tokens this run took.
+    pub usage: Option<Usage>,
+    /// What the session took up to now, from Codex, which counts that (`Project::spent`).
+    pub spent: Option<Usage>,
 }
 
 /// What the code agent is told: the work, where it came from, and how to answer.
@@ -65,7 +70,11 @@ pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool
     };
     let report = match project.coder {
         Coder::Claude => claude_report(&ran.out),
-        Coder::Codex => codex_report(&ran.out),
+        Coder::Codex => codex_report(&ran.out).map(|report| {
+            // A resumed session's count goes on from the last one: without that, this run's is not known.
+            let before = if session.is_some() { project.spent } else { Some(Usage::default()) };
+            Report { usage: report.spent.zip(before).map(|(now, before)| now.since(before)), ..report }
+        }),
     };
     match report {
         Ok(report) => Ok(report),
@@ -85,18 +94,21 @@ fn claude_report(out: &str) -> Result<Report> {
     if result["is_error"].as_bool().unwrap_or(false) {
         bail!("{}", if text.is_empty() { result["subtype"].as_str().unwrap_or("it failed") } else { &text });
     }
-    Ok(Report { text, session: result["session_id"].as_str().map(String::from) })
+    let session = result["session_id"].as_str().map(String::from);
+    Ok(Report { text, session, usage: claude_usage(&result), spent: None })
 }
 
-/// Codex's `--json` events: its thread, then its messages; the last one is the report.
+/// Codex's `--json` events: its thread, then its messages; the last one is the report. The
+/// tokens are the session's.
 fn codex_report(out: &str) -> Result<Report> {
-    let (mut session, mut text, mut failed) = (None, None, None);
+    let (mut session, mut text, mut failed, mut spent) = (None, None, None, None);
     for event in out.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         match event["type"].as_str().unwrap_or("") {
             "thread.started" => session = event["thread_id"].as_str().map(String::from),
             "item.completed" if event["item"]["type"] == "agent_message" => {
                 text = event["item"]["text"].as_str().map(String::from);
             }
+            "turn.completed" => spent = codex_usage(&event),
             "turn.failed" => failed = event["error"]["message"].as_str().map(String::from),
             "error" => failed = failed.or_else(|| event["message"].as_str().map(String::from)),
             _ => {}
@@ -104,7 +116,7 @@ fn codex_report(out: &str) -> Result<Report> {
     }
     match (text, failed) {
         (_, Some(why)) => bail!("{why}"),
-        (Some(text), None) => Ok(Report { text: text.trim().to_string(), session }),
+        (Some(text), None) => Ok(Report { text: text.trim().to_string(), session, usage: None, spent }),
         (None, None) => bail!("Codex gave no answer"),
     }
 }
@@ -115,9 +127,10 @@ mod tests {
 
     #[test]
     fn claude_codes_result_is_its_report() {
-        let out =
-            r#"{"type":"result","subtype":"success","is_error":false,"result":" Added the line. ","session_id":"abc"}"#;
-        assert_eq!(claude_report(out).unwrap(), Report { text: "Added the line.".into(), session: Some("abc".into()) });
+        let out = r#"{"type":"result","subtype":"success","is_error":false,"result":" Added the line. ","session_id":"abc","usage":{"input_tokens":2,"cache_creation_input_tokens":241,"cache_read_input_tokens":26100,"output_tokens":16}}"#;
+        let report = claude_report(out).unwrap();
+        assert_eq!((report.text.as_str(), report.session.as_deref()), ("Added the line.", Some("abc")));
+        assert_eq!(report.usage, Some(Usage { input: 26343, cached: 26100, output: 16 }));
         let failed = r#"{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"abc"}"#;
         assert_eq!(claude_report(failed).unwrap_err().to_string(), "error_max_turns");
         assert!(claude_report("not json").is_err());
@@ -130,12 +143,16 @@ mod tests {
             r#"{"type":"item.completed","item":{"type":"agent_message","text":"Looking."}}"#,
             r#"{"type":"item.completed","item":{"type":"command_execution","command":"ls"}}"#,
             r#"{"type":"item.completed","item":{"type":"agent_message","text":"Done it."}}"#,
-            r#"{"type":"turn.completed"}"#,
+            r#"{"type":"turn.completed","usage":{"input_tokens":37662,"cached_input_tokens":30082,"output_tokens":22}}"#,
         ];
+        let spent = Usage { input: 37662, cached: 30082, output: 22 };
         assert_eq!(
             codex_report(&out.join("\n")).unwrap(),
-            Report { text: "Done it.".into(), session: Some("t-1".into()) }
+            Report { text: "Done it.".into(), session: Some("t-1".into()), usage: None, spent: Some(spent) }
         );
+        // The run is what came after the last one.
+        let before = Usage { input: 18821, cached: 11264, output: 11 };
+        assert_eq!(spent.since(before), Usage { input: 18841, cached: 18818, output: 11 });
         let failed = [
             r#"{"type":"thread.started","thread_id":"t-1"}"#,
             r#"{"type":"turn.failed","error":{"message":"no access"}}"#,

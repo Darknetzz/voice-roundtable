@@ -436,6 +436,14 @@ button.danger:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+/* The tokens it took, beside that. */
+.name .took {
+  color: var(--weak);
+  font-weight: 400;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .name .acts {
   display: flex;
   margin-left: auto;
@@ -1044,6 +1052,45 @@ button.square {
   border-radius: 6px;
   background: var(--back);
   cursor: zoom-in;
+}
+
+/* The tokens a conversation used, by seat. */
+#ask.spent section {
+  max-width: 520px;
+}
+
+#ask.spent h3 {
+  margin: 0 0 10px;
+}
+
+#ask.spent table {
+  border-collapse: collapse;
+}
+
+#ask.spent th,
+#ask.spent td {
+  padding: 4px 0 4px 20px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#ask.spent th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+#ask.spent .head th {
+  color: var(--weak);
+  font-weight: 400;
+}
+
+#ask.spent .sum > * {
+  border-top: 1px solid var(--edge);
+}
+
+#ask.spent p {
+  margin-top: 12px;
+  color: var(--weak);
 }
 
 #ask.enlarged figure {
@@ -2917,6 +2964,7 @@ details pre {
 
 /* The connectors in use in this conversation: quiet, beside the button for its settings. */
 #plugs,
+#spent,
 #projects {
   gap: 5px;
   padding: 3px 8px;
@@ -2928,6 +2976,7 @@ details pre {
 }
 
 #plugs:hover,
+#spent:hover,
 #projects:hover {
   color: var(--accent);
 }

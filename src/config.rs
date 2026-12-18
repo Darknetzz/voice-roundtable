@@ -46,6 +46,8 @@ pub struct Config {
     pub reply_quote: bool,
     /// The reasoning a seat showed before a reply is shown above it, folded.
     pub show_thinking: bool,
+    /// The tokens each reply took are shown on it, and the conversation's at its top.
+    pub show_usage: bool,
     /// A seat's notes to itself or to another seat are folded: only who wrote one shows.
     pub fold_notes: bool,
     /// What the models call you. Empty is your Windows account name.
@@ -1507,6 +1509,7 @@ impl Default for Config {
             keep_empty: true,
             reply_quote: true,
             show_thinking: false,
+            show_usage: false,
             fold_notes: false,
             name: String::new(),
             picture: String::new(),
@@ -1926,6 +1929,7 @@ mod tests {
         config.list_last = false;
         config.reply_quote = false;
         config.show_thinking = true;
+        config.show_usage = true;
         config.fold_notes = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];

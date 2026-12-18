@@ -6,7 +6,7 @@ use crate::backend::{Answer, Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
 use crate::project::{self, Project};
-use crate::turns::{Part, Used};
+use crate::turns::{Part, Usage, Used};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,8 +86,8 @@ impl Api {
         }
     }
 
-    /// One request to the model: what it is sent, and its message back.
-    fn ask(&self, agent: &ureq::Agent, messages: &[Value], tools: &[Value]) -> Result<Value> {
+    /// One request to the model: what it is sent, and its message back with the tokens it took.
+    fn ask(&self, agent: &ureq::Agent, messages: &[Value], tools: &[Value]) -> Result<(Value, Option<Usage>)> {
         let url = format!("{}/chat/completions", self.provider.url.trim_end_matches('/'));
         let mut request = agent.post(&url);
         if !self.provider.key.is_empty() {
@@ -99,7 +99,7 @@ impl Api {
         let mut response = request.send_json(body(&self.model, &self.thinking, messages, tools)).map_err(plain)?;
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().map_err(plain)?;
-        message(status, &text)
+        Ok((message(status, &text)?, usage(&text)))
     }
 
     /// Asks the model, and runs the tools it asks for until it answers in words. `stop` is
@@ -132,8 +132,10 @@ impl Api {
         let mut messages = opening(&system, prompt, true, self.provider.alternate);
         // What it thought before each round of tools, and before its answer.
         let mut thoughts = Vec::new();
+        // Each round is a request of its own, and counts.
+        let mut spent = None;
         for round in 0..=ROUNDS {
-            let message = match self.ask(&agent, &messages, &sent) {
+            let (message, took) = match self.ask(&agent, &messages, &sent) {
                 // A server that takes no pictures refuses the request: it is asked again with them
                 // named in words.
                 Err(_) if round == 0 && prompt.files.iter().any(|f| matches!(f.kind, Kind::Image(_))) => {
@@ -142,6 +144,7 @@ impl Api {
                 }
                 asked => asked?,
             };
+            spent = Usage::plus(spent, took);
             let names: Vec<&str> = offered.iter().map(|(name, ..)| name.as_str()).collect();
             thoughts.extend(Some(thought(&message)).filter(|t| !t.is_empty()));
             let content = message["content"].as_str().unwrap_or("");
@@ -153,7 +156,7 @@ impl Api {
                 calls = leaked(content);
             }
             if calls.is_empty() {
-                return Ok(Answer { text: said(&message)?, thought: thoughts.join("\n\n") });
+                return Ok(Answer { text: said(&message)?, thought: thoughts.join("\n\n"), usage: spent });
             }
             // The whole message goes back, with whatever the server wants to see again.
             messages.push(message);
@@ -588,6 +591,22 @@ fn message(status: u16, text: &str) -> Result<Value> {
     Ok(message)
 }
 
+/// The tokens a server's answer says it took. Some leave the reasoning out of `completion_tokens`
+/// but not out of the total.
+fn usage(text: &str) -> Option<Usage> {
+    let answer: Value = serde_json::from_str(text).ok()?;
+    let usage = &answer["usage"];
+    let input = usage["prompt_tokens"].as_u64()?;
+    // DeepSeek has a name of its own for what was cached.
+    let cached = [&usage["prompt_tokens_details"]["cached_tokens"], &usage["prompt_cache_hit_tokens"]];
+    let total = usage["total_tokens"].as_u64().unwrap_or(0);
+    Some(Usage {
+        input,
+        cached: cached.into_iter().find_map(Value::as_u64).unwrap_or(0),
+        output: usage["completion_tokens"].as_u64().unwrap_or(0).max(total.saturating_sub(input)),
+    })
+}
+
 /// What a message says, less any `<think>` block at its start.
 fn said(message: &Value) -> Result<String> {
     let text = split_think(message["content"].as_str().unwrap_or("")).1.trim();
@@ -812,6 +831,58 @@ mod tests {
         assert_eq!(Api::new(able.clone(), "", 60, vec![mcp()]).unwrap().connectors(), ["chess"]);
         let unable = Provider { tools: Tools::None, ..able };
         assert!(Api::new(unable, "", 60, vec![mcp()]).unwrap().connectors().is_empty());
+    }
+
+    #[test]
+    fn the_tokens_of_an_answer_are_read_whatever_the_server_calls_them() {
+        let of = |used: &str| usage(&format!(r#"{{"choices":[],"usage":{used}}}"#));
+        let plain = r#"{"prompt_tokens":10,"completion_tokens":3,"total_tokens":13}"#;
+        assert_eq!(of(plain), Some(Usage { input: 10, cached: 0, output: 3 }));
+        let openai = r#"{"prompt_tokens":10,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":8}}"#;
+        assert_eq!(of(openai), Some(Usage { input: 10, cached: 8, output: 3 }));
+        let deepseek = r#"{"prompt_tokens":10,"completion_tokens":3,"prompt_cache_hit_tokens":4}"#;
+        assert_eq!(of(deepseek), Some(Usage { input: 10, cached: 4, output: 3 }));
+        let thought_apart = r#"{"prompt_tokens":10,"completion_tokens":3,"total_tokens":40}"#;
+        assert_eq!(of(thought_apart), Some(Usage { input: 10, cached: 0, output: 30 }));
+        assert_eq!(of("null"), None);
+        assert_eq!(usage("{}"), None);
+    }
+
+    #[test]
+    fn every_round_of_tools_counts() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", server.local_addr().unwrap());
+        let call = r#"{"content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"gone","arguments":"{}"}}]}"#;
+        let serving = std::thread::spawn(move || {
+            for (message, sent) in [(call, 10), (r#"{"content":"Hi."}"#, 25)] {
+                let (mut stream, _) = server.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                // The request is read whole first: closing before that would reset it.
+                let (mut request, mut buffer) = (Vec::new(), [0; 4096]);
+                loop {
+                    let n = stream.read(&mut buffer).unwrap();
+                    assert!(n > 0, "the request ended early");
+                    request.extend_from_slice(&buffer[..n]);
+                    let text = String::from_utf8_lossy(&request).to_lowercase();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                    let length = head.lines().find_map(|l| l.strip_prefix("content-length:")).unwrap();
+                    if body.len() >= length.trim().parse::<usize>().unwrap() {
+                        break;
+                    }
+                }
+                let body = format!(
+                    r#"{{"choices":[{{"message":{message}}}],"usage":{{"prompt_tokens":{sent},"completion_tokens":2}}}}"#
+                );
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n";
+                write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let provider: Provider = toml::from_str(&format!("url = \"{url}\"\nmodel = \"m\"")).unwrap();
+        let api = Api::new(provider, "", 10, vec![]).unwrap();
+        let answer = api.reply("rules", &Prompt::text("hi"), &AtomicBool::new(false), &Uses::default()).unwrap();
+        serving.join().unwrap();
+        assert_eq!((answer.text.as_str(), answer.usage), ("Hi.", Some(Usage { input: 35, cached: 0, output: 4 })));
     }
 
     #[test]

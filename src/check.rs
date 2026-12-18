@@ -213,8 +213,16 @@ fn handoff(config: &Config, args: &[String]) -> Result<()> {
     let started = Instant::now();
     let report = crate::handoff::run(&project, &prompt, limit, &AtomicBool::new(false))?;
     println!("[{:.1}s] {}: {}", started.elapsed().as_secs_f32(), project.coder.name(), report.text);
+    println!("{}", tokens(report.usage));
     println!("session: {}", report.session.unwrap_or_default());
     Ok(())
+}
+
+/// The tokens a reply or a piece of work took, in a line.
+fn tokens(usage: Option<crate::turns::Usage>) -> String {
+    usage.map_or("  [tokens] not said".into(), |u| {
+        format!("  [tokens] {} sent, {} of them cached, {} written", u.input, u.cached, u.output)
+    })
 }
 
 fn live(config: &Config, said: &[String]) -> Result<()> {
@@ -293,6 +301,9 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         && !answer.thought.is_empty()
                     {
                         println!("  [thought] {}", answer.thought);
+                    }
+                    if let Ok(answer) = &reply {
+                        println!("{}", tokens(answer.usage));
                     }
                     let reply = reply.map(|answer| answer.text);
                     let next = match reply {
