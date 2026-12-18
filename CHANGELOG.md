@@ -16,6 +16,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Something the app refused that used to pass unnoticed is said in a note at the foot of the window
 - A question over the window keeps Tab inside it, and gives the focus back to where it was when it closes
 - Delete closes the editor or terminal tab that has the focus
+- Settings: a page drawn again after a tick keeps the keyboard focus where it was
+- Settings: a click on a row's label goes to its control, and the row's hint shows over the control too
 
 ### Fixed
 

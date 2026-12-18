@@ -29,6 +29,8 @@ let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
 
+/// What a control reads and writes one value with: `check(...bind(draft, "keep_empty"), "Keep")`.
+const bind = (obj, key) => [() => obj[key], (v) => (obj[key] = v)];
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 /// A seat's page is called by its place at the table: "seat-0". One of the conversation's own
@@ -502,18 +504,29 @@ function check(get, set, label) {
   return el("label", { className: "check" }, input, label);
 }
 
+let fields = 0; // how many controls were given an id for their label
+/// Rows of a label, its control and what to know about it. The label is the control's own: a
+/// click on it goes there, and the hint shows over either.
 function grid(...rows) {
   const out = el("div", { className: "grid" });
   for (const [label, control, hint] of rows) {
     const top = control.tagName === "TEXTAREA" || ["instructions", "tall"].some((name) => control.classList.contains(name));
-    out.append(el("label", { title: hint ?? "", className: top ? "top" : "" }, label), control);
+    const named = el("label", { title: hint ?? "", className: top ? "top" : "" }, label);
+    const own = "input, select, textarea";
+    const field = control.matches?.(own) ? control : control.querySelector?.(own);
+    if (field) {
+      field.id ||= `field-${++fields}`;
+      named.htmlFor = field.id;
+      if (hint && !field.title) field.title = hint;
+    }
+    out.append(named, control);
   }
   return out;
 }
 
 /// The dots are for the list of first words: the last-message list shows faces instead.
 function dotsCheck() {
-  const box = check(() => draft.list_dots, (v) => (draft.list_dots = v), "Dots for who took part");
+  const box = check(...bind(draft, "list_dots"), "Dots for who took part");
   box.querySelector("input").disabled = draft.list_last;
   box.classList.toggle("weak", draft.list_last);
   return box;
@@ -990,12 +1003,12 @@ const pages = {
     grid(
       [
         "Reply language",
-        text(() => draft.reply_language, (v) => (draft.reply_language = v)),
+        text(...bind(draft, "reply_language")),
         "The Kokoro voices only speak English well.",
       ],
       [
         "Instructions",
-        instructions(() => draft.instructions, (v) => (draft.instructions = v), "Such as: keep it brief, or who you are"),
+        instructions(...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
     ),
@@ -1030,7 +1043,7 @@ const pages = {
       grid(
         [
           "Save to",
-          check(() => draft.ask_where, (v) => (draft.ask_where = v), "Ask where to save"),
+          check(...bind(draft, "ask_where"), "Ask where to save"),
           "Off, exports go in your Downloads folder.",
         ],
         ["What", el("div", { className: "buttons checks" }, ...ticks), "What goes in the export."],
@@ -1039,14 +1052,14 @@ const pages = {
           el(
             "div",
             {},
-            tick(() => outgoing.keys, (v) => (outgoing.keys = v), "Include keys", !keyed),
+            tick(...bind(outgoing, "keys"), "Include keys", !keyed),
             keyed && outgoing.keys ? el("p", { className: "weak" }, "The file will hold your keys. Keep it private.") : "",
           ),
           "Off, the keys and header values of servers and connectors are left out. Variables like ${NAME} stay.",
         ],
         [
           "Conversations",
-          check(() => draft.export_zip, (v) => (draft.export_zip = v), "Put them in one zip file"),
+          check(...bind(draft, "export_zip"), "Put them in one zip file"),
           "Off, conversations alone go into a folder, one file each. With anything else, it is all one zip file.",
         ],
         ["", exportButtons(), "Markdown is for reading: only JSON conversations can be imported again."],
@@ -1098,12 +1111,12 @@ const pages = {
       ],
       [
         "Shell",
-        text(() => draft.terminal.shell, (v) => (draft.terminal.shell = v), "PowerShell"),
+        text(...bind(draft.terminal, "shell"), "PowerShell"),
         "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell. What it is started with is args under [terminal] in roundtable.toml.",
       ],
       [
         "",
-        check(() => draft.terminal.close_on_switch, (v) => (draft.terminal.close_on_switch = v), "Close terminals with the conversation"),
+        check(...bind(draft.terminal, "close_on_switch"), "Close terminals with the conversation"),
         "Off, terminals stay open when another conversation opens.",
       ],
     ),
@@ -1123,7 +1136,7 @@ const pages = {
       grid(
         [
           "Size",
-          slider(() => draft.zoom, (v) => (draft.zoom = v), {
+          slider(...bind(draft, "zoom"), {
             min: meta.zoom[0],
             max: meta.zoom[1],
             step: 5,
@@ -1131,20 +1144,20 @@ const pages = {
           }),
           "Text and controls. Changes when you let go.",
         ],
-        ["Window font", fontPick(() => look.ui_font, (v) => (look.ui_font = v), "Segoe UI"), "Any font installed in Windows."],
-        ["Message font", fontPick(() => look.message_font, (v) => (look.message_font = v), "As the window's")],
+        ["Window font", fontPick(...bind(look, "ui_font"), "Segoe UI"), "Any font installed in Windows."],
+        ["Message font", fontPick(...bind(look, "message_font"), "As the window's")],
         [
           "Message size",
-          slider(() => look.message_size, (v) => (look.message_size = v), { min: messageSize[0], max: messageSize[1], show: (v) => `${v}px` }),
+          slider(...bind(look, "message_size"), { min: messageSize[0], max: messageSize[1], show: (v) => `${v}px` }),
         ],
-        ["Code font", fontPick(() => look.code_font, (v) => (look.code_font = v), "Consolas"), "The editor, the terminals and code in messages."],
+        ["Code font", fontPick(...bind(look, "code_font"), "Consolas"), "The editor, the terminals and code in messages."],
         [
           "Code size",
-          slider(() => look.code_size, (v) => (look.code_size = v), { min: codeSize[0], max: codeSize[1], show: (v) => `${v}px` }),
+          slider(...bind(look, "code_size"), { min: codeSize[0], max: codeSize[1], show: (v) => `${v}px` }),
         ],
         [
           "Line spacing",
-          slider(() => look.line_spacing, (v) => (look.line_spacing = v), {
+          slider(...bind(look, "line_spacing"), {
             min: spacing[0],
             max: spacing[1],
             step: 5,
@@ -1157,7 +1170,7 @@ const pages = {
       grid(
         [
           "Density",
-          choice(() => look.density, (v) => (look.density = v), [
+          choice(...bind(look, "density"), [
             ["comfortable", "Comfortable"],
             ["compact", "Compact"],
           ]),
@@ -1166,35 +1179,35 @@ const pages = {
         [
           "Message width",
           look.message_width
-            ? slider(() => look.message_width, (v) => (look.message_width = v), { min: width[0], max: width[1], step: 20, show: (v) => `${v}px` })
+            ? slider(...bind(look, "message_width"), { min: width[0], max: width[1], step: 20, show: (v) => `${v}px` })
             : el("span", { className: "weak" }, "The whole window"),
         ],
         [
           "",
           check(() => !look.message_width, (v) => (look.message_width = v ? 0 : 860), "Use the whole width"),
         ],
-        ["Motion", check(() => look.reduce_motion, (v) => (look.reduce_motion = v), "Reduce motion"), "No animations or fades."],
+        ["Motion", check(...bind(look, "reduce_motion"), "Reduce motion"), "No animations or fades."],
       ),
       el("h3", {}, "Messages"),
       grid(
       [
         "Messages",
-        check(() => draft.colour_messages, (v) => (draft.colour_messages = v), "Colour the whole message"),
+        check(...bind(draft, "colour_messages"), "Colour the whole message"),
         "Off colours only the name.",
       ],
       [
         "Replies",
-        check(() => draft.reply_quote, (v) => (draft.reply_quote = v), "Quote the message"),
+        check(...bind(draft, "reply_quote"), "Quote the message"),
         "Off only names who it is for.",
       ],
       [
         "Reasoning",
-        check(() => draft.show_thinking, (v) => (draft.show_thinking = v), "Show what a seat thought"),
+        check(...bind(draft, "show_thinking"), "Show what a seat thought"),
         "Folded above its reply. Never spoken or sent to other seats.",
       ],
       [
         "Notes",
-        check(() => draft.fold_notes, (v) => (draft.fold_notes = v), "Fold the seats' notes"),
+        check(...bind(draft, "fold_notes"), "Fold the seats' notes"),
         "Only who wrote one shows until it is opened.",
       ],
       [
@@ -1204,12 +1217,12 @@ const pages = {
       ],
       [
         "",
-        check(() => draft.list_last, (v) => (draft.list_last = v), "Last message and who sent it"),
+        check(...bind(draft, "list_last"), "Last message and who sent it"),
         "Off shows the first words instead.",
       ],
       [
         "",
-        check(() => draft.keep_empty, (v) => (draft.keep_empty = v), "Keep empty conversations"),
+        check(...bind(draft, "keep_empty"), "Keep empty conversations"),
         "Off removes one from the list when it is left with nothing said in it.",
       ],
     ),
@@ -1221,7 +1234,7 @@ const pages = {
     el("h3", {}, "Sound"),
     grid([
       "Volume",
-      slider(() => draft.volume, (v) => (draft.volume = v), {
+      slider(...bind(draft, "volume"), {
         min: 0,
         max: 100,
         show: (v) => `${v}%`,
@@ -1230,34 +1243,34 @@ const pages = {
       }),
     ], [
       "Messages",
-      check(() => draft.message_sound, (v) => (draft.message_sound = v), "Sound when a message comes"),
+      check(...bind(draft, "message_sound"), "Sound when a message comes"),
       "When it is not spoken: outside the call, or in another conversation.",
     ]),
     el("h3", {}, "Replies"),
     grid(
       [
         "Reply cap",
-        slider(() => draft.reply_cap, (v) => (draft.reply_cap = v), { min: 1, max: meta.max_reply_cap, log: true }),
+        slider(...bind(draft, "reply_cap"), { min: 1, max: meta.max_reply_cap, log: true }),
         "Most model replies after one thing you say.",
       ],
       [
         "Go on until tagged",
-        check(() => draft.until_tagged, (v) => (draft.until_tagged = v), "Seats talk on until one tags you"),
+        check(...bind(draft, "until_tagged"), "Seats talk on until one tags you"),
         "A reply that tags nobody passes the turn on; the reply cap still ends it. A conversation can choose its own.",
       ],
       [
         "Next to speak",
-        choice(() => draft.next_by, (v) => (draft.next_by = v), NEXT_BY),
+        choice(...bind(draft, "next_by"), NEXT_BY),
         "Who goes on when a reply tags nobody.",
       ],
       [
         "Seats in a conversation",
-        slider(() => draft.max_seats, (v) => (draft.max_seats = v), { min: 1, max: meta.max_seats_limit }),
+        slider(...bind(draft, "max_seats"), { min: 1, max: meta.max_seats_limit }),
         "Most seats one conversation holds.",
       ],
       [
         "Give up on a reply after",
-        slider(() => draft.request_timeout_secs, (v) => (draft.request_timeout_secs = v), {
+        slider(...bind(draft, "request_timeout_secs"), {
           min: 10,
           max: 180,
           show: (v) => `${v} s`,
@@ -1265,7 +1278,7 @@ const pages = {
       ],
       [
         "Stop handed-off work after",
-        slider(() => draft.handoff_timeout_mins, (v) => (draft.handoff_timeout_mins = v), {
+        slider(...bind(draft, "handoff_timeout_mins"), {
           min: 5,
           max: 120,
           show: (v) => `${v} min`,
@@ -1285,7 +1298,7 @@ const pages = {
       ],
       [
         "Pause that ends your turn",
-        slider(() => draft.stt.silence_ms, (v) => (draft.stt.silence_ms = v), {
+        slider(...bind(draft.stt, "silence_ms"), {
           min: 400,
           max: 2500,
           step: 50,
@@ -1294,7 +1307,7 @@ const pages = {
       ],
       [
         "Mic threshold",
-        slider(() => draft.stt.threshold, (v) => (draft.stt.threshold = v), {
+        slider(...bind(draft.stt, "threshold"), {
           min: 0.003,
           max: 0.08,
           step: 0.001,
@@ -1365,7 +1378,7 @@ const pages = {
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
       else voice.classList.add("weak");
       rows.append(
-        check(() => seat.enabled, (v) => (seat.enabled = v), label),
+        check(...bind(seat, "enabled"), label),
         seat.enabled && serverOff(seat) ? el("span", { className: "state bad", title: "Its server is off under Servers" }, "Server off") : state(seat.enabled),
         voice,
         more,
@@ -1525,7 +1538,7 @@ function gitSettings() {
   return grid(
     [
       "Diffs",
-      choice(() => draft.git.diff, (v) => (draft.git.diff = v), [
+      choice(...bind(draft.git, "diff"), [
         ["lines", "Added and removed lines in colour"],
         ["words", "Lines, and the words that changed"],
         ["split", "Side by side"],
@@ -1707,7 +1720,7 @@ function autoSection() {
   const groups = el("div", { className: "pick" }, group("American", 0, "a"), group("British", 0, "b"), group("Female", 1, "f"), group("Male", 1, "m"));
   const left = all.filter((voice) => !out.has(voice)).length;
   const pool = el("div", { className: "pool" }, groups, boxes, el("span", { className: "weak" }, `${left} of ${all.length} voices`));
-  const names = choice(() => auto.name, (v) => (auto.name = v), [
+  const names = choice(...bind(auto, "name"), [
     ["voice", "The voice's name: Bella"],
     ["agent", "The seat's and the voice's: Claude Bella"],
     ["random", "A name at random, to match the voice"],
@@ -1719,7 +1732,7 @@ function autoSection() {
   return [
     grid([
       "Name and voice",
-      choice(() => auto.when, (v) => (auto.when = v), [
+      choice(...bind(auto, "when"), [
         ["never", "Its own; a name that is taken gets a number"],
         ["clash", "New ones when its own are taken"],
         ["always", "Always new ones"],
@@ -1840,7 +1853,7 @@ function modelPick(seat, api) {
   const found = api ? serverOf(seat) : { missing: true };
   const fallback = found.table ? meta.servers.find((server) => server.table === found.table)?.model.trim() : "";
   const standard = !api ? "The CLI's own default" : fallback ? `The default · ${fallback}` : "No default: pick one";
-  const typed = text(() => seat.model, (v) => (seat.model = v), standard);
+  const typed = text(...bind(seat, "model"), standard);
   if (found.missing) return typed;
   const key = found.table ?? "";
   const again = el("button", { title: "Ask the server again for its models" }, symbol("refresh-cw"));
@@ -1878,6 +1891,24 @@ function modelPick(seat, api) {
 }
 
 /// A server's page is called by its place in the list, "server-0"; a new one is "server-new".
+/// The Test button of a server or connector in its list: `run` answers whether it works and
+/// what was said, which shows on the button and, with its name, in `failed` under the list.
+function testButton(name, title, failed, run) {
+  const test = el("button", { title }, symbol("plug"), "Test");
+  test.onclick = async () => {
+    test.disabled = true;
+    test.lastChild.textContent = "Testing…";
+    const [ok, said] = await run();
+    test.disabled = false;
+    test.lastChild.textContent = ok ? "Works" : "Failed";
+    test.className = ok ? "good" : "bad";
+    test.title = said;
+    failed.className = ok ? "good" : "bad";
+    failed.textContent = `[${name}] ${said}`;
+  };
+  return test;
+}
+
 const serverKey = (i) => `server-${i}`;
 const serverAt = (key) => (key === "server-new" ? meta.servers.length : key.startsWith("server-") ? Number(key.slice(7)) : -1);
 /// The server being edited: a copy, written to providers.toml only by its Save button.
@@ -1901,7 +1932,7 @@ function editServer(i, fresh) {
 
 /// Write the list to providers.toml and take back what it now holds. An error is returned.
 async function saveServers(list) {
-  const sent = list.map(sendable);
+  const sent = list.map(sendableServer);
   const problem = await invoke("save_servers", { servers: sent }).then(() => null, String);
   if (problem) return problem;
   const fresh = await invoke("settings");
@@ -1913,10 +1944,10 @@ async function saveServers(list) {
 }
 
 /// What of a server is sent: its key only when a new one was typed.
-const sendable = ({ table, was, name, url, model, tools, key, headers, enabled, alternate }) => ({ table, was, name, url, model, tools, key, headers, enabled, alternate });
+const sendableServer = ({ table, was, name, url, model, tools, key, headers, enabled, alternate }) => ({ table, was, name, url, model, tools, key, headers, enabled, alternate });
 
 /// The models of a server as it stands, saved or not. Reaching it at all is the test of it.
-const serverModels = (server) => invoke("server_models", { server: sendable(server) });
+const serverModels = (server) => invoke("server_models", { server: sendableServer(server) });
 
 /// What a test of a server found, in a few words.
 const tested = (names) => (names.length ? `Reached it: ${names.length} model${names.length === 1 ? "" : "s"}.` : "Reached it, but it lists no models.");
@@ -1958,18 +1989,9 @@ function serversPage() {
       if (problem) failed.textContent = problem;
       show();
     });
-    const test = el("button", { title: `See whether [${server.table}] answers, with its key` }, symbol("plug"), "Test");
-    test.onclick = async () => {
-      test.disabled = true;
-      test.lastChild.textContent = "Testing…";
-      const [ok, said] = await serverModels(server).then((names) => [true, tested(names)], (error) => [false, String(error)]);
-      test.disabled = false;
-      test.lastChild.textContent = ok ? "Works" : "Failed";
-      test.className = ok ? "good" : "bad";
-      test.title = said;
-      failed.className = ok ? "good" : "bad";
-      failed.textContent = `[${server.table}] ${said}`;
-    };
+    const test = testButton(server.table, `See whether [${server.table}] answers, with its key`, failed, () =>
+      serverModels(server).then((names) => [true, tested(names)], (error) => [false, String(error)]),
+    );
     rows.append(on, state(server.enabled, "Hidden"), named, url, key, test, more, drop);
   });
   const failed = el("p", { className: "bad" });
@@ -2063,7 +2085,7 @@ function serverPage(i) {
       el(
         "div",
         { className: "pick header" },
-        field(() => header.name, (v) => (header.name = v), "Name, such as apikey"),
+        field(...bind(header, "name"), "Name, such as apikey"),
         missing(secret(kept, header.from, (v) => (header.value = v), hint, header.unset), header.value === undefined && there && !there.set),
         drop,
       ),
@@ -2074,7 +2096,7 @@ function serverPage(i) {
   headers.append(el("div", {}, more));
 
   // The Model box lists what the server offers once it is reached; until then it is typed in.
-  const typed = field(() => server.model, (v) => (server.model = v), "set in each seat");
+  const typed = field(...bind(server, "model"), "set in each seat");
   const again = el("button", { title: "Ask the server again for its models" }, symbol("refresh-cw"));
   const modelBox = el("div", { className: "pick" }, typed, again);
   const modelHint = el("div", { className: "hint" });
@@ -2145,9 +2167,9 @@ function serverPage(i) {
     back,
     el("h2", {}, symbol(serverIcon(server.table)), isNew ? "New server" : `[${server.was}]`),
     grid(
-      ["Table", field(() => server.table, (v) => (server.table = v), "such as openrouter"), "Its [name] in providers.toml. A seat named the same uses it."],
-      ["Name", field(() => server.name, (v) => (server.name = v), "the table's name"), "What a new seat of it is called under Add a seat."],
-      ["Address", field(() => server.url, (v) => (server.url = v), "https://api.example.com/v1"), "Up to, but not including, /chat/completions."],
+      ["Table", field(...bind(server, "table"), "such as openrouter"), "Its [name] in providers.toml. A seat named the same uses it."],
+      ["Name", field(...bind(server, "name"), "the table's name"), "What a new seat of it is called under Add a seat."],
+      ["Address", field(...bind(server, "url"), "https://api.example.com/v1"), "Up to, but not including, /chat/completions."],
       ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. ${NAME} reads it from that environment variable. Leave it empty for a server that asks for none."],
       ["Model", el("div", { className: "stack" }, modelBox, modelHint), "For a seat whose own Model box is empty."],
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
@@ -2264,18 +2286,7 @@ function connectorsPage() {
       if (problem) failed.textContent = problem;
       show();
     });
-    const test = el("button", { title: `See whether [${link.name}] answers, with each seat's headers` }, symbol("plug"), "Test");
-    test.onclick = async () => {
-      test.disabled = true;
-      test.lastChild.textContent = "Testing…";
-      const [ok, said] = (await probe(link)).said;
-      test.disabled = false;
-      test.lastChild.textContent = ok ? "Works" : "Failed";
-      test.className = ok ? "good" : "bad";
-      test.title = said;
-      failed.className = ok ? "good" : "bad";
-      failed.textContent = `[${link.name}] ${said}`;
-    };
+    const test = testButton(link.name, `See whether [${link.name}] answers, with each seat's headers`, failed, async () => (await probe(link)).said);
     rows.append(on, state(link.default, "Off by default"), tools, url, open, test, more, drop);
   });
   const add = el("button", {}, symbol("plus"), "Add a connector");
@@ -2310,7 +2321,7 @@ function connectorPage(i) {
         el(
           "div",
           { className: "pick header" },
-          field(() => header.name, (v) => (header.name = v), "Name, such as X-Api-Key"),
+          field(...bind(header, "name"), "Name, such as X-Api-Key"),
           missing(
             secret(header.kept && header.value === undefined, header.from, (v) => (header.value = v), header.set === false ? NO_VALUE : "Value, or ${NAME} for an environment variable"),
             header.set === false && header.value === undefined,
@@ -2330,7 +2341,7 @@ function connectorPage(i) {
   link.seats.forEach((seat, at) => {
     const drop = el("button", { className: "danger", title: "Take its table out: it may no longer use this connector" }, symbol("x"), "Remove");
     drop.onclick = () => (link.seats.splice(at, 1), show());
-    const table = field(() => seat.table, (v) => (seat.table = v), "a seat's name, or an agent");
+    const table = field(...bind(seat, "table"), "a seat's name, or an agent");
     seats.append(el("div", { className: "access" }, el("div", { className: "pick" }, table, drop), headerRows(seat.headers, "Add a header of its own")));
   });
   const taken = new Set(link.seats.map((seat) => seat.table));
@@ -2407,8 +2418,8 @@ function connectorPage(i) {
     back,
     el("h2", {}, symbol("plug"), isNew ? "New connector" : `[${link.was}]`),
     grid(
-      ["Name", field(() => link.name, (v) => (link.name = v), "such as chess"), "Its [name] in connectors.toml, and what the models call it. Letters, digits and _."],
-      ["Address", field(() => link.url, (v) => (link.url = v), "https://example.com/mcp"), "The MCP server, over HTTP."],
+      ["Name", field(...bind(link, "name"), "such as chess"), "Its [name] in connectors.toml, and what the models call it. Letters, digits and _."],
+      ["Address", field(...bind(link, "url"), "https://example.com/mcp"), "The MCP server, over HTTP."],
       ["New conversations", el("label", { className: "check" }, byDefault, "On from the start"), "Each conversation can turn it on or off for itself."],
       ["Headers", headerRows(link.headers, "Add a header"), "Sent by every seat, such as the server's own token."],
       ["Seats", seats, "Who may use it. Each needs a table: an agent's (claude, gpt, grok…) for all its seats, a server's (as named under Servers) for the seats that use it, or one seat's, its name in lower case without spaces (\"Claude 2\" is claude2). A seat's own comes first, then its server's, then its agent's. Headers in it are sent by those seats alone, such as a key of their own."],
@@ -2658,7 +2669,7 @@ function seatPage(i, own = -1) {
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
       "Speed",
-      slider(() => seat.speed, (v) => (seat.speed = v), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
+      slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
     ["Model", modelPick(seat, api)],
     ...(api
@@ -2684,7 +2695,7 @@ function seatPage(i, own = -1) {
     ],
     [
       "Instructions",
-      instructions(() => seat.instructions, (v) => (seat.instructions = v), "Such as: play the sceptic, or be the funny one"),
+      instructions(...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
       "For this seat alone, after the ones under General.",
     ],
     ...(mine
@@ -2741,7 +2752,7 @@ function seatPage(i, own = -1) {
     el(
       "h2",
       {},
-      check(() => seat.enabled, (v) => (seat.enabled = v), heading),
+      check(...bind(seat, "enabled"), heading),
       state(seat.enabled, "Off · hidden from Add a seat"),
     ),
     rows,
@@ -2796,7 +2807,7 @@ function keptPage(kind, i) {
   const item = draft[kind][i];
   const heading = el("span", {}, keptName(item));
   const name = text(() => item.name, (v) => ((item.name = v), (heading.textContent = keptName(item))), "Name");
-  const words = area(() => item.text, (v) => (item.text = v), placeholder);
+  const words = area(...bind(item, "text"), placeholder);
   words.rows = 10;
   const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
   const back = el("button", { className: "back" }, `‹ ${title}`);
@@ -2843,6 +2854,32 @@ async function saveScene() {
 function sceneState(line) {
   const out = $("scene-state");
   if (out) out.textContent = line;
+}
+
+/// A scenario's characters or its modifiers, each a name and its text, to edit, reorder and
+/// remove, with the button that adds one. `place` is which `.scene-list` of the page it is.
+function sceneList(items, place, { what, called, name: [max, tip], words: [about, rows], least = 0, most = Infinity }) {
+  const list = el("div", { className: "scene-list" });
+  const changed = () => (sceneEdited(), show());
+  const moving = [];
+  items.forEach((item, i) => {
+    const grip = el("span", { className: "grip" }, items.length > 1 ? symbol("grip-vertical") : "");
+    const name = sceneText(...bind(item, 0), "Name", max);
+    name.title = tip;
+    const drop = confirming(`Remove ${item[0] || `this ${what}`}`, () => (items.splice(i, 1), changed()));
+    drop.disabled = items.length <= least;
+    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, drop), sceneArea(...bind(item, 1), about, rows));
+    list.append(row);
+    if (items.length > 1) moving.push([row, item[0], grip]);
+  });
+  sortable(moving, (from, to) => (items.splice(to, 0, ...items.splice(from, 1)), changed()), "Drag to change the order");
+  const add = el("button", { disabled: items.length >= most }, symbol("plus"), `Add a ${what}`);
+  add.onclick = () => {
+    items.push([`${called} ${items.length + 1}`, ""]);
+    changed();
+    [...$("page").querySelectorAll(".scene-list")][place]?.lastElementChild?.querySelector("input")?.select();
+  };
+  return [list, add];
 }
 
 function sceneEdited() {
@@ -2960,77 +2997,26 @@ function scenarioPage(id) {
   const data = scene.data;
   const heading = el("span", {}, data.title || "Untitled");
   const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
-  const summary = sceneArea(() => data.summary, (v) => (data.summary = v), "A line or two on what it is", 2);
+  const summary = sceneArea(...bind(data, "summary"), "A line or two on what it is", 2);
   const tags = tagInput(sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short"), { id });
-  const shared = sceneArea(() => data.shared, (v) => (data.shared = v), "The setting and the rules of play", 6);
-  const opening = sceneArea(() => data.opening, (v) => (data.opening = v), "What you say to start it", 3);
+  const shared = sceneArea(...bind(data, "shared"), "The setting and the rules of play", 6);
+  const opening = sceneArea(...bind(data, "opening"), "What you say to start it", 3);
 
   const limit = meta.max_seats_limit;
-  const people = el("div", { className: "scene-list" });
-  const moving = [];
-  data.characters.forEach((character, i) => {
-    const grip = el("span", { className: "grip" }, data.characters.length > 1 ? symbol("grip-vertical") : "");
-    const name = sceneText(() => character[0], (v) => (character[0] = v), "Name", 24);
-    name.title = "Their name in the conversation: letters, digits and spaces";
-    const drop = confirming(`Remove ${character[0] || "this character"}`, () => {
-      data.characters.splice(i, 1);
-      sceneEdited();
-      show();
-    });
-    drop.disabled = data.characters.length < 2;
-    const words = sceneArea(() => character[1], (v) => (character[1] = v), "Who they are, what they want, how they speak", 5);
-    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, drop), words);
-    people.append(row);
-    if (data.characters.length > 1) moving.push([row, character[0], grip]);
+  const [people, addPerson] = sceneList(data.characters, 0, {
+    what: "character",
+    called: "Character",
+    name: [24, "Their name in the conversation: letters, digits and spaces"],
+    words: ["Who they are, what they want, how they speak", 5],
+    least: 1,
+    most: limit,
   });
-  sortable(
-    moving,
-    (from, to) => {
-      data.characters.splice(to, 0, ...data.characters.splice(from, 1));
-      sceneEdited();
-      show();
-    },
-    "Drag to change the order",
-  );
-  const addPerson = el("button", { disabled: data.characters.length >= limit }, symbol("plus"), "Add a character");
-  addPerson.onclick = () => {
-    data.characters.push([`Character ${data.characters.length + 1}`, ""]);
-    sceneEdited();
-    show();
-    [...$("page").querySelectorAll(".scene-list")][0]?.lastElementChild?.querySelector("input")?.select();
-  };
-
-  const rules = el("div", { className: "scene-list" });
-  const shifting = [];
-  data.modifiers.forEach((modifier, i) => {
-    const grip = el("span", { className: "grip" }, data.modifiers.length > 1 ? symbol("grip-vertical") : "");
-    const name = sceneText(() => modifier[0], (v) => (modifier[0] = v), "Name", 60);
-    const drop = confirming(`Remove ${modifier[0] || "this modifier"}`, () => {
-      data.modifiers.splice(i, 1);
-      sceneEdited();
-      show();
-    });
-    const words = sceneArea(() => modifier[1], (v) => (modifier[1] = v), "A rule added to the shared ones when ticked", 3);
-    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, drop), words);
-    rules.append(row);
-    if (data.modifiers.length > 1) shifting.push([row, modifier[0], grip]);
+  const [rules, addRule] = sceneList(data.modifiers, 1, {
+    what: "modifier",
+    called: "Modifier",
+    name: [60, ""],
+    words: ["A rule added to the shared ones when ticked", 3],
   });
-  sortable(
-    shifting,
-    (from, to) => {
-      data.modifiers.splice(to, 0, ...data.modifiers.splice(from, 1));
-      sceneEdited();
-      show();
-    },
-    "Drag to change the order",
-  );
-  const addRule = el("button", {}, symbol("plus"), "Add a modifier");
-  addRule.onclick = () => {
-    data.modifiers.push([`Modifier ${data.modifiers.length + 1}`, ""]);
-    sceneEdited();
-    show();
-    [...$("page").querySelectorAll(".scene-list")][1]?.lastElementChild?.querySelector("input")?.select();
-  };
 
   const start = el("button", {}, symbol("play"), "Start");
   start.onclick = () => startScene(id);
@@ -3085,19 +3071,7 @@ function nav() {
   if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
-  const at = seatAt(page) >= 0
-    ? "agents"
-    : serverAt(page) >= 0
-      ? "servers"
-      : connectorAt(page) >= 0
-        ? "connectors"
-        : keptOf(page)
-          ? KEPT[keptOf(page)[0]].list
-          : pluginOf(page)
-            ? "plugins"
-            : sceneOf(page) !== null
-              ? "scenarios"
-              : page;
+  const at = kindOf(page)?.entry?.(page) ?? page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
     button.onclick = () => ((page = key), key === "scenarios" && (scenes = null), show());
@@ -3153,6 +3127,39 @@ function conversationNav() {
   );
 }
 
+/// The pages that are about one item of a list: whether `key` is such a page, the sidebar's
+/// entry it counts as (none: it has its own, or none at all), whether its item is there to
+/// show, its drawing, and whether the app's settings open on it again.
+const KINDS = [
+  { is: (key) => seatAt(key) >= 0, entry: () => "agents", known: (key) => draft.seat[seatAt(key)], draw: (key) => seatPage(seatAt(key)), reopens: true },
+  { is: (key) => castAt(key) >= 0, known: (key) => cast[castAt(key)], draw: (key) => seatPage(-1, castAt(key)) },
+  { is: (key) => serverAt(key) >= 0, entry: () => "servers", known: () => editing, draw: (key) => serverPage(serverAt(key)) },
+  { is: (key) => connectorAt(key) >= 0, entry: () => "connectors", known: () => linking, draw: (key) => connectorPage(connectorAt(key)) },
+  {
+    is: (key) => !!keptOf(key),
+    entry: (key) => KEPT[keptOf(key)[0]].list,
+    known: (key) => scope === "app" && draft[keptOf(key)[0]][keptOf(key)[1]],
+    draw: (key) => keptPage(...keptOf(key)),
+    reopens: true,
+  },
+  { is: (key) => !!pluginOf(key), entry: () => "plugins", known: () => scope === "app", draw: (key) => pluginPage(pluginOf(key)) },
+  { is: (key) => sceneOf(key) !== null, entry: () => "scenarios", known: () => scope === "app", draw: (key) => scenarioPage(sceneOf(key)), reopens: true },
+];
+const kindOf = (key) => KINDS.find((kind) => kind.is(key));
+
+/// Where a control sits in the page, by its place among its parent's children all the way up,
+/// and the control there now if it is still one of the same kind.
+function placeOf(node) {
+  const path = [];
+  for (let at = node; at !== $("page"); at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at));
+  return { path, tag: node.tagName };
+}
+function controlAt({ path, tag }) {
+  let at = $("page");
+  for (const i of path) at = at?.children[i];
+  return at?.tagName === tag ? at : null;
+}
+
 /// Draw the page on show.
 function show() {
   // A scenario left is saved now, not when its timer runs out.
@@ -3165,39 +3172,20 @@ function show() {
   if (server >= 0 && !editing) editing = meta.servers[server] ? structuredClone(meta.servers[server]) : null;
   const link = connectorAt(page);
   if (link >= 0 && !linking) linking = meta.connectors[link] ? editable(meta.connectors[link]) : null;
-  const known = pages[page] ||
-    draft.seat[seatAt(page)] ||
-    cast[castAt(page)] ||
-    (scope === "app" && keptOf(page) && draft[keptOf(page)[0]][keptOf(page)[1]]) ||
-    (scope === "app" && pluginOf(page)) ||
-    (scope === "app" && sceneOf(page) !== null) ||
-    (server >= 0 && editing) ||
-    (link >= 0 && linking);
+  const known = pages[page] || kindOf(page)?.known(page);
   if (!known) page = scope === "app" ? "agents" : "people";
   const moved = here?.scope !== scope || here.page !== page;
   if (moved) remember(left());
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
   backButton();
   nav();
-  const own = castAt(page);
-  const drawn = pages[page]
-    ? pages[page]()
-    : serverAt(page) >= 0
-      ? serverPage(serverAt(page))
-      : connectorAt(page) >= 0
-        ? connectorPage(connectorAt(page))
-        : keptOf(page)
-          ? keptPage(...keptOf(page))
-          : pluginOf(page)
-          ? pluginPage(pluginOf(page))
-          : sceneOf(page) !== null
-          ? scenarioPage(sceneOf(page))
-          : own >= 0
-          ? seatPage(-1, own)
-          : seatPage(seatAt(page));
+  const drawn = pages[page] ? pages[page]() : kindOf(page).draw(page);
+  // Drawn again in place, the page keeps the focus on the control it was on.
+  const held = !moved && $("page").contains?.(document.activeElement) ? placeOf(document.activeElement) : null;
   $("page").dataset.page = page;
   $("page").replaceChildren(...drawn);
   if (moved) $("page").scrollTop = 0;
+  if (held) controlAt(held)?.focus();
   settingsSeen(view);
 }
 
@@ -3296,7 +3284,7 @@ async function load(where) {
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
   // The app settings open where they were left; the conversation's on who is in it.
-  const appPage = (pages[page] && page !== "people" && page !== "brief") || seatAt(page) >= 0 || !!keptOf(page) || sceneOf(page) !== null;
+  const appPage = (pages[page] && page !== "people" && page !== "brief") || !!kindOf(page)?.reopens;
   page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = fresh;
   editing = null;
