@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Changed
+
+- Settings, Workspace: where the files and the terminals sit is picked from small drawings of the window
+
 ## [0.9.0] - 2026-12-18
 
 ### Added

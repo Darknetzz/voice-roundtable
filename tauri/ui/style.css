@@ -3608,14 +3608,19 @@ details pre {
 }
 
 /* The themes on the Appearance page, each a small window in its own colours. */
-.themes {
+.themes,
+.layouts {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.themes {
   margin-bottom: 16px;
 }
 
-button.theme {
+button.theme,
+button.layout {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
@@ -3628,11 +3633,13 @@ button.theme {
   font-size: 12px;
 }
 
-button.theme:hover:not(:disabled) {
+button.theme:hover:not(:disabled),
+button.layout:hover:not(:disabled) {
   background: var(--panel);
 }
 
-button.theme.on {
+button.theme.on,
+button.layout.on {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -3661,6 +3668,76 @@ button.theme.on {
 .theme .sample .mine {
   margin-left: 28px;
   border-radius: 6px;
+  background: var(--accent);
+}
+
+/* Where the files and the terminals sit, on the Workspace page: the window drawn small, its parts
+   laid out as `place()` in workspace.js does, the one being placed in the accent. */
+button.layout {
+  width: 210px;
+}
+
+.layout .sample {
+  display: grid;
+  grid-template-columns: 34px 1fr 26px 56px;
+  grid-template-rows: 1fr 22px 12px;
+  gap: 3px;
+  height: 92px;
+}
+
+.layout .sample[data-tree="right"][data-terminal="right"] {
+  grid-template-areas: "list talk files editor" "list talk files terms" "list entry files terms";
+}
+
+.layout .sample[data-tree="right"][data-terminal="bottom"] {
+  grid-template-areas: "list talk files editor" "list terms files editor" "list entry files editor";
+}
+
+.layout .sample[data-tree="left"] {
+  grid-template-columns: 34px 1fr 56px;
+}
+
+.layout .sample[data-tree="left"][data-terminal="right"] {
+  grid-template-areas: "list talk editor" "files talk terms" "files entry terms";
+}
+
+.layout .sample[data-tree="left"][data-terminal="bottom"] {
+  grid-template-areas: "list talk editor" "files terms editor" "files entry editor";
+}
+
+.layout .sample i {
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: var(--panel);
+}
+
+.layout .sample .list {
+  grid-area: list;
+}
+
+.layout .sample .talk {
+  grid-area: talk;
+  background: color-mix(in srgb, var(--weak) 22%, var(--back));
+}
+
+.layout .sample .entry {
+  grid-area: entry;
+}
+
+.layout .sample .files {
+  grid-area: files;
+}
+
+.layout .sample .editor {
+  grid-area: editor;
+}
+
+.layout .sample .terms {
+  grid-area: terms;
+}
+
+.layout .sample .lit {
+  border-color: var(--accent);
   background: var(--accent);
 }
 

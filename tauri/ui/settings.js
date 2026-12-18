@@ -1078,7 +1078,7 @@ const pages = {
     grid(
       [
         "Files",
-        choice(() => draft.workspace.tree, (v) => (draft.workspace.tree = v), [
+        layoutCards("tree", [
           ["right", "Right, beside the editor"],
           ["left", "Left, under the conversations"],
         ]),
@@ -1086,7 +1086,7 @@ const pages = {
       ],
       [
         "Terminals",
-        choice(() => draft.workspace.terminal, (v) => (draft.workspace.terminal = v), [
+        layoutCards("terminal", [
           ["right", "Right, under the editor"],
           ["bottom", "Under the conversation"],
         ]),
@@ -1509,6 +1509,26 @@ function themeCards() {
       );
       card.dataset.theme = key;
       card.onclick = () => ((look.theme = key), edited(), show());
+      return card;
+    }),
+  );
+}
+
+/// Where a part of the workspace (`tree` or `terminal`) sits, as small drawings of the window, one
+/// for each [value, text]. The other part is drawn where it is set to sit now.
+function layoutCards(key, options) {
+  return el(
+    "div",
+    { className: "layouts tall" },
+    ...options.map(([value, label]) => {
+      const on = draft.workspace[key] === value;
+      const lit = key === "tree" ? "files" : "terms";
+      const parts = ["list", "talk", "entry", "files", "editor", "terms"];
+      const sample = el("span", { className: "sample" }, ...parts.map((part) => el("i", { className: part === lit ? `${part} lit` : part })));
+      Object.assign(sample.dataset, draft.workspace, { [key]: value });
+      const card = el("button", { className: `layout${on ? " on" : ""}`, title: label }, sample, el("span", {}, label));
+      card.setAttribute("aria-pressed", on);
+      card.onclick = () => ((draft.workspace[key] = value), edited(), show());
       return card;
     }),
   );
