@@ -731,11 +731,19 @@ impl Turns {
             return Vec::new();
         };
         let (who, private) = (cur.who, cur.private);
-        let (raw, asides) = take_asides(raw, who, &self.seats, &self.me);
+        let (raw, mut asides) = take_asides(raw, who, &self.seats, &self.me);
         let (raw, tasks) = take_tasks(&raw);
         // Only a private answer may hold a part for the table; elsewhere the whole reply is.
         let (raw, chat) = if private { take_chat(&raw) } else { (raw, None) };
         let (text, hands_to, tagged) = reply_to(&raw, who, &self.seats, &self.me);
+        if private && !text.is_empty() {
+            // Its answer already goes to the user: a note for them beside it is one to itself.
+            for (to, _) in &mut asides {
+                if *to == HUMAN {
+                    *to = who;
+                }
+            }
+        }
         // To the user alone it ended on their tag, but opened by speaking to a seat: that seat answers.
         let hands_to = hands_to.or_else(|| self.solo.then(|| opened_to(&text, who, &self.seats)).flatten());
         let passes = !tagged && hands_to.is_none();
@@ -1217,7 +1225,9 @@ impl Turns {
         if answering_privately {
             tail.push(format!(
                 "{me} is waiting for your answer to the last private message. Whatever you write now \
-                 goes to {me} alone and is not read aloud. If {me} asks you to say something to the others, \
+                 goes to {me} alone and is not read aloud, so it needs no <note to=\"...\"> for {me}; \
+                 something to remember for yourself still goes in a plain <note>. If {me} asks you to say \
+                 something to the others, \
                  or you choose to, put only that inside <chat>what you say</chat>, ending it with the tag of \
                  whoever should answer (@{everyone} for all of them): it is posted and read aloud to \
                  everyone. Keep anything private out of it.",
@@ -2366,11 +2376,21 @@ mod tests {
     }
 
     #[test]
+    fn a_note_for_the_user_beside_a_private_answer_is_one_to_itself() {
+        // Its answer already goes to Me, so a note for Me beside it is something to remember.
+        let mut t = two(4);
+        assert_eq!(t.tell(Claude, "Then whom?", true), ask(1, Claude, true));
+        assert_eq!(t.replied(1, "<note to=\"me\">Me is unsure.</note> Nobody yet."), vec![]);
+        assert_eq!(t.private(Claude), ["Me to you: Then whom?", "You to Me: Nobody yet."]);
+        assert_eq!(t.asides(Claude), ["Me is unsure."]);
+    }
+
+    #[test]
     fn a_private_answer_is_never_spoken() {
         let mut t = two(4);
         // With the floor free the model answers at once, and all of it goes to Me.
         assert_eq!(t.tell(Claude, "Who do you suspect?", true), ask(1, Claude, true));
-        assert!(t.prompt(Claude).contains("goes to Me alone and is not read aloud."));
+        assert!(t.prompt(Claude).contains("goes to Me alone and is not read aloud, so it needs no <note to="));
         assert!(!t.prompt(Gpt).contains("suspect") && !t.prompt(Gpt).contains("waiting"));
         assert_eq!(t.replied(1, "GPT, I think. <note>remember: GPT</note> @me"), vec![]);
         assert_eq!(t.phase(), Phase::Idle);

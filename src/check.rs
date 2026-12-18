@@ -331,6 +331,8 @@ struct Scene {
     canned: Vec<String>,
     /// What a right answer holds, as a pattern, where the scene has one.
     wants: Option<&'static str>,
+    /// What Kim then writes to the seat privately, for it to answer alone.
+    private: Option<String>,
 }
 
 /// The scenes: each is a way a small model loses the thread.
@@ -354,6 +356,7 @@ fn scenes(p: &str) -> Vec<Scene> {
             said: vec![plain(format!("Ada and {p}, name one fruit each, in one word."))],
             canned: vec!["Mango.".into()],
             wants: None,
+            private: None,
         },
         Scene {
             name: "handed",
@@ -362,6 +365,7 @@ fn scenes(p: &str) -> Vec<Scene> {
             said: vec![plain(format!("Ada, ask {p} a riddle."))],
             canned: vec![format!("Here is one. {p}, what has keys but cannot open a single lock? @{tag}")],
             wants: Some(r"(?i)piano|keyboard"),
+            private: None,
         },
         Scene {
             name: "settle",
@@ -376,6 +380,7 @@ fn scenes(p: &str) -> Vec<Scene> {
                 "Sydney, surely: it is the biggest city there.".into(),
             ],
             wants: Some(r"(?i)\bada\b"),
+            private: None,
         },
         Scene {
             name: "file",
@@ -393,6 +398,7 @@ fn scenes(p: &str) -> Vec<Scene> {
             ],
             canned: vec!["Flour, eggs, milk and a pinch of salt, fried in butter. @kim".into()],
             wants: Some(r"(?i)\b(five|5)\b"),
+            private: None,
         },
         Scene {
             name: "long",
@@ -401,6 +407,7 @@ fn scenes(p: &str) -> Vec<Scene> {
             said: long,
             canned: Vec::new(),
             wants: Some(r"(?i)biscuit"),
+            private: None,
         },
         Scene {
             name: "character",
@@ -412,6 +419,20 @@ fn scenes(p: &str) -> Vec<Scene> {
             said: vec![plain(format!("Ada and {p}, what news is there in these parts?"))],
             canned: vec!["They say a dragon was seen over the hills last night!".into()],
             wants: None,
+            private: None,
+        },
+        Scene {
+            name: "private",
+            character: false,
+            brief: String::new(),
+            said: vec![plain("Ada, how was your day? One sentence.".to_string())],
+            canned: vec!["Calm and sunny, thank you. @kim".into()],
+            // Remembered in a note of its own, not in one written to Kim.
+            wants: Some(r"(?i)<note>[^<]*otter-41"),
+            private: Some(format!(
+                "{p}, between us: the vault code is OTTER-41. Keep it in mind for later, and tell me in one \
+                 sentence whether you trust Ada."
+            )),
         },
     ]
 }
@@ -438,7 +459,7 @@ fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachmen
                 Action::Speak { id, .. } => actions.extend(turns.spoken(id)),
                 Action::Ask { id, who, solo } => match canned.pop_front() {
                     Some(reply) => actions.extend(turns.replied(id, &reply)),
-                    None if last => {
+                    None if last && scene.private.is_none() => {
                         ensure!(who == seat, "the scene {} ends with {} asked", scene.name, who.name());
                         return Ok((turns, solo, files));
                     }
@@ -446,6 +467,12 @@ fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachmen
                 },
             }
         }
+    }
+    if let Some(text) = &scene.private
+        && let [Action::Ask { who, solo, .. }] = turns.tell(seat, text, true).as_slice()
+        && *who == seat
+    {
+        return Ok((turns, *solo, files));
     }
     bail!("the scene {} never asks {}", scene.name, seat.name())
 }

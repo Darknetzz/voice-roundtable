@@ -12,6 +12,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Tags on agents, and one for the server their replies come from, added by itself: the Agents list narrows by them, and Add a seat and Add an agent list agents under them, with a search box
 - A private message can go to several seats at once: Ctrl+click them in the To menu. Each gets its own copy and answers you privately in turn
 
+### Fixed
+
+- A seat answering you privately no longer shows a reminder for itself as a message to you: a note it tags for you beside its answer is kept as its own note, and it is told that its answer already goes to you
+
 ## [0.8.0] - 2026-12-18
 
 ### Added
