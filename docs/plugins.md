@@ -103,7 +103,7 @@ Rules for a command:
 
 - Start each one with `workspace::allowed(Actor::User, op)` for what it does: `Op::Read` or
   `List` to look, `Write`, `Create`, `Rename`, `Delete` for files, and a new `Op` for anything
-  else (Git added `Stage`, `Commit`, `Push`, `Fetch`). Those are the user's alone, and the one
+  else (Git added `Stage`, `Commit`, `Push`, `Fetch`, `Pull`). Those are the user's alone, and the one
   policy is where that is written down.
 - The page names a project by its index in `Engine::projects` (`args.project`) and a path
   inside it, never by a path of the disk. Check the path as a seat's would be checked.
@@ -207,7 +207,7 @@ Rules for the page part:
 | Part | Git |
 |---|---|
 | Seat tools | `git_status` (branch and changed files of each project), `git_log` (latest commits of a project, file or folder), `git_diff` (unstaged, staged, or a commit's changes) |
-| Commands | `status`, `diff` (also of an untracked file), `stage`, `unstage`, `commit`, `push`, `fetch` |
+| Commands | `status`, `diff` (also of an untracked file), `stage`, `unstage`, `commit`, `push`, `fetch`, `sync` |
 | Settings | `[git]`: `diff` (`plain`, `lines`, `words` or `split`), `fetch_mins` (0 never) |
 | Page | marks on changed files in the tree, a Changes panel, diffs in the editor, a periodic fetch |
 
@@ -222,3 +222,5 @@ How it keeps to the rules:
 - `commit` reads its message from stdin (`-F -`), never from the command line.
 - `fetch` runs with `GCM_INTERACTIVE=never` and `--no-write-fetch-head`: a remote that needs a
   password fails and says so, under the project in the Changes panel.
+- `sync` only goes forward: a fetch, then `merge --ff-only` or `push`, and neither when both
+  ends have commits of their own.

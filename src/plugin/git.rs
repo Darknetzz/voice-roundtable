@@ -1,6 +1,6 @@
 //! Git: what changed in a project's folder, read with the user's own `git`. Seats get
-//! `status`, `log` and `diff`, which only read; the page also stages, commits and pushes, as
-//! the user. Nothing `project::denied` is shown or staged: every pathspec leaves those out.
+//! `status`, `log` and `diff`, which only read; the page also stages, commits, pushes and
+//! syncs, as the user. Nothing `project::denied` is shown or staged: every pathspec leaves those out.
 
 use super::Plugin;
 use crate::backend;
@@ -34,7 +34,7 @@ impl Plugin for Git {
     }
 
     fn about(&self) -> &'static str {
-        "Marks changed files in the tree, shows the changes and their diffs, stages, commits and pushes. Seats may read the status, log and diffs."
+        "Marks changed files in the tree, shows the changes and their diffs, stages, commits, pushes and syncs. Seats may read the status, log and diffs."
     }
 
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> {
@@ -135,6 +135,12 @@ impl Plugin for Git {
                 fetch(project)?;
                 Value::Null
             }
+            "sync" => {
+                for op in [Op::Fetch, Op::Pull, Op::Push] {
+                    user(op)?;
+                }
+                json!(sync(project)?)
+            }
             _ => bail!("there is no command {name}"),
         })
     }
@@ -148,6 +154,8 @@ pub struct Status {
     /// None when detached.
     pub branch: Option<String>,
     pub upstream: Option<String>,
+    /// The upstream branch is not there: deleted, or never pushed or fetched.
+    pub gone: bool,
     pub ahead: u32,
     pub behind: u32,
     pub files: Vec<File>,
@@ -229,6 +237,35 @@ fn fetch(project: &Project) -> Result<()> {
         .context("starting git")?;
     ensure!(out.status.success(), "{}", cut(String::from_utf8_lossy(&out.stderr).trim().to_string(), 600));
     Ok(())
+}
+
+/// Fetch, then pull or push, whichever the branch is behind or ahead by. It only ever goes
+/// forward: a branch that has commits its upstream lacks and the other way round is left to the
+/// user. Says what it did.
+fn sync(project: &Project) -> Result<String> {
+    // The user pressed for it, so a sign-in may ask, unlike in `fetch`.
+    run(project, &["fetch", "--quiet", "--no-write-fetch-head"], &[], None)?;
+    let status = status(project)?;
+    let branch = status.branch.as_deref().context("no branch is checked out")?;
+    let upstream = status.upstream.as_deref().with_context(|| format!("{branch} tracks no branch to sync with"))?;
+    ensure!(!status.gone, "{upstream} is not there");
+    let commits = |n: u32| format!("{n} commit{}", if n == 1 { "" } else { "s" });
+    Ok(match (status.ahead, status.behind) {
+        (0, 0) => "Synced: nothing new".into(),
+        (0, behind) => {
+            run(project, &["merge", "--ff-only", "--quiet", "@{upstream}"], &[], None)?;
+            format!("Pulled {}", commits(behind))
+        }
+        (ahead, 0) => {
+            run(project, &["push", "--quiet"], &[], None)?;
+            format!("Pushed {}", commits(ahead))
+        }
+        (ahead, behind) => bail!(
+            "{branch} and {upstream} have parted: {} to push and {} to pull. Merge or rebase in a terminal, then sync",
+            commits(ahead),
+            commits(behind)
+        ),
+    })
 }
 
 /// A path the page or a seat gave, inside a project, as git takes it: `/`, no `..`, no root,
@@ -347,8 +384,13 @@ fn parsed(out: &str, prefix: &str) -> Status {
 fn header(status: &mut Status, header: &str) {
     match header.split_once(' ') {
         Some(("branch.head", head)) => status.branch = (head != "(detached)").then(|| head.to_string()),
-        Some(("branch.upstream", upstream)) => status.upstream = Some(upstream.to_string()),
+        Some(("branch.upstream", upstream)) => {
+            status.upstream = Some(upstream.to_string());
+            // Until the counts, which git leaves out when there is nothing to count against.
+            status.gone = true;
+        }
         Some(("branch.ab", counts)) => {
+            status.gone = false;
             for count in counts.split(' ') {
                 let number = || count[1..].parse().unwrap_or(0);
                 match count.chars().next() {
@@ -488,7 +530,8 @@ mod tests {
         let status = parsed(&out, "app/");
         assert_eq!(status.branch.as_deref(), Some("tauri"));
         assert_eq!(status.upstream.as_deref(), Some("origin/tauri"));
-        assert_eq!((status.ahead, status.behind), (2, 1));
+        assert_eq!((status.ahead, status.behind, status.gone), (2, 1, false));
+        assert!(parsed("# branch.head a\0# branch.upstream origin/a\0", "").gone);
         let files: Vec<(&str, char, char, Option<&str>)> =
             status.files.iter().map(|f| (f.path.as_str(), f.staged, f.unstaged, f.from.as_deref())).collect();
         assert_eq!(
@@ -515,6 +558,37 @@ mod tests {
         assert!(commit_name("HEAD~1").is_ok() && commit_name("--output=x").is_err() && commit_name("a..b").is_err());
         assert!(workspace::allowed(Actor::Seat(crate::turns::Who::new("Claude")), Op::Commit).is_err());
         assert!(workspace::allowed(Actor::Seat(crate::turns::Who::new("Claude")), Op::Fetch).is_err());
+        assert!(workspace::allowed(Actor::Seat(crate::turns::Who::new("Claude")), Op::Pull).is_err());
+    }
+
+    #[test]
+    fn sync_pulls_or_pushes_and_leaves_parted_branches() {
+        let Some((base, project)) = repo() else { return };
+        let git = |project: &Project, args: &[&str]| run(project, args, &[], None).unwrap();
+        let commit = |project: &Project, message: &str| {
+            let who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+            git(project, &[&who[..], &["commit", "-q", "--allow-empty", "-m", message]].concat());
+        };
+        commit(&project, "First");
+        assert!(sync(&project).unwrap_err().to_string().contains("tracks no branch"));
+        let (bare, other) = (base.join("bare.git"), base.join("other"));
+        let (bare, there) = (bare.to_str().unwrap(), other.to_str().unwrap());
+        git(&project, &["init", "-q", "--bare", "-b", "main", bare]);
+        git(&project, &["remote", "add", "origin", bare]);
+        git(&project, &["push", "-q", "-u", "origin", "main"]);
+        git(&project, &["clone", "-q", bare, there]);
+        let other = Project::new("other", &other);
+        assert_eq!(sync(&project).unwrap(), "Synced: nothing new");
+        commit(&project, "Second");
+        assert_eq!(sync(&project).unwrap(), "Pushed 1 commit");
+        assert_eq!(sync(&other).unwrap(), "Pulled 1 commit");
+        commit(&project, "Mine");
+        commit(&other, "Theirs");
+        sync(&other).unwrap();
+        assert!(sync(&project).unwrap_err().to_string().contains("have parted"));
+        let status = status(&project).unwrap();
+        assert_eq!((status.ahead, status.behind), (1, 1), "nothing was merged or pushed");
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     /// A repository in a temp folder with the project `app` in a folder of it.

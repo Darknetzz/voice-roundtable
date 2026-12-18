@@ -1,5 +1,5 @@
 // The Git plugin's part of the page: marks on changed files in the tree, and a Changes panel
-// beside it to see diffs, stage, commit and push. Everything goes through the app's `plugin`
+// beside it to see diffs, stage, commit, push and sync. Everything goes through the app's `plugin`
 // command, named by project index and a path inside the project. Names and diffs reach the
 // page only as `textContent` or in the editor.
 
@@ -20,6 +20,8 @@
   // A push or commit under way, by project.
   const busy = new Set();
   let wasOn = false;
+  // How many projects there were: one added to a conversation makes no reset.
+  let shelves = 0;
 
   const panel = make("div");
   panel.id = "changes";
@@ -195,6 +197,15 @@
     }
   }
 
+  /// How a branch stands against its upstream, as of the last fetch, in words.
+  function against({ branch, upstream, gone, ahead, behind }) {
+    if (!branch) return "No branch is checked out";
+    if (!upstream) return "Tracks no branch on a remote";
+    if (gone) return `${upstream} is not there`;
+    if (!ahead && !behind) return `Up to date with ${upstream}, as last fetched`;
+    return `${[ahead && `${ahead} to push`, behind && `${behind} to pull`].filter(Boolean).join(", ")} (${upstream})`;
+  }
+
   function paint() {
     if (!on() || !view) return panel.replaceChildren();
     const out = [];
@@ -215,13 +226,13 @@
       branch.textContent = status.branch ?? "detached";
       branch.title = status.upstream ? `Tracks ${status.upstream}` : "Tracks no branch";
       const counts = make("span", "counts");
-      counts.textContent = status.upstream ? `↑${status.ahead} ↓${status.behind}` : "";
+      counts.textContent = status.upstream && !status.gone ? `↑${status.ahead} ↓${status.behind}` : "";
       counts.title = status.upstream ? `${status.ahead} to push, ${status.behind} to pull` : "";
       const working = busy.has(project);
       head.append(
         branch,
         counts,
-        square("lucide/refresh-cw", "Look again", refresh),
+        square("lucide/refresh-cw", "Look again at the files", refresh),
         square("lucide/cloud-upload", "Push", () => act(project, "push"), working || !status.upstream || !status.ahead),
       );
       const staged = status.files.filter(isStaged);
@@ -231,7 +242,16 @@
       go.disabled = !committable(project);
       go.title = staged.length ? "Commit what is staged · Ctrl+Enter" : "Stage something to commit first";
       go.onclick = () => commit(project);
-      out.push(make("div", "compose", box, go));
+      const sync = make("button", "commit", symbol("lucide/cloud-sync"), "Sync");
+      sync.disabled = working || !status.upstream;
+      sync.title = status.upstream
+        ? `Fetch, then pull from or push to ${status.upstream}`
+        : "This branch tracks no branch to sync with";
+      sync.onclick = () => act(project, "sync");
+      out.push(make("div", "compose", box, make("div", "actions", go, sync)));
+      const standing = make("p", "weak");
+      standing.textContent = `${status.files.length ? "" : "Nothing to commit. "}${against(status)}`;
+      out.push(standing);
       if (notes.has(project)) {
         const [text, bad] = notes.get(project);
         const note = make("p", bad ? "problem" : "said");
@@ -239,11 +259,6 @@
         out.push(note);
       }
       out.push(...group(project, "Staged", staged, true), ...group(project, "Changes", changed, false));
-      if (!status.files.length) {
-        const clean = make("p", "weak");
-        clean.textContent = "Nothing changed";
-        out.push(clean);
-      }
     });
     // Typing goes on where it was.
     const typing = document.activeElement?.classList?.contains("message") ? document.activeElement : null;
@@ -261,7 +276,11 @@
 
   work.states.push(() => {
     const now = on();
-    if (now && !wasOn) refresh();
+    if (now && (!wasOn || view.projects.length !== shelves)) {
+      paint();
+      refresh();
+    }
+    shelves = view.projects.length;
     if (!now && wasOn) {
       statuses.clear();
       work.repaint();

@@ -3260,7 +3260,13 @@ details pre {
   border-color: var(--accent);
 }
 
+#changes .actions {
+  display: flex;
+  gap: 4px;
+}
+
 #changes .commit {
+  flex: 1;
   gap: 5px;
   justify-content: center;
   padding: 4px 8px;

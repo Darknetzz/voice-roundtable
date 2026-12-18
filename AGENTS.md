@@ -45,7 +45,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal (`portable-pty`, ConPTY), opened, typed into, resized and stopped by number (`Terminals`) |
 | `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
 | `src/plugin.rs` | Plugins built into the app (`Plugin` trait, `all`), on or off by `Config::plugins`: tools for seats, commands from the page |
-| `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push and fetch for the user |
+| `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push, fetch and sync for the user |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait); the app's own voices mixed from two (`BLENDS`) |
@@ -148,7 +148,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `project::call`, and `--plugin <id>` on the project server's command line), name paths as those
   do, and only while the plugin is on. What the page asks of a plugin goes through the one
   `plugin` command, with `Actor::User` and `workspace::allowed` (`Op::Stage`, `Commit`, `Push`,
-  `Fetch` are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
+  `Fetch`, `Pull` are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
   the disk. A plugin's id has no `_` (tool names are split at the first one). `docs/plugins.md`
   is the guide: keep it in step when the trait, the hooks or the `plugin` command change.
 

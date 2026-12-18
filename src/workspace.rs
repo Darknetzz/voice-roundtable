@@ -37,11 +37,12 @@ pub enum Op {
     Create,
     Rename,
     Delete,
-    /// Git (`plugin::git`): put changes in the index or take them out, commit, push, fetch.
+    /// Git (`plugin::git`): put changes in the index or take them out, commit, push, fetch, pull.
     Stage,
     Commit,
     Push,
     Fetch,
+    Pull,
     /// Diagnostics (`plugin::diagnostics`): run a project's compiler and linters, which run its code.
     Check,
 }
@@ -89,7 +90,7 @@ fn guard(projects: &[Project], actor: Actor, op: Op, index: usize, path: &str) -
             let (_, folder) = project::inside(project, folder, shown)?;
             Place { root, full: folder.join(name) }
         }
-        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push | Op::Fetch | Op::Check => {
+        Op::List | Op::Read | Op::Write | Op::Stage | Op::Commit | Op::Push | Op::Fetch | Op::Pull | Op::Check => {
             let (root, full) = project::inside(project, path, shown)?;
             Place { root, full }
         }

@@ -478,7 +478,8 @@ be on PATH.
 - A **Changes** tab beside Files shows each project's branch, how far it is ahead of and behind
   its upstream, and its changes, staged and not. A click on a file opens its diff in the editor;
   **+** and **−** stage and unstage a file or all of them; **Commit** (Ctrl+Enter in the message)
-  commits what is staged; **Push** pushes.
+  commits what is staged; **Push** pushes. **Sync** fetches, then pulls or pushes what is
+  missing; a branch that has moved on at both ends is left for you to merge or rebase.
 - Diffs are drawn as **Settings → Plugins → Git** says: added and removed lines in colour (the
   default), the same with the words that changed marked, side by side, or as plain diff text.
 - It can fetch from the projects' remotes every 5, 15, 30 or 60 minutes (off by default). Git
@@ -486,7 +487,7 @@ be on PATH.
 - Every seat in a conversation with projects may read their git state with three more tools:
   `git_status` (branch and changed files), `git_log` (the latest commits of a project, file or
   folder) and `git_diff` (what is not staged, what is, or a commit's changes). Seats cannot
-  stage, commit, push or fetch.
+  stage, commit, push, fetch or sync.
 - What the seats may not read (`.env`, keys, `.git`, ...) is left out of every status, diff and
   stage, for you too. A project in a folder of a larger repository sees only its own files.
 

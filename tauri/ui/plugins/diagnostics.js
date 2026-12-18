@@ -24,6 +24,8 @@
   // Counts the conversations and project lists: an answer for an earlier one is dropped.
   let era = 0;
   let wasOn = false;
+  // How many projects there were: one added to a conversation makes no reset.
+  let shelves = 0;
 
   const panel = make("div");
   panel.id = "problems";
@@ -201,7 +203,11 @@
 
   work.states.push(() => {
     const now = on();
-    if (now && !wasOn) load();
+    if (now && (!wasOn || view.projects.length !== shelves)) {
+      paint();
+      load();
+    }
+    shelves = view.projects.length;
     if (!now && wasOn) {
       reports.clear();
       shown();
