@@ -5,11 +5,9 @@
 
 (() => {
   const work = window.work;
-  const { make, symbol, leaf } = work;
   const ID = "git";
   const on = () => !!view?.plugins.includes(ID);
   const git = (name, args) => invoke("plugin", { id: ID, name, args });
-  const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
   // Each project's status by its index, a message being written for each, and a line to show.
   const statuses = new Map();
@@ -118,23 +116,13 @@
     }
   }
 
-  const square = (face, title, run, disabled = false) => {
-    const button = make("button", "square plain", symbol(face));
-    button.title = title;
-    button.disabled = disabled;
-    button.onclick = (e) => {
-      e.stopPropagation();
-      run();
-    };
-    return button;
-  };
 
   function row(project, file, staged) {
     const [letter, className, title] = kind(file);
     const name = make("span", "entry");
     name.textContent = leaf(file.path);
     const where = make("span", "where");
-    where.textContent = parent(file.path);
+    where.textContent = folderOf(file.path);
     const mark = make("span", "mark");
     mark.textContent = staged && file.staged !== "?" ? file.staged : letter;
     const line = make("div", `node ${className}`, name, where);
@@ -146,10 +134,10 @@
     line.onkeydown = (e) => e.key === "Enter" && open();
     const gone = (staged ? file.staged : file.unstaged) === "D";
     line.append(
-      square("lucide/file-pen", "Open the file", () => work.openFile?.(project, file.path), gone),
+      squareButton("lucide/file-pen", "Open the file", () => work.openFile?.(project, file.path), gone),
       staged
-        ? square("lucide/minus", "Unstage", () => act(project, "unstage", { paths: [file.path] }))
-        : square("lucide/plus", "Stage", () => act(project, "stage", { paths: [file.path] })),
+        ? squareButton("lucide/minus", "Unstage", () => act(project, "unstage", { paths: [file.path] }))
+        : squareButton("lucide/plus", "Stage", () => act(project, "stage", { paths: [file.path] })),
       mark,
     );
     return line;
@@ -160,8 +148,8 @@
     const label = make("span", "entry");
     label.textContent = `${title} (${files.length})`;
     const all = staged
-      ? square("lucide/minus", "Unstage all", () => act(project, "unstage", { paths: files.map((f) => f.path) }))
-      : square("lucide/plus", "Stage all", () => act(project, "stage", { paths: files.map((f) => f.path) }));
+      ? squareButton("lucide/minus", "Unstage all", () => act(project, "unstage", { paths: files.map((f) => f.path) }))
+      : squareButton("lucide/plus", "Stage all", () => act(project, "stage", { paths: files.map((f) => f.path) }));
     return [make("div", "group", label, all), ...files.map((file) => row(project, file, staged))];
   }
 
@@ -232,8 +220,8 @@
       head.append(
         branch,
         counts,
-        square("lucide/refresh-cw", "Look again at the files", refresh),
-        square("lucide/cloud-upload", "Push", () => act(project, "push"), working || !status.upstream || !status.ahead),
+        squareButton("lucide/refresh-cw", "Look again at the files", refresh),
+        squareButton("lucide/cloud-upload", "Push", () => act(project, "push"), working || !status.upstream || !status.ahead),
       );
       const staged = status.files.filter(isStaged);
       const changed = status.files.filter((f) => f.unstaged !== "." || f.staged === "?");

@@ -13,6 +13,9 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - The settings window is bigger on a large screen
 - Settings: Servers comes first under Models, before Agents, New seats and Connectors
 - Settings, Plugins: each plugin has an icon and tags, and its page a drawing, what it does, its version, what it needs and the tools it gives seats
+- Something the app refused that used to pass unnoticed is said in a note at the foot of the window
+- A question over the window keeps Tab inside it, and gives the focus back to where it was when it closes
+- Delete closes the editor or terminal tab that has the focus
 
 ### Fixed
 

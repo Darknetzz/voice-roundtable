@@ -5,7 +5,6 @@
 
 (() => {
   const work = window.work;
-  const { make, symbol, leaf } = work;
 
   // Each open terminal: its number at the app (none until it started), xterm's own object,
   // the element it draws in and the name on its tab.
@@ -20,6 +19,7 @@
   grip.title = "Drag to resize";
   const bar = make("div");
   bar.id = "term-tabs";
+  bar.className = "tabbar";
   const hosts = make("div");
   hosts.id = "term-hosts";
   pane.append(grip, bar, hosts);
@@ -168,26 +168,16 @@
   const waiting = [];
 
   function paint() {
-    const strip = make("div", "strip");
-    terms.forEach((term, i) => {
-      const button = make("button", "tab");
-      button.classList.toggle("on", i === at);
-      button.classList.toggle("ended", term.ended);
-      const name = make("span");
-      name.textContent = term.name;
-      const shut = make("i", "icon shut");
-      icon(shut, "x");
-      shut.title = "Close, and stop what runs in it";
-      shut.onclick = (e) => {
-        e.stopPropagation();
-        close(i);
-      };
-      button.append(symbol("lucide/square-terminal"), name, shut);
-      button.title = term.ended ? `${term.name} · ended` : term.name;
-      button.onclick = () => show(i);
-      button.onauxclick = (e) => e.button === 1 && close(i);
-      strip.append(button);
-    });
+    const strip = tabStrip(
+      terms.map((term, i) => ({
+        name: term.name,
+        title: term.ended ? `${term.name} · ended` : term.name,
+        on: i === at,
+        classes: [term.ended && "ended"],
+        face: symbol("lucide/square-terminal"),
+      })),
+      { show, close, shut: "Close, and stop what runs in it" },
+    );
     const said = make("span", "said warn");
     said.textContent = problem;
     const more = make("button", "square", symbol("plus"));
@@ -234,16 +224,14 @@
     requestAnimationFrame(fit);
   });
 
-  grip.onpointerdown = (e) => {
-    grip.setPointerCapture(e.pointerId);
+  dragged(grip, (e) => {
     const [from, was] = [e.clientY, pane.getBoundingClientRect().height];
-    grip.onpointermove = (m) => {
+    return (m) => {
       const most = pane.parentElement.clientHeight - 80;
       localStorage.setItem("terms-height", Math.round(Math.min(Math.max(was + from - m.clientY, 80), Math.max(most, 80))));
       work.place();
     };
-    grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
-  };
+  });
 
   // Another conversation: its terminals are closed, if the settings say so. Kept ones stay
   // in their tabs, and show again with the workspace.

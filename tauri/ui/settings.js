@@ -29,11 +29,6 @@ let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
 
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 /// A seat's page is called by its place at the table: "seat-0". One of the conversation's own
@@ -157,11 +152,6 @@ const groupHead = (heading) => (heading === null ? [] : [el("div", { className: 
 const shownFor = (kind, item) => !narrowed[kind] || hasTags(item, [narrowed[kind]]);
 /// What a preset or snippet is listed as: its name, or its first words when it has none.
 const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
-const symbol = (name) => {
-  const i = el("i", { className: "icon" });
-  icon(i, name);
-  return i;
-};
 
 /// A colour picked at random that reads well on the dark window: any hue, never dull or dim.
 function randomColour() {
@@ -541,9 +531,8 @@ function listSwitch(on, label, title, save) {
 
 /// Whether a seat's server is turned off: its table is its provider, else its agent.
 const serverOff = (seat) => {
-  const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const table = tag(seat.provider || seat.agent);
-  return meta.servers.some((server) => !server.enabled && tag(server.table) === table);
+  const table = plainOf(seat.provider || seat.agent);
+  return meta.servers.some((server) => !server.enabled && plainOf(server.table) === table);
 };
 
 /// The parts of the app that can be exported and imported, with what the page calls them.
@@ -1772,19 +1761,17 @@ function confirming(title, act) {
 
 /// The name itself, or with the first number that makes it one no seat has: "Claude 2".
 function freeName(name) {
-  const tag = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const taken = new Set(draft.seat.map((seat) => tag(seat.name)));
+  const taken = new Set(draft.seat.map((seat) => plainOf(seat.name)));
   for (let n = 1; ; n++) {
     const tried = n === 1 ? name : `${name} ${n}`;
-    if (!taken.has(tag(tried))) return tried;
+    if (!taken.has(plainOf(tried))) return tried;
   }
 }
 
 /// The table a seat's replies go to, as `Providers::for_seat` finds it: the one it picks, the
 /// one named after it, then its agent's; an Ollama seat with none talks to this computer.
 function serverOf(seat) {
-  const tag = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const find = (named) => meta.servers.find((server) => tag(server.table) === tag(named))?.table;
+  const find = (named) => meta.servers.find((server) => plainOf(server.table) === plainOf(named))?.table;
   if (seat.provider) return find(seat.provider) ? { table: find(seat.provider) } : { missing: seat.provider };
   const table = find(seat.name) ?? find(seat.agent);
   if (table) return { table };
@@ -1816,8 +1803,7 @@ function groupOf(seat) {
   const at = meta.servers.findIndex((server) => server.table === found.table);
   const server = meta.servers[at];
   const name = server.name.trim();
-  const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const label = name && plain(name) !== plain(server.table) ? `${name} · [${server.table}]` : `[${server.table}]`;
+  const label = name && plainOf(name) !== plainOf(server.table) ? `${name} · [${server.table}]` : `[${server.table}]`;
   return { label: label + (server.enabled ? "" : " · off"), at };
 }
 
@@ -1825,19 +1811,18 @@ function groupOf(seat) {
 /// computer while no table is named after it, and the seat's own server when it is missing.
 /// `now` says whether the seat, with `found` from `serverOf`, is that one.
 function sourcesOf(found) {
-  const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const cli = meta.agents
     .filter((fresh) => !fresh.provider && ["claude", "gpt", "grok"].includes(fresh.agent))
     .map((fresh) => ({ label: fresh.name, agent: fresh.agent, now: (seat) => seat.agent === fresh.agent }));
   // A table named after an agent is that agent's; one at Ollama's port shows its logo too.
   const agentOf = (server) =>
-    ["gemini", "deepseek", "ollama"].find((agent) => agent === tag(server.table)) ?? (/:11434\b/.test(server.url) ? "ollama" : "custom");
+    ["gemini", "deepseek", "ollama"].find((agent) => agent === plainOf(server.table)) ?? (/:11434\b/.test(server.url) ? "ollama" : "custom");
   const servers = meta.servers.map((server) => {
     const name = server.name.trim();
-    const label = (name && tag(name) !== tag(server.table) ? `${name} · [${server.table}]` : `[${server.table}]`) + (server.enabled ? "" : " · off");
+    const label = (name && plainOf(name) !== plainOf(server.table) ? `${name} · [${server.table}]` : `[${server.table}]`) + (server.enabled ? "" : " · off");
     return { label, agent: agentOf(server), provider: server.table, server: true, now: () => found.table === server.table };
   });
-  const local = meta.servers.some((server) => tag(server.table) === "ollama")
+  const local = meta.servers.some((server) => plainOf(server.table) === "ollama")
     ? []
     : [{ label: "Ollama on this computer", agent: "ollama", server: true, now: () => !!found.local }];
   const missing = found.missing
@@ -2239,12 +2224,11 @@ async function probe(link) {
 /// that server, else of the agent of that name; else a server's icon in the text colour. The
 /// name shows on hover.
 function tableLabel(table) {
-  const tag = (text) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const seats = [...(cast ?? []), ...(draft?.seat ?? [])];
   const seat =
-    seats.find((s) => tag(s.name) === tag(table)) ??
-    seats.find((s) => tag(s.provider) === tag(table)) ??
-    meta.agents.find((fresh) => fresh.agent === tag(table) || tag(fresh.provider) === tag(table));
+    seats.find((s) => plainOf(s.name) === plainOf(table)) ??
+    seats.find((s) => plainOf(s.provider) === plainOf(table)) ??
+    meta.agents.find((fresh) => fresh.agent === plainOf(table) || plainOf(fresh.provider) === plainOf(table));
   const label = el("span", { className: "named", title: table }, symbol(seat ? iconOf(seat) : "custom"));
   if (seat?.colour) label.style.color = rgb(seat.colour);
   return label;

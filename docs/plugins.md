@@ -194,7 +194,7 @@ And what a plugin can call:
 | `work.openText(key, project, title, text, language, focus)` | Show text read-only in an editor tab of its own; `key` finds it again, `language` is a file name its colours are told by (`"x.diff"`). An open tab gets the new text, and is shown only if `focus` |
 | `work.openDiff(key, project, title, text, path, focus)` | The same for a `git diff`, drawn as the Git settings say (`view.git.diff`) |
 | `work.textOpen(key)` | Whether such a tab is still open |
-| `work.make`, `work.symbol`, `work.leaf` | Make an element with a class, a Lucide icon element, the last part of a path |
+| `make`, `el`, `symbol`, `squareButton`, `leaf`, `folderOf`, `plural`, `ask`, `toast` | Global, from `dom.js`: an element with a class or with properties, an icon element, a square icon button, the last part of a path and its folder, "3 errors", a question with buttons, a note that something went wrong |
 
 The `files` event (`listen("files", ...)`) says files changed in the projects' folders. The
 watch reports changes to `.git/HEAD`, `index` and `refs` as the folder `.git`, so a commit made

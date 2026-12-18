@@ -11,6 +11,8 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 
 const SOURCE = path.join(__dirname, "../../tauri/ui/settings.js");
+// What the settings build with (`el`, `symbol`, `$`) runs first, as in the page.
+const SHARED = path.join(__dirname, "../../tauri/ui/dom.js");
 const IDS = ["about", "back", "close-x", "me-settings", "nav", "open-settings", "page", "saved", "settings", "title"];
 
 class Element {
@@ -62,19 +64,18 @@ function start() {
       : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
       : Promise.resolve(null);
-  vm.runInNewContext(fs.readFileSync(SOURCE, "utf8"), {
-    $: (id) => elements[id] ?? null,
+  const context = vm.createContext({
     clearTimeout,
     console,
-    document: { addEventListener() {}, createElement: () => new Element() },
-    icon() {},
+    document: { addEventListener() {}, createElement: () => new Element(), getElementById: (id) => elements[id] ?? null },
     invoke,
     rgb: String,
     setTimeout,
     structuredClone,
     view,
     window,
-  }, { filename: SOURCE });
+  });
+  for (const file of [SHARED, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
   return { asked, elements, held, view, window };
 }
 

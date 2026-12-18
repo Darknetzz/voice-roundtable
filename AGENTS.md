@@ -63,6 +63,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri windows: owns the `Engine`, ticks it, sends each window `state` and `level` for its conversation, takes their commands |
+| `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`), `toast`, `dragged` for grips, `tabStrip` |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |

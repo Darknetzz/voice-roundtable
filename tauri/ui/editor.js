@@ -5,8 +5,6 @@
 
 (() => {
   const work = window.work;
-  const { make, symbol, leaf } = work;
-  const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
   // Each open file: where it is, its editor state, the text as it is on disk (`saved`) and
   // what the file was like then (`stamp`). A tab with a `key` is no file but text a plugin
@@ -21,6 +19,7 @@
   pane.id = "editor";
   const bar = make("div");
   bar.id = "tabs";
+  bar.className = "tabbar";
   const code = make("div");
   code.id = "code";
   // Under the file: where the cursor is, and what the file is (indent, line ends, language).
@@ -560,7 +559,7 @@
       const text = doc.sliceString(0, doc.length, tab.eol);
       const done = await invoke("ws_write", { ...args, text, since: tab.stamp, force: force || tab.gone });
       if (done.how === "changed") {
-        work.ask(`${leaf(tab.path)} changed on disk since you opened it.`, [
+        ask(`${leaf(tab.path)} changed on disk since you opened it.`, [
           ["Overwrite", () => save(tab, true), true],
           ["Reload", () => reload(tab)],
           ["Cancel"],
@@ -590,7 +589,7 @@
     const tab = tabs[i];
     if (!tab) return;
     if (!dirty(tab)) return drop(i);
-    work.ask(`${leaf(tab.path)} has changes that are not saved.`, [
+    ask(`${leaf(tab.path)} has changes that are not saved.`, [
       ["Don't save", () => drop(tabs.indexOf(tab)), true],
       ["Save", async () => (await save(tab)) && drop(tabs.indexOf(tab))],
       ["Cancel"],
@@ -603,7 +602,7 @@
     const open = tabs.filter(dirty);
     if (!open.length) return false;
     const which = open.length === 1 ? `${leaf(open[0].path)} has` : `${open.length} files have`;
-    work.ask(`${which} changes that are not saved. ${what} closes ${open.length === 1 ? "it" : "them"}.`, [
+    ask(`${which} changes that are not saved. ${what} closes ${open.length === 1 ? "it" : "them"}.`, [
       [
         "Don't save",
         () => {
@@ -709,27 +708,16 @@
 
   function paint() {
     pane.hidden = !tabs.length;
-    const strip = make("div", "strip");
-    tabs.forEach((tab, i) => {
-      const button = make("button", "tab");
-      button.classList.toggle("on", i === at);
-      button.classList.toggle("dirty", dirty(tab));
-      button.classList.toggle("gone", !!tab.gone);
-      const name = make("span");
-      name.textContent = leaf(tab.path);
-      const shut = make("i", "icon shut");
-      icon(shut, "x");
-      shut.title = "Close";
-      shut.onclick = (e) => {
-        e.stopPropagation();
-        close(i);
-      };
-      button.append(make("i", "dot"), name, shut);
-      button.title = `${named(tab)}${dirty(tab) ? " · not saved" : ""}${tab.gone ? " · deleted on disk" : ""}`;
-      button.onclick = () => i !== at && show(i);
-      button.onauxclick = (e) => e.button === 1 && close(i);
-      strip.append(button);
-    });
+    const strip = tabStrip(
+      tabs.map((tab, i) => ({
+        name: leaf(tab.path),
+        title: `${named(tab)}${dirty(tab) ? " · not saved" : ""}${tab.gone ? " · deleted on disk" : ""}`,
+        on: i === at,
+        classes: [dirty(tab) && "dirty", tab.gone && "gone"],
+        face: make("i", "dot"),
+      })),
+      { show: (i) => i !== at && show(i), close, shut: "Close" },
+    );
     const tab = current();
     const said = make("span", "said");
     said.textContent = problem || (tab?.gone ? "Deleted on disk" : tab?.stale ? "Changed on disk" : (tab?.note ?? ""));
@@ -774,7 +762,7 @@
   // disk, one with changes is marked.
   work.changes.push(async (changes) => {
     for (const tab of [...tabs]) {
-      if (tab.key || tab.saving || !changes.some(([project, dir]) => project === tab.project && dir === parent(tab.path))) continue;
+      if (tab.key || tab.saving || !changes.some(([project, dir]) => project === tab.project && dir === folderOf(tab.path))) continue;
       let stamp = null;
       try {
         stamp = await invoke("ws_stamp", { project: tab.project, path: tab.path });

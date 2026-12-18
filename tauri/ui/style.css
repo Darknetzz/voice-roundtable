@@ -3505,7 +3505,8 @@ details pre {
   display: none;
 }
 
-#tabs {
+/* A strip of tabs with tools at its end: the editor's files, the terminals. */
+.tabbar {
   flex: none;
   display: flex;
   align-items: stretch;
@@ -3513,7 +3514,7 @@ details pre {
   border-bottom: 1px solid var(--edge);
 }
 
-#tabs .strip {
+.tabbar .strip {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -3521,7 +3522,7 @@ details pre {
   scrollbar-width: none;
 }
 
-#tabs .tab {
+.tabbar .tab {
   flex: none;
   gap: 6px;
   padding: 6px 8px 6px 10px;
@@ -3532,13 +3533,58 @@ details pre {
   font-size: 13px;
 }
 
-#tabs .tab.on {
+.tabbar .tab.on {
   background: var(--back);
   color: var(--text);
 }
 
-#tabs .tab.gone span {
+.tabbar .tab:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tabbar .tab.gone span,
+.tabbar .tab.ended span {
   text-decoration: line-through;
+}
+
+.tabbar .tab .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.tabbar .tab .shut {
+  opacity: 0;
+}
+
+.tabbar .tab:hover .shut,
+.tabbar .tab:focus-visible .shut,
+.tabbar .tab.on .shut {
+  opacity: 0.6;
+}
+
+.tabbar .tab .shut:hover {
+  opacity: 1;
+}
+
+.tabbar .tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+.tabbar .tools .said {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--weak);
+}
+
+.tabbar .tools .said.warn {
+  color: var(--warn);
 }
 
 /* A dot while it holds changes that are not saved. */
@@ -3550,42 +3596,6 @@ details pre {
 
 #tabs .tab.dirty .dot {
   background: var(--warn);
-}
-
-#tabs .tab .shut {
-  width: 13px;
-  height: 13px;
-  opacity: 0;
-}
-
-#tabs .tab:hover .shut,
-#tabs .tab.on .shut {
-  opacity: 0.6;
-}
-
-#tabs .tab .shut:hover {
-  opacity: 1;
-}
-
-#tabs .tools {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-  font-size: 13px;
-}
-
-#tabs .tools .said {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--weak);
-}
-
-#tabs .tools .said.warn {
-  color: var(--warn);
 }
 
 #tabs .tools button {
@@ -3653,76 +3663,8 @@ details pre {
   display: none;
 }
 
-#term-tabs {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  background: var(--panel);
-  border-bottom: 1px solid var(--edge);
-}
-
-/* As the editor's tabs. */
-#term-tabs .strip {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
 #term-tabs .tab {
-  flex: none;
-  gap: 6px;
-  padding: 5px 8px 5px 10px;
-  border-radius: 0;
-  border-right: 1px solid var(--edge);
-  background: none;
-  color: var(--weak);
-  font-size: 13px;
-}
-
-#term-tabs .tab.on {
-  background: var(--back);
-  color: var(--text);
-}
-
-#term-tabs .tab.ended span {
-  text-decoration: line-through;
-}
-
-#term-tabs .tab .icon {
-  width: 13px;
-  height: 13px;
-}
-
-#term-tabs .tab .shut {
-  opacity: 0;
-}
-
-#term-tabs .tab:hover .shut,
-#term-tabs .tab.on .shut {
-  opacity: 0.6;
-}
-
-#term-tabs .tab .shut:hover {
-  opacity: 1;
-}
-
-#term-tabs .tools {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-  font-size: 13px;
-}
-
-#term-tabs .tools .said {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--warn);
+  padding-block: 5px;
 }
 
 #term-tabs .tools button {
@@ -4307,4 +4249,27 @@ span.tag.fixed {
 .adder-item[hidden],
 .adder-head[hidden] {
   display: none;
+}
+
+/* What went wrong, said at the foot of the window for a few seconds. A click puts one away. */
+#toasts {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(420px, 80vw);
+}
+
+#toasts .toast {
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px var(--shadow);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  animation: fade 0.12s ease-out;
 }

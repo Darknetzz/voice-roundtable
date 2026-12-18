@@ -5,11 +5,9 @@
 
 (() => {
   const work = window.work;
-  const { make, symbol, leaf } = work;
   const ID = "diagnostics";
   const on = () => !!view?.plugins.includes(ID);
   const ask = (name, args) => invoke("plugin", { id: ID, name, args });
-  const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
   /// The most problems listed under a project; the rest are counted.
   const MOST = 500;
   const ICONS = { error: "lucide/circle-x", warning: "lucide/circle-exclamation-point", info: "lucide/info" };
@@ -32,7 +30,6 @@
 
   const count = (problems, severity) => problems.filter((p) => p.severity === severity).length;
   const worst = (problems) => ["error", "warning"].find((s) => problems.some((p) => p.severity === s)) ?? null;
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
   work.marks.push((project, path, dir) => {
     const report = on() && reports.get(project);
@@ -110,16 +107,6 @@
     if (asked === era) shown();
   }
 
-  const square = (face, title, run, disabled = false) => {
-    const button = make("button", "square plain", symbol(face));
-    button.title = title;
-    button.disabled = disabled;
-    button.onclick = (e) => {
-      e.stopPropagation();
-      run();
-    };
-    return button;
-  };
 
   const when = (at) => {
     const seconds = Math.max(0, Date.now() / 1000 - at);
@@ -163,7 +150,7 @@
         const by = report.ran.map((r) => r.name).join(", ") || "nothing";
         counts.title = `Checked ${when(report.at)} by ${by}`;
       }
-      const go = square(busy ? "lucide/loader-circle" : "lucide/play", busy ? "Checking…" : "Check now", () => check(project), busy);
+      const go = squareButton(busy ? "lucide/loader-circle" : "lucide/play", busy ? "Checking…" : "Check now", () => check(project), busy);
       out.push(make("div", "node project", symbol("folder-code"), name, counts, go));
       if (failed.has(project)) out.push(note(failed.get(project), true));
       for (const ran of report?.ran ?? []) if (ran.failed) out.push(note(`${ran.name}: ${ran.failed}`, true));
@@ -181,7 +168,7 @@
         const file = make("span", "entry");
         file.textContent = leaf(path);
         const where = make("span", "where");
-        where.textContent = parent(path);
+        where.textContent = folderOf(path);
         const many = make("span", `mark diag-${worst(list) ?? "info"}`);
         many.textContent = String(list.length);
         const head = make("div", "node file", symbol("lucide/file"), file, where, many);

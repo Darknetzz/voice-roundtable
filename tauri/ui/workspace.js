@@ -4,20 +4,7 @@
 // the disk. Names reach the page as `textContent` only.
 
 (() => {
-  const make = (tag, className, ...children) => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    node.append(...children);
-    return node;
-  };
-  const symbol = (name) => {
-    const i = make("i", "icon");
-    icon(i, name);
-    return i;
-  };
   const join = (dir, name) => (dir ? `${dir}/${name}` : name);
-  const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
-  const leaf = (path) => path.slice(path.lastIndexOf("/") + 1);
   const key = (project, path) => `${project}:${path}`;
 
   // A file's icon and tint in the tree, by its whole name, then by its extension.
@@ -138,9 +125,6 @@
       if (!work.treeShown()) work.toggleTree();
       sideTabs();
     },
-    make,
-    symbol,
-    leaf,
     isOpen: () => localStorage.getItem("work-open") === "1" && !!view?.projects.length,
     /// The tree is shown while the workspace is open, unless its button hid it.
     treeShown: () => work.isOpen() && localStorage.getItem("tree-hidden") !== "1",
@@ -194,26 +178,6 @@
     },
     /// Each is told when the parts were placed, with whether the workspace is open.
     placed: [],
-    /// A question with buttons, each `[label, what it does, whether it is the dangerous one]`.
-    ask(text, buttons) {
-      unask();
-      const box = make("div");
-      box.id = "ask";
-      const row = make("div", "buttons");
-      for (const [label, run, danger] of buttons) {
-        const button = make("button", danger ? "danger" : "", label);
-        button.onclick = () => {
-          unask();
-          run?.();
-        };
-        row.append(button);
-      }
-      box.append(make("section", "", make("p", "", text), row));
-      box.onpointerdown = (e) => e.target === box && unask();
-      box.onclick = (e) => e.stopPropagation();
-      document.body.append(box);
-      row.lastElementChild.focus();
-    },
     /// Called with each new state: another conversation or other projects start the tree afresh.
     seen() {
       const now = { current: view.current, projects: view.projects.map((p) => `${p.name}\n${p.path}`) };
@@ -345,11 +309,11 @@
   }
 
   function remove(project, path, dir) {
-    work.ask(`Move ${leaf(path)}${dir ? " and all that is in it" : ""} to the recycle bin?`, [
+    ask(`Move ${leaf(path)}${dir ? " and all that is in it" : ""} to the recycle bin?`, [
       [
         "Delete",
         async () => {
-          if (await act("ws_delete", { project, path }, parent(path))) for (const gone of work.gone) gone(project, path);
+          if (await act("ws_delete", { project, path }, folderOf(path))) for (const gone of work.gone) gone(project, path);
         },
         true,
       ],
@@ -363,7 +327,7 @@
     e.stopPropagation();
     picked = key(project, path);
     paint();
-    const inside = dir ? path : parent(path);
+    const inside = dir ? path : folderOf(path);
     const list = [];
     if (!dir) list.push(["Open", () => work.openFile?.(project, path), false, "lucide/file-pen"], null);
     list.push(
@@ -377,7 +341,7 @@
     if (path) {
       list.push(
         null,
-        ["Rename", () => begin(project, parent(path), "rename", leaf(path)), false, "pencil"],
+        ["Rename", () => begin(project, folderOf(path), "rename", leaf(path)), false, "pencil"],
         ["Delete", () => remove(project, path, dir), true, "trash"],
       );
     } else {
@@ -430,7 +394,7 @@
     row.onkeydown = (e) => {
       if (e.target !== row) return;
       if (e.key === "Enter") go();
-      else if (e.key === "F2" && path) begin(project, parent(path), "rename", leaf(path));
+      else if (e.key === "F2" && path) begin(project, folderOf(path), "rename", leaf(path));
       else if (e.key === "Delete" && path) remove(project, path, dir);
       else return;
       e.preventDefault();
@@ -476,15 +440,13 @@
 
   /// Drag a grip: `moved` is told how far the pointer went right, and the pane is placed again.
   function drag(grip, moved) {
-    grip.onpointerdown = (e) => {
-      grip.setPointerCapture(e.pointerId);
+    dragged(grip, () => {
       const at = moved.start();
-      grip.onpointermove = (m) => {
+      return (m, e) => {
         moved.to(at, m.clientX - e.clientX);
         work.place();
       };
-      grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
-    };
+    });
   }
   const width = (id) => $(id).getBoundingClientRect().width;
   const keep = (name, value, [least, most]) =>

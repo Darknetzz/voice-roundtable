@@ -4,7 +4,6 @@ const { invoke } = window.__TAURI__.core;
 // Events for this window alone: each window shows a conversation of its own.
 const listen = (name, run) => window.__TAURI__.webviewWindow.getCurrentWebviewWindow().listen(name, run);
 
-const $ = (id) => document.getElementById(id);
 // A seat's colour, darkened as much as the theme asks (`--seat-dim`) to be read on light ones.
 const rgb = (c) => `color-mix(in oklab, rgb(${c[0]}, ${c[1]}, ${c[2]}), black var(--seat-dim))`;
 
@@ -12,9 +11,6 @@ let view = null;
 // What each line on screen was drawn from, to redraw only the ones that changed.
 let drawn = [];
 
-function icon(el, name) {
-  el.style.maskImage = `url(icons/${name}.svg)`;
-}
 document.querySelectorAll(".icon[data-icon]").forEach((el) => icon(el, el.dataset.icon));
 
 /// An on/off button: red, with its other icon and label, while it is off.
@@ -147,10 +143,7 @@ function line(shown, tags, whole, picture) {
     if (shown.retry) {
       const again = document.createElement("button");
       again.className = "retry";
-      const symbol = document.createElement("i");
-      symbol.className = "icon";
-      icon(symbol, "lucide/rotate-ccw");
-      again.append(symbol, "Try again");
+      again.append(symbol("lucide/rotate-ccw"), "Try again");
       const index = view.lines.indexOf(shown);
       again.onclick = () => invoke("retry", { index });
       el.append(again);
@@ -271,9 +264,7 @@ function line(shown, tags, whole, picture) {
   if (shown.locked) {
     const pill = document.createElement("span");
     pill.className = "private";
-    const lock = document.createElement("i");
-    lock.className = "icon";
-    icon(lock, "lock");
+    const lock = symbol("lock");
     pill.append(lock, "Private");
     name.append(pill);
   }
@@ -347,14 +338,11 @@ function fileIcon(kind, name) {
 function chip(name, kind) {
   const el = document.createElement("span");
   el.className = "chip";
-  const symbol = document.createElement("i");
-  symbol.className = "icon";
-  icon(symbol, fileIcon(kind, name));
   const label = document.createElement("span");
   label.className = "label";
   label.textContent = name;
   el.title = name;
-  el.append(symbol, label);
+  el.append(symbol(fileIcon(kind, name)), label);
   return el;
 }
 
@@ -418,10 +406,6 @@ function forgetPictures() {
 
 /// A picture at full size over the window: Esc or a click closes it, Open opens the file.
 function enlarge(url, name, open) {
-  unask();
-  const box = document.createElement("div");
-  box.id = "ask";
-  box.className = "enlarged";
   const img = document.createElement("img");
   img.src = url;
   img.alt = name;
@@ -437,9 +421,7 @@ function enlarge(url, name, open) {
   const frame = document.createElement("figure");
   frame.append(img, bar);
   frame.onclick = (e) => e.stopPropagation();
-  box.append(frame);
-  box.onclick = unask;
-  document.body.append(box);
+  overlay(frame, "enlarged").onclick = unask;
 }
 
 // The files attached to the message being typed. A paste or drop that is refused says why
@@ -460,9 +442,7 @@ function attachedChips() {
       weight.textContent = size;
       const drop = document.createElement("button");
       drop.title = "Remove";
-      const x = document.createElement("i");
-      x.className = "icon";
-      icon(x, "x");
+      const x = symbol("x");
       drop.append(x);
       drop.onclick = () => invoke("unattach", { index });
       el.append(weight, drop);
@@ -650,10 +630,7 @@ function rowButton(name, title, act) {
   const button = document.createElement("button");
   button.className = "bin";
   button.title = title;
-  const symbol = document.createElement("i");
-  symbol.className = "icon";
-  icon(symbol, name);
-  button.append(symbol);
+  button.append(symbol(name));
   button.onclick = (e) => {
     e.stopPropagation();
     act(e);
@@ -685,10 +662,7 @@ function avatars(cast) {
     face.className = "face";
     if (colour) face.style.background = rgb(colour);
     if (agent) {
-      const symbol = document.createElement("i");
-      symbol.className = "icon";
-      icon(symbol, agent);
-      face.append(symbol);
+      face.append(symbol(agent));
     } else face.textContent = name.slice(0, 1);
     box.append(face);
   }
@@ -1116,10 +1090,7 @@ function seatName([name, colour, agent]) {
   span.className = "named";
   // Somebody who has left the settings has no agent to draw the icon of.
   if (agent) {
-    const symbol = document.createElement("i");
-    symbol.className = "icon";
-    icon(symbol, agent);
-    span.append(symbol);
+    span.append(symbol(agent));
   }
   span.append(name);
   span.style.color = rgb(colour);
@@ -1185,10 +1156,7 @@ function plugs() {
   if (!used.length) return [];
   const button = document.createElement("button");
   button.id = "plugs";
-  const symbol = document.createElement("i");
-  symbol.className = "icon";
-  icon(symbol, "plug");
-  button.append(symbol, used.map(([name]) => name).join(", "));
+  button.append(symbol("plug"), used.map(([name]) => name).join(", "));
   button.title = `Connectors on in this conversation · ${used.map(([name, seats]) => `${name}: ${seats.join(", ")}`).join(" · ")}`;
   button.onclick = () => window.settingsOpen("conversation:connectors");
   return [button];
@@ -1200,10 +1168,7 @@ function projects() {
   if (!view.projects.length) return [];
   const button = document.createElement("button");
   button.id = "projects";
-  const symbol = document.createElement("i");
-  symbol.className = "icon";
-  icon(symbol, "folder-code");
-  button.append(symbol, view.projects.map((p) => p.name).join(", "));
+  button.append(symbol("folder-code"), view.projects.map((p) => p.name).join(", "));
   button.title = `Show or hide the files of ${view.projects.map((p) => `${p.name} (${p.path})`).join(", ")} · Ctrl+B`;
   button.onclick = () => window.work.toggle();
   return [button];
@@ -1261,28 +1226,18 @@ window.scenarioStart = async (id) => {
 
 /// The app's scenarios to start one from, with a folder to import and the way to manage them.
 function scenarioPicker(list) {
-  unask();
-  const box = document.createElement("div");
-  box.id = "ask";
-  const panel = document.createElement("section");
-  panel.className = "scenario";
-  const make = (tag, text, className) => {
-    const made = document.createElement(tag);
-    if (text !== undefined) made.textContent = text;
-    if (className) made.className = className;
-    return made;
-  };
-  panel.append(make("h3", "Start a scenario"));
-  if (!list.length) panel.append(make("p", "No scenarios yet: import a folder, or make one in Settings, Scenarios.", "weak"));
-  const items = make("div", undefined, "scenes");
+  const panel = el("section", { className: "scenario" });
+  panel.append(el("h3", {}, "Start a scenario"));
+  if (!list.length) panel.append(el("p", { className: "weak" }, "No scenarios yet: import a folder, or make one in Settings, Scenarios."));
+  const items = el("div", { className: "scenes" });
   const card = (scene) => {
     const { id, title, summary, characters, tags = [] } = scene;
-    const pick = make("button", undefined, "plain");
-    const top = make("span", undefined, "top");
-    top.append(make("span", title), make("span", characters === 1 ? "1 character" : `${characters} characters`, "weak"));
+    const pick = el("button", { className: "plain" });
+    const top = el("span", { className: "top" });
+    top.append(el("span", {}, title), el("span", { className: "weak" }, plural(characters, "character")));
     pick.append(top);
-    if (summary) pick.append(make("span", summary, "summary weak"));
-    if (tags.length) pick.append(make("span", tags.join(" · "), "tagline weak"));
+    if (summary) pick.append(el("span", { className: "summary weak" }, summary));
+    if (tags.length) pick.append(el("span", { className: "tagline weak" }, tags.join(" · ")));
     pick.title = `Start ${title}`;
     pick.onclick = () => window.scenarioStart(id);
     return pick;
@@ -1290,16 +1245,16 @@ function scenarioPicker(list) {
   // A search box and the tags to narrow the list by: a card shows when it has every tag picked
   // and every word typed. With a tag picked they are not grouped by tag.
   const picked = new Set();
-  const none = make("p", "No scenario matches.", "weak");
+  const none = el("p", { className: "weak" }, "No scenario matches.");
   none.hidden = true;
-  const find = make("input", undefined, "find");
+  const find = el("input", { className: "find" });
   Object.assign(find, { type: "search", placeholder: "Search scenarios", spellcheck: false });
   const narrow = () => {
     const shown = list.filter((scene) => hasTags(scene, picked) && matches(scene, find.value));
     const how = arrangement("scenario");
     const groups = arranged(shown, picked.size ? { ...how, group: "none" } : how, (scene) => scene.title);
     items.replaceChildren(
-      ...groups.flatMap(([heading, scenes]) => [...(heading === null ? [] : [make("div", heading, "group weak")]), ...scenes.map(card)]),
+      ...groups.flatMap(([heading, scenes]) => [...(heading === null ? [] : [el("div", { className: "group weak" }, heading)]), ...scenes.map(card)]),
     );
     none.hidden = shown.length > 0;
   };
@@ -1310,9 +1265,9 @@ function scenarioPicker(list) {
     e.preventDefault();
     items.querySelector("button")?.click();
   };
-  const chips = make("div", undefined, "tags");
+  const chips = el("div", { className: "tags" });
   for (const [tag] of tagged(list).groups) {
-    const chip = make("button", tag, "tag");
+    const chip = el("button", { className: "tag" }, tag);
     chip.onclick = () => {
       const key = tag.toLowerCase();
       picked.has(key) ? picked.delete(key) : picked.add(key);
@@ -1325,7 +1280,7 @@ function scenarioPicker(list) {
   chips.append(arrangeMenus("scenario", list, narrow));
   if (chips.childElementCount) panel.append(chips);
   if (list.length) panel.append(items, none);
-  const take = make("button", "Import a folder…");
+  const take = el("button", {}, "Import a folder…");
   take.title = "Copy a scenario's folder among yours and start it";
   take.onclick = async () => {
     try {
@@ -1335,74 +1290,59 @@ function scenarioPicker(list) {
       scenarioBox(null, `Not imported: ${e}`);
     }
   };
-  const manage = make("button", "Manage…");
+  const manage = el("button", {}, "Manage…");
   manage.title = "Make and change scenarios in Settings";
   manage.onclick = () => {
     unask();
     window.settingsOpen("scenarios");
   };
-  const close = make("button", "Close");
+  const close = el("button", {}, "Close");
   close.onclick = unask;
-  const buttons = make("div", undefined, "buttons");
+  const buttons = el("div", { className: "buttons" });
   buttons.append(take, manage, close);
   panel.append(buttons);
-  box.append(panel);
-  box.onpointerdown = (e) => {
-    if (e.target === box) unask();
-  };
-  box.onclick = (e) => e.stopPropagation();
-  document.body.append(box);
+  overlay(panel);
   (list.length > 1 ? find : items.querySelector("button") ?? take).focus();
 }
 
 function scenarioBox(peek, failed) {
-  unask();
-  const box = document.createElement("div");
-  box.id = "ask";
-  const panel = document.createElement("section");
-  panel.className = "scenario";
-  const make = (tag, text, className) => {
-    const made = document.createElement(tag);
-    if (text !== undefined) made.textContent = text;
-    if (className) made.className = className;
-    return made;
-  };
-  const buttons = make("div", undefined, "buttons");
-  const close = make("button", peek ? "Cancel" : "Close");
+  const panel = el("section", { className: "scenario" });
+  const buttons = el("div", { className: "buttons" });
+  const close = el("button", {}, peek ? "Cancel" : "Close");
   close.onclick = unask;
   if (!peek) {
     buttons.append(close);
-    panel.append(make("p", failed), buttons);
+    panel.append(el("p", {}, failed), buttons);
   } else {
     const agents = (view?.templates ?? []).map(([name]) => name);
-    panel.append(make("h3", peek.title || "Scenario"));
-    if (peek.summary) panel.append(make("p", peek.summary, "summary weak"));
+    panel.append(el("h3", {}, peek.title || "Scenario"));
+    if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
     const picks = peek.characters.map(([name, about], i) => {
-      const row = make("label", undefined, "row");
+      const row = el("label", { className: "row" });
       row.title = about ? `${about}\n\nThe agent that plays ${name}.` : `The agent that plays ${name}.`;
       const pick = document.createElement("select");
-      for (const agent of agents) pick.append(make("option", agent));
+      for (const agent of agents) pick.append(el("option", {}, agent));
       if (agents.length) pick.value = agents[i % agents.length];
-      row.append(make("span", name), pick);
+      row.append(el("span", {}, name), pick);
       panel.append(row);
       return pick;
     });
     const ticks = peek.modifiers.map(([name, about]) => {
-      const row = make("label", undefined, "tick");
+      const row = el("label", { className: "tick" });
       row.title = about || name;
       const tick = document.createElement("input");
       tick.type = "checkbox";
-      row.append(tick, make("span", name));
+      row.append(tick, el("span", {}, name));
       return [row, tick];
     });
     if (ticks.length) {
-      const note = make("p", "Add to everyone's instructions", "weak");
+      const note = el("p", { className: "weak" }, "Add to everyone's instructions");
       note.title = "Ticked rules are added to the instructions every seat is given.";
       panel.append(note);
       ticks.forEach(([row]) => panel.append(row));
     }
-    if (!agents.length) panel.append(make("p", "No agents to play them: turn one on in Settings, Agents.", "weak"));
-    const go = make("button", "Start");
+    if (!agents.length) panel.append(el("p", { className: "weak" }, "No agents to play them: turn one on in Settings, Agents."));
+    const go = el("button", {}, "Start");
     go.disabled = !agents.length;
     go.onclick = () =>
       leaving("A new conversation", async () => {
@@ -1419,12 +1359,7 @@ function scenarioBox(peek, failed) {
     buttons.append(go, close);
     panel.append(buttons);
   }
-  box.append(panel);
-  box.onpointerdown = (e) => {
-    if (e.target === box) unask();
-  };
-  box.onclick = (e) => e.stopPropagation();
-  document.body.append(box);
+  overlay(panel);
   close.focus();
 }
 
@@ -1447,26 +1382,24 @@ $("fold").onclick = () => {
   localStorage.setItem("list-folded", $("history").classList.contains("folded") ? "0" : "1");
   listShape();
 };
-$("grip").onpointerdown = (e) => {
-  const grip = e.currentTarget;
-  grip.setPointerCapture(e.pointerId);
+dragged($("grip"), () => {
   const left = $("history").getBoundingClientRect().left;
   const was = localStorage.getItem("list-width");
-  grip.onpointermove = (m) => {
+  return (m) => {
     const want = m.clientX - left;
-    if (want < FOLD_BELOW) {
-      // Folded, it opens again as wide as it was before the drag.
+    const fold = want < FOLD_BELOW;
+    if (fold) {
+      // Folded, it opens again as wide as it was before the drag, and the drag is over.
       if (was) localStorage.setItem("list-width", was);
       else localStorage.removeItem("list-width");
       localStorage.setItem("list-folded", "1");
-      grip.onpointermove = null;
     } else {
       localStorage.setItem("list-width", Math.round(Math.min(Math.max(want, LIST_WIDTH[0]), LIST_WIDTH[1])));
     }
     listShape();
+    return !fold;
   };
-  grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
-};
+});
 $("grip").ondblclick = () => {
   localStorage.removeItem("list-width");
   listShape();
@@ -1516,33 +1449,7 @@ function animate(now) {
 // as in "A new conversation".
 function interrupting(what, run) {
   if (!view?.busy) return run();
-  unask();
-  const box = document.createElement("div");
-  box.id = "ask";
-  const panel = document.createElement("section");
-  const text = document.createElement("p");
-  text.textContent = `${view.holder ?? "A model"} is still answering. ${what} stops that.`;
-  const yes = document.createElement("button");
-  yes.className = "danger";
-  yes.textContent = "Stop it";
-  yes.onclick = () => {
-    unask();
-    run();
-  };
-  const no = document.createElement("button");
-  no.textContent = "Keep going";
-  no.onclick = unask;
-  const buttons = document.createElement("div");
-  buttons.className = "buttons";
-  buttons.append(yes, no);
-  panel.append(text, buttons);
-  box.append(panel);
-  box.onpointerdown = (e) => {
-    if (e.target === box) unask();
-  };
-  box.onclick = (e) => e.stopPropagation();
-  document.body.append(box);
-  no.focus();
+  ask(`${view.holder ?? "A model"} is still answering. ${what} stops that.`, [["Stop it", run, true], ["Keep going"]]);
 }
 
 window.interrupting = interrupting;
@@ -1554,13 +1461,6 @@ function leaving(what, run) {
   if (!window.work?.unsaved?.(what, run)) run();
 }
 window.leaving = leaving;
-
-/// Put the question away. True if one was open.
-function unask() {
-  const box = $("ask");
-  box?.remove();
-  return !!box;
-}
 
 // Who the message box writes to: everyone, aloud (none named), or some seats alone, by name,
 // each sent a copy of its own. It stays on them until changed, so nothing meant for one is sent to all.
@@ -1715,17 +1615,14 @@ function grow() {
   typed.style.height = `${Math.max(fits, Number(localStorage.getItem("typed-height")) || 0)}px`;
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
-$("typed-grip").onpointerdown = (e) => {
-  const grip = e.currentTarget;
-  grip.setPointerCapture(e.pointerId);
+dragged($("typed-grip"), (e) => {
   e.preventDefault();
   const bottom = $("typed").getBoundingClientRect().bottom;
-  grip.onpointermove = (m) => {
+  return (m) => {
     localStorage.setItem("typed-height", Math.round(Math.min(Math.max(bottom - m.clientY, 0), innerHeight / 2)));
     shade();
   };
-  grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
-};
+});
 $("typed-grip").ondblclick = () => {
   localStorage.removeItem("typed-height");
   shade();
