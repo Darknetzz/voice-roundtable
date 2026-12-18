@@ -27,6 +27,11 @@ pub fn reach(loudness: f32, full: f32) -> f32 {
     (loudness / full).clamp(0.0, 1.0).sqrt()
 }
 
+/// The queue, also after a thread that held it panicked: the sound goes on.
+fn locked(queue: &Mutex<VecDeque<f32>>) -> std::sync::MutexGuard<'_, VecDeque<f32>> {
+    queue.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Player {
     /// `volume` is in percent and is read as audio plays, so a change is heard at once.
     /// `level` is given the loudness of what plays, before the volume (the bits of an `f32`).
@@ -39,42 +44,42 @@ impl Player {
         let rate = config.sample_rate;
         let queue = Arc::new(Mutex::new(VecDeque::<f32>::new()));
         let source = queue.clone();
-        let heard = level.clone();
-        let frames = move |samples: usize| (samples / channels).max(1) as f32;
         let failed = |e: cpal::Error| eprintln!("speaker: {e}");
+        // What the device asks for comes off the queue, silence when it is empty.
+        let fill = move |out: &mut dyn Iterator<Item = &mut [f32]>| {
+            let gain = gain(volume.load(Ordering::Relaxed));
+            let mut queue = locked(&source);
+            let (mut power, mut frames) = (0.0, 0);
+            for frame in out {
+                let sample = queue.pop_front().unwrap_or(0.0);
+                power += sample * sample;
+                frames += 1;
+                frame.fill(sample * gain);
+            }
+            level.store((power / frames.max(1) as f32).sqrt().to_bits(), Ordering::Relaxed);
+        };
         let stream = match format {
             SampleFormat::F32 => device.build_output_stream(
                 config,
-                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    let gain = gain(volume.load(Ordering::Relaxed));
-                    let mut queue = source.lock().unwrap();
-                    let mut power = 0.0;
-                    for frame in out.chunks_mut(channels) {
-                        let sample = queue.pop_front().unwrap_or(0.0);
-                        power += sample * sample;
-                        frame.fill(sample * gain);
-                    }
-                    heard.store((power / frames(out.len())).sqrt().to_bits(), Ordering::Relaxed);
-                },
+                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&mut out.chunks_mut(channels)),
                 failed,
                 None,
             )?,
-            SampleFormat::I16 => device.build_output_stream(
-                config,
-                move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
-                    let gain = gain(volume.load(Ordering::Relaxed));
-                    let mut queue = source.lock().unwrap();
-                    let mut power = 0.0;
-                    for frame in out.chunks_mut(channels) {
-                        let sample = queue.pop_front().unwrap_or(0.0);
-                        power += sample * sample;
-                        frame.fill(((sample * gain).clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
-                    }
-                    level.store((power / frames(out.len())).sqrt().to_bits(), Ordering::Relaxed);
-                },
-                failed,
-                None,
-            )?,
+            SampleFormat::I16 => {
+                let mut mixed = Vec::new();
+                device.build_output_stream(
+                    config,
+                    move |out: &mut [i16], _: &cpal::OutputCallbackInfo| {
+                        mixed.resize(out.len(), 0.0);
+                        fill(&mut mixed.chunks_mut(channels));
+                        for (to, from) in out.iter_mut().zip(&mixed) {
+                            *to = (from.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                        }
+                    },
+                    failed,
+                    None,
+                )?
+            }
             other => bail!("unsupported speaker sample format {other}"),
         };
         stream.play()?;
@@ -89,7 +94,7 @@ impl Player {
         // Linear interpolation to the device rate; plenty for upsampling speech.
         let step = audio.rate as f64 / self.rate as f64;
         let wanted = (audio.samples.len() as f64 / step) as usize;
-        let mut queue = self.queue.lock().unwrap();
+        let mut queue = locked(&self.queue);
         queue.reserve(wanted);
         for i in 0..wanted {
             let at = i as f64 * step;
@@ -101,11 +106,11 @@ impl Player {
     }
 
     pub fn stop(&self) {
-        self.queue.lock().unwrap().clear();
+        locked(&self.queue).clear();
     }
 
     pub fn idle(&self) -> bool {
-        self.queue.lock().unwrap().is_empty()
+        locked(&self.queue).is_empty()
     }
 }
 

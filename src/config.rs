@@ -1686,6 +1686,8 @@ impl Config {
     /// that are not yours (`turns::reserved`), and a seat limit in range.
     pub fn tidy(&mut self) {
         self.max_seats = self.max_seats.clamp(1, MAX_SEATS_LIMIT);
+        self.zoom = self.zoom.clamp(*ZOOM.start(), *ZOOM.end());
+        self.volume = self.volume.min(100);
         self.appearance.tidy();
         self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);
         self.name = plain_name(&self.name);

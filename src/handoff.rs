@@ -2,14 +2,12 @@
 //! project's folder, where it may change files. Unlike a seat's CLI it keeps your own settings,
 //! so your permission rules decide what else it may do; edits are let through.
 
-use crate::backend::{codex_store_install, find, quiet};
+use crate::backend::{Cut, codex_store_install, find, quiet, run_child};
 use crate::project::{Coder, Project};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
-use std::io::{Read, Write};
-use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 /// What the code agent said when it was done, and the session to go on with next time.
 #[derive(Debug, PartialEq)]
@@ -60,53 +58,18 @@ pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool
     anyhow::ensure!(project.path.is_dir(), "the folder {} is gone", project.path.display());
     let mut command = quiet(&exe);
     command.args(&args).current_dir(&project.path);
-    for key in crate::backend::withheld() {
-        command.env_remove(key);
-    }
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("starting {}", exe.display()))?;
-    let mut stdin = child.stdin.take().unwrap();
-    let input = prompt.to_string();
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let drain = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
+    let ran = match run_child(&mut command, Some(prompt.to_string()), limit, Some(cancel))? {
+        Ok(ran) => ran,
+        Err(Cut::Late) => bail!("timed out"),
+        Err(Cut::Cancelled) => bail!("stopped"),
     };
-    let stdout = drain(Box::new(child.stdout.take().unwrap()));
-    let stderr = drain(Box::new(child.stderr.take().unwrap()));
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        let late = started.elapsed() > limit;
-        if late || cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!(if late { "timed out" } else { "stopped" });
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let _ = writer.join();
-    let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
     let report = match project.coder {
-        Coder::Claude => claude_report(&out),
-        Coder::Codex => codex_report(&out),
+        Coder::Claude => claude_report(&ran.out),
+        Coder::Codex => codex_report(&ran.out),
     };
     match report {
         Ok(report) => Ok(report),
-        Err(_) if !status.success() => {
-            let detail = if err.trim().is_empty() { out } else { err };
-            let detail = detail.trim();
-            bail!("{}", detail.chars().skip(detail.chars().count().saturating_sub(300)).collect::<String>())
-        }
+        Err(_) if !ran.status.success() => bail!("{}", ran.tail()),
         Err(e) => Err(e),
     }
 }

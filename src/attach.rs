@@ -181,7 +181,7 @@ pub fn store(dir: &Path, uploads: &[Upload]) -> Result<Vec<String>> {
 }
 
 /// `name`, or `name (2).ext` and so on while it is taken.
-fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {
         return name.into();
     }

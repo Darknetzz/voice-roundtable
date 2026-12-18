@@ -84,6 +84,24 @@ pub fn record(used: &Uses, one: Used) {
     used.lock().unwrap_or_else(|e| e.into_inner()).push(one);
 }
 
+/// What `system_prompt` is told about the call besides who the model is. Left out, a text is
+/// empty, a list has nothing and a switch is off.
+#[derive(Clone, Copy, Default)]
+pub struct Told<'a> {
+    pub human: &'a str,
+    pub others: &'a [Who],
+    pub solo: bool,
+    pub goes_on: bool,
+    pub language: &'a str,
+    pub about: &'a str,
+    pub connectors: &'a [String],
+    pub projects: &'a [String],
+    pub brief: &'a str,
+    pub extra: &'a str,
+    pub character: bool,
+    pub files: bool,
+}
+
 /// The instructions each model gets. `human` is what the user is called; `others` are the
 /// other models in the call; `solo` means the user addressed only this model; `connectors`
 /// names the MCP servers it may use; `projects` the code projects it may read; `about` is who
@@ -93,22 +111,9 @@ pub fn record(used: &Uses, one: Used) {
 /// settings, for everyone and for this model. With `character` (character mode) each seat
 /// plays a character in a scene instead of being an AI assistant in a call. With `files` it is
 /// told how to hand the user a file.
-#[allow(clippy::too_many_arguments)]
-pub fn system_prompt(
-    who: Who,
-    human: &str,
-    others: &[Who],
-    solo: bool,
-    goes_on: bool,
-    language: &str,
-    about: &str,
-    connectors: &[String],
-    projects: &[String],
-    brief: &str,
-    extra: &str,
-    character: bool,
-    files: bool,
-) -> String {
+pub fn system_prompt(who: Who, told: &Told) -> String {
+    let Told { human, others, solo, goes_on, language, about, connectors, projects, brief, extra, character, files } =
+        *told;
     let me = who.name();
     let (h, back) = (human, crate::turns::tag(human));
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
@@ -564,51 +569,16 @@ impl Cli {
         } else {
             command.args(["--system-prompt", system]);
         }
-        for key in withheld() {
-            command.env_remove(key);
-        }
-        let mut child = command
-            .current_dir(&folder)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .with_context(|| format!("starting {}", exe.display()))?;
-
-        let mut stdin = child.stdin.take().unwrap();
-        let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-        let drain = |mut pipe: Box<dyn Read + Send>| {
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let _ = pipe.read_to_end(&mut bytes);
-                String::from_utf8_lossy(&bytes).into_owned()
-            })
+        command.current_dir(&folder);
+        let limit = if self.tooled() { self.timeout.max(TOOL_TIMEOUT) } else { self.timeout };
+        let ran = match run_child(&mut command, Some(input), limit, Some(cancel))? {
+            Ok(ran) => ran,
+            Err(Cut::Late) => bail!("timed out"),
+            Err(Cut::Cancelled) => bail!("cancelled"),
         };
-        let stdout = drain(Box::new(child.stdout.take().unwrap()));
-        let stderr = drain(Box::new(child.stderr.take().unwrap()));
-
-        let started = Instant::now();
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            let limit = if self.tooled() { self.timeout.max(TOOL_TIMEOUT) } else { self.timeout };
-            let timed_out = started.elapsed() > limit;
-            if timed_out || cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
-                bail!(if timed_out { "timed out" } else { "cancelled" });
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let _ = writer.join();
-        let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
-        let reply = events_of(self.kind, &out, used);
-        if !status.success() {
-            let detail = if err.trim().is_empty() { out } else { err };
-            let detail = detail.trim();
-            let tail: String = detail.chars().skip(detail.chars().count().saturating_sub(300)).collect();
-            bail!("{tail}");
+        let reply = events_of(self.kind, &ran.out, used);
+        if !ran.status.success() {
+            bail!("{}", ran.tail());
         }
         reply
     }
@@ -887,7 +857,8 @@ pub fn withheld() -> Vec<std::ffi::OsString> {
     std::env::vars_os().map(|(key, _)| key).filter(|key| withholds(&key.to_string_lossy())).collect()
 }
 
-/// A command that does not flash a console window.
+/// A command that does not flash a console window, and that gets none of the variables in
+/// `withheld`.
 pub fn quiet(exe: &Path) -> Command {
     let mut command = Command::new(exe);
     #[cfg(windows)]
@@ -895,7 +866,80 @@ pub fn quiet(exe: &Path) -> Command {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    for key in withheld() {
+        command.env_remove(key);
+    }
     command
+}
+
+/// What a child process ended with, and all it printed.
+pub(crate) struct Ran {
+    pub status: std::process::ExitStatus,
+    pub out: String,
+    pub err: String,
+}
+
+impl Ran {
+    /// The end of what it said went wrong: its errors, or its output when it printed none.
+    pub fn tail(&self) -> String {
+        let detail = if self.err.trim().is_empty() { self.out.trim() } else { self.err.trim() };
+        detail.chars().skip(detail.chars().count().saturating_sub(300)).collect()
+    }
+}
+
+/// Why a child process was killed before it ended.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Cut {
+    Late,
+    Cancelled,
+}
+
+/// Start `command`, write it `input` if there is any, and wait for it to end while reading
+/// what it prints. It is killed once `limit` has passed or `cancel` is set.
+pub(crate) fn run_child(
+    command: &mut Command,
+    input: Option<String>,
+    limit: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<std::result::Result<Ran, Cut>> {
+    let exe = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("starting {exe}"))?;
+    let writer = input.zip(child.stdin.take()).map(|(input, mut stdin)| {
+        // Dropped when written, so the child reads the end of it.
+        std::thread::spawn(move || stdin.write_all(input.as_bytes()))
+    });
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    }
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        let late = started.elapsed() > limit;
+        if late || cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(Err(if late { Cut::Late } else { Cut::Cancelled }));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    Ok(Ok(Ran { status, out: out.join().unwrap_or_default(), err: err.join().unwrap_or_default() }))
 }
 
 /// A program by its file name, where the PATH or the home folder has it.
@@ -951,18 +995,13 @@ mod tests {
             for others in [vec![], vec![gpt, Who::new("Grok 2")]] {
                 let told = system_prompt(
                     claude,
-                    "Ada Lovelace",
-                    &others,
-                    false,
-                    false,
-                    "English",
-                    "",
-                    &connectors,
-                    &[],
-                    "",
-                    "",
-                    false,
-                    false,
+                    &Told {
+                        human: "Ada Lovelace",
+                        others: &others,
+                        language: "English",
+                        connectors: &connectors,
+                        ..Told::default()
+                    },
                 );
                 assert!(told.contains(r#"<note to="adalovelace">"#), "{told}");
                 assert!(told.contains("inside <note>what to remember</note>"), "{told}");
@@ -977,42 +1016,37 @@ mod tests {
         let claude = Who::new("Claude");
         let told = system_prompt(
             claude,
-            "Ada",
-            &[],
-            false,
-            false,
-            "English",
-            " Writes code. ",
-            &[],
-            &[],
-            "",
-            "",
-            false,
-            false,
+            &Told { human: "Ada", language: "English", about: " Writes code. ", ..Told::default() },
         );
         assert!(told.contains("\n\nAbout Ada, in their own words: Writes code."), "{told}");
-        let told = system_prompt(claude, "Ada", &[], false, false, "English", "  ", &[], &[], "", "", false, false);
+        let told = system_prompt(claude, &Told { human: "Ada", language: "English", about: "  ", ..Told::default() });
         assert!(!told.contains("in their own words"), "{told}");
     }
 
     #[test]
     fn a_table_that_goes_on_is_told_when_to_tag_the_user() {
         let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
-        let on = system_prompt(claude, "Ada", &[gpt], false, true, "English", "", &[], &[], "", "", false, false);
+        let on = system_prompt(
+            claude,
+            &Told { human: "Ada", others: &[gpt], goes_on: true, language: "English", ..Told::default() },
+        );
         assert!(on.contains("End with @ada only when you need Ada") && on.contains("with no tag at all"), "{on}");
-        let off = system_prompt(claude, "Ada", &[gpt], false, false, "English", "", &[], &[], "", "", false, false);
+        let off = system_prompt(claude, &Told { human: "Ada", others: &[gpt], language: "English", ..Told::default() });
         assert!(off.contains("Almost always that is @ada"), "{off}");
         // Asked alone, it hands back as ever.
-        let solo = system_prompt(claude, "Ada", &[gpt], true, true, "English", "", &[], &[], "", "", false, false);
+        let solo = system_prompt(
+            claude,
+            &Told { human: "Ada", others: &[gpt], solo: true, goes_on: true, language: "English", ..Told::default() },
+        );
         assert!(solo.contains("addressed only you"), "{solo}");
     }
 
     #[test]
     fn only_a_seat_with_files_on_is_told_about_them() {
         let claude = Who::new("Claude");
-        let off = system_prompt(claude, "Ada", &[], false, false, "English", "", &[], &[], "", "", false, false);
+        let off = system_prompt(claude, &Told { human: "Ada", language: "English", ..Told::default() });
         assert!(!off.contains("<file"), "{off}");
-        let on = system_prompt(claude, "Ada", &[], false, false, "English", "", &[], &[], "", "", false, true);
+        let on = system_prompt(claude, &Told { human: "Ada", language: "English", files: true, ..Told::default() });
         assert!(on.contains(r#"<file name="name.ext">"#) && on.contains("SVG"), "{on}");
     }
 
@@ -1022,24 +1056,22 @@ mod tests {
         for others in [vec![], vec![bo]] {
             let told = system_prompt(
                 ada,
-                "Kim",
-                &others,
-                false,
-                false,
-                "English",
-                "",
-                &[],
-                &[],
-                "Rules.",
-                "Be dry.",
-                true,
-                false,
+                &Told {
+                    human: "Kim",
+                    others: &others,
+                    language: "English",
+                    brief: "Rules.",
+                    extra: "Be dry.",
+                    character: true,
+                    ..Told::default()
+                },
             );
             assert!(told.starts_with("You play Ada, "), "{told}");
             assert!(!told.contains("assistant"), "{told}");
             assert!(told.contains("Stay in character"), "{told}");
             assert!(told.ends_with("Kim's own instructions for you: Be dry."), "{told}");
-            let plain = system_prompt(ada, "Kim", &others, false, false, "English", "", &[], &[], "", "", false, false);
+            let plain =
+                system_prompt(ada, &Told { human: "Kim", others: &others, language: "English", ..Told::default() });
             assert!(plain.contains("AI assistant"), "{plain}");
         }
     }
@@ -1110,18 +1142,7 @@ mod tests {
         }
         let told = system_prompt(
             Who::new("Claude"),
-            "Ada",
-            &[],
-            false,
-            false,
-            "English",
-            "",
-            &[],
-            &["app".into()],
-            "",
-            "",
-            false,
-            false,
+            &Told { human: "Ada", language: "English", projects: &["app".into()], ..Told::default() },
         );
         assert!(told.contains("the project tools") && told.contains("You cannot change it"), "{told}");
         assert!(told.contains("You may use the project tools"), "{told}");

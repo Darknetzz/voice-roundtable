@@ -673,9 +673,9 @@ fn open_file(window: WebviewWindow, app: AppHandle, name: String) -> Result<(), 
         _ => false,
     };
     if viewable {
-        app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+        app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| format!("{e:#}"))
     } else {
-        app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+        app.opener().reveal_item_in_dir(path).map_err(|e| format!("{e:#}"))
     }
 }
 
@@ -684,7 +684,7 @@ fn open_file(window: WebviewWindow, app: AppHandle, name: String) -> Result<(), 
 #[tauri::command]
 fn picture(window: WebviewWindow, call: State<Call>, name: String) -> Result<tauri::ipc::Response, String> {
     let path = call.lock(&window).file_path(&name).ok_or("that file is gone")?;
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("{e:#}"))?;
     match attach::kind_of(&bytes) {
         Some(attach::Kind::Image(_)) => Ok(tauri::ipc::Response::new(bytes)),
         Some(attach::Kind::Text) if attach::is_svg(&bytes) => Ok(tauri::ipc::Response::new(bytes)),
@@ -819,17 +819,7 @@ fn exported(window: &WebviewWindow, done: anyhow::Result<PathBuf>) {
 
 /// A path in `dir` like `name` that is not taken yet: `name (2).ext` and on if it is.
 fn untaken(dir: &Path, name: &str) -> PathBuf {
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((stem, ext)) => (stem, format!(".{ext}")),
-        None => (name, String::new()),
-    };
-    let mut path = dir.join(name);
-    let mut n = 1;
-    while path.exists() {
-        n += 1;
-        path = dir.join(format!("{stem} ({n}){ext}"));
-    }
-    path
+    dir.join(attach::free_name(name, |name| dir.join(name).exists()))
 }
 
 /// The Downloads folder, where exports go when they do not ask.
@@ -1131,7 +1121,7 @@ fn quit(window: WebviewWindow) {
 fn import_pick(window: WebviewWindow) -> Option<Held> {
     let picked = dialog(&window).set_title("Import").add_filter("Exports", &["json", "zip"]).pick_files()?;
     let held = backup::peek(&picked);
-    *window.state::<Call>().picked.lock().unwrap_or_else(PoisonError::into_inner) = picked;
+    *locked(&window.state::<Call>().picked) = picked;
     Some(held)
 }
 
@@ -1139,7 +1129,7 @@ fn import_pick(window: WebviewWindow) -> Option<Held> {
 #[tauri::command(async)]
 fn import_take(window: WebviewWindow, parts: Parts) -> Result<String, String> {
     let call = window.state::<Call>();
-    let paths = std::mem::take(&mut *call.picked.lock().unwrap_or_else(PoisonError::into_inner));
+    let paths = std::mem::take(&mut *locked(&call.picked));
     if paths.is_empty() {
         return Err("no files picked".into());
     }
@@ -1233,7 +1223,7 @@ fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> {
         modifiers: read.modifiers.iter().map(|(name, text)| (name.clone(), scenario::gist(text))).collect(),
         opening: !read.opening.is_empty(),
     };
-    *call.scenario.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
+    *locked(&call.scenario) = Some(read);
     Ok(peek)
 }
 
@@ -1246,7 +1236,7 @@ fn scenario_take(
     agents: Vec<String>,
     modifiers: Vec<usize>,
 ) -> Result<String, String> {
-    let taken = call.scenario.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let taken = locked(&call.scenario).take();
     let read = taken.ok_or("no scenario picked")?;
     call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers));
     Ok(read.opening)
@@ -1433,8 +1423,7 @@ fn apply_settings(
     call: State<Call>,
     mut config: Config,
 ) -> Result<Applied, String> {
-    config.zoom = config.zoom.clamp(*config::ZOOM.start(), *config::ZOOM.end());
-    config.volume = config.volume.min(100);
+    config.tidy();
     zoom(&app, config.zoom);
     // The other windows look the same at once; this one's page has done it already.
     for (label, other) in app.webview_windows() {
@@ -1479,18 +1468,17 @@ fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: Confi
     let engine = call.lock(&window);
     Ok(backend::system_prompt(
         who,
-        &config.me(),
-        &others,
-        false,
-        config.until_tagged,
-        &config.reply_language,
-        &config.about,
-        &engine.connectors_new(seat),
-        &[],
-        "",
-        &config.instructions_for(who),
-        false,
-        seat.files,
+        &backend::Told {
+            human: &config.me(),
+            others: &others,
+            goes_on: config.until_tagged,
+            language: &config.reply_language,
+            about: &config.about,
+            connectors: &engine.connectors_new(seat),
+            extra: &config.instructions_for(who),
+            files: seat.files,
+            ..backend::Told::default()
+        },
     ))
 }
 
@@ -1507,7 +1495,7 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("not a web address".into());
     }
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    app.opener().open_url(url, None::<&str>).map_err(|e| format!("{e:#}"))
 }
 
 fn main() -> anyhow::Result<()> {

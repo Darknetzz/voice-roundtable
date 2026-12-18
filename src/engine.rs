@@ -562,18 +562,20 @@ impl Engine {
         let others: Vec<Who> = self.here.turns.seats().iter().copied().filter(|w| *w != who).collect();
         let system = backend::system_prompt(
             who,
-            self.here.turns.me(),
-            &others,
-            solo,
-            self.here.turns.until_tagged,
-            &self.config.reply_language,
-            &self.config.about,
-            connectors,
-            projects,
-            self.here.turns.brief(),
-            &self.instructions_for(who),
-            self.here.character,
-            self.seat_of(who).is_some_and(|seat| seat.files),
+            &backend::Told {
+                human: self.here.turns.me(),
+                others: &others,
+                solo,
+                goes_on: self.here.turns.until_tagged,
+                language: &self.config.reply_language,
+                about: &self.config.about,
+                connectors,
+                projects,
+                brief: self.here.turns.brief(),
+                extra: &self.instructions_for(who),
+                character: self.here.character,
+                files: self.seat_of(who).is_some_and(|seat| seat.files),
+            },
         );
         let mut prompt = Prompt::of(&self.here.turns, who);
         let reads = self.seat_of(who).is_some_and(|seat| seat.files);
@@ -1090,18 +1092,20 @@ impl Engine {
         let others: Vec<Who> = self.here.turns.seats().iter().copied().filter(|w| *w != was).collect();
         Some(backend::system_prompt(
             draft.who(),
-            self.here.turns.me(),
-            &others,
-            false,
-            self.here.turns.until_tagged,
-            &self.config.reply_language,
-            &self.config.about,
-            &self.connectors_for(draft),
-            &self.tables().readable(draft),
-            self.here.turns.brief(),
-            &self.instructions_with(Some(draft)),
-            self.here.character,
-            draft.files,
+            &backend::Told {
+                human: self.here.turns.me(),
+                others: &others,
+                goes_on: self.here.turns.until_tagged,
+                language: &self.config.reply_language,
+                about: &self.config.about,
+                connectors: &self.connectors_for(draft),
+                projects: &self.tables().readable(draft),
+                brief: self.here.turns.brief(),
+                extra: &self.instructions_with(Some(draft)),
+                character: self.here.character,
+                files: draft.files,
+                ..backend::Told::default()
+            },
         ))
     }
 

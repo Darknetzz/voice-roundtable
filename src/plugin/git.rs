@@ -204,9 +204,6 @@ fn git(project: &Project) -> Result<std::process::Command> {
     let exe =
         backend::find("git.exe").or_else(|| backend::find("git")).context("git is not installed, or not on PATH")?;
     let mut command = backend::quiet(&exe);
-    for name in backend::withheld() {
-        command.env_remove(name);
-    }
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_PAGER", "cat")

@@ -231,18 +231,20 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
                     let system = backend::system_prompt(
                         who,
-                        turns.me(),
-                        &others,
-                        solo,
-                        turns.until_tagged,
-                        &config.reply_language,
-                        &config.about,
-                        names,
-                        &read,
-                        turns.brief(),
-                        &config.instructions_for(who),
-                        false,
-                        config.seat(who).is_some_and(|seat| seat.files),
+                        &backend::Told {
+                            human: turns.me(),
+                            others: &others,
+                            solo,
+                            goes_on: turns.until_tagged,
+                            language: &config.reply_language,
+                            about: &config.about,
+                            connectors: names,
+                            projects: &read,
+                            brief: turns.brief(),
+                            extra: &config.instructions_for(who),
+                            files: config.seat(who).is_some_and(|seat| seat.files),
+                            ..backend::Told::default()
+                        },
                     );
                     let started = Instant::now();
                     let uses = backend::Uses::default();
@@ -525,18 +527,16 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         let language = &config.reply_language;
         let system = backend::system_prompt(
             who,
-            turns.me(),
-            &others,
-            solo,
-            turns.until_tagged,
-            language,
-            "",
-            &[],
-            &[],
-            turns.brief(),
-            "",
-            scene.character,
-            false,
+            &backend::Told {
+                human: turns.me(),
+                others: &others,
+                solo,
+                goes_on: turns.until_tagged,
+                language,
+                brief: turns.brief(),
+                character: scene.character,
+                ..backend::Told::default()
+            },
         );
         let sent = turns.files_for(who, attach::MAX_SENT, false);
         let files = files.into_iter().filter(|f| sent.contains(&f.name)).collect();

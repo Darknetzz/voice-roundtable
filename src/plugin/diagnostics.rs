@@ -13,11 +13,10 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The most a seat's tool answer holds, in characters, as in `project.rs`.
 const MAX_CHARS: usize = 20_000;
@@ -308,43 +307,15 @@ fn checks(config: &Config, root: &Path) -> Report {
 fn run(checker: Checker, config: &Config, root: &Path) -> Result<Vec<Problem>> {
     let exe = checker.exe(root)?;
     let mut command = backend::quiet(&exe);
-    for name in backend::withheld() {
-        command.env_remove(name);
-    }
     command
         .current_dir(workspace::plain(root))
         .args(checker.args(config))
         .env("CARGO_TERM_COLOR", "never")
         .env("NO_COLOR", "1")
-        .env("FORCE_COLOR", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().with_context(|| format!("starting {}", exe.display()))?;
-    let reader = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut bytes);
-            }
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
+        .env("FORCE_COLOR", "0");
+    let Ok(backend::Ran { status, out, err }) = backend::run_child(&mut command, None, TIMEOUT, None)? else {
+        bail!("stopped after {} minutes", TIMEOUT.as_secs() / 60);
     };
-    let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if started.elapsed() > TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("stopped after {} minutes", TIMEOUT.as_secs() / 60);
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
     let source = checker.name(config);
     let found = match checker {
         Checker::Cargo => cargo(&out, &workspace_root(&exe, root).unwrap_or_else(|| root.to_path_buf()), root, source),
@@ -364,9 +335,6 @@ fn run(checker: Checker, config: &Config, root: &Path) -> Result<Vec<Problem>> {
 /// The folder of the cargo workspace a project is in: span paths are relative to it.
 fn workspace_root(cargo: &Path, root: &Path) -> Option<PathBuf> {
     let mut command = backend::quiet(cargo);
-    for name in backend::withheld() {
-        command.env_remove(name);
-    }
     let out = command
         .current_dir(workspace::plain(root))
         .args(["locate-project", "--workspace", "--message-format", "plain"])
