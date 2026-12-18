@@ -6,6 +6,8 @@
 const SETTLE = 500;
 /// How long the window says "Saved".
 const SAVED_SHOWN = 2500;
+/// How many pages left are kept for the Back button.
+const TRAIL = 50;
 
 let meta = null; // voices, a new seat of each agent, limits and the build line
 let draft = null; // the settings being edited while the window is open; `draft.seat` is the list of seats
@@ -19,6 +21,9 @@ let openedFor = null; // the conversation whose settings are open
 let seen = ""; // who was in it when its pages were drawn
 let brief = ""; // its instructions, as typed
 let briefEdited = false;
+let trail = []; // the pages left, newest last, for the Back button: see `left`
+let here = null; // the page on show, as the trail would hold it
+let applying = Promise.resolve(); // what closing was still putting into effect
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
 let fading = null;
@@ -752,6 +757,77 @@ function seatLabel([name, colour, agent], here = true) {
   return label;
 }
 
+/// The list an item's page is about, the item's place in it, how such a page is called and what
+/// the item goes by; null for any other page.
+function itemsOf(key) {
+  if (seatAt(key) >= 0) return [draft.seat, seatAt(key), seatKey, "name"];
+  if (castAt(key) >= 0) return [cast, castAt(key), castKey, "name"];
+  if (serverAt(key) >= 0) return [meta.servers, serverAt(key), serverKey, "table"];
+  if (connectorAt(key) >= 0) return [meta.connectors, connectorAt(key), connectorKey, "name"];
+  const kept = keptOf(key);
+  return kept && [draft[kept[0]], kept[1], (i) => keptKey(kept[0], i), "name"];
+}
+
+/// The page on show as the trail keeps it, or null if there is no coming back to it: its item
+/// was removed, or never saved. Items are kept with their name, since their places shift and the
+/// lists are read anew when the settings switch between the app and the conversation.
+function left() {
+  if (!here) return null;
+  const place = { ...here, scroll: $("page").scrollTop };
+  const items = itemsOf(place.page);
+  if (!items) return place;
+  const [list, , , called] = items;
+  return list.includes(place.item) ? { ...place, name: place.item[called] } : null;
+}
+
+/// What the page of a place left is called now, or null if it is gone.
+function keyOf(place) {
+  if (place.scope === "conversation" && place.of !== null && place.of !== (view?.current ?? null)) return null;
+  const items = itemsOf(place.page);
+  if (!items) return place.page;
+  const [list, , key, called] = items;
+  const same = list.indexOf(place.item);
+  const at = same >= 0 ? same : list.findIndex((item) => item[called] === place.name);
+  return at >= 0 ? key(at) : null;
+}
+
+/// What the Back button says it goes to.
+function placeName(place) {
+  const { page: key, name } = place;
+  if (keptOf(key)) return name.trim() || "Unnamed";
+  if (name) return name;
+  if (pluginOf(key)) return pluginOf(key).name;
+  if (sceneOf(key) !== null) return listedScenes?.find((each) => each.id === sceneOf(key))?.title || "the scenario";
+  return { brief: "Instructions", transfer: "Import/Export" }[key] ?? key[0].toUpperCase() + key.slice(1);
+}
+
+/// Go back to the page left last, in the other settings if it was there.
+async function goBack() {
+  if (!draft || !trail.length) return;
+  const place = trail.pop();
+  here = null; // the page gone back from is not kept
+  // Another server or connector may have been opened since: its edits are not this one's.
+  if (editing?.was !== place.name) editing = null;
+  if (linking?.was !== place.name) linking = null;
+  if (place.page === "scenarios") scenes = null;
+  await open(place.scope, () => keyOf(place));
+  $("page").scrollTop = place.scroll;
+}
+
+/// From an item's page up to its list. Having come from there, it is going back.
+function up(list) {
+  const last = trail.at(-1);
+  if (last?.scope === scope && last.page === list) return goBack();
+  page = list;
+  show();
+}
+
+/// A page that is no more is not gone back to.
+function forget(key) {
+  trail = trail.filter((place) => place.page !== key);
+  if (here?.page === key) here = null;
+}
+
 /// Save the conversation's instructions if they were changed. Each change is a line in it.
 function saveBrief() {
   if (!briefEdited) return;
@@ -1337,7 +1413,7 @@ function pluginSwitch(plugin, label = plugin.name) {
 /// A plugin's own page, opened from Plugins: its switch, then its settings.
 function pluginPage(plugin) {
   const back = el("button", { className: "back" }, "‹ Plugins");
-  back.onclick = () => ((page = "plugins"), show());
+  back.onclick = () => up("plugins");
   const own = PLUGIN_PAGES[plugin.id];
   return [
     back,
@@ -1948,10 +2024,9 @@ function serverPage(i) {
     save.disabled = false;
     if (problem) return (failed.textContent = problem);
     editing = null;
-    page = "servers";
-    show();
+    up("servers");
   };
-  const leave = () => ((editing = null), (page = "servers"), show());
+  const leave = () => ((editing = null), up("servers"));
   const back = el("button", { className: "back" }, "‹ Servers");
   back.onclick = leave;
   const cancel = el("button", {}, symbol("x"), "Cancel");
@@ -2212,10 +2287,9 @@ function connectorPage(i) {
     save.disabled = false;
     if (problem) return ((failed.className = "bad"), (failed.textContent = problem));
     linking = null;
-    page = "connectors";
-    show();
+    up("connectors");
   };
-  const leave = () => ((linking = null), (page = "connectors"), show());
+  const leave = () => ((linking = null), up("connectors"));
   const back = el("button", { className: "back" }, "‹ Connectors");
   back.onclick = leave;
   const cancel = el("button", {}, symbol("x"), "Cancel");
@@ -2425,9 +2499,8 @@ function seatPage(i, own = -1) {
   remove.onclick = () => {
     invoke("hush");
     draft.seat.splice(i, 1);
-    page = "agents";
     edited();
-    show();
+    up("agents");
   };
 
   const voices = el("select");
@@ -2536,7 +2609,7 @@ function seatPage(i, own = -1) {
     const note = "Only in this conversation. What a new seat starts as is set under Agents.";
     const where = el("span", { className: "weak" }, " · in this conversation");
     const people = el("button", { className: "back" }, "‹ People");
-    people.onclick = () => ((page = "people"), show());
+    people.onclick = () => up("people");
     // Taking a seat out leaves a line and keeps it under People, where it can be brought back.
     const present = view.cast.some(([who]) => who === seat.name);
     const out = present
@@ -2545,16 +2618,15 @@ function seatPage(i, own = -1) {
     out.onclick = () => {
       const name = seat.name;
       if (!present) return invoke("join_conversation", { name });
-      page = "people";
       if (view.holder !== name) invoke("leave_conversation", { name });
       else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
-      show();
+      up("people");
     };
     return [people, el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, box, out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
-  back.onclick = () => ((page = "agents"), show());
+  back.onclick = () => up("agents");
 
   return [
     back,
@@ -2614,13 +2686,12 @@ function keptPage(kind, i) {
   words.rows = 10;
   const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
   const back = el("button", { className: "back" }, `‹ ${title}`);
-  back.onclick = () => ((page = list), show());
+  back.onclick = () => up(list);
   const remove = el("button", { className: "remove danger" }, symbol("trash"), `Remove ${kind}`);
   remove.onclick = () => {
     draft[kind].splice(i, 1);
-    page = list;
     edited();
-    show();
+    up(list);
   };
   return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), remove];
 }
@@ -2721,6 +2792,7 @@ function scenariosPage() {
     const drop = confirming(`Move ${title} to the recycle bin`, async () => {
       sceneNote = await invoke("scenario_delete", { id }).then(() => `${title} is in the recycle bin.`, (e) => `Not removed: ${e}`);
       scenes = null;
+      forget(sceneKey(id));
       show();
     });
     list.append(open, count, start, drop);
@@ -2755,7 +2827,7 @@ function scenariosPage() {
 /// One scenario: its title, shared rules, opening, characters and modifiers. Saved as typed.
 function scenarioPage(id) {
   const back = el("button", { className: "back" }, "‹ Scenarios");
-  back.onclick = () => ((page = "scenarios"), (scenes = null), show());
+  back.onclick = () => ((scenes = null), up("scenarios"));
   if (!scene || scene.id !== id) {
     scene = { id, data: null, error: "", timer: null };
     const asked = scene;
@@ -2859,8 +2931,8 @@ function scenarioPage(id) {
       sceneNote = `${data.title} is in the recycle bin.`;
       scene = null;
       scenes = null;
-      page = "scenarios";
-      show();
+      forget(sceneKey(id));
+      up("scenarios");
     } catch (e) {
       sceneState(`Not removed: ${e}`);
     }
@@ -2981,6 +3053,10 @@ function show() {
     (server >= 0 && editing) ||
     (link >= 0 && linking);
   if (!known) page = scope === "app" ? "agents" : "people";
+  const moved = here?.scope !== scope || here.page !== page;
+  if (moved) remember(left());
+  here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
+  backButton();
   nav();
   const own = castAt(page);
   const drawn = pages[page]
@@ -3000,7 +3076,29 @@ function show() {
           : seatPage(seatAt(page));
   $("page").dataset.page = page;
   $("page").replaceChildren(...drawn);
+  if (moved) $("page").scrollTop = 0;
   settingsSeen(view);
+}
+
+/// Add a page left to the trail.
+function remember(place) {
+  if (place) trail = [...trail, place].slice(-TRAIL);
+}
+
+/// Show the Back button while there is a page to go back to. Those that are gone, or are the one
+/// on show, are dropped.
+function backButton() {
+  const stale = (place) => {
+    const key = keyOf(place);
+    return key === null || (place.scope === scope && key === page);
+  };
+  while (trail.length && stale(trail.at(-1))) trail.pop();
+  const button = $("back");
+  button.hidden = !trail.length;
+  const last = trail.at(-1);
+  if (!last) return;
+  const where = last.scope === scope ? "" : last.scope === "app" ? " in the app settings" : " in this conversation";
+  button.title = `Back to ${placeName(last)}${where} (Alt+Left)`;
 }
 
 /// The preview button follows the call: it stops the preview that is playing, and a new one
@@ -3033,10 +3131,21 @@ async function follow(view) {
 }
 
 /// Open the window: `where` is "app" or "conversation". Open on the other one, it is closed
-/// first, so what was edited there is applied.
-async function open(where = "app") {
-  if (draft && scope === where) return;
-  settingsClose();
+/// first, so what was edited there is applied, and the page left there can be gone back to.
+/// `to` gives the page to show, once the settings are read.
+async function open(where = "app", to = null) {
+  if (!draft || scope !== where) await load(where);
+  page = to?.() ?? page;
+  show();
+}
+
+async function load(where) {
+  if (draft) {
+    remember(left());
+    here = null;
+    settingsClose(true);
+  }
+  await applying;
   scope = where;
   openedFor = view?.current ?? null;
   seen = JSON.stringify([view?.cast, view?.absent, view?.templates, view?.full, view?.connectors, view?.projects]);
@@ -3054,16 +3163,21 @@ async function open(where = "app") {
   castEdited = draftEdited = false;
   $("saved").replaceChildren();
   $("settings").hidden = false;
-  show();
 }
 
 /// Close the window, applying a change that was still settling. False if it was not open.
-function settingsClose() {
+/// With `back`, the pages left can still be gone back to.
+function settingsClose(back = false) {
   if (!draft) return false;
+  if (!back) {
+    trail = [];
+    here = null;
+  }
   const pending = settling !== null;
   clearTimeout(settling);
   settling = null;
   const last = pending ? apply() : Promise.resolve();
+  applying = last.catch(() => {});
   // A volume that was tried out but never saved goes back to what it was.
   last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
   saveBrief();
@@ -3077,7 +3191,16 @@ function settingsClose() {
 
 $("open-settings").onclick = $("me-settings").onclick = () => open("app");
 $("about").onclick = () => ((page = "about"), show());
-$("close-x").onclick = settingsClose;
+$("close-x").onclick = () => settingsClose();
+$("back").onclick = goBack;
+// As in a browser: Alt+Left and the mouse's back button, unless a question is in front.
+const backHere = (e) => {
+  if (!draft || $("ask")) return;
+  e.preventDefault();
+  goBack();
+};
+document.addEventListener("keydown", (e) => e.altKey && !e.ctrlKey && !e.shiftKey && e.key === "ArrowLeft" && backHere(e));
+document.addEventListener("mouseup", (e) => e.button === 3 && backHere(e));
 $("settings").addEventListener("pointerdown", (e) => {
   if (e.target === $("settings")) settingsClose();
   held = e.target.type === "range";
@@ -3093,12 +3216,10 @@ window.settingsSeen = settingsSeen;
 /// "conversation:projects" the folders its seats may read.
 window.settingsOpen = async (to) => {
   const mine = to.startsWith("seat:") || to.startsWith("conversation");
-  await open(mine ? "conversation" : "app");
-  const own = to.startsWith("seat:") ? cast.findIndex((seat) => seat.name === to.slice(5)) : -1;
-  if (own >= 0) page = castKey(own);
-  else if (mine) page = to.split(":")[1] ?? "people";
-  else page = to;
-  show();
+  await open(mine ? "conversation" : "app", () => {
+    const own = to.startsWith("seat:") ? cast.findIndex((seat) => seat.name === to.slice(5)) : -1;
+    return own >= 0 ? castKey(own) : mine ? (to.split(":")[1] ?? "people") : to;
+  });
 };
-window.settingsClose = settingsClose;
+window.settingsClose = () => settingsClose();
 })();

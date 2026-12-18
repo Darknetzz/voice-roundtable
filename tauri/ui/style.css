@@ -1357,6 +1357,10 @@ body.dropping #field {
   flex: 1;
 }
 
+#window h1 button[hidden] {
+  display: none;
+}
+
 button.plain {
   background: none;
   padding: 4px;

@@ -331,6 +331,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
+- The settings window's Back button goes by `trail`, which `show()` in `settings.js` adds to when the
+  page changed: set `page` and call `show()`, and a link is covered. An item's page goes up to its
+  list through `up(list)`, and an item removed by its page's key is told to `forget`.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`, which
   looks at the conversation in the call.

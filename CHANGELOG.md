@@ -13,6 +13,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - A private message can go to several seats at once: Ctrl+click them in the To menu. Each gets its own copy and answers you privately in turn
 - The Markdown export has each seat's reasoning, folded under its reply
 - The message box can be dragged taller by its top edge; a double click puts it back
+- A Back button in Settings: it returns to the page you came from, also from the app's settings to the conversation's. Alt+Left and the mouse's back button do the same
 
 ### Fixed
 
