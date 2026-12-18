@@ -3,7 +3,7 @@
 use crate::config::Seat;
 use crate::markdown;
 use crate::project::Project;
-use crate::turns::{HUMAN, Line, Speaker, Who};
+use crate::turns::{Flow, HUMAN, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -39,6 +39,9 @@ struct Conversation {
     /// Character mode: its seats play characters in a scene (an imported scenario).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     character: bool,
+    /// How its turns run, if not as the settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flow: Option<Flow>,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -173,7 +176,8 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let seats = conversation.seats.clone().or_else(spoke);
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character: conversation.character })
+    let (character, flow) = (conversation.character, conversation.flow);
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, flow })
 }
 
 /// A conversation as it is opened.
@@ -187,6 +191,7 @@ pub struct Loaded {
     pub connectors: Option<Vec<String>>,
     pub projects: Vec<Project>,
     pub character: bool,
+    pub flow: Option<Flow>,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -244,6 +249,8 @@ pub struct Kept<'a> {
     pub projects: &'a [Project],
     /// Character mode.
     pub character: bool,
+    /// How its turns run, if not as the settings say.
+    pub flow: Option<Flow>,
 }
 
 /// Whether anything was said in these lines that would title a conversation.
@@ -265,8 +272,8 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let character = false;
-    Conversation { id, title, archived, named, seats, cast, connectors, projects, character, changed, lines }
+    let (character, flow) = (false, None);
+    Conversation { id, title, archived, named, seats, cast, connectors, projects, character, flow, changed, lines }
 }
 
 /// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
@@ -286,9 +293,9 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
-    let (named, character) = (name.is_some(), kept.character);
+    let (named, character, flow) = (name.is_some(), kept.character, kept.flow);
     let conversation =
-        Conversation { id, title, archived, named, seats, cast, connectors, projects, character, changed, lines };
+        Conversation { id, title, archived, named, seats, cast, connectors, projects, character, flow, changed, lines };
     write(&path, &conversation)?;
     Ok(Some(conversation.summary()))
 }
@@ -665,7 +672,7 @@ mod tests {
         super::save(
             dir,
             id,
-            Kept { lines, seats, cast, connectors: &[], projects: &[], character: false },
+            Kept { lines, seats, cast, connectors: &[], projects: &[], character: false, flow: None },
             archived,
             name,
         )
@@ -784,7 +791,7 @@ mod tests {
         let made = create(
             &dir,
             7,
-            Kept { lines: &[], seats: &[], cast: &[], connectors: &[], projects: &[], character: false },
+            Kept { lines: &[], seats: &[], cast: &[], connectors: &[], projects: &[], character: false, flow: None },
         )
         .unwrap();
         assert_eq!((made.title.as_str(), made.named, made.changed), (UNTITLED, false, 7));

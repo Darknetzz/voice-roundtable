@@ -217,6 +217,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
     turns.set_me(&config.me());
+    turns.flow(config.flow());
     let never = AtomicBool::new(false);
     let mut tools = 0;
     for line in said {
@@ -233,6 +234,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                         turns.me(),
                         &others,
                         solo,
+                        turns.until_tagged,
                         &config.reply_language,
                         &config.about,
                         names,
@@ -480,7 +482,9 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     println!("{} ({}), {runs} of each scene", who.name(), seat.model);
     let mut table = Vec::new();
     for scene in scenes(who.name()) {
-        let (turns, solo, files) = stage(&scene, who)?;
+        let (mut turns, solo, files) = stage(&scene, who)?;
+        // The prompt says what `until_tagged` in the settings makes of a reply without a tag.
+        turns.until_tagged = config.until_tagged;
         let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
         let language = &config.reply_language;
         let system = backend::system_prompt(
@@ -488,6 +492,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
             turns.me(),
             &others,
             solo,
+            turns.until_tagged,
             language,
             "",
             &[],

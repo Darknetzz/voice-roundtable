@@ -225,14 +225,39 @@ struct Current {
     who: Who,
     speaking: bool,
     hands_to: Option<Who>,
+    /// Its reply tagged nobody and spoke to nobody: with `until_tagged` the table goes on.
+    passes: bool,
     /// Answering a private message: all it writes is for the user, and nothing is spoken.
     private: bool,
+}
+
+/// Who speaks next when a reply tags nobody and the table goes on (`Turns::until_tagged`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Next {
+    /// The next seat in seating order.
+    #[default]
+    Order,
+    /// The seat that has spoken least lately.
+    Quietest,
+}
+
+/// How a conversation's turns run, where it has its own and does not follow the settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Flow {
+    pub until_tagged: bool,
+    #[serde(default)]
+    pub next_by: Next,
 }
 
 pub struct Turns {
     pub lines: Vec<Line>,
     /// Most model replies allowed after one thing the user says.
     pub cap: u32,
+    /// The seats go on around the table until one tags the user, or the cap runs out.
+    pub until_tagged: bool,
+    /// Who goes on when a reply tags nobody, with `until_tagged`.
+    pub next_by: Next,
     left: u32,
     /// The models taking part, in seating order.
     seats: Vec<Who>,
@@ -309,6 +334,8 @@ impl Turns {
         Turns {
             lines: Vec::new(),
             cap: cap.max(1),
+            until_tagged: false,
+            next_by: Next::Order,
             left: 0,
             seats,
             queue: VecDeque::new(),
@@ -323,6 +350,11 @@ impl Turns {
             retrying: VecDeque::new(),
             me: "Me".into(),
         }
+    }
+
+    /// How the turns run from the next reply on.
+    pub fn flow(&mut self, flow: Flow) {
+        (self.until_tagged, self.next_by) = (flow.until_tagged, flow.next_by);
     }
 
     /// What the models call the user, by name and as a tag.
@@ -702,9 +734,10 @@ impl Turns {
         let (raw, tasks) = take_tasks(&raw);
         // Only a private answer may hold a part for the table; elsewhere the whole reply is.
         let (raw, chat) = if private { take_chat(&raw) } else { (raw, None) };
-        let (text, hands_to) = parse_reply(&raw, who, &self.seats, &self.me);
+        let (text, hands_to, tagged) = reply_to(&raw, who, &self.seats, &self.me);
         // To the user alone it ended on their tag, but opened by speaking to a seat: that seat answers.
         let hands_to = hands_to.or_else(|| self.solo.then(|| opened_to(&text, who, &self.seats)).flatten());
+        let passes = !tagged && hands_to.is_none();
         // Handing work off counts as an answer, like writing to the user alone.
         let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty();
         // What it wrote down is kept even if it then said nothing.
@@ -731,8 +764,8 @@ impl Turns {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away. Only a `<chat>`
             // block is for the table.
-            let said = chat.map(|chat| parse_reply(&chat, who, &self.seats, &self.me));
-            let said = said.filter(|(text, _)| !text.is_empty());
+            let said = chat.map(|chat| reply_to(&chat, who, &self.seats, &self.me));
+            let said = said.filter(|(text, ..)| !text.is_empty());
             if !text.is_empty() || !files.is_empty() {
                 self.lines.push(Line {
                     speaker: Speaker::Aside { from: who, to: HUMAN },
@@ -746,17 +779,18 @@ impl Turns {
             } else if !confided && said.is_none() {
                 return self.failed(id, "empty reply");
             }
-            let Some((text, hands_to)) = said else {
+            let Some((text, hands_to, tagged)) = said else {
                 self.current = None;
                 return self.after();
             };
             // The user had it speak up: whoever it hands to is answered as if the user had
             // spoken, with the reply budget full again.
             let hands_to = hands_to.or_else(|| opened_to(&text, who, &self.seats));
+            let passes = !tagged && hands_to.is_none();
             self.left = self.cap;
             self.capped = false;
             self.handed_back = None;
-            return self.speak(id, who, text, hands_to, Vec::new());
+            return self.speak(id, who, text, hands_to, passes, Vec::new());
         }
         if text.is_empty() {
             if !confided && files.is_empty() {
@@ -778,15 +812,24 @@ impl Turns {
             self.left = self.left.saturating_sub(1);
             return self.after();
         }
-        self.speak(id, who, text, hands_to, files)
+        self.speak(id, who, text, hands_to, passes, files)
     }
 
     /// The model in `current` says its reply to the table, handing the floor to `hands_to` after.
-    fn speak(&mut self, id: u64, who: Who, text: String, hands_to: Option<Who>, files: Vec<String>) -> Vec<Action> {
+    fn speak(
+        &mut self,
+        id: u64,
+        who: Who,
+        text: String,
+        hands_to: Option<Who>,
+        passes: bool,
+        files: Vec<String>,
+    ) -> Vec<Action> {
         let cur = self.current.as_mut().unwrap();
         cur.speaking = true;
         cur.private = false;
         cur.hands_to = hands_to;
+        cur.passes = passes;
         self.left = self.left.saturating_sub(1);
         self.lines.push(Line {
             speaker: Speaker::Model(who),
@@ -827,6 +870,21 @@ impl Turns {
             self.queue.retain(|who| *who != to);
             self.queue.push_front(to);
             self.solo = false;
+        } else if cur.passes
+            && self.until_tagged
+            && !self.solo
+            && self.queue.is_empty()
+            && self.held.is_empty()
+            && let Some(next) = self.pass_from(cur.who)
+        {
+            // It tagged nobody, so the table goes on; the cap still ends it. The line shows who
+            // got the floor, unless the cap leaves nobody to have it.
+            if self.left > 0
+                && let Some(line) = self.lines.iter_mut().rev().find(|line| line.speaker == Speaker::Model(cur.who))
+            {
+                line.to = Some(next);
+            }
+            self.queue.push_back(next);
         }
         // Nobody is left to answer aloud. A private answer in between does not change that.
         let over = self.queue.is_empty() && self.held.is_empty();
@@ -1273,8 +1331,23 @@ impl Turns {
     fn ask(&mut self, who: Who, private: bool) -> Vec<Action> {
         let id = self.next_id;
         self.next_id += 1;
-        self.current = Some(Current { id, who, speaking: false, hands_to: None, private });
+        self.current = Some(Current { id, who, speaking: false, hands_to: None, passes: false, private });
         vec![Action::Ask { id, who, solo: private || self.solo }]
+    }
+
+    /// Who goes on after `who` when its reply tagged nobody, by `next_by`; none if it is alone.
+    fn pass_from(&self, who: Who) -> Option<Who> {
+        let at = self.seats.iter().position(|seat| *seat == who).unwrap_or(0);
+        let mut others: Vec<Who> = self.seats.iter().copied().filter(|seat| *seat != who).collect();
+        let turn = at.min(others.len());
+        others.rotate_left(turn);
+        match self.next_by {
+            Next::Order => others.first().copied(),
+            // Ties go in seating order: one that never spoke comes first.
+            Next::Quietest => others.into_iter().min_by_key(|seat| {
+                self.lines.iter().rposition(|line| line.speaker == Speaker::Model(*seat)).map_or(0, |at| at + 1)
+            }),
+        }
     }
 }
 
@@ -1460,7 +1533,15 @@ fn own<'a>(raw: &'a str, from: Who, seats: &[Who], me: &str) -> &'a str {
 /// Split a raw model reply into the words to speak and who it hands the floor to.
 /// The last `@name` tag decides; the user's tag or a model not taking part hands back to the user.
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
+#[cfg(test)]
 fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>) {
+    let (text, hands_to, _) = reply_to(raw, from, seats, me);
+    (text, hands_to)
+}
+
+/// `parse_reply`, and whether the reply ended on a tag at all: one with none and nobody
+/// addressed hands to nobody in particular.
+fn reply_to(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>, bool) {
     let raw = own(raw, from, seats, me);
     let handoff = Regex::new(&format!(
         r"(?i)\s*@\s*({}|{}|{})\b([.!?]*)",
@@ -1503,7 +1584,7 @@ fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option
         text = head[..end].to_string();
     }
     let hands_to = if tagged { hands_to } else { addressed_last(&text, from, seats) };
-    (text, hands_to.filter(|to| *to != from))
+    (text, hands_to.filter(|to| *to != from), tagged)
 }
 
 /// The one other model a reply opens by speaking to: "Sofia, ..." or "Well, Sofia, ...".
@@ -1795,6 +1876,74 @@ mod tests {
         assert_eq!(t.heard("   "), vec![]);
         assert_eq!(t.phase(), Phase::Idle);
         assert_eq!(t.heard("again"), ask(3, Gpt, false));
+    }
+
+    #[test]
+    fn until_tagged_the_table_goes_on_in_order_until_the_user_is_tagged() {
+        let mut t = three(10);
+        t.until_tagged = true;
+        // The first round goes as ever; then a reply that tags nobody passes it on in seating order.
+        assert_eq!(t.heard("discuss tabs versus spaces"), ask(1, Claude, false));
+        assert_eq!(say(&mut t, 1, "Tabs."), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Spaces."), ask(3, Grok, false));
+        assert_eq!(say(&mut t, 3, "Both are fine."), ask(4, Claude, false));
+        assert_eq!(t.lines.last().unwrap().to, Some(Claude));
+        assert_eq!(say(&mut t, 4, "Tabs, still."), ask(5, Gpt, false));
+        // A tag still picks who goes next.
+        assert_eq!(say(&mut t, 5, "Grok, settle it. @grok"), ask(6, Grok, false));
+        // The user's tag ends it.
+        assert_eq!(say(&mut t, 6, "Spaces win. What do you think? @me"), vec![]);
+        assert_eq!(t.handed_back(), Some(Grok));
+        assert_eq!(t.lines.last().unwrap().to, None);
+        assert!(!t.capped());
+    }
+
+    #[test]
+    fn until_tagged_the_cap_still_ends_it() {
+        let mut t = two(3);
+        t.until_tagged = true;
+        t.heard("go");
+        say(&mut t, 1, "one");
+        assert_eq!(say(&mut t, 2, "two"), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "three"), vec![]);
+        assert!(t.capped());
+        assert_eq!(t.handed_back(), None);
+        // The last line gave the floor to nobody.
+        assert_eq!(t.lines.last().unwrap().to, None);
+    }
+
+    #[test]
+    fn until_tagged_waits_for_the_user_and_leaves_a_seat_asked_alone() {
+        let mut t = three(10);
+        t.until_tagged = true;
+        // Asked alone, a seat that tags nobody hands back as before.
+        assert_eq!(t.heard("Claude, hi"), ask(1, Claude, true));
+        assert_eq!(say(&mut t, 1, "Hi."), vec![]);
+        assert_eq!(t.handed_back(), Some(Claude));
+        // What the user typed meanwhile goes in ahead of the table going on.
+        t.heard("@everyone go on");
+        assert_eq!(t.typed("stop there"), vec![]);
+        assert!(matches!(say(&mut t, 2, "Fine.")[..], [Action::Ask { .. }]));
+        assert_eq!(t.lines.iter().filter(|l| l.speaker == Speaker::Human).count(), 3);
+        // Off, an untagged reply hands back as ever.
+        let mut t = two(10);
+        t.heard("go");
+        say(&mut t, 1, "one");
+        assert_eq!(say(&mut t, 2, "two"), vec![]);
+        assert_eq!(t.handed_back(), Some(Gpt));
+    }
+
+    #[test]
+    fn until_tagged_can_pick_the_quietest_seat() {
+        let mut t = three(10);
+        t.until_tagged = true;
+        t.next_by = Next::Quietest;
+        assert_eq!(t.heard("Claude, start"), ask(1, Claude, true));
+        // Claude and GPT spoke; Grok never did, so it goes on, then the one quiet longest.
+        assert_eq!(say(&mut t, 1, "Over to you, GPT. @gpt"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Hm."), ask(3, Grok, false));
+        assert_eq!(say(&mut t, 3, "Yes."), ask(4, Claude, false));
+        assert_eq!(say(&mut t, 4, "Right."), ask(5, Gpt, false));
     }
 
     #[test]

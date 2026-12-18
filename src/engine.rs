@@ -8,7 +8,7 @@ use crate::handoff;
 use crate::history::{self, Summary};
 use crate::project::Project;
 use crate::stt::{self, Heard};
-use crate::turns::{Action, HUMAN, Phase, Speaker, Turns, Used, Who};
+use crate::turns::{Action, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::{audio, tts};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -130,6 +130,8 @@ pub struct Conversation {
     pub projects: Vec<Project>,
     /// Character mode: its seats play characters in a scene, not AI assistants in a call.
     pub character: bool,
+    /// How its turns run, where it does not follow the settings (`Config::flow`).
+    pub flow: Option<Flow>,
     /// The tasks running in the conversation, by line, and what stops each.
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -146,7 +148,8 @@ impl Conversation {
     fn new(key: Key, config: &Config, on: Vec<String>) -> Conversation {
         let mut turns = Turns::new(config.reply_cap, Vec::new());
         turns.set_me(&config.me());
-        let saved = written(&turns, &[], &on, &[], false);
+        turns.flow(config.flow());
+        let saved = written(&turns, &[], &on, &[], false, None);
         Conversation {
             key,
             turns,
@@ -156,6 +159,7 @@ impl Conversation {
             on,
             projects: Vec::new(),
             character: false,
+            flow: None,
             running: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             current: None,
@@ -234,7 +238,7 @@ type Voiced = (Vec<(String, String, String, f32)>, config::Kokoro);
 
 /// Lines, the last line's length, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
-type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, bool);
+type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, Option<Flow>));
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -561,6 +565,7 @@ impl Engine {
             self.here.turns.me(),
             &others,
             solo,
+            self.here.turns.until_tagged,
             &self.config.reply_language,
             &self.config.about,
             connectors,
@@ -963,6 +968,7 @@ impl Engine {
             connectors: &self.here.on,
             projects: &self.here.projects,
             character: self.here.character,
+            flow: self.here.flow,
         };
         match history::save(&self.folder(), id, kept, archived, name.as_deref()) {
             Ok(Some(summary)) => {
@@ -986,7 +992,8 @@ impl Engine {
     }
 
     fn written(&self) -> Written {
-        written(&self.here.turns, &self.here.cast, &self.here.on, &self.here.projects, self.here.character)
+        let here = &self.here;
+        written(&here.turns, &here.cast, &here.on, &here.projects, here.character, here.flow)
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -1059,6 +1066,7 @@ impl Engine {
             self.here.turns.me(),
             &others,
             false,
+            self.here.turns.until_tagged,
             &self.config.reply_language,
             &self.config.about,
             &self.connectors_for(draft),
@@ -1174,6 +1182,13 @@ impl Engine {
         self.here.character = on;
     }
 
+    /// Give the conversation on screen its own way of running turns, or (`None`) the settings'
+    /// again, from the next reply on. It leaves no line: the system prompt says what to do.
+    pub fn set_flow(&mut self, flow: Option<Flow>) {
+        self.here.flow = flow;
+        self.here.turns.flow(flow.unwrap_or_else(|| self.config.flow()));
+    }
+
     /// Start afresh, with nobody in the conversation yet. The one left carries on with what it
     /// was doing, as text; a call in it carries on in the new one.
     pub fn new_conversation(&mut self) {
@@ -1207,7 +1222,7 @@ impl Engine {
     /// Start afresh with the seats that are in conversation `id` now, its instructions and its
     /// connectors, copied: nothing said in it comes along. A call that is running carries on.
     pub fn new_like(&mut self, id: u64) {
-        let (cast, seats, brief, on, projects, character) = if self.here.current == Some(id) {
+        let (cast, seats, brief, on, projects, (character, flow)) = if self.here.current == Some(id) {
             let seats = self.here.turns.seats().to_vec();
             let brief = self.here.turns.brief().to_owned();
             (
@@ -1216,7 +1231,7 @@ impl Engine {
                 brief,
                 Some(self.here.on.clone()),
                 self.here.projects.clone(),
-                self.here.character,
+                (self.here.character, self.here.flow),
             )
         } else {
             match history::load(&self.folder(), id) {
@@ -1225,7 +1240,7 @@ impl Engine {
                     let _ = turns.load(loaded.lines);
                     let brief = turns.brief().to_owned();
                     let seats = loaded.seats.unwrap_or_default();
-                    (loaded.cast, seats, brief, loaded.connectors, loaded.projects, loaded.character)
+                    (loaded.cast, seats, brief, loaded.connectors, loaded.projects, (loaded.character, loaded.flow))
                 }
                 Err(e) => return self.here.turns.note(&format!("{e:#}")),
             }
@@ -1238,6 +1253,7 @@ impl Engine {
         }
         self.here.projects = projects;
         self.here.character = character;
+        self.set_flow(flow);
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
         self.here.cast = seats.iter().filter_map(find).take(self.config.max_seats).collect();
         self.seat(self.here.cast.iter().map(Seat::who).collect());
@@ -1319,6 +1335,7 @@ impl Engine {
             connectors: &self.here.on,
             projects: &self.here.projects,
             character: self.here.character,
+            flow: self.here.flow,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
@@ -1374,6 +1391,7 @@ impl Engine {
                 self.here.on = loaded.connectors.unwrap_or_else(|| self.connectors.defaults());
                 self.here.projects = loaded.projects;
                 self.here.character = loaded.character;
+                self.set_flow(loaded.flow);
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.here.current = Some(id);
@@ -1439,6 +1457,8 @@ impl Engine {
             // may have changed.
             engine.reseat(&was);
             engine.here.turns.cap = engine.config.reply_cap;
+            let flow = engine.here.flow.unwrap_or_else(|| engine.config.flow());
+            engine.here.turns.flow(flow);
             engine.here.turns.set_me(&engine.config.me());
         });
         let new = &self.config;
@@ -1778,9 +1798,17 @@ impl Engine {
 
 /// What `Engine::saved` compares: changes whenever a line is added or cut off, somebody comes
 /// or goes, a connector is turned on or off, or a project is added or removed.
-fn written(turns: &Turns, cast: &[Seat], on: &[String], projects: &[Project], character: bool) -> Written {
+fn written(
+    turns: &Turns,
+    cast: &[Seat],
+    on: &[String],
+    projects: &[Project],
+    character: bool,
+    flow: Option<Flow>,
+) -> Written {
     let last = turns.lines.last().map_or(0, |line| line.text.len());
-    (turns.lines.len(), last, turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec(), character)
+    let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
+    (turns.lines.len(), last, seats, cast, on, projects, (character, flow))
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before

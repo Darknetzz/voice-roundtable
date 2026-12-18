@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     /// Most model replies after one thing you say, before control returns to you.
     pub reply_cap: u32,
+    /// New conversations go on around the table until a seat tags you (or the cap runs out).
+    pub until_tagged: bool,
+    /// Who speaks next then when a reply tags nobody: `order` or `quietest`.
+    pub next_by: turns::Next,
     /// Most seats in one conversation.
     pub max_seats: usize,
     /// Language the models are told to answer in. Kokoro has no Norwegian voice.
@@ -1446,10 +1450,19 @@ impl Tools {
     }
 }
 
+impl Config {
+    /// How the turns of a conversation without its own way run.
+    pub fn flow(&self) -> turns::Flow {
+        turns::Flow { until_tagged: self.until_tagged, next_by: self.next_by }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
             reply_cap: 4,
+            until_tagged: false,
+            next_by: turns::Next::Order,
             max_seats: 8,
             reply_language: "English".into(),
             request_timeout_secs: 60,

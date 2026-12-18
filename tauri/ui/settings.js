@@ -748,6 +748,20 @@ const pages = {
     // Takes effect at once, from the next reply: it leaves no line.
     const character = el("input", { type: "checkbox", checked: !!view?.character });
     character.onchange = () => invoke("set_character", { on: character.checked });
+    // The conversation's own way of running turns, or the settings' (no flow); also at once.
+    const own = view?.flow;
+    const until = el("select", {},
+      ...[["app", `As in Settings (${draft?.until_tagged ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
+        el("option", { value, selected: value === (own ? (own.until_tagged ? "on" : "off") : "app") }, label)));
+    const nextBy = el("select", {}, ...NEXT_BY.map(([value, label]) =>
+      el("option", { value, selected: value === (own?.next_by ?? draft?.next_by ?? "order") }, label)));
+    const sendFlow = () => {
+      nextBy.disabled = until.value === "app";
+      const flow = until.value === "app" ? null : { until_tagged: until.value === "on", next_by: nextBy.value };
+      invoke("set_flow", { flow });
+    };
+    nextBy.disabled = !own;
+    until.onchange = nextBy.onchange = sendFlow;
     return [
       el("h2", {}, "Instructions"),
       el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
@@ -756,6 +770,9 @@ const pages = {
       el("div", { className: "buttons" }, save),
       el("label", { className: "check" }, character, "Character mode"),
       el("p", { className: "weak" }, "Each seat plays a character in a scene, as its instructions describe, instead of an AI assistant in a call. On for imported scenarios."),
+      el("h3", {}, "Go on until tagged"),
+      el("div", { className: "buttons" }, until, nextBy),
+      el("p", { className: "weak" }, "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
     ];
   },
 
@@ -1014,6 +1031,16 @@ const pages = {
         "Most model replies after one thing you say.",
       ],
       [
+        "Go on until tagged",
+        check(() => draft.until_tagged, (v) => (draft.until_tagged = v), "Seats talk on until one tags you"),
+        "A reply that tags nobody passes the turn on; the reply cap still ends it. A conversation can choose its own.",
+      ],
+      [
+        "Next to speak",
+        choice(() => draft.next_by, (v) => (draft.next_by = v), NEXT_BY),
+        "Who goes on when a reply tags nobody.",
+      ],
+      [
         "Seats in a conversation",
         slider(() => draft.max_seats, (v) => (draft.max_seats = v), { min: 1, max: meta.max_seats_limit }),
         "Most seats one conversation holds.",
@@ -1167,6 +1194,9 @@ const pages = {
     ];
   },
 };
+
+/// Who goes on when a reply tags nobody, as `turns::Next` names it.
+const NEXT_BY = [["order", "Next in seating order"], ["quietest", "Whoever spoke least lately"]];
 
 /// A select of [value, text] options. What is chosen can change the page, so it is drawn again.
 function choice(get, set, options) {

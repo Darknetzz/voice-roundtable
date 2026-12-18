@@ -125,6 +125,8 @@ struct View {
     brief: String,
     /// Character mode: its seats play characters in a scene.
     character: bool,
+    /// How its turns run, where it does not follow the settings.
+    flow: Option<turns::Flow>,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
     /// The code projects its seats may read.
@@ -390,6 +392,7 @@ fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         current: engine.here.current,
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
+        flow: engine.here.flow,
         connectors: engine
             .connected()
             .into_iter()
@@ -1270,6 +1273,12 @@ fn set_character(window: WebviewWindow, call: State<Call>, on: bool) {
     call.with(&window, |engine| engine.set_character(on))
 }
 
+/// Give the conversation on screen its own way of running turns, or (none) the settings' again.
+#[tauri::command]
+fn set_flow(window: WebviewWindow, call: State<Call>, flow: Option<turns::Flow>) {
+    call.with(&window, |engine| engine.set_flow(flow))
+}
+
 /// The snippets, for the message box's menu.
 #[tauri::command]
 fn snippets(window: WebviewWindow, call: State<Call>) -> Vec<config::Snippet> {
@@ -1452,6 +1461,7 @@ fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: Confi
         &config.me(),
         &others,
         false,
+        config.until_tagged,
         &config.reply_language,
         &config.about,
         &engine.connectors_new(seat),
@@ -1618,6 +1628,7 @@ fn main() -> anyhow::Result<()> {
             leave_conversation,
             set_brief,
             set_character,
+            set_flow,
             snippets
         ])
         .build(tauri::generate_context!())?

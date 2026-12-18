@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - The Agents settings page can list the agents grouped by server: the CLIs, then each server with its agents under it
 - `@everyone` makes every seat answer, even when one is named ("@everyone, is Claude right?"); a seat can end its reply with it too, to ask all the others. No seat may be called Everyone
 - A seat answering you privately can speak to the table too: what it writes inside `<chat>…</chat>` is said aloud, and its tag hands on
+- Go on until tagged: the seats talk on around the table until one tags you (or the reply cap runs out). Set in Settings, or for one conversation under its Instructions, with who goes next when a reply tags nobody: the next in seating order or whoever spoke least lately
 
 ### Changed
 

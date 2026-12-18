@@ -2,6 +2,8 @@
 # Every line is optional; these are the defaults.
 
 reply_cap = 4                # most model replies after one thing you say
+until_tagged = false         # seats go on around the table until one tags you (the cap still ends it)
+next_by = "order"            # who goes on when a reply tags nobody: "order" or "quietest"
 max_seats = 8                # most seats in one conversation (1-16)
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English
 request_timeout_secs = 60

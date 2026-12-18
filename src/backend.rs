@@ -99,6 +99,7 @@ pub fn system_prompt(
     human: &str,
     others: &[Who],
     solo: bool,
+    goes_on: bool,
     language: &str,
     about: &str,
     connectors: &[String],
@@ -174,13 +175,24 @@ pub fn system_prompt(
         } else {
             String::new()
         };
-        // The usual tag first: a small model takes the first one it is offered.
-        format!(
-            "End your reply with exactly one tag. Almost always that is @{back}, which gives the turn back to \
-             {h}: also when you answer, agree with or mention another {one}. Use {} instead only when you ask \
-             that {one} a question it must answer now, or it is its move in a game.{all}",
-            tags.join(" or ")
-        )
+        if goes_on {
+            // The table goes on until a seat tags the user: no tag passes the turn along.
+            format!(
+                "The others speak in turn after you until one of you ends with @{back}, which gives the turn \
+                 back to {h}. End with @{back} only when you need {h} or the discussion has reached its end. \
+                 To have one {one} answer you next, end with {}; with no tag at all, the next one at the \
+                 table speaks.{all}",
+                tags.join(" or ")
+            )
+        } else {
+            // The usual tag first: a small model takes the first one it is offered.
+            format!(
+                "End your reply with exactly one tag. Almost always that is @{back}, which gives the turn back to \
+                 {h}: also when you answer, agree with or mention another {one}. Use {} instead only when you ask \
+                 that {one} a question it must answer now, or it is its move in a game.{all}",
+                tags.join(" or ")
+            )
+        }
     };
     let tools = if connectors.is_empty() && projects.is_empty() {
         "Conversation only: never use tools or take actions.".to_string()
@@ -942,6 +954,7 @@ mod tests {
                     "Ada Lovelace",
                     &others,
                     false,
+                    false,
                     "English",
                     "",
                     &connectors,
@@ -962,19 +975,44 @@ mod tests {
     #[test]
     fn every_model_is_told_who_the_user_is() {
         let claude = Who::new("Claude");
-        let told =
-            system_prompt(claude, "Ada", &[], false, "English", " Writes code. ", &[], &[], "", "", false, false);
+        let told = system_prompt(
+            claude,
+            "Ada",
+            &[],
+            false,
+            false,
+            "English",
+            " Writes code. ",
+            &[],
+            &[],
+            "",
+            "",
+            false,
+            false,
+        );
         assert!(told.contains("\n\nAbout Ada, in their own words: Writes code."), "{told}");
-        let told = system_prompt(claude, "Ada", &[], false, "English", "  ", &[], &[], "", "", false, false);
+        let told = system_prompt(claude, "Ada", &[], false, false, "English", "  ", &[], &[], "", "", false, false);
         assert!(!told.contains("in their own words"), "{told}");
+    }
+
+    #[test]
+    fn a_table_that_goes_on_is_told_when_to_tag_the_user() {
+        let (claude, gpt) = (Who::new("Claude"), Who::new("GPT"));
+        let on = system_prompt(claude, "Ada", &[gpt], false, true, "English", "", &[], &[], "", "", false, false);
+        assert!(on.contains("End with @ada only when you need Ada") && on.contains("with no tag at all"), "{on}");
+        let off = system_prompt(claude, "Ada", &[gpt], false, false, "English", "", &[], &[], "", "", false, false);
+        assert!(off.contains("Almost always that is @ada"), "{off}");
+        // Asked alone, it hands back as ever.
+        let solo = system_prompt(claude, "Ada", &[gpt], true, true, "English", "", &[], &[], "", "", false, false);
+        assert!(solo.contains("addressed only you"), "{solo}");
     }
 
     #[test]
     fn only_a_seat_with_files_on_is_told_about_them() {
         let claude = Who::new("Claude");
-        let off = system_prompt(claude, "Ada", &[], false, "English", "", &[], &[], "", "", false, false);
+        let off = system_prompt(claude, "Ada", &[], false, false, "English", "", &[], &[], "", "", false, false);
         assert!(!off.contains("<file"), "{off}");
-        let on = system_prompt(claude, "Ada", &[], false, "English", "", &[], &[], "", "", false, true);
+        let on = system_prompt(claude, "Ada", &[], false, false, "English", "", &[], &[], "", "", false, true);
         assert!(on.contains(r#"<file name="name.ext">"#) && on.contains("SVG"), "{on}");
     }
 
@@ -982,13 +1020,26 @@ mod tests {
     fn in_character_mode_a_seat_plays_a_character_not_an_assistant() {
         let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
         for others in [vec![], vec![bo]] {
-            let told =
-                system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "Rules.", "Be dry.", true, false);
+            let told = system_prompt(
+                ada,
+                "Kim",
+                &others,
+                false,
+                false,
+                "English",
+                "",
+                &[],
+                &[],
+                "Rules.",
+                "Be dry.",
+                true,
+                false,
+            );
             assert!(told.starts_with("You play Ada, "), "{told}");
             assert!(!told.contains("assistant"), "{told}");
             assert!(told.contains("Stay in character"), "{told}");
             assert!(told.ends_with("Kim's own instructions for you: Be dry."), "{told}");
-            let plain = system_prompt(ada, "Kim", &others, false, "English", "", &[], &[], "", "", false, false);
+            let plain = system_prompt(ada, "Kim", &others, false, false, "English", "", &[], &[], "", "", false, false);
             assert!(plain.contains("AI assistant"), "{plain}");
         }
     }
@@ -1061,6 +1112,7 @@ mod tests {
             Who::new("Claude"),
             "Ada",
             &[],
+            false,
             false,
             "English",
             "",

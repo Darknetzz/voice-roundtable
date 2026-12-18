@@ -49,6 +49,10 @@ The window is a webview (Tauri).
 - A model can hand the floor to another with a direct question. That continues until
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
 - Only your speech or typed text refills the cap.
+- With **Go on until tagged** (`until_tagged`, in Settings or for one conversation under
+  Instructions) the seats talk on: a reply that tags nobody passes the turn to the next seat
+  (`next_by`: in seating order, or whoever spoke least lately) until one tags you or the cap
+  runs out. A seat you addressed alone still hands back to you.
 - The mic is ignored while an assistant is speaking, so they never hear themselves.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
 - A message typed while a model is thinking or speaking waits until that reply ends.
