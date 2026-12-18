@@ -1375,14 +1375,61 @@ button.plain {
   flex-shrink: 1;
 }
 
-#nav {
+#nav-side {
   flex: none;
-  width: 170px;
+  width: 182px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 12px;
+  border-right: 1px solid var(--edge);
+}
+
+#seek {
+  flex: none;
+  margin: 0;
+}
+
+#nav,
+#sought {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-right: 12px;
-  border-right: 1px solid var(--edge);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#nav > * {
+  flex: none;
+}
+
+#seek[hidden],
+#nav[hidden],
+#sought[hidden] {
+  display: none;
+}
+
+/* A setting found by the search: "Page · Label". */
+#sought button {
+  flex: none;
+  background: none;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#sought button:hover,
+#sought button:focus-visible {
+  background: var(--button);
+}
+
+#page .hit {
+  color: var(--accent);
+}
+
+#page .hit:focus {
+  outline: none;
 }
 
 #nav small {

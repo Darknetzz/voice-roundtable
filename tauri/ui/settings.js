@@ -505,6 +505,7 @@ function check(get, set, label) {
 }
 
 let fields = 0; // how many controls were given an id for their label
+const gridRows = new WeakMap(); // what each row's label, as drawn, is about: for the search
 /// Rows of a label, its control and what to know about it. The label is the control's own: a
 /// click on it goes there, and the hint shows over either.
 function grid(...rows) {
@@ -519,6 +520,7 @@ function grid(...rows) {
       named.htmlFor = field.id;
       if (hint && !field.title) field.title = hint;
     }
+    gridRows.set(named, { label, control, hint });
     out.append(named, control);
   }
   return out;
@@ -3074,8 +3076,22 @@ function scenarioPage(id) {
   ];
 }
 
+/// The pages of the app's settings as the sidebar lists them: each heading with its pages, by
+/// key, name and icon.
+const APP_PAGES = [
+  ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"]]],
+  ["Conversations", [["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
+  [
+    "Models",
+    [["servers", "Servers", "custom"], ["agents", "Agents", "users"], ["seats", "New seats", "lucide/user-plus"], ["connectors", "Connectors", "plug"]],
+  ],
+  ["Workspace", [["workspace", "Workspace", "lucide/panel-right"], ["plugins", "Plugins", "lucide/puzzle"]]],
+  ["Data", [["transfer", "Import/Export", "arrow-down-up"]]],
+];
+
 function nav() {
   $("about").classList.toggle("on", page === "about");
+  $("seek").hidden = scope !== "app";
   if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
@@ -3086,26 +3102,167 @@ function nav() {
     return button;
   };
   $("nav").replaceChildren(
-    el("small", {}, "App"),
-    item("general", "General", "sliders-horizontal"),
-    item("you", "You", "user"),
-    item("appearance", "Appearance", "palette"),
-    item("call", "Call", "phone"),
-    el("small", {}, "Conversations"),
-    item("presets", "Presets", "scroll-text"),
-    item("snippets", "Snippets", "text-quote"),
-    item("scenarios", "Scenarios", "lucide/drama"),
-    el("small", {}, "Models"),
-    item("servers", "Servers", "custom"),
-    item("agents", "Agents", "users"),
-    item("seats", "New seats", "lucide/user-plus"),
-    item("connectors", "Connectors", "plug"),
-    el("small", {}, "Workspace"),
-    item("workspace", "Workspace", "lucide/panel-right"),
-    item("plugins", "Plugins", "lucide/puzzle"),
-    el("small", {}, "Data"),
-    item("transfer", "Import/Export", "arrow-down-up"),
+    ...APP_PAGES.flatMap(([heading, items]) => [el("small", {}, heading), ...items.map((each) => item(...each))]),
   );
+}
+
+// Finding a setting: the box over the sidebar of the app's settings.
+
+/// What cannot be read off a page drawn for it: Scenarios asks the app for its list when drawn,
+/// and the pages about one agent, server or connector ask for models, or are about nothing until
+/// one is picked. These lead to the list such a page is opened from. The themes are no row.
+const UNDRAWN = [
+  ["scenarios", "", "Characters, the rules they share, modifiers and an opening to start a conversation from."],
+  ["appearance", "Theme", "Dark or light, and the colours that go with it."],
+  ["agents", "Name", "On an agent's page: what you and the other models call it."],
+  ["agents", "Agent", "On an agent's page: the CLI or server its replies come from."],
+  ["agents", "Voice", "On an agent's page."],
+  ["agents", "Speed", "On an agent's page: how fast its voice speaks."],
+  ["agents", "Model", "On an agent's page."],
+  ["agents", "Thinking", "On an agent's page: how long it thinks before it answers."],
+  ["agents", "Colour", "On an agent's page."],
+  ["agents", "Icon", "On an agent's page."],
+  ["agents", "Files", "On an agent's page: whether it may hand you files."],
+  ["agents", "Instructions", "On an agent's page: for it alone."],
+  ["agents", "Tags", "On an agent's page: what the lists group it by."],
+  ["servers", "Address", "On a server's page: its URL."],
+  ["servers", "Key", "On a server's page: the API key."],
+  ["servers", "Model", "On a server's page: for a seat whose own is empty."],
+  ["servers", "Tools", "On a server's page: how its seats get their connectors' tools."],
+  ["servers", "Messages", "On a server's page: sent in turns, or as one transcript."],
+  ["servers", "Headers", "On a server's page: sent with every request."],
+  ["connectors", "Address", "On a connector's page: the MCP server's URL."],
+  ["connectors", "Headers", "On a connector's page: sent to the MCP server."],
+  ["connectors", "Seats", "On a connector's page: who may use it."],
+  ["connectors", "Tools", "On a connector's page: the tools a model may call."],
+];
+
+/// The rows and headings of a page, drawn or on show: what each is called, what else it says,
+/// and where it is. A row without a label goes by the words of its tick box.
+function rowsOf(nodes) {
+  const rows = [];
+  const walk = (node) => {
+    if (!node.children) return;
+    const row = gridRows.get(node);
+    if (row) {
+      const ticked = row.control.className === "check" ? row.control.textContent : "";
+      rows.push({ name: row.label || ticked, about: [row.label && ticked, row.hint].filter(Boolean).join(". "), at: node, control: row.control });
+    } else if (node.tagName === "H3") rows.push({ name: node.textContent, about: "", at: node });
+    else for (const child of node.children) walk(child);
+  };
+  nodes.forEach(walk);
+  // A heading called as one of the rows is only in the way.
+  const named = new Set(rows.filter((row) => row.control).map((row) => row.name));
+  return rows.filter((row) => row.name && (row.control || !named.has(row.name)));
+}
+
+/// Every setting there is to find, read off the pages themselves: none of them is shown.
+function settingsIndex() {
+  const found = [];
+  const add = (key, title, name, about, nth = 0) => found.push({ page: key, title, name, about, nth });
+  const read = (key, title, drawn) => {
+    // The page itself, with what it says first.
+    const about = drawn.find((node) => node.tagName === "P")?.textContent ?? "";
+    add(key, title, "", about);
+    const seen = new Map();
+    for (const { name, about } of rowsOf(drawn)) {
+      const nth = seen.get(name) ?? 0;
+      seen.set(name, nth + 1);
+      add(key, title, name, about, nth);
+    }
+  };
+  for (const [key, title] of APP_PAGES.flatMap(([, items]) => items)) {
+    if (!UNDRAWN.some(([undrawn, name]) => undrawn === key && !name)) read(key, title, pages[key]());
+    for (const [undrawn, name, about] of UNDRAWN) if (undrawn === key) add(key, title, name, about);
+    if (key === "plugins") for (const plugin of meta.plugins) read(pluginKey(plugin.id), plugin.name, pluginPage(plugin));
+  }
+  return found;
+}
+
+/// The settings that have every word typed, with at least one of them in the setting's own
+/// words; those whose name has them all come first.
+function seek(index, typed) {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (text, some) => words[some ? "some" : "every"]((word) => text.toLowerCase().includes(word));
+  const rank = ({ title, name, about }) => {
+    if (!name) return has(title) ? 0 : has(`${title} ${about}`) ? 3 : null;
+    if (has(name)) return 1;
+    if (!has(`${title} ${name} ${about}`) || !has(`${name} ${about}`, true)) return null;
+    return has(`${title} ${name}`) ? 2 : 3;
+  };
+  return index
+    .map((each) => [rank(each), each])
+    .filter(([at]) => at !== null)
+    .sort(([a], [b]) => a - b)
+    .map(([, each]) => each);
+}
+
+let index = null; // read when a search begins, and again for the next
+
+/// Show what the box finds, in place of the sidebar's pages. An empty box shows the pages.
+function drawSought() {
+  const typed = $("seek").value.trim();
+  if (!typed) index = null;
+  $("nav").hidden = !!typed;
+  $("sought").hidden = !typed;
+  if (!typed) return $("sought").replaceChildren();
+  index ??= settingsIndex();
+  const buttons = seek(index, typed).map((each) => {
+    const button = el("button", { title: each.about }, each.name ? `${each.title} · ${each.name}` : each.title);
+    button.onclick = () => goTo(each);
+    return button;
+  });
+  $("sought").replaceChildren(...(buttons.length ? buttons : [el("p", { className: "weak" }, "No setting matches.")]));
+}
+
+/// Empty the box. False if it was empty.
+function unseek() {
+  const box = $("seek");
+  if (!box?.value) return false;
+  box.value = "";
+  drawSought();
+  return true;
+}
+
+/// Open the page of a setting found, and go to its row.
+function goTo({ page: key, name, nth }) {
+  unseek();
+  page = key;
+  if (key === "scenarios") scenes = null;
+  show();
+  const row = rowsOf([...$("page").children]).filter((each) => each.name === name)[nth];
+  if (!row) {
+    $("page").tabIndex = -1;
+    return $("page").focus();
+  }
+  (row.at.textContent ? row.at : row.control).classList.add("hit");
+  row.at.scrollIntoView({ block: "center" });
+  const stops = "input, select, textarea, button, summary";
+  const stop = [row.control, ...(row.control?.querySelectorAll(stops) ?? [])].find((each) => each?.matches(stops) && !each.disabled) ?? row.at;
+  if (stop === row.at) stop.tabIndex = -1;
+  stop.focus({ preventScroll: true });
+}
+
+/// The arrows go through what was found, and Esc empties the box before it closes the settings.
+function seekKeys(e) {
+  if (e.key === "Escape") {
+    if (!unseek()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    $("seek").focus();
+    return;
+  }
+  const found = [...$("sought").querySelectorAll("button")];
+  const at = found.indexOf(document.activeElement);
+  if (e.key === "Enter" && at < 0) {
+    e.preventDefault();
+    found[0]?.click();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const to = at + (e.key === "ArrowDown" ? 1 : -1);
+    if (to === -1) $("seek").focus();
+    else if (to >= 0) found[to]?.focus();
+  }
 }
 
 /// The conversation's own pages, and a page for each seat that is in it.
@@ -3325,6 +3482,7 @@ function settingsClose(back = false) {
   scene = scenes = null;
   invoke("hush");
   $("settings").hidden = true;
+  unseek();
   draft = null;
   return true;
 }
@@ -3333,6 +3491,8 @@ $("open-settings").onclick = $("me-settings").onclick = () => open("app");
 $("about").onclick = () => ((page = "about"), show());
 $("close-x").onclick = () => settingsClose();
 $("back").onclick = goBack;
+$("seek").oninput = drawSought;
+$("nav-side").addEventListener("keydown", seekKeys);
 // As in a browser: Alt+Left and the mouse's back button, unless a question is in front.
 const backHere = (e) => {
   if (!draft || $("ask")) return;

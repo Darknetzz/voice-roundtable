@@ -340,6 +340,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
+- The settings search (`settingsIndex` in `settings.js`) draws each page of `APP_PAGES` unseen to read its
+  rows, so a page function must have no side effects: no `invoke`, no focus. One that has them goes in
+  `UNDRAWN` by hand, as do the rows of the pages about one item.
 - The settings can be opened again while they are still being read, so `load` in `settings.js` sets
   nothing the window shows until after its last `await`, and only if no newer load has started
   (`loads`). What reads them later for the open window (`follow`) checks `loads` too. Anything else that sets `draft` or calls `show()` after an `await`

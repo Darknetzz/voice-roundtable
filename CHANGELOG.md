@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Settings: a search box over the sidebar finds a setting by its name or hint and goes to it
+
 ### Changed
 
 - Settings, Workspace: where the files and the terminals sit is picked from small drawings of the window
