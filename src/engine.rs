@@ -754,6 +754,24 @@ impl Engine {
         self.act(actions);
     }
 
+    /// Take a waiting message back to be typed again: returns its text, and its files are
+    /// attached again (and no longer kept, since no line names them).
+    pub fn recall(&mut self, index: usize) -> Option<String> {
+        let (text, names) = self.here.turns.unhold(index)?;
+        if let Some(id) = self.here.current
+            && !names.is_empty()
+        {
+            let dir = attach::folder(&self.folder(), id);
+            for file in attach::load(&dir, &names) {
+                let _ = std::fs::remove_file(dir.join(&file.name));
+                if self.here.attached.len() < attach::MAX_FILES {
+                    self.here.attached.push(Upload { name: file.name, kind: file.kind, bytes: file.bytes });
+                }
+            }
+        }
+        Some(text)
+    }
+
     /// Attach a file to the message being typed. Refused past `attach::MAX_FILES`.
     pub fn attach(&mut self, upload: Upload) -> Result<(), String> {
         if self.here.attached.len() >= attach::MAX_FILES {

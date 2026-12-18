@@ -16,6 +16,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- A queued message's ✕ is now Cancel: its text goes back into the message box, its files are attached again
 - A reply to you alone that opens by speaking to another seat ("Sofia, …") hands the turn to that seat, even when it ended with your tag
 
 ## [0.7.0] - 2026-12-18

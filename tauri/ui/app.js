@@ -598,6 +598,18 @@ function draw(next) {
 // with Send now, which cuts the model off.
 let waiting = "";
 
+/// Take a waiting message back into the box, before what is typed there; its files are attached again.
+async function recall(index) {
+  const text = await invoke("unqueue", { index });
+  if (text == null) return;
+  const typed = $("typed");
+  const now = typed.value.trim();
+  typed.value = now ? `${text}\n${now}` : text;
+  sendable();
+  typed.focus();
+  typed.setSelectionRange(text.length, text.length);
+}
+
 function queued() {
   const key = JSON.stringify(view.queued);
   if (key === waiting) return;
@@ -614,9 +626,8 @@ function queued() {
       now.textContent = "Send now";
       now.title = "Cut in with this message";
       now.onclick = () => invoke("send_now", { index });
-      const drop = rowButton("x", "Remove", () => invoke("unqueue", { index }));
-      drop.classList.add("danger");
-      name.append(label, now, drop);
+      const back = rowButton("lucide/undo-2", "Cancel: back to the message box", () => recall(index));
+      name.append(label, now, back);
       const text = document.createElement("div");
       text.className = "text";
       text.textContent = said;

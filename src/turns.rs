@@ -591,11 +591,12 @@ impl Turns {
         self.take(vec![text])
     }
 
-    /// Throw a waiting message away.
-    pub fn unhold(&mut self, index: usize) {
-        if index < self.held.len() {
-            self.held.remove(index);
-        }
+    /// Take a waiting message back: its text and the names of its files.
+    pub fn unhold(&mut self, index: usize) -> Option<(String, Vec<String>)> {
+        (index < self.held.len()).then(|| {
+            let said = self.held.remove(index);
+            (said.text, said.files)
+        })
     }
 
     /// The floor came free: a model the user wrote to privately answers, or what the user typed
@@ -1790,8 +1791,9 @@ mod tests {
         assert_eq!(t.send_now(1), vec![Action::Silence, Action::Ask { id: 2, who: Gpt, solo: true }]);
         assert_eq!(t.held(), ["first"]);
         assert_eq!(t.send_now(5), vec![]);
-        t.unhold(0);
+        assert_eq!(t.unhold(0), Some(("first".into(), Vec::new())));
         assert!(t.held().is_empty());
+        assert_eq!(t.unhold(0), None);
     }
 
     #[test]

@@ -689,10 +689,10 @@ fn retry(window: WebviewWindow, call: State<Call>, index: usize) {
     call.with(&window, |engine| engine.retry(index))
 }
 
-/// Throw a waiting message away.
+/// Take a waiting message back into the message box: returns its text, its files are attached.
 #[tauri::command]
-fn unqueue(window: WebviewWindow, call: State<Call>, index: usize) {
-    call.with(&window, |engine| engine.here.turns.unhold(index))
+fn unqueue(window: WebviewWindow, call: State<Call>, index: usize) -> Option<String> {
+    call.with(&window, |engine| engine.recall(index))
 }
 
 /// Start afresh. A call that is running carries on in the new conversation.
