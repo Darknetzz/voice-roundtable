@@ -25,6 +25,7 @@ pub trait Plugin: Send + Sync {
     fn name(&self) -> &'static str;    // shown in the settings
     fn about(&self) -> &'static str;   // one line, shown in the settings
     fn icon(&self) -> &'static str;    // "lucide/<name>", on its tile
+    fn tags(&self) -> &'static [&'static str]; // its kind, such as "core"
     fn since(&self) -> &'static str;   // the app version it first came in
     fn needs(&self) -> &'static str;   // the programs it runs, which the app does not bring
     fn features(&self) -> &'static [&'static str]; // what it does, a line each, on its page
@@ -58,11 +59,15 @@ Lower case, no `_`: a tool's name is split at its first `_` to find the plugin
 
 ### Its page in the settings
 
-Most of the page comes from the trait: the icon, `about`, `features`, `needs`, `since` and the
+Most of the page comes from the trait: the icon, `tags`, `about`, `features`, `needs`, `since` and the
 seat tools. A plugin has no version of its own, since it is updated with the app: the page shows
 the app's. `since` is the version the plugin is released in, never a later one than the app's
 (a test checks), so a new plugin's is set when that release is made, and is the current version
 until then.
+
+`tags` are the plugin's own, set in code and shown beside its name; the user does not edit them.
+`core` marks the plugins that belong to working on a project's code and are kept up with the app,
+as Git and Diagnostics are.
 
 The drawing on the page is a function in `settings.js`, listed in `PLUGIN_ART` by id: a piece of
 the window made of plain elements (`artwork`, `part`, `bar`), coloured by the theme's variables.

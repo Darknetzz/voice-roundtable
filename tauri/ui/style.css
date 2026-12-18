@@ -2025,6 +2025,26 @@ label.switch {
   height: 20px;
 }
 
+/* Its tags, under its name: past the switch. */
+.plugin-name {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.plugin-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 42px;
+}
+
+.plugin-name .tag.fixed,
+.plugin-head .tag.fixed {
+  padding: 0 8px;
+  font-size: 12px;
+}
+
 /* A plugin's own page: its name with the switch at the far end, a drawing, what it does, facts. */
 .plugin-head {
   display: flex;

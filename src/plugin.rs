@@ -20,6 +20,8 @@ pub trait Plugin: Send + Sync {
     fn about(&self) -> &'static str;
     /// The picture beside its name: `lucide/<name>`, as in `tauri/ui/icons/`.
     fn icon(&self) -> &'static str;
+    /// What kind of plugin it is, in a word each, such as `core`.
+    fn tags(&self) -> &'static [&'static str];
     /// The version of the app it first came in. It has none of its own: it is built in.
     fn since(&self) -> &'static str;
     /// The programs it runs, which the app does not bring.
@@ -64,6 +66,7 @@ pub struct Listed {
     pub name: &'static str,
     pub about: &'static str,
     pub icon: &'static str,
+    pub tags: &'static [&'static str],
     pub since: &'static str,
     pub needs: &'static str,
     pub features: &'static [&'static str],
@@ -84,6 +87,7 @@ pub fn listed() -> Vec<Listed> {
             name: p.name(),
             about: p.about(),
             icon: p.icon(),
+            tags: p.tags(),
             since: p.since(),
             needs: p.needs(),
             features: p.features(),
@@ -137,6 +141,8 @@ mod tests {
         for plugin in listed() {
             let id = plugin.id;
             assert!(icons.join(format!("{}.svg", plugin.icon)).is_file(), "{id}: no icon {}", plugin.icon);
+            assert!(!plugin.tags.is_empty(), "{id}: no tags");
+            assert_eq!(crate::config::tags(plugin.tags), plugin.tags, "{id}: tags not tidy");
             assert_eq!(number(plugin.since).len(), 3, "{id}");
             assert!(number(plugin.since) <= number(plugin.version), "{id} came in a later version than this");
             assert!(!plugin.needs.is_empty() && !plugin.features.is_empty(), "{id}");

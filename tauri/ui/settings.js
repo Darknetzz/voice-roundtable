@@ -1070,7 +1070,8 @@ const pages = {
       ...meta.plugins.flatMap((plugin) => {
         const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
         open.onclick = () => ((page = pluginKey(plugin.id)), show());
-        return [pluginTile(plugin), pluginSwitch(plugin), el("span", { className: "weak" }, plugin.about), open];
+        const name = el("div", { className: "plugin-name" }, pluginSwitch(plugin), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
+        return [pluginTile(plugin), name, el("span", { className: "weak" }, plugin.about), open];
       }),
     ),
   ],
@@ -1437,6 +1438,9 @@ function pluginSwitch(plugin, label = plugin.name) {
 /// A plugin's icon on a tile.
 const pluginTile = (plugin) => el("span", { className: "plugin-tile" }, symbol(plugin.icon));
 
+/// A plugin's tags, which are its own and not typed.
+const pluginTags = (plugin) => plugin.tags.map((tag) => el("span", { className: "tag fixed" }, tag));
+
 /// A plugin's own page, opened from Plugins: what it is, its switch, its settings and the facts.
 function pluginPage(plugin) {
   const back = el("button", { className: "back" }, "‹ Plugins");
@@ -1451,7 +1455,7 @@ function pluginPage(plugin) {
       "div",
       { className: "plugin-head" },
       pluginTile(plugin),
-      el("div", { className: "stack" }, el("h2", {}, plugin.name), el("small", { className: "weak" }, `Built in · version ${plugin.version}`)),
+      el("div", { className: "stack" }, el("h2", {}, plugin.name, ...pluginTags(plugin)), el("small", { className: "weak" }, `Built in · version ${plugin.version}`)),
       pluginSwitch(plugin, "On"),
     ),
     ...(art ? [art()] : []),

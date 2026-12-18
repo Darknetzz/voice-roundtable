@@ -231,13 +231,16 @@ test("a plugin's page opens from Plugins and goes back to it", async () => {
   const [read] = ui.asked.splice(0);
   read.answer({
     plugins: [
-      { id: "git", name: "Git", about: "", icon: "lucide/git-branch", since: "0.7.0", needs: "Git", features: ["Marks"], version: "0.9.0", by_default: true, tools: [["git_log", "Lists"]] },
+      { id: "git", name: "Git", about: "", icon: "lucide/git-branch", tags: ["core"], since: "0.7.0", needs: "Git", features: ["Marks"], version: "0.9.0", by_default: true, tools: [["git_log", "Lists"]] },
     ],
     config: { ...answer().config, git: { diff: "lines", fetch_mins: 0 } },
   });
   await open;
+  const has = (node, text) => (node.children ?? []).some((child) => child === text || has(child, text));
+  assert.ok(has(ui.elements.page, "core"), "its tag is in the list");
   await press(ui, "Details");
   shows(ui, "app", "plugin-git");
+  assert.ok(has(ui.elements.page, "core"), "its tag is on its page");
   await press(ui, "‹ Plugins");
   shows(ui, "app", "plugins");
 });

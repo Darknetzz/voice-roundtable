@@ -41,6 +41,10 @@ impl Plugin for Git {
         "lucide/git-branch"
     }
 
+    fn tags(&self) -> &'static [&'static str] {
+        &["core"]
+    }
+
     fn since(&self) -> &'static str {
         "0.7.0"
     }
