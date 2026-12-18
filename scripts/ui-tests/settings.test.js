@@ -60,7 +60,7 @@ function start() {
     command in held
       ? new Promise((resolve) => (held[command] = resolve))
       : command === "settings"
-      ? new Promise((resolve, reject) => asked.push({ answer: () => resolve(answer()), fail: () => reject(new Error("no answer")) }))
+      ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
       : Promise.resolve(null);
   vm.runInNewContext(fs.readFileSync(SOURCE, "utf8"), {
     $: (id) => elements[id] ?? null,
@@ -223,6 +223,24 @@ async function press(ui, label) {
   button.onclick();
   await settled();
 }
+
+test("a plugin's page opens from Plugins and goes back to it", async () => {
+  const ui = start();
+  const open = ui.window.settingsOpen("plugins");
+  await settled();
+  const [read] = ui.asked.splice(0);
+  read.answer({
+    plugins: [
+      { id: "git", name: "Git", about: "", icon: "lucide/git-branch", since: "0.7.0", needs: "Git", features: ["Marks"], version: "0.9.0", by_default: true, tools: [["git_log", "Lists"]] },
+    ],
+    config: { ...answer().config, git: { diff: "lines", fetch_mins: 0 } },
+  });
+  await open;
+  await press(ui, "Details");
+  shows(ui, "app", "plugin-git");
+  await press(ui, "‹ Plugins");
+  shows(ui, "app", "plugins");
+});
 
 /// Answer whatever is read until nothing more is.
 async function answered(ui) {

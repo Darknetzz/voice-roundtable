@@ -37,6 +37,28 @@ impl Plugin for Git {
         "Marks changed files in the tree, shows the changes and their diffs, stages, commits, pushes and syncs. Seats may read the status, log and diffs."
     }
 
+    fn icon(&self) -> &'static str {
+        "lucide/git-branch"
+    }
+
+    fn since(&self) -> &'static str {
+        "0.7.0"
+    }
+
+    fn needs(&self) -> &'static str {
+        "Git, on PATH"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "Changed files are marked in the tree with git's letter, and folders that hold changes with a dot.",
+            "A Changes tab beside Files shows each project's branch and what has changed, staged and not.",
+            "A click on a changed file opens its diff in the editor.",
+            "Stage, unstage, commit, push and sync from the Changes tab.",
+            "Seats can read the status, log and diffs. They cannot stage, commit or push.",
+        ]
+    }
+
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> {
         let path = |what: &str| json!({ "type": "string", "description": what });
         vec![

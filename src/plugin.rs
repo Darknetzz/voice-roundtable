@@ -18,6 +18,14 @@ pub trait Plugin: Send + Sync {
     fn name(&self) -> &'static str;
     /// What it does, in a line, for the settings.
     fn about(&self) -> &'static str;
+    /// The picture beside its name: `lucide/<name>`, as in `tauri/ui/icons/`.
+    fn icon(&self) -> &'static str;
+    /// The version of the app it first came in. It has none of its own: it is built in.
+    fn since(&self) -> &'static str;
+    /// The programs it runs, which the app does not bring.
+    fn needs(&self) -> &'static str;
+    /// What it does, a line for each thing, for its page in the settings.
+    fn features(&self) -> &'static [&'static str];
     /// The tools a seat gets from it, named without the plugin's id: their descriptions and the
     /// JSON Schema of their arguments. They only read.
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> {
@@ -55,10 +63,35 @@ pub struct Listed {
     pub id: &'static str,
     pub name: &'static str,
     pub about: &'static str,
+    pub icon: &'static str,
+    pub since: &'static str,
+    pub needs: &'static str,
+    pub features: &'static [&'static str],
+    /// The app's own version, which is the plugin's.
+    pub version: &'static str,
+    /// Whether it is on until the user says otherwise.
+    pub by_default: bool,
+    /// The tools seats get from it: `<id>_<tool>`, and what each does.
+    pub tools: Vec<(String, &'static str)>,
 }
 
 pub fn listed() -> Vec<Listed> {
-    all().iter().map(|p| Listed { id: p.id(), name: p.name(), about: p.about() }).collect()
+    let defaults = on(&Config::default());
+    all()
+        .iter()
+        .map(|p| Listed {
+            id: p.id(),
+            name: p.name(),
+            about: p.about(),
+            icon: p.icon(),
+            since: p.since(),
+            needs: p.needs(),
+            features: p.features(),
+            version: env!("CARGO_PKG_VERSION"),
+            by_default: defaults.iter().any(|id| id == p.id()),
+            tools: tools(&[p.id().to_string()]).into_iter().map(|(name, about, _)| (name, about)).collect(),
+        })
+        .collect()
 }
 
 /// The tools of the plugins named, each as `<id>_<tool>`.
@@ -95,5 +128,20 @@ mod tests {
     #[test]
     fn git_is_on_by_default() {
         assert_eq!(on(&Config::default()), ["git"]);
+    }
+
+    #[test]
+    fn every_plugin_has_what_its_page_shows() {
+        let number = |version: &str| -> Vec<u32> { version.split('.').map(|n| n.parse().unwrap()).collect() };
+        let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri/ui/icons");
+        for plugin in listed() {
+            let id = plugin.id;
+            assert!(icons.join(format!("{}.svg", plugin.icon)).is_file(), "{id}: no icon {}", plugin.icon);
+            assert_eq!(number(plugin.since).len(), 3, "{id}");
+            assert!(number(plugin.since) <= number(plugin.version), "{id} came in a later version than this");
+            assert!(!plugin.needs.is_empty() && !plugin.features.is_empty(), "{id}");
+            assert_eq!(plugin.by_default, id == "git", "{id}");
+            assert!(plugin.tools.iter().all(|(name, _)| name.starts_with(&format!("{id}_"))), "{id}");
+        }
     }
 }

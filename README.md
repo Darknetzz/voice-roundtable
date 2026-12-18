@@ -465,7 +465,8 @@ and under `[terminal]` in `roundtable.toml`, where `args` says what it is starte
 ## Plugins
 
 Some parts of the app can be turned off: **Settings → Plugins** has a switch for each, and
-**Settings** beside it opens its own page. They are built into the app; nothing is loaded from
+**Details** beside it opens its own page: what it does, its settings, the version it came in, what
+it needs and the tools it gives seats. They are built into the app; nothing is loaded from
 elsewhere. How one is made is in [docs/plugins.md](docs/plugins.md).
 
 ### Git

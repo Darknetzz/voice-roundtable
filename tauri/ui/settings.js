@@ -75,6 +75,8 @@ const pluginKey = (id) => `plugin-${id}`;
 const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => pluginKey(p.id) === key) ?? null : null);
 /// What is on a plugin's page below its switch, by plugin; one not here has no settings.
 const PLUGIN_PAGES = { git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
+/// The drawing on a plugin's page of what it adds to the window; one not here has none.
+const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt() };
 /// Tags as typed, comma between them; the app tidies them when it saves.
 const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
 /// The scenarios as last listed, for their tags: `scenes` is emptied on every page change.
@@ -1066,9 +1068,9 @@ const pages = {
       "div",
       { className: "grid plugins" },
       ...meta.plugins.flatMap((plugin) => {
-        const open = el("button", { title: `${plugin.name} settings` }, symbol("sliders-horizontal"), "Settings");
+        const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
         open.onclick = () => ((page = pluginKey(plugin.id)), show());
-        return [pluginSwitch(plugin), el("span", { className: "weak" }, plugin.about), open];
+        return [pluginTile(plugin), pluginSwitch(plugin), el("span", { className: "weak" }, plugin.about), open];
       }),
     ),
   ],
@@ -1432,18 +1434,76 @@ function pluginSwitch(plugin, label = plugin.name) {
   return el("label", { className: "switch" }, input, label);
 }
 
-/// A plugin's own page, opened from Plugins: its switch, then its settings.
+/// A plugin's icon on a tile.
+const pluginTile = (plugin) => el("span", { className: "plugin-tile" }, symbol(plugin.icon));
+
+/// A plugin's own page, opened from Plugins: what it is, its switch, its settings and the facts.
 function pluginPage(plugin) {
   const back = el("button", { className: "back" }, "‹ Plugins");
   back.onclick = () => up("plugins");
   const own = PLUGIN_PAGES[plugin.id];
+  const art = PLUGIN_ART[plugin.id];
+  const fact = (text) => el("span", {}, text);
+  const tools = plugin.tools.map(([name, about]) => el("li", {}, el("code", {}, name), el("span", { className: "weak" }, about)));
   return [
     back,
-    el("h2", {}, plugin.name),
-    el("p", { className: "weak" }, plugin.about),
-    pluginSwitch(plugin, "On"),
+    el(
+      "div",
+      { className: "plugin-head" },
+      pluginTile(plugin),
+      el("div", { className: "stack" }, el("h2", {}, plugin.name), el("small", { className: "weak" }, `Built in · version ${plugin.version}`)),
+      pluginSwitch(plugin, "On"),
+    ),
+    ...(art ? [art()] : []),
+    el("p", {}, plugin.about),
+    el("ul", { className: "plugin-does" }, ...plugin.features.map((line) => el("li", {}, line))),
+    el("h3", {}, "Settings"),
     own ? own() : el("p", { className: "weak" }, "No settings of its own."),
+    el("h3", {}, "Details"),
+    grid(
+      ["Version", fact(`${plugin.version}, the app's own`), "It is built into the app and updated with it."],
+      ["Added in", fact(plugin.since)],
+      ["By default", fact(plugin.by_default ? "On" : "Off")],
+      ["Needs", fact(plugin.needs), "Not part of the app: it uses the ones on this computer."],
+      ["Tools for seats", tools.length ? el("ul", { className: "tall plugin-tools" }, ...tools) : fact("None"), "What seats can call while it is on, in a conversation with projects. They only read."],
+    ),
   ];
+}
+
+// The drawings on the plugins' pages: a piece of the window made of plain elements, so it takes
+// the theme's colours.
+
+/// One element of a drawing.
+const part = (className, ...children) => el("span", { className }, ...children);
+/// A line of text in a drawing, as a bar `width` percent wide.
+const bar = (width, className = "") => el("i", { className: `bar ${className}`, style: `width: ${width}%` });
+/// The whole drawing. It says nothing the page's text does not.
+function artwork(className, ...children) {
+  const art = el("div", { className: `plugin-art ${className}` }, ...children);
+  art.ariaHidden = "true";
+  return art;
+}
+
+/// The tree with git's letters, beside a diff.
+function gitArt() {
+  const row = (width, letter = "", kind = "") => part(`row ${kind}`, bar(width), part("letter", letter));
+  const line = (width, sign = "", kind = "") => part(`row ${kind}`, part("sign", sign), bar(width));
+  return artwork(
+    "git",
+    part("pane", row(45), row(70, "M", "changed"), row(55, "A", "added"), row(80), row(60, "U", "added"), row(40)),
+    part("pane", line(50), line(72, "−", "del"), line(84, "+", "add"), line(38, "+", "add"), line(62), line(30)),
+  );
+}
+
+/// Code with problems underlined, over the list of them.
+function diagnosticsArt() {
+  const line = (width, kind = "") => part(`row ${kind}`, part("dot"), bar(width));
+  const problem = (kind, width) => part(`row ${kind}`, symbol(kind === "error" ? "lucide/circle-x" : "lucide/circle-exclamation-point"), bar(width));
+  return artwork(
+    "diagnostics",
+    part("pane", line(40), line(58, "error"), line(74), line(46, "warning"), line(30)),
+    part("pane", problem("error", 64), problem("warning", 48)),
+  );
 }
 
 /// The Git plugin's own settings, on its page.

@@ -43,6 +43,28 @@ impl Plugin for Diagnostics {
         "Runs cargo check or clippy, tsc, eslint and ruff on save or when asked, and marks the problems in the tree and the editor. Seats may read what the last check found."
     }
 
+    fn icon(&self) -> &'static str {
+        "lucide/stethoscope"
+    }
+
+    fn since(&self) -> &'static str {
+        "0.7.0"
+    }
+
+    fn needs(&self) -> &'static str {
+        "cargo, tsc, eslint or ruff, for the projects that use them"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "Checks a project when one of its files is saved, or when you press Check.",
+            "A Problems tab beside Files lists the errors and warnings of each project.",
+            "Files with problems are marked in the tree, and the problems are underlined in the editor.",
+            "A check runs the project's own code, such as build scripts, so only you can start one.",
+            "Seats can read what the last check found.",
+        ]
+    }
+
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> {
         vec![(
             "list",

@@ -1,11 +1,11 @@
 # Plugins
 
 A plugin is a part of the app that can be turned off: Settings → Plugins has a switch for each,
-and a page of its own for its settings. Plugins are built into the exe. Nothing is loaded from
+and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`) is the only one so far, and the example to
-copy.
+There are two: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy, and
+Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`).
 
 A plugin can have up to three parts, all optional:
 
@@ -24,12 +24,16 @@ pub trait Plugin: Send + Sync {
     fn id(&self) -> &'static str;      // key in the settings, in commands, in tool names
     fn name(&self) -> &'static str;    // shown in the settings
     fn about(&self) -> &'static str;   // one line, shown in the settings
+    fn icon(&self) -> &'static str;    // "lucide/<name>", on its tile
+    fn since(&self) -> &'static str;   // the app version it first came in
+    fn needs(&self) -> &'static str;   // the programs it runs, which the app does not bring
+    fn features(&self) -> &'static [&'static str]; // what it does, a line each, on its page
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> { Vec::new() }
     fn call(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<String> { .. }
-    fn command(&self, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
+    fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 1] { [&git::Git] }
+pub fn all() -> [&'static dyn Plugin; 2] { [&git::Git, &diagnostics::Diagnostics] }
 ```
 
 A plugin is a unit struct in `src/plugin/<id>.rs`, declared with `pub mod <id>;` in
@@ -42,7 +46,7 @@ The functions around it:
 | `plugin::all()` | Every plugin there is |
 | `plugin::by_id(id)` | One of them |
 | `plugin::on(&config)` | The ids of those that are on (`[plugins]` in `roundtable.toml`; one not listed there is off) |
-| `plugin::listed()` | Id, name and about of each, for the settings window (`meta.plugins`) |
+| `plugin::listed()` | What the settings window shows of each (`meta.plugins`): the above, the app's version, whether it is on by default, and its seat tools |
 | `plugin::tools(on)` | The tools of the plugins that are on, each named `<id>_<tool>` |
 | `plugin::call(projects, on, name, args)` | Runs `<id>_<tool>` if a plugin that is on has it; `None` otherwise |
 
@@ -51,6 +55,18 @@ The functions around it:
 Lower case, no `_`: a tool's name is split at its first `_` to find the plugin
 (`git_status` is tool `status` of `git`). The id is also the key under `[plugins]`, the
 `id` of the `plugin` command and the plugin's settings page (`plugin-<id>`).
+
+### Its page in the settings
+
+Most of the page comes from the trait: the icon, `about`, `features`, `needs`, `since` and the
+seat tools. A plugin has no version of its own, since it is updated with the app: the page shows
+the app's. `since` is the version the plugin is released in, never a later one than the app's
+(a test checks), so a new plugin's is set when that release is made, and is the current version
+until then.
+
+The drawing on the page is a function in `settings.js`, listed in `PLUGIN_ART` by id: a piece of
+the window made of plain elements (`artwork`, `part`, `bar`), coloured by the theme's variables.
+A plugin not listed there has none.
 
 ### Seat tools
 
@@ -126,8 +142,8 @@ A plugin with settings of its own gets a table of its own (Git's is `[git]`, `co
    (as `fetch_mins` at `MAX_FETCH_MINS`).
 2. The same in `Config::default()` and, commented, in `roundtable.example.toml`.
 3. The page that edits them: a function in `settings.js`, listed in `PLUGIN_PAGES` by id. It
-   is drawn on the plugin's own page, below its switch. A plugin not in `PLUGIN_PAGES` has the
-   switch only.
+   is drawn on the plugin's own page, under Settings. A plugin not in `PLUGIN_PAGES` is said to
+   have no settings.
 4. If the page needs them, a field in the window's state (`State` in `tauri/src/main.rs`, as
    `git: config.git`), read there as `view.<id>`.
 
@@ -198,7 +214,7 @@ Rules for the page part:
 4. A new `Op` in `workspace.rs` for each kind of change its commands make, let through for the
    user only.
 5. `tauri/ui/plugins/<id>.js`, a `<script>` for it in `index.html`, styles in `style.css`.
-6. Its settings page in `settings.js` (`PLUGIN_PAGES`), if it has settings.
+6. In `settings.js`, its settings (`PLUGIN_PAGES`), if it has any, and its drawing (`PLUGIN_ART`).
 7. `CHANGELOG.md`, the plugin's section in `README.md`, and the layout table in `AGENTS.md`.
 8. `cargo clippy --all-targets --workspace` and `cargo test --workspace`.
 

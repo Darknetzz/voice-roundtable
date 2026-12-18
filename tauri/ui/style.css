@@ -1990,14 +1990,190 @@ label.switch {
   outline-offset: 2px;
 }
 
-/* The Plugins page: a switch, what it is, and its Settings, per plugin. */
+/* The Plugins page: its icon, a switch, what it is, and its page, per plugin. */
 .grid.plugins {
-  grid-template-columns: max-content 1fr max-content;
+  grid-template-columns: max-content max-content 1fr max-content;
   margin-top: 12px;
 }
 
-#page > label.switch {
+/* Narrow: what it is goes under its name and button. */
+@media (max-width: 800px) {
+  .grid.plugins {
+    grid-template-columns: max-content 1fr max-content;
+    grid-auto-flow: dense;
+  }
+
+  .grid.plugins > .weak {
+    grid-column: 1 / -1;
+    margin-bottom: 8px;
+  }
+}
+
+.plugin-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--back));
+  color: var(--accent);
+}
+
+.plugin-tile .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* A plugin's own page: its name with the switch at the far end, a drawing, what it does, facts. */
+.plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0 14px;
+}
+
+.plugin-head .plugin-tile {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+}
+
+.plugin-head .plugin-tile .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.plugin-head .stack {
+  flex: 1;
+  min-width: 0;
+}
+
+#page .plugin-head h2 {
+  margin: 0;
+}
+
+.plugin-does {
+  margin: 0 0 14px;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.plugin-tools {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plugin-tools code {
+  margin-right: 8px;
+}
+
+.plugin-art {
+  display: grid;
+  gap: 6px;
+  max-width: 460px;
   margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.plugin-art.git {
+  grid-template-columns: 2fr 3fr;
+}
+
+.plugin-art .pane {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--back);
+}
+
+.plugin-art .row {
+  --mark: var(--weak);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+  padding: 0 8px;
+  color: var(--mark);
+  font-size: 11px;
+}
+
+.plugin-art .bar {
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mark) 60%, var(--back));
+}
+
+.plugin-art .letter {
+  margin-left: auto;
+}
+
+.plugin-art .sign {
+  flex: none;
+  width: 8px;
+}
+
+.plugin-art .changed {
+  --mark: var(--git-changed);
+}
+
+.plugin-art .added {
+  --mark: var(--git-added);
+}
+
+.plugin-art .add {
+  --mark: var(--good);
+  background: var(--diff-add);
+}
+
+.plugin-art .del {
+  --mark: var(--muted);
+  background: var(--diff-del);
+}
+
+.plugin-art .error {
+  --mark: var(--muted);
+}
+
+.plugin-art .warning {
+  --mark: var(--warn);
+}
+
+.plugin-art .row .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.plugin-art .dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.plugin-art :is(.error, .warning) .dot {
+  background: var(--mark);
+}
+
+/* The code keeps its colour: only the wave under it is the problem's. */
+.plugin-art.diagnostics .pane:first-of-type .bar {
+  position: relative;
+  background: color-mix(in srgb, var(--weak) 60%, var(--back));
+}
+
+.plugin-art.diagnostics .pane:first-of-type :is(.error, .warning) .bar::after {
+  content: "";
+  position: absolute;
+  inset: 7px 0 auto;
+  border-bottom: 2px dotted var(--mark);
 }
 
 /* The voices an added seat may be given: the groups, then a box for each. */
