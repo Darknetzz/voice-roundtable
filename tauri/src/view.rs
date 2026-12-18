@@ -63,6 +63,8 @@ pub struct View {
     brief: String,
     /// Character mode: its seats play characters in a scene.
     character: bool,
+    /// Its characters show what they do, between asterisks and not spoken.
+    actions: bool,
     /// How its turns run, where it does not follow the settings.
     flow: Option<turns::Flow>,
     /// Whether its seats are encouraged to whisper, where it does not follow the settings.
@@ -348,6 +350,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         current: engine.here.current,
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
+        actions: engine.here.turns.actions,
         flow: engine.here.flow,
         whispers: engine.here.whispers,
         connectors: engine

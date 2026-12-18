@@ -389,6 +389,7 @@ fn main() -> anyhow::Result<()> {
             conversation::leave_conversation,
             conversation::set_brief,
             conversation::set_character,
+            conversation::set_actions,
             conversation::set_flow,
             conversation::set_whispers,
             conversation::snippets

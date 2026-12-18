@@ -84,6 +84,23 @@ pub fn spoken(text: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The text less what is between single asterisks: in a scene with actions (`Turns::actions`)
+/// that is what a character does, which is shown and not said. One not closed yet stays.
+pub fn without_actions(text: &str) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for c in MARK.captures_iter(text).filter(|c| c.get(5).is_some()) {
+        let whole = c.get(0).unwrap();
+        out.push_str(&text[at..whole.start()]);
+        at = whole.end();
+        // A full stop after an action that stands by itself goes with it.
+        if out.chars().next_back().is_none_or(char::is_whitespace) && text[at..].starts_with(['.', ',']) {
+            at += 1;
+        }
+    }
+    out + &text[at..]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +110,16 @@ mod tests {
     }
     fn link(label: &str, url: &str) -> Span {
         Span::Link { label: label.into(), url: url.into() }
+    }
+
+    #[test]
+    fn actions_are_left_out_and_nothing_else() {
+        assert_eq!(
+            spoken(&without_actions("*Takes the blanket.* You'll get it back. *Walks off*.")),
+            "You'll get it back."
+        );
+        assert_eq!(without_actions("**Now**, `a*b*c` and 2 * 3 * 4"), "**Now**, `a*b*c` and 2 * 3 * 4");
+        assert_eq!(without_actions("Fine. *turns aw"), "Fine. *turns aw");
     }
 
     #[test]

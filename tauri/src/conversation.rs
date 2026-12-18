@@ -237,6 +237,12 @@ pub fn set_character(window: WebviewWindow, call: State<Call>, on: bool) {
     call.with(&window, |engine| engine.set_character(on))
 }
 
+/// Let the characters in the conversation on screen show what they do, or not.
+#[tauri::command]
+pub fn set_actions(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_actions(on))
+}
+
 /// Give the conversation on screen its own way of running turns, or (none) the settings' again.
 #[tauri::command]
 pub fn set_flow(window: WebviewWindow, call: State<Call>, flow: Option<turns::Flow>) {

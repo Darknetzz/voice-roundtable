@@ -299,6 +299,8 @@ pub struct Turns {
     pub until_tagged: bool,
     /// Who goes on when a reply tags nobody, with `until_tagged`.
     pub next_by: Next,
+    /// What a reply has between single asterisks is what its character does: shown, not spoken.
+    pub actions: bool,
     left: u32,
     /// The models taking part, in seating order.
     seats: Vec<Who>,
@@ -379,6 +381,7 @@ impl Turns {
             cap: cap.max(1),
             until_tagged: false,
             next_by: Next::Order,
+            actions: false,
             left: 0,
             seats,
             queue: VecDeque::new(),
@@ -753,9 +756,11 @@ impl Turns {
     /// What can be spoken already of a reply still being written: the sentences that came since
     /// last time, as the voice says them. It stops at the first mark that may begin something not
     /// to be said (a note, a task, a file, a tag) or that may not be closed yet; what comes after
-    /// waits for the whole reply. Nothing of a private answer is ever spoken.
+    /// waits for the whole reply. Nothing of a private answer is ever spoken, nor an action.
     pub fn ready(&mut self, id: u64, so_far: &str) -> Option<(Who, String)> {
         let cur = self.current.as_mut().filter(|c| c.id == id && !c.speaking && !c.private)?;
+        let acted = self.actions.then(|| crate::markdown::without_actions(so_far));
+        let so_far = acted.as_deref().unwrap_or(so_far);
         let plain = &so_far[..so_far.find(['<', '@', '[', '`', '*', '_']).unwrap_or(so_far.len())];
         let mut ends = plain.rmatch_indices(['.', '!', '?']).map(|(i, _)| i + 1);
         let end = ends.find(|end| plain[*end..].starts_with(char::is_whitespace))?;
@@ -934,7 +939,8 @@ impl Turns {
         });
 
         // The line keeps its markdown; the voice gets the words alone.
-        vec![Action::Speak { id, who, text: unsaid(&crate::markdown::spoken(&text), &begun) }]
+        let said = if self.actions { crate::markdown::without_actions(&text) } else { text };
+        vec![Action::Speak { id, who, text: unsaid(&crate::markdown::spoken(&said), &begun) }]
     }
 
     /// The reply finished playing.
@@ -1820,6 +1826,26 @@ mod tests {
             [Action::Speak { text, .. }] => text,
             other => panic!("expected speech, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn actions_are_shown_and_not_spoken() {
+        let raw = "*Takes the blanket.* You will get it back. *Looks at GPT* Is that clear to you? @gpt";
+        let mut t = two(4);
+        t.actions = true;
+        t.heard("Claude, go on");
+        assert_eq!(early(&mut t, 1, raw), ["You will get it back.", "Is that clear to you?"]);
+        assert_eq!(spoken_text(&t.replied(1, raw)), "", "all of it was said already");
+        assert!(t.lines.last().unwrap().text.starts_with("*Takes the blanket.* You will"));
+        assert_eq!(t.spoken(1), ask(2, Gpt, false));
+        // One with nothing to say still takes its turn.
+        assert_eq!(spoken_text(&t.replied(2, "*turns away* @claude")), "");
+        assert!(t.prompt(Claude).contains("*turns away*"));
+        assert_eq!(t.spoken(2), ask(3, Claude, false));
+        // Without them, asterisks are emphasis and the words are said.
+        let mut t = two(4);
+        t.heard("Claude, go on");
+        assert_eq!(spoken_text(&t.replied(1, "I *told* you. @me")), "I told you.");
     }
 
     #[test]

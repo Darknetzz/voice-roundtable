@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Actions, under Instructions for a conversation in character mode: characters may show what they do (*takes a step back*). You see it in italics, and the voice leaves it out. Off by default
 - Whispers, in Settings and for one conversation under Instructions: encourages the seats to write to each other alone, beside what they say aloud. You see what they write; the other seats do not. Off by default
 - A seat's page in the conversation's settings lists its notes: click a name in the conversation to see them
 - Thinking setting for Claude, GPT and Grok seats, from Low to Max: less makes for shorter waits in a call

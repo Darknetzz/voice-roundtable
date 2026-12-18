@@ -208,6 +208,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   of a private answer. A new tag must begin with one of those marks. The whole reply is still what
   makes the line and the turn; `Speak` then holds only the rest, and the voice thread reports
   `Spoken` only once its feed is closed (`Feed`), so never before the reply is in.
+- With `Turns::actions` on (a conversation's own, character mode only: `Engine::set_actions`) what a
+  reply has between single asterisks is an action: kept on the line and in the prompts, left out of
+  the voice by `markdown::without_actions`, in `Turns::ready` and `speak` alike.
 - A reply's reasoning (`backend::Answer::thought`: Claude's `thinking` parts, which need
   `showThinkingSummaries` in its `--settings`, Grok's `thinking` events, Codex's `reasoning` items,
   and from `api.rs` `reasoning_content`, `reasoning` or a `<think>` block) is kept on its line

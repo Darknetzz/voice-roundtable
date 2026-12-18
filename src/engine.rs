@@ -258,7 +258,7 @@ type Voiced = (Vec<(String, String, String, f32)>, config::Kokoro);
 
 /// Lines, the last line's length, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
-type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, Own));
+type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, Own));
 
 /// How a conversation's turns run and whether its seats whisper, where it has a say of its own.
 type Own = (Option<Flow>, Option<bool>);
@@ -667,6 +667,7 @@ impl Engine {
                 brief: self.here.turns.brief(),
                 extra: &self.instructions_for(who),
                 character: self.here.character,
+                actions: self.here.turns.actions,
                 whispers: self.whispers(),
                 files: self.seat_of(who).is_some_and(|seat| seat.files),
             },
@@ -1123,6 +1124,7 @@ impl Engine {
             connectors: &self.here.on,
             projects: &self.here.projects,
             character: self.here.character,
+            actions: self.here.turns.actions,
             flow: self.here.flow,
             whispers: self.here.whispers,
         };
@@ -1230,6 +1232,7 @@ impl Engine {
                 brief: self.here.turns.brief(),
                 extra: &self.instructions_with(Some(draft)),
                 character: self.here.character,
+                actions: self.here.turns.actions,
                 whispers: self.whispers(),
                 files: draft.files,
                 ..backend::Told::default()
@@ -1344,6 +1347,13 @@ impl Engine {
     /// It leaves no line: the system prompt says what each seat is.
     pub fn set_character(&mut self, on: bool) {
         self.here.character = on;
+        self.here.turns.actions &= on;
+    }
+
+    /// Let the characters in the conversation on screen show what they do, between asterisks and
+    /// not spoken, from the next reply on. Only in character mode. It leaves no line.
+    pub fn set_actions(&mut self, on: bool) {
+        self.here.turns.actions = on && self.here.character;
     }
 
     /// Give the conversation on screen its own way of running turns, or (`None`) the settings'
@@ -1397,7 +1407,8 @@ impl Engine {
     /// Start afresh with the seats that are in conversation `id` now, its instructions and its
     /// connectors, copied: nothing said in it comes along. A call that is running carries on.
     pub fn new_like(&mut self, id: u64) {
-        let (cast, seats, brief, on, projects, (character, flow, whispers)) = if self.here.current == Some(id) {
+        let (cast, seats, brief, on, projects, (character, actions, flow, whispers)) = if self.here.current == Some(id)
+        {
             let seats = self.here.turns.seats().to_vec();
             let brief = self.here.turns.brief().to_owned();
             (
@@ -1406,7 +1417,7 @@ impl Engine {
                 brief,
                 Some(self.here.on.clone()),
                 self.here.projects.clone(),
-                (self.here.character, self.here.flow, self.here.whispers),
+                (self.here.character, self.here.turns.actions, self.here.flow, self.here.whispers),
             )
         } else {
             match history::load(&self.folder(), id) {
@@ -1415,7 +1426,7 @@ impl Engine {
                     let _ = turns.load(loaded.lines);
                     let brief = turns.brief().to_owned();
                     let seats = loaded.seats.unwrap_or_default();
-                    let own = (loaded.character, loaded.flow, loaded.whispers);
+                    let own = (loaded.character, loaded.actions, loaded.flow, loaded.whispers);
                     (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
                 }
                 Err(e) => return self.here.turns.note(&format!("{e:#}")),
@@ -1429,6 +1440,7 @@ impl Engine {
         }
         self.here.projects = projects;
         self.here.character = character;
+        self.set_actions(actions);
         self.set_flow(flow);
         self.here.whispers = whispers;
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
@@ -1512,6 +1524,7 @@ impl Engine {
             connectors: &self.here.on,
             projects: &self.here.projects,
             character: self.here.character,
+            actions: self.here.turns.actions,
             flow: self.here.flow,
             whispers: self.here.whispers,
         };
@@ -1569,6 +1582,7 @@ impl Engine {
                 self.here.on = loaded.connectors.unwrap_or_else(|| self.connectors.defaults());
                 self.here.projects = loaded.projects;
                 self.here.character = loaded.character;
+                self.set_actions(loaded.actions);
                 self.set_flow(loaded.flow);
                 self.here.whispers = loaded.whispers;
                 let seats = loaded.seats.unwrap_or_default();
@@ -2004,7 +2018,7 @@ impl Engine {
 fn written(turns: &Turns, cast: &[Seat], on: &[String], projects: &[Project], character: bool, own: Own) -> Written {
     let last = turns.lines.last().map_or(0, |line| line.text.len());
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
-    (turns.lines.len(), last, seats, cast, on, projects, (character, own))
+    (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, own))
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
@@ -2287,6 +2301,33 @@ mod tests {
         rig.config.max_seats = 3;
         rig.add("GPT");
         assert_eq!(rig.seats().len(), 3);
+    }
+
+    #[test]
+    fn a_conversation_keeps_whether_its_characters_show_actions() {
+        let mut rig = rig();
+        rig.add_all(&["Claude"]);
+        let draft = rig.here.cast[0].clone();
+        rig.set_actions(true);
+        assert!(!rig.here.turns.actions, "only in character mode");
+        rig.set_character(true);
+        rig.say("@claude hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        // Changed with nothing new said, it is written all the same.
+        rig.set_actions(true);
+        assert!(rig.told(0, &draft).unwrap().contains("Actions: you may"));
+        rig.keep();
+        assert!(history::load(&rig.folder(), id).unwrap().actions);
+        rig.new_like(id);
+        assert!(rig.here.turns.actions);
+        rig.new_conversation();
+        assert!(!rig.here.turns.actions);
+        rig.load(id);
+        assert!(rig.here.turns.actions);
+        rig.set_character(false);
+        assert!(!rig.here.turns.actions);
     }
 
     #[test]

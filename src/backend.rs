@@ -115,6 +115,7 @@ pub struct Told<'a> {
     pub brief: &'a str,
     pub extra: &'a str,
     pub character: bool,
+    pub actions: bool,
     pub files: bool,
     pub whispers: bool,
 }
@@ -126,7 +127,8 @@ pub struct Told<'a> {
 /// model; `brief` is what the user set for this conversation, which
 /// every model in it is given; `extra` is what the user wrote under Instructions in the
 /// settings, for everyone and for this model. With `character` (character mode) each seat
-/// plays a character in a scene instead of being an AI assistant in a call. With `files` it is
+/// plays a character in a scene instead of being an AI assistant in a call, and with `actions` too
+/// it may show what its character does. With `files` it is
 /// told how to hand the user a file. With `whispers` it is encouraged to write to the other
 /// seats alone, not only told that it can.
 pub fn system_prompt(who: Who, told: &Told) -> String {
@@ -142,9 +144,11 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
         brief,
         extra,
         character,
+        actions,
         files,
         whispers,
     } = *told;
+    let actions = actions && character;
     let me = who.name();
     let (h, back) = (human, crate::turns::tag(human));
     let names: Vec<&str> = others.iter().map(|w| w.name()).collect();
@@ -231,7 +235,9 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
         }
     };
     let tools = if connectors.is_empty() && projects.is_empty() {
-        "Conversation only: never use tools or take actions.".to_string()
+        // The actions meant are a model's, not those a character may show.
+        let or = if actions { "" } else { " or take actions" };
+        format!("Conversation only: never use tools{or}.")
     } else {
         let mut servers = connectors.to_vec();
         if !projects.is_empty() {
@@ -322,10 +328,19 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
     let extra = if extra.is_empty() { extra } else { format!("{h}'s own instructions for you: {extra}") };
     // A block to a rule, each under its name, so one can be found again; what the user wrote
     // comes last. No example of a link to copy: a small model writes it out as it stands.
+    let shown = if actions {
+        format!(
+            "no lists, headings or emojis. Actions: you may also show what {me} does, as one short action between \
+             single asterisks, such as *takes a step back*. It is shown as text and not read aloud, and need not \
+             be in every reply. Show only what {me} does, never what anybody else does or feels, and use \
+             asterisks for nothing else."
+        )
+    } else {
+        "no lists, headings, emojis or stage directions.".to_string()
+    };
     let speaking = format!(
         "Speaking: Your reply is read aloud by a text-to-speech voice. {h} may speak in another language; \
-         always reply in {language}. Use one to three short spoken sentences: no lists, headings, emojis or \
-         stage directions. {manners}"
+         always reply in {language}. Use one to three short spoken sentences: {shown} {manners}"
     );
     let links = format!(
         "Links: {h} also sees your reply as text. Only when a web address is called for, write it as a \
@@ -1336,6 +1351,19 @@ mod tests {
         assert_eq!(told(&[], true, false), told(&[], false, false), "nobody to whisper to");
         let scene = told(&[bo], true, true);
         assert!(scene.contains("whisper to another character") && !scene.contains("assistant"), "{scene}");
+    }
+
+    #[test]
+    fn a_character_may_show_what_it_does_only_with_actions_on() {
+        let told = |character, actions| {
+            let told = Told { human: "Kim", language: "English", character, actions, ..Told::default() };
+            system_prompt(Who::new("Ada"), &told)
+        };
+        let on = told(true, true);
+        assert!(on.contains("what Ada does, as one short action between single asterisks"), "{on}");
+        assert!(!on.contains("stage directions") && !on.contains("take actions"), "{on}");
+        assert!(told(true, false).contains("stage directions"));
+        assert_eq!(told(false, true), told(false, false), "an assistant has none");
     }
 
     #[test]

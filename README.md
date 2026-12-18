@@ -264,7 +264,9 @@ files later changes nothing in the conversation.
 
 An imported scenario is in character mode: each seat is told it plays a character in a scene, as
 its instructions describe, not that it is an AI assistant in a call. The switch is on the
-conversation's Instructions page, for any conversation.
+conversation's Instructions page, for any conversation. **Actions**, below it, lets characters show
+what they do between asterisks, such as *takes a step back*: you see it in italics and the voice
+leaves it out. It is off at first, also for a scenario.
 
 ## Projects
 

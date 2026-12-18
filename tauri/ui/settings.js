@@ -972,7 +972,13 @@ const pages = {
     setTimeout(() => box.focus());
     // Takes effect at once, from the next reply: it leaves no line.
     const character = el("input", { type: "checkbox", checked: !!view?.character });
-    character.onchange = () => invoke("set_character", { on: character.checked });
+    const actions = el("input", { type: "checkbox", checked: !!view?.actions, disabled: !view?.character });
+    character.onchange = () => {
+      actions.disabled = !character.checked;
+      if (!character.checked) actions.checked = false;
+      invoke("set_character", { on: character.checked });
+    };
+    actions.onchange = () => invoke("set_actions", { on: actions.checked });
     // The conversation's own way of running turns, or the settings' (no flow); also at once.
     const own = view?.flow;
     const until = el("select", {},
@@ -1001,6 +1007,8 @@ const pages = {
       el("div", { className: "buttons" }, save),
       el("label", { className: "check" }, character, "Character mode"),
       el("p", { className: "weak" }, "Each seat plays a character in a scene, as its instructions describe, instead of an AI assistant in a call. On for imported scenarios."),
+      el("label", { className: "check" }, actions, "Actions"),
+      el("p", { className: "weak" }, "Characters may show what they do between asterisks, such as *takes a step back*. You see it in italics; the voice leaves it out. Needs character mode."),
       el("h3", {}, "Go on until tagged"),
       el("div", { className: "buttons" }, until, nextBy),
       el("p", { className: "weak" }, "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),

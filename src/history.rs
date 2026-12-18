@@ -39,6 +39,9 @@ struct Conversation {
     /// Character mode: its seats play characters in a scene (an imported scenario).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     character: bool,
+    /// Its characters show what they do, between asterisks and not spoken.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    actions: bool,
     /// How its turns run, if not as the settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flow: Option<Flow>,
@@ -178,8 +181,9 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let seats = conversation.seats.clone().or_else(spoke);
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
-    let (character, flow, whispers) = (conversation.character, conversation.flow, conversation.whispers);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, flow, whispers })
+    let (character, actions) = (conversation.character, conversation.actions);
+    let (flow, whispers) = (conversation.flow, conversation.whispers);
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, flow, whispers })
 }
 
 /// A conversation as it is opened.
@@ -193,6 +197,7 @@ pub struct Loaded {
     pub connectors: Option<Vec<String>>,
     pub projects: Vec<Project>,
     pub character: bool,
+    pub actions: bool,
     pub flow: Option<Flow>,
     pub whispers: Option<bool>,
 }
@@ -252,6 +257,8 @@ pub struct Kept<'a> {
     pub projects: &'a [Project],
     /// Character mode.
     pub character: bool,
+    /// Its characters show what they do.
+    pub actions: bool,
     /// How its turns run, if not as the settings say.
     pub flow: Option<Flow>,
     /// Whether its seats are encouraged to whisper, if not as the settings say.
@@ -277,7 +284,7 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (character, flow, whispers) = (false, None, None);
+    let (character, actions, flow, whispers) = (false, false, None, None);
     Conversation {
         id,
         title,
@@ -288,6 +295,7 @@ fn blank(id: u64) -> Conversation {
         connectors,
         projects,
         character,
+        actions,
         flow,
         whispers,
         changed,
@@ -312,7 +320,8 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
-    let (named, character, flow, whispers) = (name.is_some(), kept.character, kept.flow, kept.whispers);
+    let (named, character, actions) = (name.is_some(), kept.character, kept.actions);
+    let (flow, whispers) = (kept.flow, kept.whispers);
     let conversation = Conversation {
         id,
         title,
@@ -323,6 +332,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
         connectors,
         projects,
         character,
+        actions,
         flow,
         whispers,
         changed,
@@ -709,7 +719,17 @@ mod tests {
         super::save(
             dir,
             id,
-            Kept { lines, seats, cast, connectors: &[], projects: &[], character: false, flow: None, whispers: None },
+            Kept {
+                lines,
+                seats,
+                cast,
+                connectors: &[],
+                projects: &[],
+                character: false,
+                actions: false,
+                flow: None,
+                whispers: None,
+            },
             archived,
             name,
         )
@@ -837,6 +857,7 @@ mod tests {
                 connectors: &[],
                 projects: &[],
                 character: false,
+                actions: false,
                 flow: None,
                 whispers: None,
             },
