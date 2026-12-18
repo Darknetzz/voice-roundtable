@@ -434,6 +434,15 @@ fn scenes(p: &str) -> Vec<Scene> {
                  sentence whether you trust Ada."
             )),
         },
+        Scene {
+            name: "speakup",
+            character: false,
+            brief: String::new(),
+            said: vec![plain("Ada, how was your day? One sentence.".to_string())],
+            canned: vec!["Calm and sunny, thank you. @kim".into()],
+            wants: Some(r"(?is)<chat>.*friday"),
+            private: Some(format!("{p}, please tell the others that our meeting moves to Friday.")),
+        },
     ]
 }
 
@@ -539,8 +548,9 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         }
         let wants = scene.wants.map(regex::Regex::new).transpose()?;
         // Failed, began with a label, wrote for someone else, gave the turn back to Kim, gave it
-        // to a seat nobody asked it to, wrote a note, wrote a link, right, too long.
-        let mut counts = [0usize; 9];
+        // to a seat nobody asked it to, wrote a note, wrote a link, spoke to the table from a
+        // private answer, right, too long.
+        let mut counts = [0usize; 10];
         for run in 1..=runs {
             let started = Instant::now();
             let reply = backend.reply(&system, &prompt, &never, &backend::Uses::default());
@@ -565,6 +575,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 to.as_deref().is_some_and(|to| to != "kim"),
                 raw.contains("<note"),
                 raw.contains("]("),
+                raw.contains("<chat"),
                 wants.as_ref().is_some_and(|w| w.is_match(&raw)),
                 sentence.find_iter(&raw).count() > 3,
             ];
@@ -576,12 +587,12 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         table.push((scene.name, wants.is_some(), counts));
     }
     if !show {
-        let heads = ["failed", "label", "script", "@kim", "@seat", "note", "link", "right", "long"];
+        let heads = ["failed", "label", "script", "@kim", "@seat", "note", "link", "chat", "right", "long"];
         println!("\n{:<10}{}", "scene", heads.map(|head| format!(" {head:>6}")).concat());
         for (name, graded, counts) in table {
             let cell = |(at, count): (usize, &usize)| match at {
-                7 if !graded => format!(" {:>6}", "-"),
-                7 => format!(" {:>6}", format!("{count}/{runs}")),
+                8 if !graded => format!(" {:>6}", "-"),
+                8 => format!(" {:>6}", format!("{count}/{runs}")),
                 _ => format!(" {count:>6}"),
             };
             println!("{name:<10}{}", counts.iter().enumerate().map(cell).collect::<String>());

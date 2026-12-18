@@ -16,6 +16,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Fixed
 
 - A seat answering you privately no longer shows a reminder for itself as a message to you: a note it tags for you beside its answer is kept as its own note, and it is told that its answer already goes to you
+- A seat answering you privately speaks to the table only when you ask it to: some models put their private answer in `<chat>`, which read it aloud to everyone
 
 ## [0.8.0] - 2026-12-18
 

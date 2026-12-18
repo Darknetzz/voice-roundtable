@@ -1226,11 +1226,10 @@ impl Turns {
             tail.push(format!(
                 "{me} is waiting for your answer to the last private message. Whatever you write now \
                  goes to {me} alone and is not read aloud, so it needs no <note to=\"...\"> for {me}; \
-                 something to remember for yourself still goes in a plain <note>. If {me} asks you to say \
-                 something to the others, \
-                 or you choose to, put only that inside <chat>what you say</chat>, ending it with the tag of \
-                 whoever should answer (@{everyone} for all of them): it is posted and read aloud to \
-                 everyone. Keep anything private out of it.",
+                 something to remember for yourself still goes in a plain <note>. Only if {me} asks you to \
+                 say something to the others, put that alone inside <chat>what you say</chat>, ending it with \
+                 the tag of whoever should answer (@{everyone} for all of them): it is posted and read aloud \
+                 to everyone. Your answer to {me} never goes in <chat>, and nor does anything private.",
                 me = self.me,
                 everyone = EVERYONE.tag()
             ));
