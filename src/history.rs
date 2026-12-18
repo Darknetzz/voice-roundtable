@@ -435,6 +435,11 @@ fn markdown(conversation: &Conversation, me: &str) -> String {
             text += &format!(" @{}", to.tag());
         }
         text.push('\n');
+        // A seat's reasoning, folded away under its reply; a closing tag in it would end the fold early.
+        if !line.thought.is_empty() {
+            let thought = line.thought.replace("</details>", "&lt;/details>");
+            text += &format!("\n<details><summary>Thought</summary>\n\n{thought}\n\n</details>\n");
+        }
     }
     text
 }
@@ -875,9 +880,11 @@ mod tests {
             files: Vec::new(),
             thought: String::new(),
         };
+        let mut thinking = line(Speaker::Model(gpt), "A test.", Some(claude));
+        thinking.thought = "They want a test.".into();
         let said = [
             line(Speaker::Human, "What: is <this>?", None),
-            line(Speaker::Model(gpt), "A test.", Some(claude)),
+            thinking,
             line(Speaker::Aside { from: claude, to: claude }, "Remember it.", None),
             line(Speaker::Aside { from: HUMAN, to: claude }, "You are the spy.", None),
             line(Speaker::Aside { from: claude, to: HUMAN }, "Understood.", None),
@@ -896,7 +903,7 @@ mod tests {
         export(&dir, id, &to, Format::Markdown, "Ada").unwrap();
         let text = std::fs::read_to_string(&to).unwrap();
         let expected = "# What: is <this>?\n\n2025-12-13 · GPT, Claude\n\n**Ada:** What: is <this>?\n\n\
-                        **GPT:** A test. @claude\n\n*Claude notes:* Remember it.\n\n*🔒 Ada to Claude, private:* You are the spy.\n\n\
+                        **GPT:** A test. @claude\n\n<details><summary>Thought</summary>\n\nThey want a test.\n\n</details>\n\n*Claude notes:* Remember it.\n\n*🔒 Ada to Claude, private:* You are the spy.\n\n\
                         *🔒 Claude to Ada, private:* Understood.\n\n*GPT left.*\n";
         assert_eq!(text, expected);
 

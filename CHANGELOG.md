@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - A Tags box in Settings offers the tags already used in presets, snippets, agents and scenarios, matching what you type; click one to add it
 - Tags on agents, and one for the server their replies come from, added by itself: the Agents list narrows by them, and Add a seat and Add an agent list agents under them, with a search box
 - A private message can go to several seats at once: Ctrl+click them in the To menu. Each gets its own copy and answers you privately in turn
+- The Markdown export has each seat's reasoning, folded under its reply
 
 ### Fixed
 
