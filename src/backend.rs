@@ -122,6 +122,7 @@ pub struct Told<'a> {
     pub actions: bool,
     pub files: bool,
     pub whispers: bool,
+    pub groups: &'a [crate::turns::Group],
 }
 
 /// The instructions each model gets. `human` is what the user is called; `others` are the
@@ -134,7 +135,8 @@ pub struct Told<'a> {
 /// plays a character in a scene instead of being an AI assistant in a call, and with `actions` too
 /// it may show what its character does. With `files` it is
 /// told how to hand the user a file. With `whispers` it is encouraged to write to the other
-/// seats alone, not only told that it can.
+/// seats alone, not only told that it can. Those of `groups` with more than one other seat in them are
+/// offered as tags.
 pub fn system_prompt(who: Who, told: &Told) -> String {
     let Told {
         human,
@@ -151,6 +153,7 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
         actions,
         files,
         whispers,
+        groups,
     } = *told;
     let actions = actions && character;
     let me = who.name();
@@ -218,6 +221,16 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
             format!(" Use @everyone only when every other {one} must answer the question now.")
         } else {
             String::new()
+        };
+        let group = |(name, them): &crate::turns::Group| {
+            let them: Vec<&str> = them.iter().filter(|w| others.contains(w)).map(|w| w.name()).collect();
+            (them.len() > 1).then(|| format!("@{} ({})", name.tag(), them.join(", ")))
+        };
+        let groups: Vec<String> = groups.iter().filter_map(group).collect();
+        let all = if groups.is_empty() {
+            all
+        } else {
+            format!(" When all of a group must answer what you said, end with its tag: {}.{all}", groups.join(" or "))
         };
         if goes_on {
             // The table goes on until a seat tags the user: no tag passes the turn along.
@@ -1443,6 +1456,23 @@ mod tests {
             let plain =
                 system_prompt(ada, &Told { human: "Kim", others: &others, language: "English", ..Told::default() });
             assert!(plain.contains("AI assistant"), "{plain}");
+        }
+    }
+
+    #[test]
+    fn a_seat_is_offered_the_groups_it_may_tag() {
+        let [ada, bo, cy] = ["Ada", "Bo", "Cy"].map(Who::new);
+        let told = |groups: &[crate::turns::Group], goes_on| {
+            let told =
+                Told { human: "Kim", others: &[bo, cy], language: "English", groups, goes_on, ..Told::default() };
+            system_prompt(ada, &told)
+        };
+        let groups = [(Who::new("Night Shift"), vec![ada, bo, cy]), (Who::new("Guards"), vec![ada, bo])];
+        for goes_on in [false, true] {
+            let with = told(&groups, goes_on);
+            assert!(with.contains("end with its tag: @nightshift (Bo, Cy). Use @everyone"), "{with}");
+            assert!(!with.contains("@guards"), "one other is tagged by name");
+            assert_eq!(told(&groups[1..], goes_on), told(&[], goes_on));
         }
     }
 

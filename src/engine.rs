@@ -679,6 +679,7 @@ impl Engine {
                 actions: self.here.turns.actions,
                 whispers: self.whispers(),
                 files: self.seat_of(who).is_some_and(|seat| seat.files),
+                groups: &self.here.turns.groups(),
             },
         );
         let mut prompt = Prompt::of(&self.here.turns, who);
@@ -884,7 +885,8 @@ impl Engine {
     /// what a command puts in the conversation is only there to be read. One that cannot be
     /// carried out is refused, and what was attached stays so.
     pub fn command(&mut self, to: &[String], typed: &str, answer: bool) -> anyhow::Result<()> {
-        let command = command::parse(typed, self.here.turns.seats()).map_err(anyhow::Error::msg)?;
+        let command =
+            command::parse(typed, self.here.turns.seats(), &self.here.turns.groups()).map_err(anyhow::Error::msg)?;
         let (deed, text) = match command {
             Command::Say(text) if to.is_empty() => {
                 self.say(&text);
@@ -896,8 +898,9 @@ impl Engine {
                 let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
                 (Deed::Happened, dice.roll(self.here.turns.me(), &what, random))
             }
-            Command::To(who, text) => {
-                self.tell(&[who.name().to_string()], Deed::Said, &text, answer);
+            Command::To(them, text) => {
+                let names: Vec<String> = them.iter().map(|who| who.name().to_string()).collect();
+                self.tell(&names, Deed::Said, &text, answer);
                 return Ok(());
             }
             Command::Next(who) => {
@@ -1227,6 +1230,7 @@ impl Engine {
     /// before: only a newcomer that cannot join is worth a note.
     fn reseat(&mut self, was: &[Who]) {
         self.here.turns.exempt = self.here.cast.iter().filter(|seat| seat.exempt).map(Seat::who).collect();
+        self.here.turns.groups = config::groups(&self.here.cast);
         self.here.seated = seated(self.tables(), &self.config, &self.here.cast, self.here.turns.seats());
         for seat in self.here.seated.iter().filter(|seat| !was.contains(&seat.who)) {
             if let Err(problem) = &seat.backend {
@@ -1305,6 +1309,7 @@ impl Engine {
                 actions: self.here.turns.actions,
                 whispers: self.whispers(),
                 files: draft.files,
+                groups: &self.here.turns.groups(),
                 ..backend::Told::default()
             },
         ))
@@ -1345,7 +1350,7 @@ impl Engine {
                 let name = config::plain_name(&new.name);
                 let free = !name.is_empty() && !taken.contains(&crate::turns::tag(&name));
                 let name = if free && !self.here.turns.names(old) { name } else { self.here.cast[i].name.clone() };
-                self.here.cast[i] = Seat { name, enabled: true, ..new };
+                self.here.cast[i] = Seat { name, enabled: true, groups: config::tags(&new.groups), ..new };
                 let now = self.here.cast[i].who();
                 roster.iter_mut().filter(|who| **who == old).for_each(|who| *who = now);
             }
@@ -1577,7 +1582,9 @@ impl Engine {
             let keep = config::Auto { when, ..self.config.auto.clone() };
             let (_, voice) = config::recast(&seat, &here, &[], &fitting, &keep, roll);
             let colour = if self.config.auto.colour { config::random_colour(&here, roll) } else { seat.colour };
-            cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions: text.clone(), ..seat });
+            let groups = config::tags(scenario.groups.get(i).map_or(&[][..], Vec::as_slice));
+            let instructions = text.clone();
+            cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions, groups, ..seat });
         }
         // The files know the user's character by its name, the lines know the user by theirs.
         let mine = plays.and_then(|i| scenario.characters.get(i));
@@ -2658,6 +2665,36 @@ mod tests {
         assert!(rig.here.turns.exempt.is_empty());
         rig.load(id);
         assert_eq!(rig.here.turns.exempt, [who]);
+    }
+
+    #[test]
+    fn a_scenarios_groups_are_its_seats() {
+        let mut rig = rig();
+        let scene = crate::scenario::Scenario {
+            title: "Keep".into(),
+            characters: ["Cy", "Bo", "Di"].map(|name| (name.to_string(), String::new())).to_vec(),
+            groups: vec![vec!["Guards".into()], vec![], vec!["guards".into()]],
+            ..Default::default()
+        };
+        rig.scenario(&scene, &["Claude".into(), "Claude".into(), "Claude".into()], &[], None, &[]);
+        let [cy, bo, di] = ["Cy", "Bo", "Di"].map(Who::new);
+        assert_eq!(rig.here.turns.groups(), [(Who::new("Guards"), vec![cy, di])]);
+        let mut seats = rig.here.cast.clone();
+        seats[1].groups = vec![" Night  shift, guards ".into()];
+        rig.edit(seats);
+        let now = [(Who::new("Guards"), vec![cy, bo, di]), (Who::new("Night shift"), vec![bo])];
+        assert_eq!(rig.here.turns.groups(), now);
+        rig.say("@nightshift hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        rig.new_conversation();
+        assert!(rig.here.turns.groups().is_empty());
+        rig.load(id);
+        assert_eq!(rig.here.turns.groups(), now);
+        // The one the user plays, or who is left out, is in none.
+        rig.scenario(&scene, &["".into(), "Claude".into(), "Claude".into()], &[], Some(0), &[]);
+        assert_eq!(rig.here.turns.groups(), [(Who::new("guards"), vec![di])]);
     }
 
     #[test]

@@ -1025,6 +1025,7 @@ button.square {
   color: var(--accent);
 }
 
+#shade .group,
 #shade .bold {
   -webkit-text-stroke: 0.5px currentColor;
 }
@@ -2029,6 +2030,11 @@ input.missing::placeholder {
 
 .scene-head input {
   flex: 1;
+}
+
+.scene-head input.groups {
+  flex: 0 1 150px;
+  min-width: 80px;
 }
 
 .scene-head .adder {

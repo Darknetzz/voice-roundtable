@@ -44,7 +44,7 @@ function tag(name, colour) {
   return span;
 }
 
-/// Colour each @tag by who it names. Code and links are left as they are.
+/// Colour each @tag by who it names; a group's has no colour, as @everyone has none. Code and links are left as they are.
 function colourTags(root, tags) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
@@ -53,13 +53,13 @@ function colourTags(root, tags) {
   const texts = [];
   while (walker.nextNode()) texts.push(walker.currentNode);
   for (const node of texts) {
-    const parts = node.data.split(/@(\w+)/);
+    const parts = node.data.split(/@([\p{L}\p{N}_]+)/u);
     if (parts.length === 1) continue;
     const pieces = parts.map((part, i) => {
       if (i % 2 === 0) return document.createTextNode(part);
       if (part.toLowerCase() === EVERYONE) return tag(part);
-      const colour = tags.get(part.toLowerCase());
-      return colour ? tag(part, colour) : document.createTextNode(`@${part}`);
+      const named = part.toLowerCase();
+      return tags.has(named) ? tag(part, tags.get(named)) : document.createTextNode(`@${part}`);
     });
     node.replaceWith(...pieces);
   }
@@ -1864,6 +1864,16 @@ function choose(name) {
   $("typed").focus();
 }
 
+/// Write to each seat of a group alone.
+function chooseGroup(names) {
+  dm = [...names];
+  addressing();
+  $("typed").focus();
+}
+
+/// Whether these seats, and no others, are written to.
+const writingTo = (names) => dm.length === names.length && names.every((name) => dm.includes(name));
+
 /// Ctrl+click in the To menu: add a seat to those written to, or take it off.
 function toggleDm(name) {
   dm = dm.includes(name) ? dm.filter((who) => who !== name) : [...dm, name];
@@ -1884,6 +1894,13 @@ function toMenu(at) {
       false,
       agent,
       rgb(colour),
+    ]),
+    ...(view.groups.length ? [null] : []),
+    ...view.groups.map(([name, names]) => [
+      `${writingTo(names) ? "✓" : "🔒"} ${name}: ${sentence(names)}, each alone`,
+      () => chooseGroup(names),
+      false,
+      "users",
     ]),
     ...(view.cast.length > 1 ? [null, "Ctrl+click to pick several"] : []),
   ]);
@@ -2035,7 +2052,8 @@ function inline(text, tags) {
       : [null, m[11], "tag"];
     if (kind === "tag") {
       const colour = tags.get(inner.toLowerCase());
-      const el = span(colour ? "" : null, m[0]);
+      const group = tags.has(inner.toLowerCase()) && !colour;
+      const el = span(colour ? "" : group ? "group" : null, m[0]);
       if (colour) el.style.color = rgb(colour);
       out.push(el);
       continue;
@@ -2100,7 +2118,7 @@ const COMMANDS = [
   ["it", "something happens, by nobody"],
   ["ooc", "say something out of character"],
   ["roll", "roll dice: 2d6+1, or one die", "bare"],
-  ["to", "write to one of them alone"],
+  ["to", "write to one of them alone, or to each of a group"],
   ["next", "let them go on, or one of them by name", "bare"],
 ];
 
@@ -2117,6 +2135,8 @@ function unmention() {
 function offered(before) {
   const begins = (word, begun) => word.toLowerCase().startsWith(begun.toLowerCase());
   const seats = (begun) => view.cast.filter(([name]) => begins(tagOf(name), begun));
+  const groups = (begun) => view.groups.filter(([name]) => begins(tagOf(name), begun));
+  const groupName = ([name, names]) => [make("strong", "", name), make("small", "", ` ${sentence(names)}`)];
   let found = /^\/([a-z]*)$/i.exec(before);
   if (found) {
     // One that may be sent as it is and is typed in full: Enter sends it.
@@ -2137,12 +2157,16 @@ function offered(before) {
     const named = seats(found[3]).filter(([name]) => !alone || tagOf(name).toLowerCase() !== found[3].toLowerCase());
     return {
       from: found[1].length,
-      offers: named.map((seat) => ({ nodes: [seatName(seat)], text: tagOf(seat[0]) + (alone ? "" : " ") })),
+      offers: [
+        ...named.map((seat) => ({ nodes: [seatName(seat)], text: tagOf(seat[0]) + (alone ? "" : " ") })),
+        ...(alone ? [] : groups(found[3]).map((group) => ({ nodes: groupName(group), text: `${tagOf(group[0])} ` }))),
+      ],
     };
   }
   found = /(^|[^\p{L}\p{N}])@([\p{L}\p{N}]*)$/u.exec(before);
   if (!found) return { offers: [] };
   const offers = seats(found[2]).map((seat) => ({ nodes: [seatName(seat)], text: `@${tagOf(seat[0])} ` }));
+  offers.unshift(...groups(found[2]).map((group) => ({ nodes: groupName(group), text: `@${tagOf(group[0])} ` })));
   // With more than one seat, the whole table comes first.
   if (view.cast.length > 1 && begins(EVERYONE, found[2])) offers.unshift({ nodes: ["Everyone"], text: `@${EVERYONE} ` });
   return { from: before.length - found[2].length - 1, offers };

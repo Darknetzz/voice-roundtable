@@ -1,7 +1,7 @@
 //! Commands typed in the message box: `/me`, `/it`, `/ooc`, `/roll`, `/to` and `/next`. Pure:
 //! it reads what was typed, and `Engine::command` carries it out. Speech is never read for one.
 
-use crate::turns::{Deed, Who};
+use crate::turns::{Deed, Group, Who};
 
 /// What a typed message asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -12,8 +12,8 @@ pub enum Command {
     Do(Deed, String),
     /// `/roll`: dice, and what they are for.
     Roll(Dice, String),
-    /// `/to`: a message to one seat alone.
-    To(Who, String),
+    /// `/to`: a message to one seat alone, or to each of a group's.
+    To(Vec<Who>, String),
     /// `/next`: the table goes on, or one seat does.
     Next(Option<Who>),
 }
@@ -26,10 +26,10 @@ pub struct Dice {
     plus: i32,
 }
 
-/// Read what was typed, among these seats. Only `/` and letters at the very start are a command,
+/// Read what was typed, among these seats and their groups. Only `/` and letters at the very start are a command,
 /// so a path such as `/etc/hosts` is none, and a space in front sends anything as written. The
 /// error is for the user: nothing is sent then.
-pub fn parse(typed: &str, seats: &[Who]) -> Result<Command, String> {
+pub fn parse(typed: &str, seats: &[Who], groups: &[Group]) -> Result<Command, String> {
     let say = || Ok(Command::Say(typed.to_string()));
     let Some(after) = typed.strip_prefix('/') else { return say() };
     let (name, rest) = after.split_once(char::is_whitespace).unwrap_or((after, ""));
@@ -50,11 +50,14 @@ pub fn parse(typed: &str, seats: &[Who]) -> Result<Command, String> {
         }
         "to" => {
             let rest = needs("Write who it is for, then the message: /to name message")?;
-            let (who, text) = seat_at(&rest, seats)?;
+            let named: Vec<Group> = seats.iter().map(|who| (*who, vec![*who])).chain(groups.iter().cloned()).collect();
+            let names: Vec<Who> = named.iter().map(|(name, _)| *name).collect();
+            let (who, text) = seat_at(&rest, &names)?;
             if text.is_empty() {
                 return Err(format!("Write the message to {} after the name", who.name()));
             }
-            Ok(Command::To(who, text.to_string()))
+            let them = named.into_iter().find(|(name, _)| *name == who).map(|(_, them)| them).unwrap_or_default();
+            Ok(Command::To(them, text.to_string()))
         }
         "next" if rest.is_empty() => Ok(Command::Next(None)),
         "next" => match seat_at(rest, seats)? {
@@ -133,7 +136,7 @@ mod tests {
     }
 
     fn read(typed: &str) -> Result<Command, String> {
-        parse(typed, &seats())
+        parse(typed, &seats(), &[])
     }
 
     #[test]
@@ -154,7 +157,7 @@ mod tests {
 
     #[test]
     fn a_message_to_one_seat() {
-        let to = |name, text: &str| Ok(Command::To(Who::new(name), text.into()));
+        let to = |name, text: &str| Ok(Command::To(vec![Who::new(name)], text.into()));
         assert_eq!(read("/to ada psst, Claude lies"), to("Ada", "psst, Claude lies"));
         assert_eq!(read("/to @Claude2: hi"), to("Claude 2", "hi"));
         assert_eq!(read("/to claude 2 hi"), to("Claude 2", "hi"));
@@ -162,6 +165,17 @@ mod tests {
         assert_eq!(read("/to old tom, hi"), to("Old Tom", "hi"));
         assert!(read("/to Adam hi").unwrap_err().contains("Adam"));
         assert!(read("/to Ada").is_err() && read("/to").is_err());
+    }
+
+    #[test]
+    fn a_message_to_each_of_a_group() {
+        let (ada, claude) = (Who::new("Ada"), Who::new("Claude"));
+        let groups = [(Who::new("Night Shift"), vec![ada, claude])];
+        let read = |typed: &str| parse(typed, &[ada, claude], &groups);
+        assert_eq!(read("/to @nightshift, wake up"), Ok(Command::To(vec![ada, claude], "wake up".into())));
+        assert_eq!(read("/to ada wake up"), Ok(Command::To(vec![ada], "wake up".into())));
+        assert!(read("/to night shift").unwrap_err().contains("Night Shift"));
+        assert!(read("/next nightshift").is_err());
     }
 
     #[test]

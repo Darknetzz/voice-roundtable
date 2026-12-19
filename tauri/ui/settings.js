@@ -2789,7 +2789,11 @@ function seatPage(i, own = -1) {
       "For this seat alone, after the ones under General.",
     ],
     ...(mine
-      ? []
+      ? [[
+          "Groups",
+          text(() => (seat.groups ?? []).join(", "), (v) => (seat.groups = tagsOf(v)), "Guards"),
+          "Seats with the same group can be spoken to at once: @guards is everyone in Guards. Comma between groups.",
+        ]]
       : [[
           "Tags",
           tagInput(text(() => (seat.tags ?? []).join(", "), (v) => (seat.tags = tagsOf(v)), "fast, local"), seat, [serverTag(seat)]),
@@ -2929,11 +2933,12 @@ function flushScene() {
 async function saveScene() {
   const { id, data } = scene;
   try {
-    // Here a character is [name, text, agent, gender], so those move with it; the app keeps them apart.
+    // Here a character is [name, text, agent, gender, groups], so those move with it; the app keeps them apart.
     const characters = data.characters.map(([name, text]) => [name, text]);
     const players = data.characters.map(([, , agent]) => agent ?? "");
     const genders = data.characters.map(([, , , gender]) => gender ?? "");
-    await invoke("scenario_save", { id, scenario: { ...data, characters, players, genders } });
+    const groups = data.characters.map(([, , , , groups]) => groups ?? []);
+    await invoke("scenario_save", { id, scenario: { ...data, characters, players, genders, groups } });
     scenes = null;
     sceneState("");
     showSaved();
@@ -3012,6 +3017,15 @@ function genderOf(item) {
   const { button } = picker(GENDERS, item[3] ?? "", `Whether ${item[0] || "this character"} is a woman or a man unless you pick another`, (to) => ((item[3] = to), sceneEdited()));
   button.classList.add("gender");
   return button;
+}
+
+/// The groups a character is in, kept fifth in `item`.
+function groupsOf(item) {
+  const input = sceneText(() => (item[4] ?? []).join(", "), (v) => (item[4] = tagsOf(v)), "Groups");
+  input.classList.add("groups");
+  input.ariaLabel = `Groups of ${item[0] || "this character"}`;
+  input.title = "Such as Guards, or Guards, Staff: @guards is then everyone in it";
+  return input;
 }
 
 /// Open a scenario's page after the list changed under it.
@@ -3097,7 +3111,7 @@ function scenarioPage(id) {
     const asked = scene;
     invoke("scenario_get", { id }).then(
       (data) => {
-        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? "", data.genders[i] ?? ""]);
+        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? "", data.genders[i] ?? "", data.groups[i] ?? []]);
         asked.data = data;
         if (scene === asked) show();
       },
@@ -3123,7 +3137,7 @@ function scenarioPage(id) {
     words: ["Role: Guard\n\nWho they are, what they want, how they speak", 5],
     least: 1,
     most: limit,
-    beside: (item) => [genderOf(item), playedBy(item)],
+    beside: (item) => [groupsOf(item), genderOf(item), playedBy(item)],
   });
   const [rules, addRule] = sceneList(data.modifiers, 1, {
     what: "modifier",
@@ -3173,6 +3187,7 @@ function scenarioPage(id) {
       "Characters",
       `Each is a seat. The agent beside the name plays it unless you pick another when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`,
       "The name, the voice and the words follow whether a character is a woman or a man. In any text but the summary, write {Ada: she|he} for what depends on Ada, the woman's word first; in Ada's own text {she|he} will do.",
+      "Characters with the same word under Groups, such as Guards, can be spoken to at once: @guards. Comma between groups.",
     ),
     people,
     el("div", { className: "buttons" }, addPerson),

@@ -45,7 +45,8 @@ The window is a webview (Tauri).
   ("… @Claude and @Grok?") answers, wherever in the sentence the tags are.
 - Name nobody, or say "all of you", and everyone answers once. Whoever spoke last goes first.
   `@everyone` does the same even with a seat named, which then goes first; a seat can end
-  its reply with `@everyone` to ask all the others.
+  its reply with `@everyone` to ask all the others. Seats with the same word under Groups on their pages,
+  such as Guards, are asked together with `@guards`, or aloud by starting with "Guards, ...".
 - A model can hand the floor to another with a direct question. That continues until
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
 - Only your speech or typed text refills the cap.
@@ -209,7 +210,7 @@ Type `/` in an empty message box for the commands, which work in any conversatio
 | `/it the lights go out` | Something happens, by nobody |
 | `/ooc shorter, please` | Said outside the scene: the seats answer out of character, then go back in |
 | `/roll 2d6+1 for luck` | Rolls dice; `/roll` alone is one die. Everybody sees the result |
-| `/to Ada hello` | Writes to Ada alone, as the To menu does |
+| `/to Ada hello` | Writes to Ada alone, as the To menu does; a group's name writes to each of its seats |
 | `/next`, `/next Ada` | The seats, or Ada, go on without a message from you |
 
 The seats answer the first four as they do a message: name one and only it answers. Ctrl+Enter adds
@@ -267,7 +268,9 @@ is set beside each character in **Settings, Scenarios**; the others get your age
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and
 Start, Duplicate or Remove (to the recycle bin). Changes are saved as you type. Tags (in
-`Tags.md`) let Start a scenario and the Settings list narrow, and group, by them.
+`Tags.md`) let Start a scenario and the Settings list narrow, and group, by them. Groups are something
+else: characters with the same word there, such as Guards, can be spoken to at once with `@guards`, by you
+and by the other characters. One may be in several, with a comma between.
 
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
 with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
@@ -285,6 +288,7 @@ Scenarios/
     Actions.md            optional: the word `on` ticks Actions when it starts
     Players.md            optional: who plays whom at first, a line each: `Ada: Claude`
     Genders.md            optional: who is a woman or a man, a line each: `Ada: woman`
+    Groups.md             optional: who is in which groups, a line each: `Ada: Guards, Staff`
     Tags.md               optional: tags to find it by, one a line or split at commas
     Opening.md            put in the message box for you to send
     Personalities/

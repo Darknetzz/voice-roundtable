@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Fair rotation, in Settings and for one conversation under Instructions: two seats can no longer tag each other back and forth while another waits for a turn. Your own tags always count. On by default, in saved conversations too. A seat such as a judge can be left out of it with "Outside the rotation" on its page
 - Start a scenario: a character can be left out, or another added with instructions of its own, for that conversation alone. The scenario itself is not changed
 - With "Token usage" on, how full each seat's context is shows beside its name at the top of the conversation and under "Tokens used", in red from 80%. A model's size comes from its CLI or server; where neither says it (Grok, some servers), set "Context size" on the agent's page
+- Groups: give a scenario's characters, or a conversation's seats, a word under Groups in Settings, such as Guards, and `@guards` asks all of them. Said aloud, start with the name: "Guards, ...". Characters can tag a group too, and `/to guards` or the To menu writes to each of its seats alone
 
 ### Changed
 

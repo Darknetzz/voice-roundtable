@@ -271,15 +271,17 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     turns.flow(config.flow());
     turns.fair = config.fair_rotation;
     turns.exempt = config.seats.iter().filter(|seat| seat.exempt).map(crate::config::Seat::who).collect();
+    turns.groups = crate::config::groups(&config.seats);
     let never = AtomicBool::new(false);
     let mut tools = 0;
     for line in said {
         println!("{}: {line}", turns.me());
-        let (deed, text) = match crate::command::parse(line, turns.seats()).map_err(anyhow::Error::msg)? {
-            Command::Say(text) => (Deed::Said, text),
-            Command::Do(deed, text) => (deed, text),
-            _ => bail!("only /me, /it and /ooc work here"),
-        };
+        let (deed, text) =
+            match crate::command::parse(line, turns.seats(), &turns.groups()).map_err(anyhow::Error::msg)? {
+                Command::Say(text) => (Deed::Said, text),
+                Command::Do(deed, text) => (deed, text),
+                _ => bail!("only /me, /it and /ooc work here"),
+            };
         let mut actions = VecDeque::from(turns.typed_as(deed, &text, std::mem::take(&mut attached)));
         while let Some(action) = actions.pop_front() {
             match action {
@@ -302,6 +304,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             extra: &config.instructions_for(who),
                             files: config.seat(who).is_some_and(|seat| seat.files),
                             whispers: config.whispers,
+                            groups: &turns.groups(),
                             ..backend::Told::default()
                         },
                     );

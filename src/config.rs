@@ -604,6 +604,26 @@ pub struct Seat {
     /// replies come from is a tag of its own, worked out by the page, never kept here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// The groups it is in, each a tag for all of them at once (`Turns::groups`), as `@guards` is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
+}
+
+/// The groups these seats are in, each with its members: `Turns::groups`. Two spellings with one tag
+/// are one group, under the first.
+pub fn groups(seats: &[Seat]) -> Vec<turns::Group> {
+    let mut all: Vec<turns::Group> = Vec::new();
+    for seat in seats {
+        for name in &seat.groups {
+            let group = Who::new(name);
+            match all.iter_mut().find(|(other, _)| other.tag() == group.tag()) {
+                Some((_, members)) if members.contains(&seat.who()) => {}
+                Some((_, members)) => members.push(seat.who()),
+                None => all.push((group, vec![seat.who()])),
+            }
+        }
+    }
+    all
 }
 
 /// Longest name a seat may have, in characters.
@@ -1643,6 +1663,7 @@ impl Seat {
             exempt: false,
             context: None,
             tags: Vec::new(),
+            groups: Vec::new(),
         }
     }
 
@@ -1747,6 +1768,7 @@ impl Config {
             let base = if plain.is_empty() { seat.agent.name().to_string() } else { plain };
             seat.name = free_name(&base, &taken);
             seat.tags = tags(&seat.tags);
+            seat.groups = tags(&seat.groups);
             taken.push(seat.who().tag());
         }
     }

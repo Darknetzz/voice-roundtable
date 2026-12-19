@@ -232,6 +232,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   no more. A refused tag stays in `Line::to`, so a line's `to` is who was spoken to, not always who went
   next, and `passed_over` tells that seat when its turn comes. What the user asks for (`take`, `go_on`,
   `tell`, `retry`) never goes through it. `Turns::exempt` is set from the cast in `Engine::reseat`.
+- A group (`Seat::groups`, a scenario's `Groups.md`) is a `Who` of its own, as `EVERYONE` is, so a line's `to`
+  may name one: it is never a seat and must not reach the queue. `Turns::groups()` has those that count now
+  (somebody here, no tag of a seat's or the user's); `Turns::groups`, the field, is what `Engine::reseat` set.
+  Prompts show no tags in the transcript, so `Turns::called` tells each of a group that it was spoken to.
 - With `Turns::actions` on (a conversation's own, character mode only: `Engine::set_actions`) what a
   reply has between single asterisks is an action: kept on the line and in the prompts, left out of
   the voice by `markdown::without_actions`, in `Turns::ready` and `speak` alike.

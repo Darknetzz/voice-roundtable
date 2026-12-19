@@ -3,7 +3,7 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `Genders.md`, `System.md`, `Opening.md`,
+//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `Genders.md`, `Groups.md`, `System.md`, `Opening.md`,
 //! `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
@@ -79,6 +79,10 @@ pub struct Scenario {
     /// each that has one. Empty when none has.
     #[serde(default)]
     pub genders: Vec<Gender>,
+    /// The groups each character is in, at its place, each a tag of its own (`Turns::groups`):
+    /// `Groups.md`, with a line such as `Ada: Guards, Staff` for each in one. Empty when none is.
+    #[serde(default)]
+    pub groups: Vec<Vec<String>>,
     /// Extra rules the user may add to the shared ones, by name.
     pub modifiers: Vec<(String, String)>,
     pub opening: String,
@@ -154,6 +158,7 @@ impl Scenario {
     pub fn with(&self, added: &[(String, String, Gender)]) -> Result<Scenario> {
         let mut all = self.clone();
         all.genders.resize(self.characters.len(), Gender::Unset);
+        all.groups.resize(self.characters.len(), Vec::new());
         for (name, text, gender) in added {
             let name = plain_name(name);
             if name.is_empty() {
@@ -164,6 +169,7 @@ impl Scenario {
             }
             all.characters.push((name, text.trim().to_string()));
             all.genders.push(*gender);
+            all.groups.push(Vec::new());
         }
         Ok(all)
     }
@@ -222,7 +228,21 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
     let actions = file(&folder.join("Actions.md"))?.is_some_and(|text| text.eq_ignore_ascii_case("on"));
     let players = by_name(&file(&folder.join("Players.md"))?.unwrap_or_default(), &named, str::to_string);
     let genders = by_name(&file(&folder.join("Genders.md"))?.unwrap_or_default(), &named, Gender::of);
-    Ok(Scenario { title, summary, tags, actions, players, genders, shared, characters: named, modifiers, opening })
+    let groups =
+        by_name(&file(&folder.join("Groups.md"))?.unwrap_or_default(), &named, |said| crate::config::tags(&[said]));
+    Ok(Scenario {
+        title,
+        summary,
+        tags,
+        actions,
+        players,
+        genders,
+        groups,
+        shared,
+        characters: named,
+        modifiers,
+        opening,
+    })
 }
 
 /// What the lines of `text`, such as `Ada: Claude`, say of each of `characters`, as `read` takes it.
@@ -446,7 +466,9 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
     }
     let players = lines_of(&scenario.characters, scenario.players.iter().map(String::as_str));
     let genders = lines_of(&scenario.characters, scenario.genders.iter().map(|gender| gender.word()));
-    for (name, text) in [("Players.md", players), ("Genders.md", genders)] {
+    let groups: Vec<String> = scenario.groups.iter().map(|groups| crate::config::tags(groups).join(", ")).collect();
+    let groups = lines_of(&scenario.characters, groups.iter().map(String::as_str));
+    for (name, text) in [("Players.md", players), ("Genders.md", genders), ("Groups.md", groups)] {
         if !text.is_empty() {
             out.push((name.into(), text));
         }
@@ -511,6 +533,7 @@ pub fn file_ok(path: &str) -> bool {
                 | "Actions.md"
                 | "Players.md"
                 | "Genders.md"
+                | "Groups.md"
                 | "System.md"
                 | "Opening.md"
         ),
@@ -799,6 +822,30 @@ mod tests {
     }
 
     #[test]
+    fn groups_are_kept_by_name() {
+        let dir = folder("groups");
+        let mut scenario = lighthouse();
+        scenario.characters.truncate(3);
+        let of = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        scenario.groups = vec![of(&["Guards", "Night shift"]), of(&[]), of(&["Guards"])];
+        let id = add(&dir, &scenario).unwrap();
+        let kept = fs::read_to_string(dir.join(&id).join("Groups.md")).unwrap();
+        assert_eq!(kept, "Cast 1: Guards, Night shift\nCast 3: Guards");
+        assert_eq!(load(&dir, &id).unwrap(), scenario);
+        let files = export(&dir);
+        let to = folder("groups-backup");
+        assert_eq!(adopt(&to, files), (1, 0));
+        assert_eq!(load(&to, &id).unwrap().groups, scenario.groups);
+        // A new name leaves them at their places, and one added is in none.
+        let new = scenario.renamed(&["Ada".into()]).unwrap();
+        assert_eq!(new.groups, scenario.groups);
+        let new = new.with(&[("Cy".into(), String::new(), Gender::Unset)]).unwrap();
+        assert_eq!((new.groups.len(), &new.groups[..3]), (4, &scenario.groups[..]));
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(to).unwrap();
+    }
+
+    #[test]
     fn a_role_is_the_first_line_when_it_says_so() {
         assert_eq!(role("Role: Head guard\n\nYou are Harlan."), "Head guard");
         assert_eq!(gist("Role: Head guard\n\nYou are Harlan."), "You are Harlan.");
@@ -837,6 +884,7 @@ mod tests {
             actions: true,
             players: Vec::new(),
             genders: Vec::new(),
+            groups: Vec::new(),
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],

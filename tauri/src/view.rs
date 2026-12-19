@@ -33,7 +33,9 @@ pub struct View {
     /// What the page calls the seat whose voice preview is playing.
     previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
-    tags: Vec<(String, [u8; 3])>,
+    tags: Vec<(String, Option<[u8; 3]>)>,
+    /// The groups of those here, each with their names: `@guards` is all of its.
+    groups: Vec<(String, Vec<String>)>,
     /// What the models call you, and your colour.
     me: (String, [u8; 3]),
     /// The emoji drawn for you, or nothing for your initials.
@@ -254,7 +256,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Aside { to, .. } => ("notes for", Some((to.name().to_string(), colour_of(to)))),
             _ => ("", None),
         };
-        let to = line.to.map(|to| (to.tag(), (to != turns::EVERYONE).then(|| colour_of(to))));
+        let to = line.to.map(|to| (to.tag(), engine.seat_of(to).map(|seat| seat.colour)));
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
@@ -347,8 +349,13 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
     };
     let seated = engine.here.turns.seats();
     let absent: Vec<Who> = engine.here.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
-    let mut tags: Vec<_> = engine.here.cast.iter().map(|seat| (seat.who().tag(), seat.colour)).collect();
-    tags.push((turns::tag(engine.here.turns.me()), config.colour));
+    let mut tags: Vec<_> = engine.here.cast.iter().map(|seat| (seat.who().tag(), Some(seat.colour))).collect();
+    tags.push((turns::tag(engine.here.turns.me()), Some(config.colour)));
+    // A group has no colour, as everyone has none.
+    let groups = engine.here.turns.groups();
+    tags.extend(groups.iter().map(|(name, _)| (name.tag(), None)));
+    let named = |them: &[Who]| them.iter().map(|who| who.name().to_string()).collect();
+    let groups = groups.iter().map(|(name, them)| (name.name().to_string(), named(them))).collect();
     View {
         status: engine.status(),
         live: engine.calling(),
@@ -370,6 +377,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         fold_notes: config.fold_notes,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
+        groups,
         me: (engine.here.turns.me().to_owned(), config.colour),
         picture: config.picture.clone(),
         lines: lines.collect(),

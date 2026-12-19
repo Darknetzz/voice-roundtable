@@ -24,6 +24,10 @@ pub const HUMAN: Who = Who("Moderator");
 /// The whole table as one end of a hand-off: `@everyone`. No seat has the name.
 pub const EVERYONE: Who = Who("everyone");
 
+/// Some of the seats under a name of their own, whose tag is for all of them: `@guards`. The name
+/// is a `Who`, as `EVERYONE` is, but no seat's.
+pub type Group = (Who, Vec<Who>);
+
 /// What a model may call the user in a note's `to`, as tags: their name and `moderator`.
 fn user_tags(me: &str) -> [String; 2] {
     [tag(me), "moderator".into()]
@@ -61,6 +65,18 @@ impl Who {
     /// The name as a pattern: any case, and the spaces in it may be left out.
     fn pattern(self) -> String {
         self.0.split(' ').map(regex::escape).collect::<Vec<_>>().join(r"\s*")
+    }
+
+    /// Where a group's tag is in a text.
+    fn tagged_in(self, text: &str) -> Option<usize> {
+        let tag = Regex::new(&format!(r"(?i)(?:^|[^\w@])(@{})\b", regex::escape(&self.tag()))).unwrap();
+        tag.captures(text).map(|c| c.get(1).unwrap().start())
+    }
+
+    /// Where a group's name opens a sentence and a comma follows: "Hey guards, ...".
+    fn opens(self, text: &str) -> Option<usize> {
+        let name = Regex::new(&format!(r"(?i)\b{}\s*,", self.pattern())).unwrap();
+        name.find_iter(text).map(|m| m.start()).find(|at| LEAD_IN.is_match(&text[..*at]))
     }
 
     /// Ways the user, or Whisper on their behalf, spells the name.
@@ -373,6 +389,8 @@ pub struct Turns {
     pub fair: bool,
     /// The seats outside that rotation, such as a judge: always free to be tagged, never waited for.
     pub exempt: Vec<Who>,
+    /// The groups the seats are in, with members who may have left: `groups()` has those that count.
+    pub groups: Vec<Group>,
     /// What a reply has between single asterisks is what its character does: shown, not spoken.
     pub actions: bool,
     left: u32,
@@ -490,6 +508,7 @@ impl Turns {
             next_by: Next::Order,
             fair: false,
             exempt: Vec::new(),
+            groups: Vec::new(),
             actions: false,
             left: 0,
             seats,
@@ -524,6 +543,25 @@ impl Turns {
 
     pub fn seats(&self) -> &[Who] {
         &self.seats
+    }
+
+    /// The groups that can be tagged now: those with a seat that is here, in seating order. One with
+    /// the tag of a seat, the user or everyone is none, since that tag is theirs.
+    pub fn groups(&self) -> Vec<Group> {
+        let mut taken = reserved(&self.me);
+        taken.extend(self.seats.iter().chain(&KNOWN).map(|who| who.tag()));
+        let here = |them: &[Who]| self.seats.iter().copied().filter(|who| them.contains(who)).collect::<Vec<_>>();
+        self.groups
+            .iter()
+            .filter(|(name, _)| !name.tag().is_empty() && !taken.contains(&name.tag()))
+            .map(|(name, them)| (*name, here(them)))
+            .filter(|(_, them)| !them.is_empty())
+            .collect()
+    }
+
+    /// Those of the group `name` that are here; none if it is no group.
+    fn members(&self, name: Who) -> Option<Vec<Who>> {
+        self.groups().into_iter().find(|(group, _)| *group == name).map(|(_, them)| them)
     }
 
     /// Change who takes part. Whatever is in flight is dropped.
@@ -851,10 +889,11 @@ impl Turns {
             && self.lines.last().is_some_and(|l| l.speaker == Speaker::Human);
         let mut out = self.cut();
         let text = texts.iter().map(|said| said.text.as_str()).collect::<Vec<_>>().join(" ");
-        let mut to = addressed(&text, &self.seats);
+        let groups = self.groups();
+        let mut to = addressed(&text, &self.seats, &groups);
         if to == Addressed::Nobody && continues {
             let earlier = &self.lines.last().unwrap().text;
-            to = addressed(&format!("{earlier} {text}"), &self.seats);
+            to = addressed(&format!("{earlier} {text}"), &self.seats, &groups);
         }
         self.lines.extend(texts.into_iter().map(Said::line));
         self.nudged = false;
@@ -923,13 +962,14 @@ impl Turns {
     /// to be said (a note, a task, a file, a tag) or that may not be closed yet; what comes after
     /// waits for the whole reply. Nothing of a private answer is ever spoken, nor an action.
     pub fn ready(&mut self, id: u64, so_far: &str) -> Option<(Who, String)> {
+        let groups = self.groups();
         let cur = self.current.as_mut().filter(|c| c.id == id && !c.speaking && !c.private)?;
         let acted = self.actions.then(|| crate::markdown::without_actions(so_far));
         let so_far = acted.as_deref().unwrap_or(so_far);
         let plain = &so_far[..so_far.find(['<', '@', '[', '`', '*', '_']).unwrap_or(so_far.len())];
         let mut ends = plain.rmatch_indices(['.', '!', '?']).map(|(i, _)| i + 1);
         let end = ends.find(|end| plain[*end..].starts_with(char::is_whitespace))?;
-        let (text, ..) = reply_to(&plain[..end], cur.who, &self.seats, &self.me);
+        let (text, ..) = reply_to(&plain[..end], cur.who, &self.seats, &groups, &self.me);
         let words = crate::markdown::spoken(&text);
         let more = words.strip_prefix(cur.begun.as_str())?.trim().to_string();
         // One word alone ("Yes.") sounds clipped: it waits for the next sentence.
@@ -978,11 +1018,12 @@ impl Turns {
             return Vec::new();
         };
         let (who, private) = (cur.who, cur.private);
+        let groups = self.groups();
         let (raw, mut asides) = take_asides(raw, who, &self.seats, &self.me);
         let (raw, tasks) = take_tasks(&raw);
         // Only a private answer may hold a part for the table; elsewhere the whole reply is.
         let (raw, chat) = if private { take_chat(&raw) } else { (raw, None) };
-        let (text, hands_to, tagged) = reply_to(&raw, who, &self.seats, &self.me);
+        let (text, hands_to, tagged) = reply_to(&raw, who, &self.seats, &groups, &self.me);
         if private && !text.is_empty() {
             // Its answer already goes to the user: a note for them beside it is one to itself.
             for (to, _) in &mut asides {
@@ -1028,7 +1069,7 @@ impl Turns {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away. Only a `<chat>`
             // block is for the table.
-            let said = chat.map(|chat| reply_to(&chat, who, &self.seats, &self.me));
+            let said = chat.map(|chat| reply_to(&chat, who, &self.seats, &groups, &self.me));
             let said = said.filter(|(text, ..)| !text.is_empty());
             if !text.is_empty() || !files.is_empty() {
                 self.lines.push(Line {
@@ -1140,8 +1181,22 @@ impl Turns {
                 self.queue.push_front(who);
             }
             self.solo = false;
+        } else if let Some(them) = cur.hands_to.and_then(|to| self.members(to)) {
+            // The rest of a group, as with everyone, less any that must leave the floor to who waits.
+            let mut next = self.others(cur.who);
+            next.retain(|who| them.contains(who) && self.may_go(*who));
+            self.queue.retain(|who| !next.contains(who));
+            for who in next.into_iter().rev() {
+                self.queue.push_front(who);
+            }
+            if self.queue.is_empty() {
+                self.queue.extend(self.waiting(cur.who));
+            }
+            self.solo = false;
         } else if let Some(to) = cur.hands_to
             && to != cur.who
+            // Not a group that is gone since it was tagged.
+            && self.seats.contains(&to)
         {
             // The model asked goes next, in place of any turn it already had coming. This holds
             // after a remark to one model too, so a word to a player does not stop a game.
@@ -1634,6 +1689,9 @@ impl Turns {
             }
             _ => {}
         }
+        if let Some(called) = self.called(who, first) {
+            return Some(called);
+        }
         if self.nudged {
             return Some(format!(
                 "{} said nothing new and lets the conversation go on: carry it on from the end of the transcript.",
@@ -1652,6 +1710,29 @@ impl Turns {
             }
             Deed::Ooc => format!("{me} said this out of character: \"{latest}\". {OUT_OF_CHARACTER}"),
             Deed::Happened => format!("The latest thing to happen: \"{latest}\". React to that{after}."),
+        })
+    }
+
+    /// A seat's tag of a group `who` is in, that it has had no turn to answer since. The transcript
+    /// does not show tags, and the others of the group may have answered meanwhile. The user's next
+    /// message puts an end to it.
+    fn called(&self, who: Who, first: usize) -> Option<String> {
+        let human = self.lines.iter().rposition(|line| line.speaker == Speaker::Human).map_or(0, |at| at + 1);
+        let from = first.max(human).max(self.since(who));
+        let groups = self.groups();
+        self.lines.get(from..)?.iter().enumerate().rev().find_map(|(at, line)| {
+            let (Speaker::Model(by), Some(to)) = (line.speaker, line.to) else { return None };
+            let (name, them) = groups.iter().find(|(name, _)| *name == to)?;
+            if by == who || !them.contains(&who) {
+                return None;
+            }
+            let since = self.lines[from + at + 1..].iter().any(|line| matches!(line.speaker, Speaker::Model(_)));
+            let after = if since { ", taking in what the others said after it" } else { "" };
+            let (by, name) = (by.name(), name.name());
+            Some(format!(
+                "{by} gave the turn to the group {name}, and you are in it: \"{}\". Answer {by}{after}.",
+                said(line)
+            ))
         })
     }
 
@@ -1855,7 +1936,9 @@ static LEAD_IN: LazyLock<Regex> = LazyLock::new(|| {
 /// Who the user is talking to, among the models taking part. One name means only that model.
 /// With several names, a name used to address someone ("Claude, ...", "..., GPT?") wins over
 /// names that are only mentioned, and a tag ("@claude") wins over both: everyone tagged answers.
-fn addressed(text: &str, seats: &[Who]) -> Addressed {
+/// A group's tag is one of each of its seats, and without any tag so is its name where it opens a
+/// sentence ("Guards, ..."): speech has no tags.
+fn addressed(text: &str, seats: &[Who], groups: &[Group]) -> Addressed {
     struct Named {
         who: Who,
         at: usize,
@@ -1885,6 +1968,29 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
     named.sort_by_key(|n| n.at);
     let in_order = |these: &[&Named]| Addressed::Several(these.iter().map(|n| n.who).collect());
 
+    let everyone_tagged = EVERYONE_TAG.is_match(text) && seats.len() > 1;
+    if !everyone_tagged && !groups.is_empty() {
+        let mut called: Vec<(usize, &[Who])> =
+            groups.iter().filter_map(|(name, them)| Some((name.tagged_in(text)?, &them[..]))).collect();
+        let tagged = named.iter().filter(|n| n.tagged);
+        if called.is_empty() && tagged.clone().next().is_none() {
+            called.extend(groups.iter().filter_map(|(name, them)| Some((name.opens(text)?, &them[..]))));
+        } else if !called.is_empty() {
+            called.extend(tagged.map(|n| (n.at, std::slice::from_ref(&n.who))));
+        }
+        called.sort_by_key(|(at, _)| *at);
+        let mut them: Vec<Who> = Vec::new();
+        for who in called.iter().flat_map(|(_, them)| them.iter()) {
+            if !them.contains(who) {
+                them.push(*who);
+            }
+        }
+        match them[..] {
+            [] => {}
+            [one] => return Addressed::One(one),
+            _ => return Addressed::Several(them),
+        }
+    }
     // Nobody named means everyone already, starting with whoever spoke last.
     if named.is_empty() {
         return Addressed::Nobody;
@@ -1897,7 +2003,7 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
         Addressed::Several(all)
     };
     // `@everyone` wins over a tag or a name of one: "@everyone, is Claude right?"
-    if EVERYONE_TAG.is_match(text) && seats.len() > 1 {
+    if everyone_tagged {
         return everyone();
     }
     // A tag is as plain as addressing gets: those tagged answer, in the order they come.
@@ -2006,27 +2112,39 @@ fn unsaid(reply: &str, begun: &str) -> String {
 /// With no tag at all, a last sentence addressed to one other model ("Your move, GPT.") hands to it.
 #[cfg(test)]
 fn parse_reply(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>) {
-    let (text, hands_to, _) = reply_to(raw, from, seats, me);
+    let (text, hands_to, _) = reply_to(raw, from, seats, &[], me);
     (text, hands_to)
 }
 
 /// `parse_reply`, and whether the reply ended on a tag at all: one with none and nobody
 /// addressed hands to nobody in particular.
-fn reply_to(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Option<Who>, bool) {
+fn reply_to(raw: &str, from: Who, seats: &[Who], groups: &[Group], me: &str) -> (String, Option<Who>, bool) {
     let raw = own(raw, from, seats, me);
+    let grouped: Vec<Who> = groups.iter().map(|(name, _)| *name).collect();
+    let tags: Vec<Who> = seats.iter().chain(&grouped).copied().collect();
     let handoff = Regex::new(&format!(
         r"(?i)\s*@\s*({}|{}|{})\b([.!?]*)",
-        any_of(seats, Who::tag),
+        any_of(&tags, Who::tag),
         regex::escape(&tag(me)),
         EVERYONE.tag()
     ))
     .unwrap();
     let label = Regex::new(&format!(r"(?i)^\s*({})\s*:\s*", any_of(seats, Who::pattern))).unwrap();
-    let named = |name: &str| seats.iter().chain(&KNOWN).chain([&EVERYONE]).copied().find(|who| who.tag() == tag(name));
+    let named = |name: &str| tags.iter().chain(&KNOWN).chain([&EVERYONE]).copied().find(|who| who.tag() == tag(name));
     let tag = handoff.captures_iter(raw).last();
     let tagged = tag.is_some();
     let others: Vec<Who> = seats.iter().copied().filter(|who| *who != from).collect();
+    let rest = |group: Who| {
+        let (_, them) = groups.iter().find(|(name, _)| *name == group)?;
+        Some(them.iter().copied().filter(|who| *who != from).collect::<Vec<_>>())
+    };
     let hands_to = tag.and_then(|c| named(&c[1])).and_then(|who| match (who, &others[..]) {
+        // A group is whoever else is in it: one seat is that seat, nobody hands back to the user.
+        (group, _) if grouped.contains(&group) => match rest(group).as_deref() {
+            None | Some([]) => None,
+            Some([one]) => Some(*one),
+            Some(_) => Some(group),
+        },
         // With one other seat, everyone is that seat.
         (EVERYONE, [one]) => Some(*one),
         (EVERYONE, []) => None,
@@ -2797,7 +2915,7 @@ mod tests {
             ("@GPT is Claude right?", One(Gpt)),
             ("Claude said so. What say you @gpt", One(Gpt)),
         ] {
-            assert_eq!(addressed(text, &[Claude, Gpt]), want, "{text}");
+            assert_eq!(addressed(text, &[Claude, Gpt], &[]), want, "{text}");
         }
     }
 
@@ -2815,11 +2933,11 @@ mod tests {
             ("GPT, is Grok right about Claude?", One(Gpt)),
             ("all three of you, say hi", Nobody),
         ] {
-            assert_eq!(addressed(text, &ALL), want, "{text}");
+            assert_eq!(addressed(text, &ALL, &[]), want, "{text}");
         }
         // A model that is not taking part cannot be addressed.
-        assert_eq!(addressed("Grok, hello", &[Claude, Gpt]), Nobody);
-        assert_eq!(addressed("Claude, ask Grok", &[Claude, Gpt]), One(Claude));
+        assert_eq!(addressed("Grok, hello", &[Claude, Gpt], &[]), Nobody);
+        assert_eq!(addressed("Claude, ask Grok", &[Claude, Gpt], &[]), One(Claude));
     }
 
     #[test]
@@ -2835,9 +2953,9 @@ mod tests {
             // Only a tag of its own counts.
             ("mail me@everyone.com, Grok", One(Grok)),
         ] {
-            assert_eq!(addressed(text, &ALL), want, "{text}");
+            assert_eq!(addressed(text, &ALL, &[]), want, "{text}");
         }
-        assert_eq!(addressed("@everyone, Claude?", &[Claude]), One(Claude));
+        assert_eq!(addressed("@everyone, Claude?", &[Claude], &[]), One(Claude));
 
         let mut t = three(6);
         assert_eq!(t.heard("@everyone, is GPT right?"), ask(1, Gpt, false));
@@ -2872,6 +2990,108 @@ mod tests {
         let saved = serde_json::to_string(&t.lines[1]).unwrap();
         let loaded: Line = serde_json::from_str(&saved).unwrap();
         assert_eq!(loaded.to, Some(EVERYONE));
+    }
+
+    /// Guards Claude and GPT, prisoners Grok, Ada and Bo.
+    fn prison(cap: u32) -> (Turns, Who, Who) {
+        let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
+        let mut t = Turns::new(cap, vec![Claude, Grok, Gpt, ada, bo]);
+        t.groups = vec![(Who::new("Guards"), vec![Gpt, Claude]), (Who::new("Cell Block"), vec![Grok, ada, bo])];
+        (t, ada, bo)
+    }
+
+    #[test]
+    fn a_group_tagged_by_the_user_answers() {
+        use Addressed::*;
+        let (t, ada, bo) = prison(9);
+        for (text, want) in [
+            ("@guards line up", Several(vec![Claude, Gpt])),
+            ("What now, @Guards?", Several(vec![Claude, Gpt])),
+            ("@cellblock, @gpt: quiet", Several(vec![Grok, ada, bo, Gpt])),
+            ("@gpt and the other @guards", Several(vec![Gpt, Claude])),
+            ("@guards, is Ada right?", Several(vec![Claude, Gpt])),
+            ("@guards @cellblock", Several(vec![Claude, Gpt, Grok, ada, bo])),
+            // Said aloud there is no tag: the name that opens a sentence will do.
+            ("Guards, bring Ada here.", Several(vec![Claude, Gpt])),
+            ("Okay. Hey cell block, listen", Several(vec![Grok, ada, bo])),
+            // A name merely mentioned is no tag, and nor is part of a word or an address.
+            ("Ada, where are the guards, please?", One(ada)),
+            ("The guards are late", Nobody),
+            ("@guardsmen hi", Nobody),
+            ("me@guards.com", Nobody),
+            // A tag of a seat wins over a group's name without one, and everyone over all.
+            ("Guards, look at @ada", One(ada)),
+            ("@everyone and @guards", Nobody),
+        ] {
+            assert_eq!(addressed(text, t.seats(), &t.groups()), want, "{text}");
+        }
+        let (mut t, ..) = prison(9);
+        assert_eq!(t.heard("@guards hi"), ask(1, Claude, false));
+        assert_eq!(say(&mut t, 1, "Hi. @me"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "Hello. @me"), vec![]);
+    }
+
+    #[test]
+    fn a_group_is_those_of_it_who_are_here() {
+        let (mut t, ada, bo) = prison(9);
+        t.groups.push((ada, vec![Grok]));
+        t.groups.push((Who::new("Me"), vec![Grok]));
+        t.groups.push((Who::new("Everyone"), vec![Grok]));
+        t.set_seats(vec![bo, Claude, ada]);
+        assert_eq!(t.groups(), [(Who::new("Guards"), vec![Claude]), (Who::new("Cell Block"), vec![bo, ada])]);
+        assert_eq!(addressed("@guards", t.seats(), &t.groups()), Addressed::One(Claude));
+        t.set_seats(vec![Claude]);
+        assert_eq!(addressed("@cellblock", t.seats(), &t.groups()), Addressed::Nobody);
+    }
+
+    #[test]
+    fn a_seat_may_hand_to_a_group() {
+        let (mut t, ada, bo) = prison(5);
+        t.heard("@claude begin");
+        assert_eq!(say(&mut t, 1, "Over to you, @cellblock."), ask(2, Grok, false));
+        let line = t.lines.last().unwrap().clone();
+        assert_eq!((line.text.as_str(), line.to), ("Over to you, Cell Block.", Some(Who::new("Cell Block"))));
+        let called = "Claude gave the turn to the group Cell Block, and you are in it: \"Over to you, Cell Block.\".";
+        assert!(t.prompt(Grok).contains(&format!("{called} Answer Claude.")), "{}", t.prompt(Grok));
+        assert_eq!(say(&mut t, 2, "Why? @me"), ask(3, ada, false));
+        let (_, tail) = t.parts(ada);
+        assert!(tail.contains(&format!("{called} Answer Claude, taking in")), "{tail}");
+        // One who had its turn, and one in another group, is not told.
+        assert!(!t.prompt(Grok).contains("gave the turn to the group") && !t.prompt(Gpt).contains("the group"));
+        assert!(t.parts(Claude).0.iter().any(|p| p.mine && p.text.ends_with("@cellblock")));
+        assert_eq!(say(&mut t, 3, "No. @me"), ask(4, bo, false));
+        // One other in the group is that seat; the tag never comes back to the one who wrote it.
+        assert_eq!(say(&mut t, 4, "Yes. @guards"), ask(5, Claude, false));
+        assert_eq!(say(&mut t, 5, "GPT? @guards"), vec![], "the cap ends it");
+        assert_eq!(t.lines.last().unwrap().to, Some(Gpt));
+        // Alone in it, the turn goes back to the user.
+        let groups = [(Who::new("Guards"), vec![Claude])];
+        assert_eq!(reply_to("Well? @guards", Claude, &ALL, &groups, "Me"), ("Well?".into(), None, true));
+    }
+
+    #[test]
+    fn a_group_cannot_keep_the_floor_from_who_waits() {
+        let (mut t, ada, bo) = prison(30);
+        t.fair = true;
+        t.groups.push((Who::new("Loud"), vec![Claude, Grok, Gpt]));
+        t.heard("@claude begin");
+        let mut spoke = vec![Claude];
+        let mut actions = say(&mut t, 1, "Go. @loud");
+        for id in 2..12 {
+            let [Action::Ask { who, .. }] = actions[..] else { panic!("{actions:?}") };
+            spoke.push(who);
+            actions = say(&mut t, id, "Go. @loud");
+        }
+        assert!(spoke.contains(&ada) && spoke.contains(&bo), "{spoke:?}");
+    }
+
+    #[test]
+    fn a_group_gone_while_a_reply_is_spoken_hands_to_nobody() {
+        let (mut t, ..) = prison(9);
+        t.heard("@claude begin");
+        t.replied(1, "Go. @cellblock");
+        t.groups.clear();
+        assert_eq!(t.spoken(1), vec![]);
     }
 
     #[test]
@@ -3541,7 +3761,7 @@ mod tests {
         assert_eq!(say(&mut t, 3, "Done. @me"), vec![]);
         assert_eq!(t.heard("Opus and Haiku, go"), ask(4, opus, false));
         // Nobody is called Claude here, so the name addresses nobody and its tag hands back.
-        assert_eq!(addressed("Claude, hello", &[opus, haiku]), Addressed::Nobody);
+        assert_eq!(addressed("Claude, hello", &[opus, haiku], &[]), Addressed::Nobody);
         assert_eq!(
             parse_reply("Over to you, @claude.", opus, &[opus, haiku], "Me"),
             ("Over to you, Claude.".into(), None)
@@ -3561,7 +3781,7 @@ mod tests {
             ("Claude and Claude 2, introduce yourselves", Several(vec![Claude, second])),
             ("Claude 2, is Claude right?", One(second)),
         ] {
-            assert_eq!(addressed(text, &seats), want, "{text}");
+            assert_eq!(addressed(text, &seats, &[]), want, "{text}");
         }
         assert_eq!(parse_reply("You? @claude2", Claude, &seats, "Me"), ("You?".into(), Some(second)));
         assert_eq!(parse_reply("Claude 2: You? @claude", second, &seats, "Me"), ("You?".into(), Some(Claude)));
