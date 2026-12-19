@@ -1,5 +1,6 @@
 //! Commands of the settings window: the settings, voices, servers and connectors.
 
+use crate::workspace::Unsaved;
 use crate::{Call, locked, said, zoom};
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::Engine;
@@ -101,6 +102,8 @@ pub fn default_settings() -> Config {
 pub struct Applied {
     /// False if they could not be written to `roundtable.toml`.
     saved: bool,
+    /// Files & editor was to be turned off, but stays on: a file has unsaved changes.
+    kept: bool,
     /// Each seat's name as it is now: a name that was taken has been given a number.
     names: Vec<String>,
 }
@@ -111,9 +114,16 @@ pub fn apply_settings(
     window: WebviewWindow,
     app: AppHandle,
     call: State<Call>,
+    unsaved: State<Unsaved>,
     mut config: Config,
 ) -> Result<Applied, String> {
     config.tidy();
+    // The editor goes with its files: not while one, in any window, has changes to lose.
+    let editing = locked(&unsaved.0).values().any(|files| *files > 0);
+    let kept = editing && call.needs("workspace").is_ok() && !plugin::is_on(&config, "workspace");
+    if kept {
+        config.plugins.insert("workspace".into(), true);
+    }
     zoom(&app, config.zoom);
     // The other windows look the same at once; this one's page has done it already.
     for (label, other) in app.webview_windows() {
@@ -125,7 +135,7 @@ pub fn apply_settings(
         // The page never sees the folder the settings live in.
         config.base = engine.config.base.clone();
         let saved = engine.apply(config);
-        Applied { saved, names: engine.config.seats.iter().map(|seat| seat.name.clone()).collect() }
+        Applied { saved, kept, names: engine.config.seats.iter().map(|seat| seat.name.clone()).collect() }
     }))
 }
 

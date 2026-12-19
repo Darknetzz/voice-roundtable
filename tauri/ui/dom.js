@@ -23,6 +23,9 @@ const symbol = (name) => {
   return i;
 };
 
+/// Whether a plugin is on, as the window was last told.
+const pluginOn = (id) => !!view?.plugins?.includes(id);
+
 /// A square button with an icon alone: what it does is in its tooltip. A click on it goes no
 /// further, so the row it sits in is not picked too.
 const squareButton = (face, title, run, disabled = false) => {

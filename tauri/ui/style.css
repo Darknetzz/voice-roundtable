@@ -2375,6 +2375,11 @@ label.switch {
   background: var(--on-accent);
 }
 
+#page label.switch input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 #page label.switch input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -2400,6 +2405,11 @@ label.switch {
 .plugin-tile .icon {
   width: 20px;
   height: 20px;
+}
+
+#scenario[hidden],
+#call[hidden] {
+  display: none;
 }
 
 /* Its tags, under its name: past the switch. */

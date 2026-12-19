@@ -58,6 +58,10 @@ impl Plugin for Diagnostics {
         "cargo, tsc, eslint or ruff, for the projects that use them"
     }
 
+    fn requires(&self) -> Option<&'static str> {
+        Some("workspace")
+    }
+
     fn features(&self) -> &'static [&'static str] {
         &[
             "Checks a project when one of its files is saved, or when you press Check.",

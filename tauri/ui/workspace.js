@@ -125,11 +125,12 @@
       if (!work.treeShown()) work.toggleTree();
       sideTabs();
     },
-    isOpen: () => localStorage.getItem("work-open") === "1" && !!view?.projects.length,
+    isOpen: () => pluginOn("workspace") && localStorage.getItem("work-open") === "1" && !!view?.projects.length,
     /// The tree is shown while the workspace is open, unless its button hid it.
     treeShown: () => work.isOpen() && localStorage.getItem("tree-hidden") !== "1",
     /// The whole workspace (Ctrl+B): opened, it shows the tree again.
     toggle(open = !work.isOpen()) {
+      if (!pluginOn("workspace")) return;
       localStorage.setItem("work-open", open ? "1" : "0");
       if (open) localStorage.setItem("tree-hidden", "0");
       // The tree in the list is no use while the list is folded.
@@ -147,7 +148,10 @@
       work.place();
     },
     /// The top line's buttons, while the conversation has projects to work on.
-    buttons: () => (view?.projects.length ? [make("span", "work-buttons", treeButton, termButton)] : []),
+    buttons: () => {
+      if (!view?.projects.length || !pluginOn("workspace")) return [];
+      return [make("span", "work-buttons", treeButton, ...(pluginOn("terminal") ? [termButton] : []))];
+    },
     termButton,
     /// Put each part where the settings say, and show the pane if it holds anything.
     place() {
@@ -180,11 +184,11 @@
     placed: [],
     /// Called with each new state: another conversation or other projects start the tree afresh.
     seen() {
-      const now = { current: view.current, projects: view.projects.map((p) => `${p.name}\n${p.path}`) };
+      const now = { on: pluginOn("workspace"), current: view.current, projects: view.projects.map((p) => `${p.name}\n${p.path}`) };
       const was = shownFor;
       shownFor = now;
-      // A project added at the end leaves the others where they were.
-      const kept = was && was.current === now.current && was.projects.every((p, i) => p === now.projects[i]);
+      // A project added at the end leaves the others where they were. Turned off, everything closes.
+      const kept = was && was.on === now.on && was.current === now.current && was.projects.every((p, i) => p === now.projects[i]);
       if (!kept) {
         opened.clear();
         kids.clear();
@@ -327,7 +331,7 @@
       ["New file", () => begin(project, inside, "file"), false, "lucide/file-plus"],
       ["New folder", () => begin(project, inside, "folder"), false, "lucide/folder-plus"],
     );
-    if (work.openTerminal) {
+    if (pluginOn("terminal")) {
       list.push(["Open terminal here", () => work.openTerminal(project, inside), false, "lucide/square-terminal"]);
     }
     if (dir) list.push(["Refresh", () => load(project, path), false, "lucide/refresh-cw"]);

@@ -649,6 +649,7 @@ function draw(next) {
     ["volume-2", "Mute the sound: replies appear as text only, and the microphone is muted too"],
     ["volume-x", "Sound muted: unmute"],
   );
+  $("scenario").hidden = !pluginOn("scenarios");
   // You, by name and picture, on the settings button.
   const [me, mine] = view.me;
   $("me-name").textContent = me;
@@ -1266,7 +1267,7 @@ function seatName([name, colour, agent]) {
 /// settings: who is in it, its instructions and each seat's voice and model.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.titles, view.brief, view.connectors, view.projects, view.usage]);
+  const key = JSON.stringify([view.cast, view.titles, view.brief, view.connectors, view.projects, view.usage, view.plugins]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
@@ -1345,8 +1346,10 @@ function projects() {
   const button = document.createElement("button");
   button.id = "projects";
   button.append(symbol("folder-code"), view.projects.map((p) => p.name).join(", "));
-  button.title = `Show or hide the files of ${view.projects.map((p) => `${p.name} (${p.path})`).join(", ")} · Ctrl+B`;
-  button.onclick = () => window.work.toggle();
+  const files = pluginOn("workspace");
+  const named = view.projects.map((p) => `${p.name} (${p.path})`).join(", ");
+  button.title = files ? `Show or hide the files of ${named} · Ctrl+B` : `The seats may read ${named}`;
+  button.onclick = () => (files ? window.work.toggle() : window.settingsOpen("conversation:projects"));
   return [button];
 }
 

@@ -239,6 +239,11 @@
     if (view.close_terminals) while (terms.length) close(terms.length - 1);
   });
 
+  // Turned off: they end.
+  work.states.push(() => {
+    if (!pluginOn("terminal")) while (terms.length) close(terms.length - 1);
+  });
+
   listen("term", (e) => {
     const [id, data] = e.payload;
     const term = terms.find((term) => term.id === id);

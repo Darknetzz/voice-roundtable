@@ -49,6 +49,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal (`portable-pty`, ConPTY), opened, typed into, resized and stopped by number (`Terminals`) |
 | `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
 | `src/plugin.rs` | Plugins built into the app (`Plugin` trait, `all`), on or off by `Config::plugins`: tools for seats, commands from the page |
+| `src/plugin/parts.rs` | The app's own parts that can be turned off (Scenarios, Files & editor, Terminal): what each is called and does, no code |
 | `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push, fetch and sync for the user |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
@@ -166,6 +167,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `Fetch`, `Pull` are the user's alone). The page draws a plugin through the `work` hooks, never by a path of
   the disk. A plugin's id has no `_` (tool names are split at the first one). `docs/plugins.md`
   is the guide: keep it in step when the trait, the hooks or the `plugin` command change.
+- A part of the app that can be turned off (`plugin/parts.rs`) keeps its code where it is and asks where it
+  is entered: `plugin::is_on`, `Call::needs` in its Tauri commands, `pluginOn` in the page, `pluginSet` and
+  `PLUGIN_OWNS` in `settings.js`. Off, what the user made with it stays.
+- Files & editor is not turned off while any window has an unsaved file (`apply_settings`, `Unsaved`): the page
+  closes the tabs as it goes. Off, `pump` watches no folders.
 
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
   folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never

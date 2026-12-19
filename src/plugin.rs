@@ -11,6 +11,7 @@ use serde_json::Value;
 
 pub mod diagnostics;
 pub mod git;
+pub mod parts;
 
 pub trait Plugin: Send + Sync {
     /// Its key in the settings, in commands from the page and in its tools' names.
@@ -24,8 +25,14 @@ pub trait Plugin: Send + Sync {
     fn tags(&self) -> &'static [&'static str];
     /// The version of the app it first came in. It has none of its own: it is built in.
     fn since(&self) -> &'static str;
-    /// The programs it runs, which the app does not bring.
-    fn needs(&self) -> &'static str;
+    /// The programs it runs, which the app does not bring. Empty for none.
+    fn needs(&self) -> &'static str {
+        ""
+    }
+    /// The plugin it is part of, by id: with that one off, it is off too.
+    fn requires(&self) -> Option<&'static str> {
+        None
+    }
     /// What it does, a line for each thing, for its page in the settings.
     fn features(&self) -> &'static [&'static str];
     /// The tools a seat gets from it, named without the plugin's id: their descriptions and the
@@ -46,17 +53,28 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 2] {
-    [&git::Git, &diagnostics::Diagnostics]
+pub fn all() -> [&'static dyn Plugin; 5] {
+    [&parts::Scenarios, &parts::Workspace, &parts::Terminal, &git::Git, &diagnostics::Diagnostics]
 }
 
 pub fn by_id(id: &str) -> Option<&'static dyn Plugin> {
     all().into_iter().find(|plugin| plugin.id() == id)
 }
 
+/// Whether a plugin is on, and the one it is part of too.
+pub fn is_on(config: &Config, id: &str) -> bool {
+    let ticked = config.plugins.get(id).copied().unwrap_or(false);
+    ticked && by_id(id).is_some_and(|plugin| plugin.requires().is_none_or(|whole| is_on(config, whole)))
+}
+
 /// The ids of the plugins that are on.
 pub fn on(config: &Config) -> Vec<String> {
-    all().iter().filter(|p| config.plugins.get(p.id()).copied().unwrap_or(false)).map(|p| p.id().to_string()).collect()
+    all().iter().map(|p| p.id()).filter(|id| is_on(config, id)).map(String::from).collect()
+}
+
+/// The ids of those that are on and have tools for seats: all a seat's backend is to know of.
+pub fn for_seats(config: &Config) -> Vec<String> {
+    on(config).into_iter().filter(|id| by_id(id).is_some_and(|plugin| !plugin.tools().is_empty())).collect()
 }
 
 /// A plugin as the settings show it.
@@ -69,6 +87,8 @@ pub struct Listed {
     pub tags: &'static [&'static str],
     pub since: &'static str,
     pub needs: &'static str,
+    /// The plugin it is part of, by id.
+    pub requires: Option<&'static str>,
     pub features: &'static [&'static str],
     /// The app's own version, which is the plugin's.
     pub version: &'static str,
@@ -90,6 +110,7 @@ pub fn listed() -> Vec<Listed> {
             tags: p.tags(),
             since: p.since(),
             needs: p.needs(),
+            requires: p.requires(),
             features: p.features(),
             version: env!("CARGO_PKG_VERSION"),
             by_default: defaults.iter().any(|id| id == p.id()),
@@ -130,8 +151,28 @@ mod tests {
     }
 
     #[test]
-    fn git_is_on_by_default() {
-        assert_eq!(on(&Config::default()), ["git"]);
+    fn the_parts_there_always_were_are_on_by_default() {
+        let config = Config::default();
+        assert_eq!(on(&config), ["scenarios", "workspace", "terminal", "git"]);
+        // Only those with tools are named to a seat's backend.
+        assert_eq!(for_seats(&config), ["git"]);
+    }
+
+    #[test]
+    fn what_is_part_of_a_plugin_is_off_with_it() {
+        let mut config = Config::default();
+        config.plugins.insert("diagnostics".into(), true);
+        assert!(is_on(&config, "terminal") && is_on(&config, "diagnostics"));
+        config.plugins.insert("workspace".into(), false);
+        assert_eq!(on(&config), ["scenarios", "git"]);
+        assert!(!is_on(&config, "nothing"));
+    }
+
+    #[test]
+    fn every_plugin_is_in_the_default_settings() {
+        let config = Config::default();
+        assert_eq!(config.plugins.len(), all().len());
+        assert!(all().iter().all(|plugin| config.plugins.contains_key(plugin.id())));
     }
 
     #[test]
@@ -145,8 +186,8 @@ mod tests {
             assert_eq!(crate::config::tags(plugin.tags), plugin.tags, "{id}: tags not tidy");
             assert_eq!(number(plugin.since).len(), 3, "{id}");
             assert!(number(plugin.since) <= number(plugin.version), "{id} came in a later version than this");
-            assert!(!plugin.needs.is_empty() && !plugin.features.is_empty(), "{id}");
-            assert_eq!(plugin.by_default, id == "git", "{id}");
+            assert!(!plugin.features.is_empty(), "{id}");
+            assert!(plugin.requires.is_none_or(|whole| whole != id && by_id(whole).is_some()), "{id}");
             assert!(plugin.tools.iter().all(|(name, _)| name.starts_with(&format!("{id}_"))), "{id}");
         }
     }

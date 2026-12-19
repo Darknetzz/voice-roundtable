@@ -1,0 +1,118 @@
+//! The parts of the app that were there before plugins were, and can be turned off like one:
+//! what each is called and does. Their code is where it always was; what asks whether one is on
+//! (`plugin::is_on`, `pluginOn` in the page) is the few places it is entered by.
+
+use super::Plugin;
+
+pub struct Scenarios;
+
+impl Plugin for Scenarios {
+    fn id(&self) -> &'static str {
+        "scenarios"
+    }
+
+    fn name(&self) -> &'static str {
+        "Scenarios"
+    }
+
+    fn about(&self) -> &'static str {
+        "Characters, the rules they share and an opening, kept to start conversations from."
+    }
+
+    fn icon(&self) -> &'static str {
+        "lucide/drama"
+    }
+
+    fn tags(&self) -> &'static [&'static str] {
+        &["roleplay"]
+    }
+
+    fn since(&self) -> &'static str {
+        "0.7.0"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "The masks button beside New conversation starts a scenario or imports a folder of characters.",
+            "Settings, Scenarios is where they are made and changed.",
+            "Turned off, the scenarios you have are kept, and conversations started from one go on as they were.",
+        ]
+    }
+}
+
+pub struct Workspace;
+
+impl Plugin for Workspace {
+    fn id(&self) -> &'static str {
+        "workspace"
+    }
+
+    fn name(&self) -> &'static str {
+        "Files & editor"
+    }
+
+    fn about(&self) -> &'static str {
+        "The files of a conversation's projects as a tree, and an editor to work on them."
+    }
+
+    fn icon(&self) -> &'static str {
+        "lucide/folder-tree"
+    }
+
+    fn tags(&self) -> &'static [&'static str] {
+        &["core"]
+    }
+
+    fn since(&self) -> &'static str {
+        "0.6.0"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "The files open beside the conversation, by a click on its projects or with Ctrl+B.",
+            "A click on a file opens it in the editor, in tabs, with syntax colours.",
+            "Git's Changes, Diagnostics' Problems and the terminals sit in the same pane, so they go with it.",
+            "Turned off, the seats can still read the projects.",
+        ]
+    }
+}
+
+pub struct Terminal;
+
+impl Plugin for Terminal {
+    fn id(&self) -> &'static str {
+        "terminal"
+    }
+
+    fn name(&self) -> &'static str {
+        "Terminal"
+    }
+
+    fn about(&self) -> &'static str {
+        "A shell of yours in a project's folder, in tabs under the editor or the conversation."
+    }
+
+    fn icon(&self) -> &'static str {
+        "lucide/square-terminal"
+    }
+
+    fn tags(&self) -> &'static [&'static str] {
+        &["core"]
+    }
+
+    fn since(&self) -> &'static str {
+        "0.6.0"
+    }
+
+    fn requires(&self) -> Option<&'static str> {
+        Some("workspace")
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "Open terminal here, on a folder in the tree, starts one there.",
+            "It is yours alone: no seat types in it or is sent what it prints.",
+            "Turning it off closes the terminals that are open, and stops what runs in them.",
+        ]
+    }
+}

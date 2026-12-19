@@ -530,6 +530,16 @@ Some parts of the app can be turned off: **Settings → Plugins** has a switch f
 it needs and the tools it gives seats. They are built into the app; nothing is loaded from
 elsewhere. How one is made is in [docs/plugins.md](docs/plugins.md).
 
+Parts of the app you may not need are there too, on until you turn them off, so it can be as small as
+you like. **Turn all off** leaves conversations alone. What you made with a part is kept for when it
+is on again.
+
+| Part | Turned off |
+|---|---|
+| Scenarios | No masks button, no Scenarios in Settings or in Import/Export. Conversations started from one go on |
+| Files & editor | No file tree or editor, and with them no terminals, Changes or Problems tabs. The seats still read the projects. It stays on while a file has unsaved changes |
+| Terminal | No terminals; those open are closed, with what runs in them |
+
 ### Git
 
 On by default (`[plugins]` and `[git]` in `roundtable.toml`). It uses your own `git`, which must

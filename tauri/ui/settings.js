@@ -72,9 +72,25 @@ const pluginKey = (id) => `plugin-${id}`;
 /// The plugin whose page `key` is, or null.
 const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => pluginKey(p.id) === key) ?? null : null);
 /// What is on a plugin's page below its switch, by plugin; one not here has no settings.
-const PLUGIN_PAGES = { git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
+const PLUGIN_PAGES = {
+  scenarios: () => pageLink("scenarios", "Scenarios…"),
+  workspace: () => pageLink("workspace", "Where the files sit…"),
+  terminal: () => pageLink("workspace", "Where terminals sit, and the shell…"),
+  git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
 const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt() };
+/// Whether a plugin is on in the settings being edited, and the one it is part of too.
+const pluginSet = (id) => {
+  const whole = meta.plugins.find((p) => p.id === id)?.requires;
+  return !!draft.plugins[id] && (!whole || pluginSet(whole));
+};
+/// The app's pages that are a plugin's, there only while it is on: page, then plugin.
+const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace" };
+const pageOff = (key) => {
+  const owner = PLUGIN_OWNS[sceneOf(key) !== null ? "scenarios" : key];
+  // Closed while something was still on its way, there are no settings to go by.
+  return !!owner && !!draft && !pluginSet(owner);
+};
 /// Tags as typed, comma between them; the app tidies them when it saves.
 const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
 /// The scenarios as last listed, for their tags: `scenes` is emptied on every page change.
@@ -294,6 +310,13 @@ async function apply() {
       box.value = draft.seat[at].name;
       box.oninput(false);
     }
+  }
+  if (applied.kept) {
+    if (draft) {
+      draft.plugins.workspace = true;
+      show();
+    }
+    toast("Files & editor stays on: a file has changes that are not saved. Save or close it first.");
   }
   if (applied.saved) showSaved();
   else showUnsaved("in effect, but roundtable.toml could not be written");
@@ -576,6 +599,9 @@ const PARTS = [
   ["settings", "Other settings", ""],
 ];
 
+/// Those of the parts that are on.
+const partsOn = () => PARTS.filter(([key]) => !pageOff(key));
+
 /// What goes into an export. Not a setting: it lasts while the window is open.
 const outgoing = { conversations: true, presets: false, snippets: false, agents: false, settings: false, servers: false, connectors: false, scenarios: false, keys: false };
 
@@ -586,15 +612,15 @@ function tick(get, set, label, disabled = false) {
   return el("label", { className: `check${disabled ? " weak" : ""}` }, input, label);
 }
 
-const backup = () => PARTS.some(([key]) => key !== "conversations" && outgoing[key]);
+const backup = () => partsOn().some(([key]) => key !== "conversations" && outgoing[key]);
 
 /// Export: a button per format while conversations are in it, one otherwise; off while
 /// nothing is. The draft's choices go along, since they may not be saved yet.
 function exportButtons() {
   const keyed = outgoing.servers || outgoing.connectors;
-  const parts = { ...outgoing, keys: keyed && outgoing.keys };
+  const parts = { ...outgoing, scenarios: outgoing.scenarios && !pageOff("scenarios"), keys: keyed && outgoing.keys };
   const send = (format) => invoke("export_all", { format, ask: draft.ask_where, zip: draft.export_zip, parts });
-  const nothing = !PARTS.some(([key]) => outgoing[key]) || (!backup() && !view?.history?.length);
+  const nothing = !partsOn().some(([key]) => outgoing[key]) || (!backup() && !view?.history?.length);
   const button = (label, format) => el("button", { disabled: nothing, onclick: () => send(format) }, symbol("download"), label);
   if (!outgoing.conversations) return el("div", { className: "buttons" }, button("Export", "json"));
   return el("div", { className: "buttons" }, button("Export as Markdown", "markdown"), button("As JSON", "json"));
@@ -609,7 +635,7 @@ let taking = {};
 /// The parts the picked files hold, each with how many, to tick.
 function heldTicks() {
   const ticks = [];
-  for (const [key, label, one] of PARTS) {
+  for (const [key, label, one] of partsOn()) {
     const n = incoming[key];
     if (!n) continue;
     const said = one ? `${label} (${n})` : label;
@@ -630,16 +656,16 @@ function importBox() {
       } catch (e) {
         imported = `Not imported: ${e}`;
       }
-      if (incoming && !PARTS.some(([key]) => incoming[key])) {
+      if (incoming && !partsOn().some(([key]) => incoming[key])) {
         imported = "Nothing in those files to import.";
         incoming = null;
       }
-      taking = Object.fromEntries(PARTS.map(([key]) => [key, Boolean(incoming?.[key])]));
+      taking = Object.fromEntries(partsOn().map(([key]) => [key, Boolean(incoming?.[key])]));
       if (draft) show();
     };
     return el("div", {}, el("div", { className: "buttons" }, button), result);
   }
-  const go = el("button", { disabled: !PARTS.some(([key]) => taking[key]) }, symbol("upload"), "Import");
+  const go = el("button", { disabled: !partsOn().some(([key]) => taking[key]) }, symbol("upload"), "Import");
   const cancel = el("button", { onclick: () => ((incoming = null), show()) }, "Cancel");
   go.onclick = async () => {
     go.disabled = cancel.disabled = true;
@@ -732,7 +758,7 @@ function left() {
 function keyOf(place) {
   if (place.scope === "conversation" && place.of !== null && place.of !== (view?.current ?? null)) return null;
   const items = itemsOf(place.page);
-  if (!items) return place.page;
+  if (!items) return place.scope === "app" && pageOff(place.page) ? null : place.page;
   const [list, , key, called] = items;
   const same = list.indexOf(place.item);
   const at = same >= 0 ? same : list.findIndex((item) => item[called] === place.name);
@@ -880,7 +906,7 @@ const pages = {
       settingsClose();
       $("scenario").click();
     };
-    picker.append(scenes);
+    if (pluginOn("scenarios")) picker.append(scenes);
     setTimeout(() => box.focus());
     // Takes effect at once, from the next reply: it leaves no line.
     const character = el("input", { type: "checkbox", checked: !!view?.character });
@@ -1043,7 +1069,7 @@ const pages = {
 
   transfer: () => {
     const keyed = outgoing.servers || outgoing.connectors;
-    const ticks = PARTS.map(([key, label]) => tick(() => outgoing[key], (v) => (outgoing[key] = v), label));
+    const ticks = partsOn().map(([key, label]) => tick(() => outgoing[key], (v) => (outgoing[key] = v), label));
     return [
       el("h2", {}, "Import/Export"),
       el("h3", {}, "Export"),
@@ -1094,6 +1120,7 @@ const pages = {
         return [pluginTile(plugin), name, open];
       }),
     ),
+    allOff(),
   ],
   workspace: () => [
     headed("h2", "Workspace", "The files and terminals of a conversation's projects. The editor is always right of the conversation."),
@@ -1106,24 +1133,7 @@ const pages = {
         ]),
         "Where the file tree sits.",
       ],
-      [
-        "Terminals",
-        layoutCards("terminal", [
-          ["right", "Right, under the editor"],
-          ["bottom", "Under the conversation"],
-        ]),
-        "Where terminals sit.",
-      ],
-      [
-        "Shell",
-        text(...bind(draft.terminal, "shell"), "PowerShell"),
-        "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell. What it is started with is args under [terminal] in roundtable.toml.",
-      ],
-      [
-        "",
-        check(...bind(draft.terminal, "close_on_switch"), "Close terminals with the conversation"),
-        "Off, terminals stay open when another conversation opens.",
-      ],
+      ...(pluginSet("terminal") ? terminalRows() : []),
     ),
   ],
 
@@ -1442,11 +1452,57 @@ function choice(get, set, options) {
   return select;
 }
 
+/// The Workspace page's settings of the terminals, there while they are on.
+function terminalRows() {
+  return [
+    [
+      "Terminals",
+      layoutCards("terminal", [
+        ["right", "Right, under the editor"],
+        ["bottom", "Under the conversation"],
+      ]),
+      "Where terminals sit.",
+    ],
+    [
+      "Shell",
+      text(...bind(draft.terminal, "shell"), "PowerShell"),
+      "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell. What it is started with is args under [terminal] in roundtable.toml.",
+    ],
+    [
+      "",
+      check(...bind(draft.terminal, "close_on_switch"), "Close terminals with the conversation"),
+      "Off, terminals stay open when another conversation opens.",
+    ],
+  ];
+}
+
 /// A plugin's on/off, drawn as a switch.
 function pluginSwitch(plugin, label = plugin.name) {
-  const input = el("input", { type: "checkbox", checked: !!draft.plugins[plugin.id] });
+  const whole = meta.plugins.find((p) => p.id === plugin.requires);
+  const held = !!whole && !pluginSet(whole.id);
+  const input = el("input", { type: "checkbox", checked: pluginSet(plugin.id), disabled: held });
   input.onchange = () => ((draft.plugins[plugin.id] = input.checked), edited(), show());
-  return el("label", { className: "switch" }, input, label);
+  const why = held ? [el("small", { className: "weak" }, `Needs ${whole.name}`)] : [];
+  return el("label", { className: "switch" }, input, label, ...why);
+}
+
+/// A button to one of the app's pages, on the page of the plugin it belongs to. Nothing while
+/// the plugin is off, and the page with it.
+function pageLink(key, label) {
+  const button = el("button", { disabled: pageOff(key) }, symbol("sliders-horizontal"), label);
+  button.onclick = () => ((page = key), show());
+  return el("div", { className: "buttons" }, button);
+}
+
+/// Turn every plugin off: the app with nothing but conversations.
+function allOff() {
+  const button = el("button", { disabled: !meta.plugins.some((p) => draft.plugins[p.id]) }, "Turn all off");
+  button.onclick = () => {
+    for (const plugin of meta.plugins) draft.plugins[plugin.id] = false;
+    edited();
+    show();
+  };
+  return el("div", { className: "buttons" }, button);
 }
 
 /// A plugin's icon on a tile.
@@ -1482,7 +1538,7 @@ function pluginPage(plugin) {
       ["Version", fact(`${plugin.version}, the app's own`), "It is built into the app and updated with it."],
       ["Added in", fact(plugin.since)],
       ["By default", fact(plugin.by_default ? "On" : "Off")],
-      ["Needs", fact(plugin.needs), "Not part of the app: it uses the ones on this computer."],
+      ["Needs", fact(plugin.needs || "Nothing but the app"), plugin.needs && "Not part of the app: it uses the ones on this computer."],
       ["Tools for seats", tools.length ? el("ul", { className: "tall plugin-tools" }, ...tools) : fact("None"), "What seats can call while it is on, in a conversation with projects. They only read."],
     ),
   ];
@@ -3264,7 +3320,7 @@ function nav() {
     return button;
   };
   $("nav").replaceChildren(
-    ...APP_PAGES.flatMap(([heading, items]) => [el("small", {}, heading), ...items.map((each) => item(...each))]),
+    ...APP_PAGES.flatMap(([heading, items]) => [el("small", {}, heading), ...items.filter(([key]) => !pageOff(key)).map((each) => item(...each))]),
   );
 }
 
@@ -3337,6 +3393,7 @@ function settingsIndex() {
     }
   };
   for (const [key, title] of APP_PAGES.flatMap(([, items]) => items)) {
+    if (pageOff(key)) continue;
     if (!UNDRAWN.some(([undrawn, name]) => undrawn === key && !name)) read(key, title, pages[key]());
     for (const [undrawn, name, about] of UNDRAWN) if (undrawn === key) add(key, title, name, about);
     if (key === "plugins") for (const plugin of meta.plugins) read(pluginKey(plugin.id), plugin.name, pluginPage(plugin));
@@ -3502,8 +3559,10 @@ function show() {
   if (server >= 0 && !editing) editing = meta.servers[server] ? structuredClone(meta.servers[server]) : null;
   const link = connectorAt(page);
   if (link >= 0 && !linking) linking = meta.connectors[link] ? editable(meta.connectors[link]) : null;
+  const off = scope === "app" && pageOff(page);
   const known = pages[page] || kindOf(page)?.known(page);
-  if (!known) page = scope === "app" ? "agents" : "people";
+  if (off) page = "plugins";
+  else if (!known) page = scope === "app" ? "agents" : "people";
   const moved = here?.scope !== scope || here.page !== page;
   if (moved) {
     remember(left());

@@ -1583,7 +1583,13 @@ impl Default for Config {
             workspace: Workspace::default(),
             terminal: Terminal::default(),
             auto: Auto::default(),
-            plugins: BTreeMap::from([("git".into(), true), ("diagnostics".into(), false)]),
+            plugins: BTreeMap::from([
+                ("scenarios".into(), true),
+                ("workspace".into(), true),
+                ("terminal".into(), true),
+                ("git".into(), true),
+                ("diagnostics".into(), false),
+            ]),
             git: Git::default(),
             diagnostics: Diagnostics::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
@@ -2586,6 +2592,13 @@ mod tests {
             Config::parse("[[seat]]\nname = \"Ada\"\nagent = \"claude\"\ntags = [\"fast, Local\", \"FAST\"]").unwrap();
         own.tidy();
         assert_eq!(own.seats[0].tags, vec!["fast", "Local"]);
+    }
+
+    #[test]
+    fn a_part_the_settings_file_does_not_name_is_as_by_default() {
+        let before = Config::parse("[plugins]\ngit = false\ndiagnostics = true").unwrap();
+        assert_eq!((before.plugins["git"], before.plugins["diagnostics"]), (false, true));
+        assert!(before.plugins["scenarios"] && before.plugins["workspace"] && before.plugins["terminal"]);
     }
 
     #[test]

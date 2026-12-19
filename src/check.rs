@@ -262,7 +262,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
         let mcp = connectors.for_seat(seat, &on);
         let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
         let source = Source::of(seat.agent)?;
-        let plugins = crate::plugin::on(config);
+        let plugins = crate::plugin::for_seats(config);
         let backend = source.for_seat(seat, config.request_timeout_secs, mcp, &projects, &plugins, &providers)?;
         backends.insert(seat.who(), (backend, names));
     }

@@ -37,59 +37,61 @@ pub struct Started {
 }
 
 /// The folder of the app's own scenarios, beside the conversations.
-fn library(call: &Call) -> PathBuf {
-    locked(&call.engine).config.path("scenarios".as_ref())
+fn library(call: &Call) -> Result<PathBuf, String> {
+    call.needs("scenarios")?;
+    Ok(locked(&call.engine).config.path("scenarios".as_ref()))
 }
 
 /// The app's scenarios, by title.
 #[tauri::command(async)]
-pub fn scenarios(call: State<Call>) -> Vec<scenario::Entry> {
-    scenario::list(&library(&call))
+pub fn scenarios(call: State<Call>) -> Result<Vec<scenario::Entry>, String> {
+    Ok(scenario::list(&library(&call)?))
 }
 
 /// One of the app's scenarios, whole, for its settings page.
 #[tauri::command(async)]
 pub fn scenario_get(call: State<Call>, id: String) -> Result<Scenario, String> {
-    said(scenario::load(&library(&call), &id))
+    said(scenario::load(&library(&call)?, &id))
 }
 
 /// Save one of the app's scenarios as the settings page has it.
 #[tauri::command(async)]
 pub fn scenario_save(call: State<Call>, id: String, scenario: Scenario) -> Result<(), String> {
-    said(scenario::save(&library(&call), &id, &scenario))
+    said(scenario::save(&library(&call)?, &id, &scenario))
 }
 
 /// A new scenario with one character to fill in. Gives back its id.
 #[tauri::command(async)]
 pub fn scenario_new(call: State<Call>, title: String) -> Result<String, String> {
-    said(scenario::create(&library(&call), &title))
+    said(scenario::create(&library(&call)?, &title))
 }
 
 /// A copy of a scenario. Gives back its id.
 #[tauri::command(async)]
 pub fn scenario_copy(call: State<Call>, id: String) -> Result<String, String> {
-    said(scenario::copy(&library(&call), &id))
+    said(scenario::copy(&library(&call)?, &id))
 }
 
 /// Move a scenario to the recycle bin.
 #[tauri::command(async)]
 pub fn scenario_delete(call: State<Call>, id: String) -> Result<(), String> {
-    said(scenario::delete(&library(&call), &id))
+    said(scenario::delete(&library(&call)?, &id))
 }
 
 /// Pick a scenario's folder and copy it among the app's. Gives back its id, None when nothing
 /// was picked.
 #[tauri::command(async)]
 pub fn scenario_import(window: WebviewWindow) -> Result<Option<String>, String> {
+    let kept = library(&window.state::<Call>())?;
     let Some(folder) = dialog(&window).set_title("A scenario's folder").pick_folder() else { return Ok(None) };
-    said(scenario::import(&library(&window.state::<Call>()), &folder).map(Some))
+    said(scenario::import(&kept, &folder).map(Some))
 }
 
 /// Read one of the app's scenarios to start, and say what it holds.
 #[tauri::command(async)]
 pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> {
     let call = window.state::<Call>();
-    let read = said(scenario::load(&library(&call), &id))?;
+    let read = said(scenario::load(&library(&call)?, &id))?;
     let shown = said(read.gendered(&read.genders))?;
     let all = |gender| said(read.gendered(&vec![gender; read.characters.len()]));
     let (women, men) = (all(Gender::Woman)?, all(Gender::Man)?);
@@ -132,6 +134,7 @@ pub fn scenario_take(
     actions: bool,
 ) -> Result<Option<Started>, String> {
     let call = window.state::<Call>();
+    call.needs("scenarios")?;
     let read = said(locked(&call.scenario).take().ok_or("no scenario picked"))?;
     let own = read.characters.len();
     if cast.len() != own + added.len() {

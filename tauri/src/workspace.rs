@@ -9,9 +9,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager, State, WebviewWindow};
 
-/// The projects of the conversation on screen, to work on without holding the engine.
-fn projects_of(call: &Call, window: &WebviewWindow) -> Vec<Project> {
-    call.lock(window).here.projects.clone()
+/// The projects of the conversation on screen, to work on without holding the engine. An error
+/// while Files & editor is off.
+fn projects_of(call: &Call, window: &WebviewWindow) -> Result<Vec<Project>, String> {
+    call.needs("workspace")?;
+    Ok(call.lock(window).here.projects.clone())
 }
 
 /// What is in a folder of a project: the project by its place in the list, the folder by its
@@ -23,7 +25,7 @@ pub fn ws_list(
     project: usize,
     path: String,
 ) -> Result<Vec<workspace::Entry>, String> {
-    said(workspace::list(&projects_of(&call, &window), Actor::User, project, &path))
+    said(workspace::list(&projects_of(&call, &window)?, Actor::User, project, &path))
 }
 
 /// A file's text, for the editor.
@@ -34,13 +36,13 @@ pub fn ws_read(
     project: usize,
     path: String,
 ) -> Result<workspace::Opened, String> {
-    said(workspace::read(&projects_of(&call, &window), Actor::User, project, &path))
+    said(workspace::read(&projects_of(&call, &window)?, Actor::User, project, &path))
 }
 
 /// What a file is like on disk now, to tell whether one that is open changed.
 #[tauri::command(async)]
 pub fn ws_stamp(window: WebviewWindow, call: State<'_, Call>, project: usize, path: String) -> Result<String, String> {
-    said(workspace::stamp_of(&projects_of(&call, &window), Actor::User, project, &path))
+    said(workspace::stamp_of(&projects_of(&call, &window)?, Actor::User, project, &path))
 }
 
 /// Save a file: only if it is as it was when read (`since`), unless `force`.
@@ -54,7 +56,7 @@ pub fn ws_write(
     since: Option<String>,
     force: bool,
 ) -> Result<workspace::Saved, String> {
-    said(workspace::write(&projects_of(&call, &window), Actor::User, project, &path, &text, since.as_deref(), force))
+    said(workspace::write(&projects_of(&call, &window)?, Actor::User, project, &path, &text, since.as_deref(), force))
 }
 
 /// Make an empty file, or a folder.
@@ -66,7 +68,7 @@ pub fn ws_create(
     path: String,
     dir: bool,
 ) -> Result<(), String> {
-    said(workspace::create(&projects_of(&call, &window), Actor::User, project, &path, dir))
+    said(workspace::create(&projects_of(&call, &window)?, Actor::User, project, &path, dir))
 }
 
 #[tauri::command(async)]
@@ -77,13 +79,13 @@ pub fn ws_rename(
     path: String,
     to: String,
 ) -> Result<(), String> {
-    said(workspace::rename(&projects_of(&call, &window), Actor::User, project, &path, &to))
+    said(workspace::rename(&projects_of(&call, &window)?, Actor::User, project, &path, &to))
 }
 
 /// Move a file or folder to the recycle bin.
 #[tauri::command(async)]
 pub fn ws_delete(window: WebviewWindow, call: State<'_, Call>, project: usize, path: String) -> Result<(), String> {
-    said(workspace::delete(&projects_of(&call, &window), Actor::User, project, &path))
+    said(workspace::delete(&projects_of(&call, &window)?, Actor::User, project, &path))
 }
 
 /// How many files open in the editor hold changes that are not saved. While there are any,
@@ -113,6 +115,7 @@ pub fn term_open(
     cols: u16,
     rows: u16,
 ) -> Result<u32, String> {
+    call.needs("terminal")?;
     let (projects, settings) = {
         let engine = call.lock(&window);
         (engine.here.projects.clone(), engine.config.terminal.clone())

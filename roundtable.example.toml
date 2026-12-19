@@ -178,12 +178,16 @@ message_width = 860          # width of the messages' column, pixels (560-1600);
 # weak, button, select, voice, warn. Left out, the theme's own.
 [appearance.colours]
 
-# The plugins built into the app, on or off.
+# The plugins built into the app, on or off: parts you do without, and more it can do.
 [plugins]
+scenarios = true             # the masks button and Settings, Scenarios
+workspace = true             # the projects' files as a tree, and the editor
+terminal = true              # terminals in the projects' folders; needs workspace
 git = true                   # changed files in the tree, a Changes panel to stage, commit and
                              # push; seats may read the status, log and diffs
 diagnostics = false          # runs the projects' compiler and linters on save, marks what they
-                             # find; seats may read it. Checking runs the project's own code
+                             # find; seats may read it. Checking runs the project's own code.
+                             # Needs workspace
 
 # The Git plugin.
 [git]

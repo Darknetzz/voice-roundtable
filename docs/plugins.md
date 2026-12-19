@@ -4,8 +4,11 @@ A plugin is a part of the app that can be turned off: Settings → Plugins has a
 and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-There are two: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy, and
+Two are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy, and
 Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`).
+
+The others are parts of the app that can be turned off (`src/plugin/parts.rs`): only their names and
+descriptions are there, and their code is where it always was. See [A part of the app](#a-part-of-the-app).
 
 A plugin can have up to three parts, all optional:
 
@@ -27,14 +30,17 @@ pub trait Plugin: Send + Sync {
     fn icon(&self) -> &'static str;    // "lucide/<name>", on its tile
     fn tags(&self) -> &'static [&'static str]; // its kind, such as "core"
     fn since(&self) -> &'static str;   // the app version it first came in
-    fn needs(&self) -> &'static str;   // the programs it runs, which the app does not bring
+    fn needs(&self) -> &'static str { "" } // the programs it runs, which the app does not bring
+    fn requires(&self) -> Option<&'static str> { None } // the plugin it is part of, by id
     fn features(&self) -> &'static [&'static str]; // what it does, a line each, on its page
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> { Vec::new() }
     fn call(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<String> { .. }
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 2] { [&git::Git, &diagnostics::Diagnostics] }
+pub fn all() -> [&'static dyn Plugin; 5] {
+    [&parts::Scenarios, &parts::Workspace, &parts::Terminal, &git::Git, &diagnostics::Diagnostics]
+}
 ```
 
 A plugin is a unit struct in `src/plugin/<id>.rs`, declared with `pub mod <id>;` in
@@ -46,7 +52,9 @@ The functions around it:
 |---|---|
 | `plugin::all()` | Every plugin there is |
 | `plugin::by_id(id)` | One of them |
-| `plugin::on(&config)` | The ids of those that are on (`[plugins]` in `roundtable.toml`; one not listed there is off) |
+| `plugin::is_on(&config, id)` | Whether one is on, and the one it `requires` too |
+| `plugin::on(&config)` | The ids of those that are on (`[plugins]` in `roundtable.toml`; one not listed there is as in `Config::default()`) |
+| `plugin::for_seats(&config)` | Those of them that have tools: what a seat's backend is given |
 | `plugin::listed()` | What the settings window shows of each (`meta.plugins`): the above, the app's version, whether it is on by default, and its seat tools |
 | `plugin::tools(on)` | The tools of the plugins that are on, each named `<id>_<tool>` |
 | `plugin::call(projects, on, name, args)` | Runs `<id>_<tool>` if a plugin that is on has it; `None` otherwise |
@@ -143,9 +151,9 @@ Rules for a command:
 `[plugins]` in `roundtable.toml` turns each on or off (`Config::plugins`, a map from id to
 bool). A plugin that is on by default is put in that map in `Config::default()` and in
 `roundtable.example.toml`; the test `the_shipped_settings_file_is_the_defaults` checks they
-agree. One that is off by default goes in both too, as `false`. Two tests in `plugin.rs` say that Git
-alone is on by default (`git_is_on_by_default`, `every_plugin_has_what_its_page_shows`): change them
-for another that is.
+agree. One that is off by default goes in both too, as `false`. The test
+`the_parts_there_always_were_are_on_by_default` in `plugin.rs` names those that are on: add another
+that is.
 
 A plugin with settings of its own gets a table of its own (Git's is `[git]`, `config::Git`):
 
@@ -169,13 +177,16 @@ one function that runs once:
 (() => {
   const work = window.work;
   const ID = "git";
-  const on = () => !!view?.plugins.includes(ID);
+  const on = () => pluginOn(ID) && pluginOn("workspace");
   const call = (name, args) => invoke("plugin", { id: ID, name, args });
   // push onto the hooks below
 })();
 ```
 
-`view` is the window's latest state; `view.plugins` holds the ids of the plugins that are on.
+`view` is the window's latest state; `view.plugins` holds the ids of the plugins that are on, which
+`pluginOn(id)` looks in. The hooks draw in the pane of Files & editor (`workspace`), which can be off too:
+a plugin of no use without it `requires` it, as Diagnostics does; one with seat tools of its own, as Git,
+asks for both here.
 The script runs whether its plugin is on or not, so every hook checks `on()` and draws nothing
 while it is off.
 
@@ -233,6 +244,19 @@ Rules for the page part:
 6. In `settings.js`, its settings (`PLUGIN_PAGES`), if it has any, and its drawing (`PLUGIN_ART`).
 7. `CHANGELOG.md`, the plugin's section in `README.md`, and the layout table in `AGENTS.md`.
 8. `cargo clippy --all-targets --workspace` and `cargo test --workspace`.
+
+## A part of the app
+
+Something the app always had can be made one to turn off without moving its code:
+
+1. A unit struct in `src/plugin/parts.rs` with its name and what it does, in `all()`, on by default.
+2. Where the part is entered, ask whether it is on: `plugin::is_on(&config, id)` in Rust, `pluginOn(id)`
+   in the page (what the window was last told) and `pluginSet(id)` in `settings.js` (the settings
+   being edited). Its Tauri commands start with `call.needs(id)?`, so a page that is behind gets an
+   error, not the part.
+3. A settings page of its own goes in `PLUGIN_OWNS` in `settings.js`: it leaves the sidebar and the search
+   while the part is off.
+4. Nothing the user made with it is deleted or hidden for good, and it comes back without a restart.
 
 ## Git, as a worked example
 

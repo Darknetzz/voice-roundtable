@@ -13,6 +13,9 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - With "Token usage" on, how full each seat's context is shows beside its name at the top of the conversation and under "Tokens used", in red from 80%. A model's size comes from its CLI or server; where neither says it (Grok, some servers), set "Context size" on the agent's page
 - Start a scenario: Back returns from a scenario to the list, as you had searched and scrolled it
 - Groups: give a scenario's characters, or a conversation's seats, a word under Groups in Settings, such as Guards, and `@guards` asks all of them. Said aloud, start with the name: "Guards, ...". Characters can tag a group too, and `/to guards` or the To menu writes to each of its seats alone
+- Settings, Plugins: parts of the app can be turned off, and "Turn all off" leaves conversations alone. All are on until you do, and what you made with one is kept
+  - Scenarios: the masks button and Settings, Scenarios
+  - Files & editor, and Terminal on its own: the projects' files beside the conversation. The seats can still read the projects
 - Settings, About: the Changelog button shows what each version brought
 
 ### Changed

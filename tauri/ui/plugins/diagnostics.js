@@ -6,7 +6,7 @@
 (() => {
   const work = window.work;
   const ID = "diagnostics";
-  const on = () => !!view?.plugins.includes(ID);
+  const on = () => pluginOn(ID);
   const ask = (name, args) => invoke("plugin", { id: ID, name, args });
   /// The most problems listed under a project; the rest are counted.
   const MOST = 500;

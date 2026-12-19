@@ -6,7 +6,8 @@
 (() => {
   const work = window.work;
   const ID = "git";
-  const on = () => !!view?.plugins.includes(ID);
+  // Its marks and panel are in the workspace: without that, only the seats have its tools.
+  const on = () => pluginOn(ID) && pluginOn("workspace");
   const git = (name, args) => invoke("plugin", { id: ID, name, args });
 
   // Each project's status by its index, a message being written for each, and a line to show.

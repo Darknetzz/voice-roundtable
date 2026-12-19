@@ -41,7 +41,7 @@ class Element {
 
 /// What the app answers to `settings`, with only what the pages opened here read.
 const answer = () => ({
-  config: { volume: 100, seat: [], preset: [], snippet: [], plugins: {} },
+  config: { volume: 100, seat: [], preset: [], snippet: [], plugins: { scenarios: true, workspace: true, terminal: true } },
   cast: [],
   servers: [],
   connectors: [],
@@ -133,6 +133,20 @@ for (const [first, last] of [[CONVERSATION, APP], [APP, CONVERSATION]]) {
     });
   }
 }
+
+test("a plugin's page is there only while the plugin is on", async () => {
+  for (const on of [true, false]) {
+    const ui = start();
+    const open = ui.window.settingsOpen(on ? "general" : "scenarios");
+    await settled();
+    const { config } = answer();
+    ui.asked[0].answer({ config: { ...config, plugins: { scenarios: on } }, plugins: [{ id: "scenarios", name: "Scenarios", tags: [], requires: null }] });
+    await open.catch(() => {});
+    const listed = ui.elements.nav.children.flatMap((each) => each.children).filter((each) => typeof each === "string");
+    assert.equal(listed.includes("Scenarios"), on);
+    if (!on) shows(ui, "app", "plugins");
+  }
+});
 
 /// Two opens with both reads under way: the first has asked before the second starts.
 async function overlapping() {

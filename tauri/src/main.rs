@@ -18,6 +18,7 @@ use crate::workspace::{Owners, Unsaved};
 use roundtable::appearance::Appearance;
 use roundtable::config::Config;
 use roundtable::engine::{Activity, Engine, Key};
+use roundtable::plugin;
 use roundtable::scenario::Scenario;
 use roundtable::terminal::Terminals;
 use roundtable::workspace::{Watch, watch};
@@ -58,6 +59,15 @@ impl Call {
         let key = windows.get(window.label()).copied().unwrap_or_default();
         windows.insert(window.label().to_string(), engine.show(key));
         engine
+    }
+
+    /// An error for the page while a plugin is off: its commands do nothing then.
+    fn needs(&self, id: &str) -> Result<(), String> {
+        if plugin::is_on(&locked(&self.engine).config, id) {
+            return Ok(());
+        }
+        let name = plugin::by_id(id).map_or(id, |plugin| plugin.name());
+        Err(format!("{name} is off: turn it on under Settings, Plugins"))
     }
 
     /// Do something to the conversation this window shows and have the page hear about it. The
@@ -149,7 +159,10 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Rec
                 windows.insert(label.clone(), key);
                 let activity = engine.activity(meter);
                 let view = view(&engine, &elsewhere(&windows, &label));
-                frames.push((label, view, activity, engine.here.projects.clone()));
+                // Nothing shows their files while that is off.
+                let files = plugin::is_on(&engine.config, "workspace");
+                let projects = if files { engine.here.projects.clone() } else { Vec::new() };
+                frames.push((label, view, activity, projects));
             }
             (frames, quiet, engine.mic_open())
         };
