@@ -86,6 +86,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
 | `docs/plugins.md` | How a plugin is made: the `Plugin` trait, seat tools, commands, settings, the page's `work` hooks, and Git as the worked example |
+| `docs/dependencies.md` | Every crate, page library, model, program and build tool, with version and licence: change it with the dependency |
 | `benchmarks/` | Local models measured for Ollama seats: speed, graphics memory, a quick quality test (`quick.py`) |
 | `tauri/tauri.conf.json`, `capabilities/` | Window, content security policy, what the page may call |
 

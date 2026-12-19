@@ -650,6 +650,8 @@ The page needs no Node or bundler: its libraries (marked, DOMPurify, CodeMirror,
 Lucide icons and the agents' logos are files in `tauri/ui/`, built into the exe. A seat's icon can be
 any Lucide icon or LobeHub logo (`scripts/icons.py` vendors both sets).
 
+Every dependency and its version is in [docs/dependencies.md](docs/dependencies.md).
+
 `.cargo/config.toml` points the build at the SDK and LLVM install folders and puts build
 output in `D:/Temp/rt`: whisper.cpp's shader build exceeds Windows' 260-character path limit
 from inside this folder. Change those three paths if yours differ.
