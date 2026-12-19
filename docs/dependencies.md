@@ -22,7 +22,6 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `base64` | 0.23.1 | MIT or Apache-2.0 | Attached files in requests |
 | `cpal` | 0.18.2 | Apache-2.0 | Microphone and speaker |
 | `ignore` | 0.4.35 | Unlicense or MIT | Walking projects by their `.gitignore` |
-| `ndarray` | 0.17.2 | MIT or Apache-2.0 | Not named in our code; `ort` also depends on it |
 | `notify` | 9.0.0 | CC0-1.0 | Watching the projects' folders |
 | `ort` | 2.0.0-rc.15 | MIT or Apache-2.0 | ONNX Runtime, which runs the Kokoro voices. A release candidate |
 | `pdf-extract` | 0.12.1 | MIT | Text of attached PDFs |
