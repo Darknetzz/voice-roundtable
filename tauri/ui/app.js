@@ -370,6 +370,17 @@ const added = (rows) => {
   return sum;
 };
 
+/// How full a seat's context is, from what its last reply was sent: in words, and as a share of what
+/// its model takes when that is known.
+const sizeOf = (n) => short(n).replace(".0", "");
+const shareOf = ({ tokens, window: most }) => (most ? Math.round((tokens / most) * 100) : null);
+const heldOf = (held) => `Context: ${sizeOf(held.tokens)}${held.window ? ` of ${sizeOf(held.window)} tokens` : " tokens; its model's size is not known"}`;
+/// The same, small, with a warning colour once little is left.
+function fullness(held) {
+  const share = shareOf(held);
+  return el("small", { className: share >= 80 ? "fill high" : "fill", textContent: share === null ? sizeOf(held.tokens) : `${share}%` });
+}
+
 /// The tokens a line took, beside its time.
 function took(usage) {
   const { input, cached, output } = usage;
@@ -391,17 +402,24 @@ function spent() {
 
 function spentTable() {
   const { seats, handed } = view.usage;
-  const row = (name, { input, cached, output }, className = "") =>
-    make("tr", className, make("th", "", name), ...[input, cached, output].map((n) => make("td", "", n.toLocaleString())));
+  const held = new Map(view.usage.held);
+  const row = (name, { input, cached, output }, className = "", context = "") =>
+    make("tr", className, make("th", "", name), ...[input, cached, output].map((n) => make("td", "", n.toLocaleString())), make("td", "", context));
+  const context = (name) => {
+    const now = held.get(name);
+    if (!now) return "";
+    const most = now.window ? ` of ${sizeOf(now.window)} · ` : "";
+    return make("span", "", `${sizeOf(now.tokens)}${most}`, now.window ? fullness(now) : "");
+  };
   const table = make("table", "");
-  table.append(make("tr", "head", ...["", "Sent", "Of it cached", "Written"].map((name) => make("th", "", name))));
-  table.append(...seats.map(([seat, usage]) => row(seatName(seat), usage)));
+  table.append(make("tr", "head", ...["", "Sent", "Of it cached", "Written", "Context"].map((name) => make("th", "", name))));
+  table.append(...seats.map(([seat, usage]) => row(seatName(seat), usage, "", context(seat[0]))));
   if (seats.length > 1) table.append(row("All seats", added(seats), "sum"));
   // Work handed off is a code agent's, not the talk's: kept out of the seats' sum.
-  if (handed.length) table.append(make("tr", "head", el("th", { colSpan: 4, textContent: "Handed off" })));
+  if (handed.length) table.append(make("tr", "head", el("th", { colSpan: 5, textContent: "Handed off" })));
   table.append(...handed.map(([name, usage]) => row(name, usage)));
   const close = el("button", { textContent: "Close", onclick: unask });
-  const note = "Replies that finished and came with a count. What an agent's CLI adds of its own is in what was sent.";
+  const note = "Replies that finished and came with a count. What an agent's CLI adds of its own is in what was sent. Context is what the last reply was sent, of what the model takes.";
   overlay(make("section", "", make("h3", "", "Tokens used"), table, make("p", "", note), make("div", "buttons", close)), "spent");
   close.focus();
 }
@@ -1267,8 +1285,14 @@ function cast() {
     open.onclick = () => window.settingsOpen("conversation");
   }
   const titles = new Map(view.titles);
+  const held = new Map(view.usage?.held);
   const seats = view.cast.map((seat) => {
     const name = opens(seatName(seat), seat[0]);
+    const now = held.get(seat[0]);
+    if (now) {
+      name.append(fullness(now));
+      name.title = `${heldOf(now)}\n${name.title}`;
+    }
     if (titles.has(seat[0])) name.title = `${titles.get(seat[0])}\n${name.title}`;
     return name;
   });

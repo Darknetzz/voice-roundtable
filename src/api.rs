@@ -6,9 +6,10 @@ use crate::backend::{Answer, Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record
 use crate::config::{Mcp, Provider, Tools};
 use crate::mcp::Session;
 use crate::project::{self, Project};
-use crate::turns::{Part, Usage, Used};
+use crate::turns::{Held, Part, Usage, Used};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
@@ -160,6 +161,7 @@ impl Api {
                     text: said(&message)?,
                     thought: thoughts.join("\n\n"),
                     usage: spent,
+                    held: took.map(|took| Held { tokens: took.input, window: size(&self.provider, &self.model) }),
                     ..Answer::default()
                 });
             }
@@ -202,7 +204,7 @@ impl Backend for Api {
         let (api, system, prompt, used) = (self.clone(), system.to_string(), prompt.clone(), used.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
-        std::thread::spawn(move || done.send(api.converse(&system, &prompt, &stopped, &used)));
+        std::thread::spawn(move || drop(done.send(api.converse(&system, &prompt, &stopped, &used))));
         if self.ollama {
             asked(&self.provider, &self.model);
         }
@@ -221,8 +223,99 @@ impl Backend for Api {
             }
         };
         stop.store(true, Ordering::Relaxed);
+        if result.is_ok() {
+            self.learn();
+        }
         result
     }
+}
+
+impl Api {
+    /// Find out what the model takes, beside the reply that is in: it is loaded now, so Ollama can
+    /// say what it gave it. Any other server is asked for its list of models once a run.
+    fn learn(&self) {
+        let (provider, model, ollama) = (self.provider.clone(), self.model.clone(), self.ollama);
+        if !asks_ollama(&provider, ollama) && listed_before(&provider) {
+            return;
+        }
+        std::thread::spawn(move || {
+            let _ = capacity(&provider, &model, ollama, Duration::from_secs(10));
+        });
+    }
+}
+
+/// What each model takes, by its server's address and its name, as far as the servers said this run.
+static SIZES: Mutex<BTreeMap<(String, String), u64>> = Mutex::new(BTreeMap::new());
+/// The servers asked for their list of models by `learn`, whether or not it held any sizes.
+static LISTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The most a model takes in one request, if its server has said so this run. Asks nobody.
+pub fn size(provider: &Provider, model: &str) -> Option<u64> {
+    let key = (provider.url.clone(), model.trim().to_string());
+    SIZES.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied()
+}
+
+fn note_size(provider: &Provider, model: &str, size: u64) {
+    let key = (provider.url.clone(), model.trim().to_string());
+    SIZES.lock().unwrap_or_else(PoisonError::into_inner).insert(key, size);
+}
+
+/// Whether a server's list was asked for before; it counts as asked from here on.
+fn listed_before(provider: &Provider) -> bool {
+    let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = listed.contains(&provider.url);
+    if !before {
+        listed.push(provider.url.clone());
+    }
+    before
+}
+
+/// Whether Ollama's own addresses may be asked: for an Ollama seat's keyless server at `/v1` alone.
+fn asks_ollama(provider: &Provider, ollama: bool) -> bool {
+    ollama && provider.key.is_empty() && ollama_root(&provider.url).is_some()
+}
+
+/// The most a model takes in one request, asked of its server: an Ollama seat's for the context it
+/// loaded the model with, or else its description, and any other for its list of models. `None`
+/// when it does not say. No model is loaded for it.
+pub fn capacity(provider: &Provider, model: &str, ollama: bool, limit: Duration) -> Result<Option<u64>> {
+    if !asks_ollama(provider, ollama) {
+        models(provider, limit)?;
+        return Ok(size(provider, model));
+    }
+    let root = ollama_root(&provider.url).unwrap_or_default();
+    let mut response = headed(agent(limit).get(format!("{root}/api/ps")), provider).call().map_err(plain)?;
+    let text = response.body_mut().read_to_string().map_err(plain)?;
+    if let Some(held) = loaded_size(&text, model) {
+        note_size(provider, model, held);
+        return Ok(Some(held));
+    }
+    Ok(abilities(provider, model, limit)?.and_then(|able| able.context.or(able.most)))
+}
+
+/// The context a model is loaded with, in an `api/ps` answer.
+fn loaded_size(text: &str, model: &str) -> Option<u64> {
+    let answer: Value = serde_json::from_str(text).ok()?;
+    let ours = |held: &&Value| held["name"].as_str().is_some_and(|name| same_model(name, model.trim()));
+    answer["models"].as_array()?.iter().find(ours)?["context_length"].as_u64()
+}
+
+/// Whether Ollama's name for a model is the one asked for. A name without a tag is `:latest`.
+fn same_model(held: &str, asked: &str) -> bool {
+    held == asked || held.strip_suffix(":latest") == Some(asked)
+}
+
+/// The sizes in a `models` answer: `context_length` (OpenRouter) or `max_model_len` (vLLM). It is no
+/// part of OpenAI's own format, so most servers say none.
+fn sizes(text: &str) -> Vec<(String, u64)> {
+    let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let data = answer["data"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let of = |model: &Value| {
+        let size = [&model["context_length"], &model["max_model_len"]].into_iter().find_map(Value::as_u64)?;
+        let id = model["id"].as_str()?;
+        Some((id.strip_prefix("models/").unwrap_or(id).to_string(), size)).filter(|(_, size)| *size > 0)
+    };
+    data.iter().filter_map(of).collect()
 }
 
 /// Models asked of Ollama this run by its own seats: it keeps a model loaded for minutes after its
@@ -273,20 +366,20 @@ fn headed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::Req
     provider.headers.iter().fold(request, |request, (name, value)| request.header(name, value))
 }
 
-/// The models in an `api/ps` answer that are among `ours`. A name without a tag is `:latest`.
+/// The models in an `api/ps` answer that are among `ours`.
 fn loaded(text: &str, ours: &[&str]) -> Vec<String> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    let same = |held: &str, asked: &str| held == asked || held.strip_suffix(":latest") == Some(asked);
     let models = answer["models"].as_array().map(Vec::as_slice).unwrap_or_default();
     models
         .iter()
         .filter_map(|model| model["name"].as_str())
-        .filter(|held| ours.iter().any(|asked| same(held, asked.trim())))
+        .filter(|held| ours.iter().any(|asked| same_model(held, asked.trim())))
         .map(String::from)
         .collect()
 }
 
-/// The models a server offers, from its OpenAI-style `models` list, sorted.
+/// The models a server offers, from its OpenAI-style `models` list, sorted. What it says of their
+/// sizes is kept (`size`).
 pub fn models(provider: &Provider, limit: Duration) -> Result<Vec<String>> {
     anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
     let url = format!("{}/models", provider.url.trim_end_matches('/'));
@@ -300,7 +393,9 @@ pub fn models(provider: &Provider, limit: Duration) -> Result<Vec<String>> {
     let mut response = request.call().map_err(plain)?;
     let status = response.status().as_u16();
     let text = response.body_mut().read_to_string().map_err(plain)?;
-    listed(status, &text)
+    let names = listed(status, &text)?;
+    sizes(&text).into_iter().for_each(|(model, size)| note_size(provider, &model, size));
+    Ok(names)
 }
 
 /// The model names in a `models` answer. Gemini puts `models/` before each; chat takes them without.
@@ -335,6 +430,8 @@ pub struct Abilities {
     pub tools: bool,
     /// The context its Modelfile sets (`num_ctx`), when it sets one.
     pub context: Option<u64>,
+    /// The most it was made for, whatever Ollama loads it with.
+    pub most: Option<u64>,
 }
 
 /// What a model on an Ollama server can do, from `api/show`: that reads the model's description
@@ -359,11 +456,15 @@ fn shown(text: &str) -> Option<Abilities> {
     let context = answer["parameters"].as_str().and_then(|parameters| {
         parameters.lines().find_map(|line| line.trim().strip_prefix("num_ctx")?.trim().parse().ok())
     });
+    let most = answer["model_info"]
+        .as_object()
+        .and_then(|info| info.iter().find(|(key, _)| key.ends_with(".context_length"))?.1.as_u64());
     Some(Abilities {
         thinks: can.contains(&"thinking"),
         sees: can.contains(&"vision"),
         tools: can.contains(&"tools"),
         context,
+        most,
     })
 }
 
@@ -888,6 +989,8 @@ mod tests {
         let answer = api.reply("rules", &Prompt::text("hi"), &AtomicBool::new(false), &Uses::default()).unwrap();
         serving.join().unwrap();
         assert_eq!((answer.text.as_str(), answer.usage), ("Hi.", Some(Usage { input: 35, cached: 0, output: 4 })));
+        // What the context held is the last request's alone.
+        assert_eq!(answer.held, Some(Held { tokens: 25, window: None }));
     }
 
     #[test]
@@ -901,8 +1004,9 @@ mod tests {
 
     #[test]
     fn a_model_s_abilities_are_read_from_ollama_s_description_of_it() {
-        let qwen = r#"{"capabilities":["tools","thinking","completion","vision"],"parameters":"temperature 0.7\nnum_ctx                        8192\nstop \"x\""}"#;
-        assert_eq!(shown(qwen), Some(Abilities { thinks: true, sees: true, tools: true, context: Some(8192) }));
+        let qwen = r#"{"capabilities":["tools","thinking","completion","vision"],"parameters":"temperature 0.7\nnum_ctx                        8192\nstop \"x\"","model_info":{"general.architecture":"qwen3","qwen3.context_length":262144}}"#;
+        let able = Abilities { thinks: true, sees: true, tools: true, context: Some(8192), most: Some(262_144) };
+        assert_eq!(shown(qwen), Some(able));
         let plain = r#"{"capabilities":["completion","tools"]}"#;
         assert_eq!(shown(plain), Some(Abilities { tools: true, ..Abilities::default() }));
         // An older Ollama, a missing model, or a server that is something else.
@@ -922,6 +1026,27 @@ mod tests {
         assert_eq!(abilities(&at("http://127.0.0.1:9/openai", ""), "m", limit).unwrap(), None);
         assert_eq!(abilities(&at("http://127.0.0.1:9/v1", ""), " ", limit).unwrap(), None);
         assert!(abilities(&at("http://127.0.0.1:9/v1", ""), "m", limit).is_err());
+    }
+
+    #[test]
+    fn what_a_model_takes_is_read_where_a_server_says() {
+        let list = r#"{"data":[{"id":"a","context_length":131072},{"id":"models/b","max_model_len":8192},{"id":"c"},{"id":"d","context_length":0}]}"#;
+        assert_eq!(sizes(list), [("a".to_string(), 131_072), ("b".to_string(), 8192)]);
+        assert!(sizes("<html>").is_empty());
+        let ps = r#"{"models":[{"name":"gemma3:latest","context_length":65536},{"name":"old:4b"}]}"#;
+        assert_eq!(loaded_size(ps, "gemma3"), Some(65_536));
+        assert_eq!((loaded_size(ps, "old:4b"), loaded_size(ps, "gone")), (None, None));
+    }
+
+    #[test]
+    fn ollama_s_own_addresses_are_asked_for_its_seats_alone() {
+        let at = |url: &str, key: &str| -> Provider {
+            toml::from_str(&format!("url = \"{url}\"\nkey = \"{key}\"")).unwrap()
+        };
+        assert!(asks_ollama(&at("http://localhost:11434/v1", ""), true));
+        assert!(!asks_ollama(&at("http://localhost:11434/v1", ""), false));
+        assert!(!asks_ollama(&at("http://localhost:11434/v1", "k"), true));
+        assert!(!asks_ollama(&at("https://x.example/api", ""), true));
     }
 
     #[test]

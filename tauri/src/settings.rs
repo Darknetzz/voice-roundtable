@@ -198,6 +198,23 @@ pub fn model_abilities(call: State<'_, Call>, seat: Seat) -> Result<Option<api::
     said(api::abilities(&provider, &model, ANSWER))
 }
 
+/// The most tokens the model of a seat (as drafted on the page) takes, where its CLI or server
+/// says: asked of the server when it is not known yet. Never what the user set it to.
+#[tauri::command(async)]
+pub fn model_capacity(call: State<'_, Call>, seat: Seat) -> Result<Option<u64>, String> {
+    let (known, provider) = {
+        let engine = locked(&call.engine);
+        (engine.capacity(&seat), engine.server_of(&seat))
+    };
+    if known.is_some() || config::Agent::SEATED.contains(&seat.agent) {
+        return Ok(known);
+    }
+    let Some(provider) = provider else { return Ok(None) };
+    let provider = said(provider.expanded())?;
+    let model = if seat.model.trim().is_empty() { provider.model.clone() } else { seat.model.clone() };
+    said(api::capacity(&provider, &model, seat.agent == config::Agent::Ollama, ANSWER))
+}
+
 /// The models of a server as it is on its page, saved or not: also how its connection is tested.
 #[tauri::command(async)]
 pub fn server_models(call: State<'_, Call>, server: config::Server) -> Result<Vec<String>, String> {

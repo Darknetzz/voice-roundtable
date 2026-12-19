@@ -2199,6 +2199,7 @@ button.link {
 }
 
 #page input[type="text"],
+#page input[type="number"],
 #page input[type="password"],
 #page textarea,
 #page select {
@@ -2227,6 +2228,7 @@ details pre {
 }
 
 #page input[type="text"]:focus,
+#page input[type="number"]:focus,
 #page input[type="password"]:focus,
 #page textarea:focus,
 #page select:focus {
@@ -3187,6 +3189,19 @@ details pre {
 
 #cast .named {
   gap: 5px;
+}
+
+/* How full a seat's context is: quiet until little is left. */
+.fill {
+  color: var(--weak);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.fill.high,
+#cast .fill.high {
+  color: var(--bad);
+  font-weight: 600;
 }
 
 /* The button that opens this conversation's settings: blue, and filled while nobody is in it. */

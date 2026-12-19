@@ -1,6 +1,7 @@
 //! The call without a window: the turn rules wired to the microphone, the models and the
 //! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
 
+use crate::api;
 use crate::attach::{self, Upload};
 use crate::backend::{self, Answer, Backend, Prompt, Source, Uses};
 use crate::command::{self, Command};
@@ -10,7 +11,7 @@ use crate::history::{self, Summary};
 use crate::project::Project;
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
-use crate::turns::{Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
+use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::{audio, tts};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -737,7 +738,8 @@ impl Engine {
                 self.here.turns.used(id, &used);
                 let (text, files, refused) = self.files_in(id, answer.text);
                 let before = self.here.turns.lines.len();
-                let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought, answer.usage);
+                let took = turns::Took { usage: answer.usage, held: answer.held };
+                let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought, took);
                 let start = before.min(self.here.turns.lines.len());
                 for line in &mut self.here.turns.lines[start..] {
                     if matches!(line.speaker, Speaker::Model(_) | Speaker::Aside { .. }) {
@@ -1999,6 +2001,37 @@ impl Engine {
         self.providers.played_by(seat)
     }
 
+    /// How full each seat's context was at its last reply, and the most its model takes: as said
+    /// with that reply, else as its server or CLI has said since, else as the user set it.
+    pub fn held(&self) -> Vec<(Who, turns::Held)> {
+        let full = |(who, held): (Who, turns::Held)| {
+            let seat = self.seat_of(who);
+            let window = held.window.or_else(|| self.capacity(seat?)).or_else(|| seat?.context);
+            (who, turns::Held { window, ..held })
+        };
+        self.here.turns.held_by().into_iter().map(full).collect()
+    }
+
+    /// The most the model of a seat takes, as far as is known without asking: from Codex's list, its
+    /// server's, or the last reply of the same agent and model in a conversation that is open.
+    pub fn capacity(&self, seat: &Seat) -> Option<u64> {
+        let by = self.played_by(seat);
+        let said = || {
+            let open = std::iter::once(&self.here).chain(&self.parked);
+            let mut lines = open.flat_map(|c| c.turns.lines.iter().rev());
+            lines.find_map(|line| line.held.filter(|_| line.by == by)?.window)
+        };
+        let listed = match seat.agent {
+            Agent::Gpt => backend::codex_window(&seat.model),
+            agent if Agent::SEATED.contains(&agent) => None,
+            _ => self.server_of(seat).and_then(|server| {
+                let model = if seat.model.trim().is_empty() { &server.model } else { &seat.model };
+                api::size(&server, model)
+            }),
+        };
+        listed.or_else(said)
+    }
+
     /// The server a seat's replies would go to, key and all: for asking it which models it has.
     pub fn server_of(&self, seat: &Seat) -> Option<config::Provider> {
         self.providers.for_seat(seat)
@@ -2406,6 +2439,30 @@ mod tests {
     /// The reply `id` of a conversation, as its backend's thread reports it.
     fn reply(key: Key, id: u64, text: &str) -> Event {
         Event::Reply { key, id, result: Ok(Answer::text(text)), used: Vec::new() }
+    }
+
+    #[test]
+    fn a_context_s_size_is_what_was_said_before_what_the_user_set() {
+        use crate::turns::Held;
+        let mut rig = rig();
+        rig.add("Claude");
+        let who = rig.here.cast[0].who();
+        (rig.here.cast[0].model, rig.here.cast[0].context) = ("opus".into(), Some(500));
+        let mut reply = |tokens, window| {
+            rig.say("@claude hello");
+            rig.settle();
+            // The stub counts nothing: this is what a model would have said.
+            let line = rig.here.turns.lines.iter_mut().rev().find(|l| matches!(l.speaker, Speaker::Model(_))).unwrap();
+            line.held = Some(Held { tokens, window });
+            (rig.held(), rig.capacity(&rig.here.cast[0]))
+        };
+        assert_eq!(reply(100, None), (vec![(who, Held { tokens: 100, window: Some(500) })], None));
+        assert_eq!(reply(120, Some(900)), (vec![(who, Held { tokens: 120, window: Some(900) })], Some(900)));
+        // A later reply that did not say has the size the same model said before.
+        assert_eq!(reply(130, None), (vec![(who, Held { tokens: 130, window: Some(900) })], Some(900)));
+        // Another model is not known by it.
+        let other = Seat { model: "haiku".into(), ..rig.here.cast[0].clone() };
+        assert_eq!(rig.capacity(&other), None);
     }
 
     #[test]

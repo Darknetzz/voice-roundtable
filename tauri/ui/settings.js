@@ -1869,6 +1869,10 @@ function abilitiesOf(seat) {
   return able.get(key);
 }
 
+/// The most tokens a seat's model takes, where its CLI or server says. Not kept: a reply or a
+/// loaded model may have told more since.
+const capacityOf = (seat) => invoke("model_capacity", { seat }).catch(() => null);
+
 /// A server's page is called by its place in the list, "server-0"; a new one is "server-new".
 /// The Test button of a server or connector in its list: `run` answers whether it works and
 /// what was said, which shows on the button and, with its name, in `failed` under the list.
@@ -2708,7 +2712,7 @@ function seatPage(i, own = -1) {
     const model = seat.model;
     abilitiesOf(seat).then((it) => {
       if (seat.model !== model) return;
-      const context = it?.context ? [`context ${it.context}`] : [];
+      const context = it?.context ? [`context ${it.context.toLocaleString()}`] : [];
       const said = it
         ? [it.thinks ? "Thinks" : "Does not think", it.sees && "sees images", it.tools && "takes tools", ...context]
         : [];
@@ -2718,7 +2722,25 @@ function seatPage(i, own = -1) {
       thinking.title = it.thinks ? "Many local models only take on or off." : "This model does not think.";
     });
   };
-  const models = modelPick(seat, api, tell);
+  // What its model takes: the user's own number only counts where nothing says it.
+  const most = el("input", { type: "number", min: 1, step: 1, placeholder: "Not set" });
+  most.value = seat.context ?? "";
+  most.oninput = () => {
+    const tokens = Number(most.value);
+    seat.context = Number.isSafeInteger(tokens) && tokens > 0 ? tokens : null;
+    edited();
+  };
+  const reported = el("div", { className: "hint weak" });
+  const measure = () => {
+    const model = seat.model;
+    reported.textContent = "";
+    capacityOf(seat).then((tokens) => {
+      if (seat.model !== model) return;
+      reported.textContent = tokens ? `Reported: ${tokens.toLocaleString()} tokens. That is what is used.` : "Not reported so far.";
+    });
+  };
+  measure();
+  const models = modelPick(seat, api, () => (tell(), measure()));
   if (api && models.classList.contains("stack")) (models.append(can), tell());
 
   const rows = grid(
@@ -2736,6 +2758,11 @@ function seatPage(i, own = -1) {
       slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
     ],
     ["Model", models],
+    [
+      "Context size",
+      el("div", { className: "stack" }, most, reported),
+      "The most tokens its model takes, to show how full it is. Your own number is used only where its CLI or server does not say. Claude says it with its first reply. Shown in a conversation with Token usage on.",
+    ],
     [
       "Thinking",
       thinking,

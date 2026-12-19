@@ -324,6 +324,10 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     }
                     if let Ok(answer) = &reply {
                         println!("{}", tokens(answer.usage));
+                        if let Some(held) = answer.held {
+                            let most = held.window.map_or("a size not said".into(), |most| most.to_string());
+                            println!("  [context] {} of {most}", held.tokens);
+                        }
                     }
                     let reply = reply.map(|answer| answer.text);
                     let next = match reply {

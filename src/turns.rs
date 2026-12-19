@@ -141,6 +141,19 @@ pub enum Speaker {
     Worked(Who),
 }
 
+impl Speaker {
+    /// The seat whose reply left this line: what it took is counted there.
+    pub fn replied(self) -> Option<Who> {
+        match self {
+            Speaker::Model(who)
+            | Speaker::Aside { from: who, .. }
+            | Speaker::Failed(who)
+            | Speaker::Task { by: who, .. } => Some(who),
+            _ => None,
+        }
+    }
+}
+
 /// What a line of the user's is, said aloud or to one model alone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -220,6 +233,23 @@ impl Usage {
     }
 }
 
+/// How much of its context a seat's model had in use: what the last request of a reply sent it. Not
+/// `Usage::input`, which adds up every request of a reply that used tools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub tokens: u64,
+    /// The most the model takes, when its CLI or server said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
+}
+
+/// What a reply took, as its CLI or server counted it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Took {
+    pub usage: Option<Usage>,
+    pub held: Option<Held>,
+}
+
 /// What a conversation used: each seat's replies, and the work handed to each project.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Spent {
@@ -258,6 +288,9 @@ pub struct Line {
     /// the page alone, as `thought` is; none when the model's CLI or server did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    /// How full its model's context was, on the line `usage` is on. For the page alone, as that is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
     /// The agent and model that wrote it, such as `Claude · opus`: the seat may be given another
     /// since. For the page alone, as `thought` is; empty in files from before lines kept it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -417,6 +450,7 @@ impl Said {
             thought: String::new(),
             deed: self.deed,
             usage: None,
+            held: None,
             by: String::new(),
         }
     }
@@ -549,6 +583,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                held: None,
                 by: String::new(),
             });
         }
@@ -574,6 +609,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         };
         match self.current.take_if(|c| c.who == who) {
@@ -618,6 +654,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
         true
@@ -747,6 +784,7 @@ impl Turns {
             thought: String::new(),
             deed,
             usage: None,
+            held: None,
             by: String::new(),
         });
         if !answer {
@@ -869,6 +907,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                held: None,
                 by: String::new(),
             });
         }
@@ -915,7 +954,7 @@ impl Turns {
         raw: &str,
         files: Vec<String>,
         thought: &str,
-        usage: Option<Usage>,
+        took: Took,
     ) -> Vec<Action> {
         let start = self.lines.len();
         let actions = self.replied_with(id, raw, files);
@@ -928,7 +967,7 @@ impl Turns {
         }
         let other = || new.iter().position(|l| matches!(l.speaker, Speaker::Task { .. } | Speaker::Failed(_)));
         if let Some(i) = model.or(aside).or_else(other) {
-            new[i].usage = usage;
+            (new[i].usage, new[i].held) = (took.usage, took.held);
         }
         actions
     }
@@ -968,6 +1007,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         }));
         // Work it handed off waits for the user to let it run.
@@ -981,6 +1021,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         }));
         if private {
@@ -1000,6 +1041,7 @@ impl Turns {
                     thought: String::new(),
                     deed: Deed::Said,
                     usage: None,
+                    held: None,
                     by: String::new(),
                 });
             } else if !confided && said.is_none() {
@@ -1033,6 +1075,7 @@ impl Turns {
                     thought: String::new(),
                     deed: Deed::Said,
                     usage: None,
+                    held: None,
                     by: String::new(),
                 });
             }
@@ -1071,6 +1114,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
 
@@ -1153,6 +1197,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                held: None,
                 by: String::new(),
             }
         } else {
@@ -1166,6 +1211,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                held: None,
                 by: String::new(),
             }
         };
@@ -1236,6 +1282,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                held: None,
                 by: String::new(),
             });
         }
@@ -1304,6 +1351,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
         Some(self.lines.len() - 1)
@@ -1328,6 +1376,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage,
+            held: None,
             by: String::new(),
         });
         if !self.seats.contains(&by) {
@@ -1351,16 +1400,25 @@ impl Turns {
         let mut spent = Spent::default();
         for line in &self.lines {
             let Some(usage) = line.usage else { continue };
-            match line.speaker {
-                Speaker::Model(who)
-                | Speaker::Aside { from: who, .. }
-                | Speaker::Failed(who)
-                | Speaker::Task { by: who, .. } => add(&mut spent.seats, who, usage),
-                Speaker::Worked(_) => add(&mut spent.handed, line.project.clone().unwrap_or_default(), usage),
+            match (line.speaker.replied(), line.speaker) {
+                (Some(who), _) => add(&mut spent.seats, who, usage),
+                (_, Speaker::Worked(_)) => add(&mut spent.handed, line.project.clone().unwrap_or_default(), usage),
                 _ => {}
             }
         }
         spent
+    }
+
+    /// How full each seat's context was at its last reply that said.
+    pub fn held_by(&self) -> Vec<(Who, Held)> {
+        let mut rows: Vec<(Who, Held)> = Vec::new();
+        for line in self.lines.iter().rev() {
+            let (Some(held), Some(who)) = (line.held, line.speaker.replied()) else { continue };
+            if !rows.iter().any(|(seat, _)| *seat == who) {
+                rows.push((who, held));
+            }
+        }
+        rows
     }
 
     /// Add an app message to the window.
@@ -1375,6 +1433,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
     }
@@ -2234,6 +2293,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
         assert!(!t.names(claude));
@@ -2247,6 +2307,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
         t.lines.push(Line {
@@ -2259,6 +2320,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
@@ -2886,6 +2948,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
@@ -3208,7 +3271,8 @@ mod tests {
                 [.., Action::Ask { id, .. }] => *id,
                 other => panic!("{other:?}"),
             };
-            t.replied_thinking(id, text, vec![], "", used(987_001));
+            let held = Some(Held { tokens: 876_005 + i as u64, window: Some(1_000_000) });
+            t.replied_thinking(id, text, vec![], "", Took { usage: used(987_001), held });
             assert_eq!(with(&t), i + 1, "{text}");
             let line = t.lines.iter().rev().find(|l| l.usage.is_some()).unwrap();
             assert!(format!("{:?}", line.speaker).starts_with(kind), "{text}: {:?}", line.speaker);
@@ -3218,12 +3282,16 @@ mod tests {
         t.worked(at, "Fixed.", true, used(5));
         let seats = vec![(Claude, Usage { input: 4 * 987_001, cached: 28, output: 4 })];
         assert_eq!(t.spent(), Spent { seats, handed: vec![("app".into(), used(5).unwrap())] });
+        // The last reply's alone, not their sum.
+        assert_eq!(t.held_by(), [(Claude, Held { tokens: 876_008, window: Some(1_000_000) })]);
+        assert!(!t.prompt(Claude).contains("87600") && !format!("{:?}", t.parts(Claude)).contains("87600"));
         assert!(!t.prompt(Claude).contains("987001"));
         assert!(!format!("{:?}", t.parts(Claude)).contains("987001"));
         // A file from before lines kept them still opens.
         let old: Line = serde_json::from_str(r#"{"speaker":{"Model":"GPT"},"text":"Hi."}"#).unwrap();
-        assert_eq!(old.usage, None);
-        assert!(!serde_json::to_string(&old).unwrap().contains("usage"));
+        assert_eq!((old.usage, old.held), (None, None));
+        let kept = serde_json::to_string(&old).unwrap();
+        assert!(!kept.contains("usage") && !kept.contains("held"));
     }
 
     #[test]
@@ -3243,13 +3311,13 @@ mod tests {
     fn reasoning_is_kept_on_the_reply_but_never_spoken_or_sent() {
         let mut t = two(4);
         t.heard("Claude, is 391 prime?");
-        let spoke = t.replied_thinking(1, "No, it is 17 times 23. @me", vec![], " SECRETSUM 17*23 ", None);
+        let spoke = t.replied_thinking(1, "No, it is 17 times 23. @me", vec![], " SECRETSUM 17*23 ", Took::default());
         assert_eq!(spoke, vec![Action::Speak { id: 1, who: Claude, text: "No, it is 17 times 23.".into() }]);
         assert_eq!(t.lines.last().unwrap().thought, "SECRETSUM 17*23");
         t.spoken(1);
         // Only a note for the user: the thought goes with it.
         t.heard("Claude, tell me alone");
-        t.replied_thinking(2, "<note to=\"me\">It is 391.</note>", vec![], "WHISPERED", None);
+        t.replied_thinking(2, "<note to=\"me\">It is 391.</note>", vec![], "WHISPERED", Took::default());
         let note = t.lines.iter().find(|l| l.text == "It is 391.").unwrap();
         assert_eq!(note.thought, "WHISPERED");
         for who in [Claude, Gpt] {
@@ -3438,6 +3506,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         });
         for i in 0..100 {
@@ -3544,6 +3613,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         };
         let saved = serde_json::to_string(&joined).unwrap();
@@ -3559,6 +3629,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            held: None,
             by: String::new(),
         };
         let saved = serde_json::to_string(&line).unwrap();

@@ -246,6 +246,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   whole session, so a resumed hand-off is the difference to `Project::spent`; Claude's `usage` is the
   run's, its `modelUsage` the session's. A count not given is `None`, never zero, and none is ever put
   in a prompt; the page gets them only with `show_usage` on.
+- How full a context is (`turns::Held`, `Line::held`, on the line `usage` is on) is the input of a
+  reply's last request, not `Usage::input`, which adds up a run. Claude says it per message; Codex and
+  Grok only count a whole run, so a reply of theirs that used a tool has none. Its window is what came
+  with the reply (Claude's `modelUsage`, Codex's `models_cache.json`), else `Engine::capacity`, else
+  `Seat::context`, the user's own number, which nothing is cut to. Not in a prompt either.
 - What wrote a line (`Line::by`, such as `Claude · opus`, from `Providers::played_by`) is taken in `Engine::ask`,
   as the reply is asked for, since the seat may be edited before it is in. Lines from before have none and
   show what the seat is now. A role is not stored: it is the `Role:` line of the seat's instructions
@@ -310,6 +315,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A model's name is never guessed in code: an API seat without a model in its seat or its
   provider table is refused (`Api::new`). Check the provider's docs before naming one in
   `providers.example.toml`.
+- What a model takes is asked of its server after a reply (`Api::learn`) or from an agent's page
+  (`api::capacity`): an Ollama seat's `api/ps`, any other server's `models` list, once a run for replies.
+  `asks_ollama` is the one test of whether Ollama's own addresses may be asked.
 - What a model can do is known for Ollama alone (`api::abilities`, the `model_abilities` command):
   `api/show` at Ollama's own address (`ollama_root`, not `/v1`), which reads a description and loads
   no model. Only the server of an Ollama seat (`Agent::Ollama`), keyless and at `/v1`, is asked, and

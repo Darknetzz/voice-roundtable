@@ -56,6 +56,8 @@ colour = [224, 138, 92]      # its name and tag in the window
                              # from tauri/ui/icons; left out, it is its agent's logo
                              # files = true lets it hand you files (<file> tags): code,
                              # notes, drawings as SVG; it costs a small model context
+                             # context = 256000 is the most tokens its model takes, for showing
+                             # how full it is when its CLI or server does not say
 
 [[seat]]
 name = "GPT"

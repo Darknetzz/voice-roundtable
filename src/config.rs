@@ -596,6 +596,10 @@ pub struct Seat {
     /// and nobody waits for it to speak.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub exempt: bool,
+    /// The most tokens its model takes, in the user's words: for one whose CLI or server does not
+    /// say. Only for showing how full its context is; nothing is cut to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<u64>,
     /// Words it is found by and grouped under in the Agents list and Add a seat. The server its
     /// replies come from is a tag of its own, worked out by the page, never kept here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1637,6 +1641,7 @@ impl Seat {
             without: Vec::new(),
             files: false,
             exempt: false,
+            context: None,
             tags: Vec::new(),
         }
     }
@@ -2004,6 +2009,7 @@ mod tests {
         config.whispers = true;
         config.fair_rotation = false;
         config.seats[1].exempt = true;
+        config.seats[2].context = Some(256_000);
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.seats[2].instructions = "Be the sceptic.".into();

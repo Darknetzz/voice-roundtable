@@ -5,7 +5,7 @@ use crate::api::Api;
 use crate::attach::{self, Attachment, Kind as FileKind};
 use crate::config::{Agent, Mcp, Providers, Seat};
 use crate::project::{self, Project};
-use crate::turns::{Part, Turns, Usage, Used, Who};
+use crate::turns::{Held, Part, Turns, Usage, Used, Who};
 use anyhow::{Context, Result, bail};
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -43,6 +43,8 @@ pub struct Answer {
     pub thought: String,
     /// The tokens it took, when the CLI or server said.
     pub usage: Option<Usage>,
+    /// How full the model's context was, when that can be told.
+    pub held: Option<Held>,
     /// The agent and model it is from (`Line::by`): put on by the engine.
     pub by: String,
 }
@@ -773,7 +775,13 @@ impl Cli {
         if !ran.status.success() {
             bail!("{}", ran.tail());
         }
-        reply
+        reply.map(|mut answer| {
+            // Codex does not say it with a reply.
+            if let Some(held) = answer.held.as_mut().filter(|_| self.kind == Kind::Codex) {
+                held.window = codex_window(&self.model.1);
+            }
+            answer
+        })
     }
 }
 
@@ -951,6 +959,36 @@ fn grok_usage(result: &serde_json::Value) -> Option<Usage> {
     usage_of(&result["usage"], &input, "cacheReadTokens", "outputTokens")
 }
 
+/// The most a model of Codex takes, from the list of models it keeps on disk. `None` for a model not
+/// in it, and for a seat that names none: Codex does not say which its default is. Read once a run.
+pub fn codex_window(model: &str) -> Option<u64> {
+    static SIZES: OnceLock<std::collections::HashMap<String, u64>> = OnceLock::new();
+    let sizes = SIZES.get_or_init(|| {
+        let home = std::env::var_os("CODEX_HOME").map(|home| Path::new(&home).join("models_cache.json"));
+        let file = home.or_else(|| in_home(".codex/models_cache.json"));
+        codex_sizes(&file.and_then(|file| std::fs::read_to_string(file).ok()).unwrap_or_default())
+    });
+    sizes.get(model.trim()).copied()
+}
+
+/// The context of each model in Codex's `models_cache.json`.
+fn codex_sizes(list: &str) -> std::collections::HashMap<String, u64> {
+    let list: serde_json::Value = serde_json::from_str(list).unwrap_or_default();
+    let models = list["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let size =
+        |model: &serde_json::Value| Some((model["slug"].as_str()?.to_string(), model["context_window"].as_u64()?));
+    models.iter().filter_map(size).collect()
+}
+
+/// The context of the model that answered, from the `modelUsage` of Claude's `result` event, which
+/// may name a helper model too.
+fn claude_window(result: &serde_json::Value, model: &str) -> Option<u64> {
+    let models = result["modelUsage"].as_object()?;
+    let named = models.iter().find(|(name, usage)| *name == model || usage["canonicalModel"] == model);
+    let only = || models.iter().next().filter(|_| models.len() == 1);
+    named.or_else(only)?.1["contextWindow"].as_u64()
+}
+
 /// A reply as it is being written, from the pieces `--include-partial-messages` adds to the events.
 #[derive(Default)]
 struct SoFar {
@@ -996,6 +1034,11 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
     let mut asked: Vec<(String, String)> = Vec::new();
     let mut reply = None;
     let mut usage = None;
+    // What Claude's last request sent, the model that got it, and the context that model has.
+    let (mut sent, mut model, mut window) = (None, String::new(), None);
+    // Codex and Grok count all requests of a run together, so one that used a tool does not say
+    // how much its last one held.
+    let mut rounds = false;
     // Grok's result runs together all it wrote, what it said before using a tool too: its last
     // message is the reply.
     let mut last = None;
@@ -1012,6 +1055,10 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
         let parts = event["message"]["content"].as_array().map(Vec::as_slice).unwrap_or_default();
         match (kind, event["type"].as_str().unwrap_or("")) {
             (Kind::Claude, "assistant") => {
+                if let Some(took) = claude_usage(&event["message"]) {
+                    sent = Some(took.input);
+                    model = event["message"]["model"].as_str().unwrap_or("").to_string();
+                }
                 for part in parts.iter().filter(|p| p["type"] == "thinking") {
                     think(part["thinking"].as_str().unwrap_or(""), &mut thoughts);
                 }
@@ -1033,6 +1080,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
             }
             // Grok calls every tool through its own `use_tool`, after finding it with `search_tool`.
             (Kind::Grok, "tool_call") if event["subtype"] == "completed" => {
+                rounds = true;
                 let function = &event["tool_call"]["function"];
                 if function["name"] != "use_tool" {
                     continue;
@@ -1058,6 +1106,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
             (Kind::Grok, "assistant") => last = Some(text(&event["message"]["content"])),
             (Kind::Claude | Kind::Grok, "result") => {
                 usage = if kind == Kind::Grok { grok_usage(&event) } else { claude_usage(&event) };
+                window = if kind == Kind::Claude { claude_window(&event, &model) } else { None };
                 let said = if kind == Kind::Grok {
                     last.as_deref().or(event["result"].as_str())
                 } else {
@@ -1077,6 +1126,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
                 let item = &event["item"];
                 match item["type"].as_str().unwrap_or("") {
                     "mcp_tool_call" => {
+                        rounds = true;
                         // A tool that reported an error says why in its result; a call that never
                         // reached it, in `error`.
                         let why = || match item["error"]["message"].as_str() {
@@ -1098,7 +1148,9 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
     }
     think(&thinking, &mut thoughts);
     let text = reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))?;
-    Ok(Answer { text, thought: thoughts.join("\n\n"), usage, ..Answer::default() })
+    let tokens = if kind == Kind::Claude { sent } else { usage.filter(|_| !rounds).map(|u| u.input) };
+    let held = tokens.map(|tokens| Held { tokens, window });
+    Ok(Answer { text, thought: thoughts.join("\n\n"), usage, held, ..Answer::default() })
 }
 
 /// Whether a child process is started without this environment variable: a Claude Code
@@ -1572,6 +1624,40 @@ mod tests {
         ];
         assert_eq!(used(Kind::Codex, &codex), Some(Usage { input: 18821, cached: 11264, output: 11 }));
         assert_eq!(used(Kind::Codex, &codex[..1]), None);
+    }
+
+    #[test]
+    fn what_the_last_request_held_is_not_the_sum_of_a_run() {
+        let held = |kind, events: &[&str]| events_of(kind, &events.join("\n"), &Uses::default()).unwrap().held;
+        let asks = r#"{"type":"assistant","message":{"model":"opus-x","content":[],"usage":{"input_tokens":2,"cache_creation_input_tokens":100,"cache_read_input_tokens":0}}}"#;
+        let says = r#"{"type":"assistant","message":{"model":"opus-x","content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":50,"cache_read_input_tokens":100}}}"#;
+        let done = r#"{"type":"result","result":"Hi!","usage":{"input_tokens":5,"cache_creation_input_tokens":150,"cache_read_input_tokens":100},"modelUsage":{"helper":{"contextWindow":200000},"opus-x":{"contextWindow":1000000}}}"#;
+        assert_eq!(held(Kind::Claude, &[asks, says, done]), Some(Held { tokens: 153, window: Some(1_000_000) }));
+        // An older Claude Code that does not say, and one helper model too many to tell.
+        let silent = r#"{"type":"result","result":"Hi!"}"#;
+        assert_eq!(held(Kind::Claude, &[says, silent]), Some(Held { tokens: 153, window: None }));
+        assert_eq!(held(Kind::Claude, &[silent]), None);
+
+        let said = r#"{"type":"item.completed","item":{"type":"agent_message","text":"Hi."}}"#;
+        let tool =
+            r#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"a","tool":"b","status":"completed"}}"#;
+        let turn = r#"{"type":"turn.completed","usage":{"input_tokens":18821,"cached_input_tokens":11264,"output_tokens":11}}"#;
+        assert_eq!(held(Kind::Codex, &[said, turn]), Some(Held { tokens: 18821, window: None }));
+        assert_eq!(held(Kind::Codex, &[tool, said, turn]), None);
+
+        let call = r#"{"type":"tool_call","subtype":"completed","tool_call":{"function":{"name":"search_tool"}}}"#;
+        let grok = r#"{"type":"result","result":"Hi.","usage":{"inputTokens":10,"cacheReadTokens":5}}"#;
+        assert_eq!(held(Kind::Grok, &[grok]), Some(Held { tokens: 15, window: None }));
+        assert_eq!(held(Kind::Grok, &[call, grok]), None);
+    }
+
+    #[test]
+    fn codex_s_list_of_models_says_what_each_takes() {
+        let list =
+            r#"{"models":[{"slug":"gpt-a","context_window":272000,"max_context_window":872000},{"slug":"gpt-b"}]}"#;
+        let sizes = codex_sizes(list);
+        assert_eq!((sizes.get("gpt-a"), sizes.get("gpt-b")), (Some(&272_000), None));
+        assert!(codex_sizes("").is_empty() && codex_sizes("[]").is_empty());
     }
 
     #[test]

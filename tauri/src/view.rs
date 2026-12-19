@@ -99,6 +99,8 @@ pub struct View {
 pub struct Spent {
     seats: Vec<(Cast, turns::Usage)>,
     handed: Vec<(String, turns::Usage)>,
+    /// How full each seat's context was at its last reply, by its name.
+    held: Vec<(&'static str, turns::Held)>,
 }
 
 /// A project as the page shows it: its name and folder, who does the work handed to it, with
@@ -429,6 +431,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Spent {
                 seats: spent.seats.into_iter().map(|(who, usage)| (seat(who), usage)).collect(),
                 handed: spent.handed.into_iter().map(|(project, usage)| (named(project), usage)).collect(),
+                held: engine.held().into_iter().map(|(who, held)| (who.name(), held)).collect(),
             }
         }),
     }

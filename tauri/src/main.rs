@@ -328,6 +328,7 @@ fn main() -> anyhow::Result<()> {
             settings::list_models,
             settings::server_models,
             settings::model_abilities,
+            settings::model_capacity,
             settings::save_connectors,
             conversation::set_connectors,
             conversation::add_project,
