@@ -3,12 +3,13 @@
 
 use crate::attach::{self, Upload};
 use crate::backend::{self, Backend, Prompt, Source, Uses};
+use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Summary};
 use crate::project::Project;
 use crate::stt::{self, Heard};
-use crate::turns::{Action, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
+use crate::turns::{Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::{audio, tts};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -861,7 +862,50 @@ impl Engine {
         self.gate()
     }
 
-    /// You typed something, with the files attached to it.
+    /// You typed something, for the seats in `to` alone or, with none, for everyone: a message,
+    /// or a command (`command.rs`). A message to everyone is always answered; without `answer`,
+    /// what a command puts in the conversation is only there to be read. One that cannot be
+    /// carried out is refused, and what was attached stays so.
+    pub fn command(&mut self, to: &[String], typed: &str, answer: bool) -> anyhow::Result<()> {
+        let command = command::parse(typed, self.here.turns.seats()).map_err(anyhow::Error::msg)?;
+        let (deed, text) = match command {
+            Command::Say(text) if to.is_empty() => {
+                self.say(&text);
+                return Ok(());
+            }
+            Command::Say(text) => (Deed::Said, text),
+            Command::Do(deed, text) => (deed, text),
+            Command::Roll(dice, what) => {
+                let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
+                (Deed::Happened, dice.roll(self.here.turns.me(), &what, random))
+            }
+            Command::To(who, text) => {
+                self.tell(&[who.name().to_string()], Deed::Said, &text, answer);
+                return Ok(());
+            }
+            Command::Next(who) => {
+                if self.here.turns.phase() != Phase::Idle {
+                    anyhow::bail!("Someone is already speaking");
+                }
+                let actions = self.here.turns.go_on(who);
+                self.act(actions);
+                return Ok(());
+            }
+        };
+        if !to.is_empty() {
+            self.tell(to, deed, &text, answer);
+        } else if let Some(names) = self.keep_files() {
+            if answer {
+                let actions = self.here.turns.typed_as(deed, &text, names);
+                self.act(actions);
+            } else {
+                self.here.turns.put_down(deed, &text, names);
+            }
+        }
+        Ok(())
+    }
+
+    /// You said something to everyone, with the files attached to it.
     pub fn say(&mut self, text: &str) {
         let Some(names) = self.keep_files() else { return };
         let actions = self.here.turns.typed_with(text, names);
@@ -870,7 +914,7 @@ impl Engine {
 
     /// You wrote to some seats alone, with the files attached: each gets its own copy and the
     /// files, and none is told of the others. With `answer` each is asked to answer, privately.
-    pub fn tell(&mut self, to: &[String], text: &str, answer: bool) {
+    pub fn tell(&mut self, to: &[String], deed: Deed, text: &str, answer: bool) {
         let Some(names) = self.keep_files() else { return };
         let mut actions = Vec::new();
         let mut done = Vec::new();
@@ -880,7 +924,7 @@ impl Engine {
                 continue;
             }
             done.push(who);
-            actions.extend(self.here.turns.tell_with(who, text, answer, names.clone()));
+            actions.extend(self.here.turns.tell_as(who, deed, text, answer, names.clone()));
         }
         self.act(actions);
     }
@@ -2731,5 +2775,29 @@ mod tests {
         assert!(conversation.idle());
         conversation.running.push((0, Arc::new(AtomicBool::new(false))));
         assert!(!conversation.idle(), "it would be closed under the task");
+    }
+
+    #[test]
+    fn a_command_is_carried_out_or_refused() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        rig.here.attached.push(attach::upload("a.txt", b"hello".to_vec()).unwrap());
+        assert!(rig.command(&[], "/mee waves", true).is_err());
+        assert_eq!(rig.here.attached.len(), 1, "what is refused keeps its files");
+        rig.command(&[], "/it it rains", false).unwrap();
+        assert!(rig.here.attached.is_empty() && rig.here.idle());
+        let last = |rig: &Rig| rig.here.turns.lines.last().unwrap().clone();
+        assert_eq!((last(&rig).deed, last(&rig).files.len()), (Deed::Happened, 1));
+
+        rig.command(&[], "/roll 2d6", false).unwrap();
+        assert!(last(&rig).text.starts_with("Ada rolls 2d6: "), "{:?}", last(&rig));
+        rig.command(&[], "/to gpt psst", false).unwrap();
+        assert_eq!(last(&rig).speaker, Speaker::Aside { from: HUMAN, to: Who::new("GPT") });
+        rig.command(&["Claude".into()], "/me winks", false).unwrap();
+        assert_eq!(last(&rig).speaker, Speaker::Aside { from: HUMAN, to: Who::new("Claude") });
+        assert_eq!(last(&rig).deed, Deed::Did);
+
+        rig.command(&[], "/next GPT", true).unwrap();
+        assert!(rig.command(&[], "/next", true).is_err(), "GPT has the floor");
     }
 }

@@ -141,6 +141,36 @@ pub enum Speaker {
     Worked(Who),
 }
 
+/// What a line of the user's is, said aloud or to one model alone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Deed {
+    #[default]
+    Said,
+    /// Something the user does without a word (`/me`): the text goes on from their name.
+    Did,
+    /// Something that happens, by nobody's hand (`/it`).
+    Happened,
+    /// Something the user says outside the scene, not as their character (`/ooc`).
+    Ooc,
+}
+
+impl Deed {
+    fn is_said(&self) -> bool {
+        *self == Deed::Said
+    }
+
+    /// The text as it is typed to make such a line.
+    fn typed(self, text: &str) -> String {
+        match self {
+            Deed::Said => text.to_string(),
+            Deed::Did => format!("/me {text}"),
+            Deed::Happened => format!("/it {text}"),
+            Deed::Ooc => format!("/ooc {text}"),
+        }
+    }
+}
+
 /// How far work handed to a code agent got.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -221,6 +251,9 @@ pub struct Line {
     /// never spoken and never put in a prompt.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub thought: String,
+    /// What a line of the user's is, when it was not said.
+    #[serde(default, skip_serializing_if = "Deed::is_said")]
+    pub deed: Deed,
     /// The tokens it took, on one line of each reply and on the report of handed-off work. For
     /// the page alone, as `thought` is; none when the model's CLI or server did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -319,6 +352,8 @@ pub struct Turns {
     reporting: VecDeque<Who>,
     /// The models whose failed turn the user asked to try again, oldest first.
     retrying: VecDeque<Who>,
+    /// The user had the table go on without a message (`go_on`), and has sent none since.
+    nudged: bool,
     /// What the models call the user.
     me: String,
 }
@@ -333,6 +368,9 @@ const MIN_EARLY_CHARS: usize = 12;
 const MAX_ASIDES_CHARS: usize = 16_000;
 /// The user's latest message said again at the end of a prompt is cut here.
 const MAX_LATEST_CHARS: usize = 600;
+/// How a seat answers what the user said outside the scene: its instructions keep it in character.
+const OUT_OF_CHARACTER: &str = "Step out of the scene for this one reply: answer it plainly as yourself, not as your \
+                                character, and do not go on with the scene. After that you are back in character.";
 /// Room for a scenario's shared rules and a few modifiers.
 const MAX_BRIEF_CHARS: usize = 8_000;
 const MAX_TASK_CHARS: usize = 4_000;
@@ -354,15 +392,32 @@ impl Job {
 /// One message of the user's: what was said or typed, and the files attached to it.
 #[derive(Clone, Debug, PartialEq)]
 struct Said {
+    deed: Deed,
     text: String,
     files: Vec<String>,
 }
 
+impl Said {
+    fn line(self) -> Line {
+        Line {
+            speaker: Speaker::Human,
+            text: self.text,
+            to: None,
+            at: None,
+            project: None,
+            files: self.files,
+            thought: String::new(),
+            deed: self.deed,
+            usage: None,
+        }
+    }
+}
+
 /// What the user said or typed, tidied and cut to length; nothing if it was empty and came
 /// with no files.
-fn input(text: &str, files: Vec<String>) -> Option<Said> {
+fn input(deed: Deed, text: &str, files: Vec<String>) -> Option<Said> {
     let text: String = tidy(text).chars().take(MAX_INPUT_CHARS).collect();
-    (!text.is_empty() || !files.is_empty()).then_some(Said { text, files })
+    (!text.is_empty() || !files.is_empty()).then_some(Said { deed, text, files })
 }
 
 /// `[attached: a.png, notes.md]` after a line's text, for the models.
@@ -394,6 +449,7 @@ impl Turns {
             asked: VecDeque::new(),
             reporting: VecDeque::new(),
             retrying: VecDeque::new(),
+            nudged: false,
             me: "Me".into(),
         }
     }
@@ -471,6 +527,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                deed: Deed::Said,
                 usage: None,
             });
         }
@@ -494,6 +551,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         match self.current.take_if(|c| c.who == who) {
@@ -536,6 +594,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
         true
@@ -562,7 +621,7 @@ impl Turns {
     /// the user said something, or typed it with the floor free. Whoever has the floor is cut
     /// off, and what was waiting goes in ahead of it.
     pub fn heard(&mut self, text: &str) -> Vec<Action> {
-        self.hear(input(text, Vec::new()))
+        self.hear(input(Deed::Said, text, Vec::new()))
     }
 
     fn hear(&mut self, said: Option<Said>) -> Vec<Action> {
@@ -582,12 +641,58 @@ impl Turns {
 
     /// the user typed something with files attached, by the names they are kept under.
     pub fn typed_with(&mut self, text: &str, files: Vec<String>) -> Vec<Action> {
-        let said = input(text, files);
+        self.typed_as(Deed::Said, text, files)
+    }
+
+    /// `typed_with`, for what the user does or has happen too: it waits and is answered alike.
+    pub fn typed_as(&mut self, deed: Deed, text: &str, files: Vec<String>) -> Vec<Action> {
+        let said = input(deed, text, files);
         if self.current.is_none() {
             return self.hear(said);
         }
         self.held.extend(said);
         Vec::new()
+    }
+
+    /// A line of the user's that nobody is asked to answer: the models find it there on their next
+    /// turn. It goes in at once, whoever has the floor.
+    pub fn put_down(&mut self, deed: Deed, text: &str, files: Vec<String>) {
+        self.lines.extend(input(deed, text, files).map(Said::line));
+    }
+
+    /// The user has the table go on without a message: every model in turn, the one after
+    /// whoever spoke last first, or `who` alone. Nothing while somebody has the floor. The reply
+    /// cap starts over.
+    pub fn go_on(&mut self, who: Option<Who>) -> Vec<Action> {
+        if self.current.is_some() || who.is_some_and(|who| !self.seats.contains(&who)) {
+            return Vec::new();
+        }
+        self.queue = match who {
+            Some(who) => VecDeque::from([who]),
+            None => {
+                let last = self.last_spoke().and_then(|who| self.seats.iter().position(|seat| *seat == who));
+                let mut all: VecDeque<Who> = self.seats.iter().copied().collect();
+                if !all.is_empty() {
+                    all.rotate_left(last.map_or(0, |at| (at + 1) % self.seats.len()));
+                }
+                all
+            }
+        };
+        // One picked to go on may still hand to another: the user addressed nobody.
+        self.solo = self.seats.len() == 1;
+        self.left = self.cap;
+        self.capped = false;
+        self.handed_back = None;
+        self.nudged = true;
+        self.next()
+    }
+
+    /// The model that spoke last.
+    fn last_spoke(&self) -> Option<Who> {
+        self.lines.iter().rev().find_map(|line| match line.speaker {
+            Speaker::Model(who) => Some(who),
+            _ => None,
+        })
     }
 
     /// the user wrote to one model alone: no other model is ever shown it. Nobody is interrupted.
@@ -599,6 +704,11 @@ impl Turns {
 
     /// `tell`, with files attached: only that model is sent them.
     pub fn tell_with(&mut self, to: Who, text: &str, answer: bool, files: Vec<String>) -> Vec<Action> {
+        self.tell_as(to, Deed::Said, text, answer, files)
+    }
+
+    /// `tell_with`, for what that model alone sees the user do, or sees happen.
+    pub fn tell_as(&mut self, to: Who, deed: Deed, text: &str, answer: bool, files: Vec<String>) -> Vec<Action> {
         let text = text.trim();
         if (text.is_empty() && files.is_empty()) || !self.seats.contains(&to) {
             return Vec::new();
@@ -612,6 +722,7 @@ impl Turns {
             project: None,
             files,
             thought: String::new(),
+            deed,
             usage: None,
         });
         if !answer {
@@ -623,9 +734,9 @@ impl Turns {
         if self.current.is_some() { Vec::new() } else { self.after() }
     }
 
-    /// What the user typed that is still waiting, oldest first.
-    pub fn held(&self) -> Vec<&str> {
-        self.held.iter().map(|said| said.text.as_str()).collect()
+    /// What the user typed that is still waiting, as typed, oldest first.
+    pub fn held(&self) -> Vec<String> {
+        self.held.iter().map(|said| said.deed.typed(&said.text)).collect()
     }
 
     /// Send one waiting message now, cutting off whoever has the floor. The others keep waiting.
@@ -637,11 +748,11 @@ impl Turns {
         self.take(vec![text])
     }
 
-    /// Take a waiting message back: its text and the names of its files.
+    /// Take a waiting message back: its text as typed and the names of its files.
     pub fn unhold(&mut self, index: usize) -> Option<(String, Vec<String>)> {
         (index < self.held.len()).then(|| {
             let said = self.held.remove(index);
-            (said.text, said.files)
+            (said.deed.typed(&said.text), said.files)
         })
     }
 
@@ -683,16 +794,8 @@ impl Turns {
             let earlier = &self.lines.last().unwrap().text;
             to = addressed(&format!("{earlier} {text}"), &self.seats);
         }
-        self.lines.extend(texts.into_iter().map(|Said { text, files }| Line {
-            speaker: Speaker::Human,
-            text,
-            to: None,
-            at: None,
-            project: None,
-            files,
-            thought: String::new(),
-            usage: None,
-        }));
+        self.lines.extend(texts.into_iter().map(Said::line));
+        self.nudged = false;
 
         match to {
             Addressed::One(who) => {
@@ -705,11 +808,8 @@ impl Turns {
             }
             Addressed::Nobody => {
                 // Whoever spoke last answers first: it is usually the one who asked the user something.
-                let last = self.lines.iter().rev().find_map(|line| match line.speaker {
-                    Speaker::Model(who) => Some(who),
-                    _ => None,
-                });
-                let first = last.and_then(|who| self.seats.iter().position(|seat| *seat == who)).unwrap_or(0);
+                let first =
+                    self.last_spoke().and_then(|who| self.seats.iter().position(|seat| *seat == who)).unwrap_or(0);
                 self.queue = self.seats.iter().copied().collect();
                 self.queue.rotate_left(first);
                 self.solo = self.seats.len() == 1;
@@ -743,6 +843,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                deed: Deed::Said,
                 usage: None,
             });
         }
@@ -840,6 +941,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         }));
         // Work it handed off waits for the user to let it run.
@@ -851,6 +953,7 @@ impl Turns {
             project: Some(project),
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         }));
         if private {
@@ -868,6 +971,7 @@ impl Turns {
                     project: None,
                     files,
                     thought: String::new(),
+                    deed: Deed::Said,
                     usage: None,
                 });
             } else if !confided && said.is_none() {
@@ -899,6 +1003,7 @@ impl Turns {
                     project: None,
                     files,
                     thought: String::new(),
+                    deed: Deed::Said,
                     usage: None,
                 });
             }
@@ -935,6 +1040,7 @@ impl Turns {
             project: None,
             files,
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
 
@@ -1009,6 +1115,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                deed: Deed::Said,
                 usage: None,
             }
         } else {
@@ -1020,6 +1127,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                deed: Deed::Said,
                 usage: None,
             }
         };
@@ -1071,7 +1179,7 @@ impl Turns {
     fn cut_off(&mut self, cur: &Current) {
         self.broke_off(cur);
         if (cur.speaking || !cur.begun.is_empty())
-            && let Some(line) = self.lines.last_mut()
+            && let Some(line) = self.lines.iter_mut().rev().find(|line| line.speaker == Speaker::Model(cur.who))
         {
             line.text.push_str(&format!(" [cut off by {}]", self.me));
         }
@@ -1088,6 +1196,7 @@ impl Turns {
                 project: None,
                 files: Vec::new(),
                 thought: String::new(),
+                deed: Deed::Said,
                 usage: None,
             });
         }
@@ -1098,6 +1207,7 @@ impl Turns {
         self.lines.clear();
         self.held.clear();
         self.capped = false;
+        self.nudged = false;
         out
     }
 
@@ -1153,6 +1263,7 @@ impl Turns {
             project,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
         Some(self.lines.len() - 1)
@@ -1175,6 +1286,7 @@ impl Turns {
             project,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage,
         });
         if !self.seats.contains(&by) {
@@ -1220,6 +1332,7 @@ impl Turns {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
     }
@@ -1242,7 +1355,12 @@ impl Turns {
         let mut chars = 0;
         for (index, line) in self.lines.iter().enumerate().rev() {
             let entry = match line.speaker {
-                Speaker::Human => format!("{}: {}{}", self.me, line.text, attached(line)),
+                Speaker::Human => match line.deed {
+                    Deed::Said => format!("{}: {}{}", self.me, line.text, attached(line)),
+                    Deed::Did => format!("({} {}{})", self.me, line.text, attached(line)),
+                    Deed::Happened => format!("(What happens: {}{})", line.text, attached(line)),
+                    Deed::Ooc => format!("({}, out of character: {}{})", self.me, line.text, attached(line)),
+                },
                 Speaker::Model(who) => format!("{}: {}{}", who.name(), line.text, attached(line)),
                 Speaker::Joined(who) => format!("({} joined the call)", who.name()),
                 Speaker::Left(who) => format!("({} left the call)", who.name()),
@@ -1375,6 +1493,10 @@ impl Turns {
                 me = self.me,
                 everyone = EVERYONE.tag()
             ));
+            let asked = |line: &&Line| line.speaker == Speaker::Aside { from: HUMAN, to: who };
+            if self.lines.iter().rev().find(asked).is_some_and(|line| line.deed == Deed::Ooc) {
+                tail.push(format!("The last private message was said out of character. {OUT_OF_CHARACTER}"));
+            }
             return tail;
         }
         tail.extend(self.cue(who, first));
@@ -1417,10 +1539,25 @@ impl Turns {
             }
             _ => {}
         }
+        if self.nudged {
+            return Some(format!(
+                "{} said nothing new and lets the conversation go on: carry it on from the end of the transcript.",
+                self.me
+            ));
+        }
         let at = lines.iter().rposition(|line| line.speaker == Speaker::Human)?;
         let since = lines[at + 1..].iter().any(|line| matches!(line.speaker, Speaker::Model(_)));
         let after = if since { ", taking in what the others said after it" } else { "" };
-        Some(format!("The latest message from {}: \"{}\". Answer that{after}.", self.me, said(&lines[at])))
+        let (me, latest) = (&self.me, said(&lines[at]));
+        // Not a message: nobody said it, so there is nothing to answer, only something to take in.
+        Some(match lines[at].deed {
+            Deed::Said => format!("The latest message from {me}: \"{latest}\". Answer that{after}."),
+            Deed::Did => {
+                format!("The latest from {me} is something done, not said: \"{me} {latest}\". React to that{after}.")
+            }
+            Deed::Ooc => format!("{me} said this out of character: \"{latest}\". {OUT_OF_CHARACTER}"),
+            Deed::Happened => format!("The latest thing to happen: \"{latest}\". React to that{after}."),
+        })
     }
 
     /// Everything the user and this model wrote to each other privately, oldest first. All of it:
@@ -1429,9 +1566,14 @@ impl Turns {
         self.lines
             .iter()
             .filter_map(|line| match line.speaker {
-                Speaker::Aside { from, to } if from == HUMAN && to == who => {
-                    Some(format!("{} to you: {}{}", self.me, line.text, attached(line)))
-                }
+                Speaker::Aside { from, to } if from == HUMAN && to == who => Some(match line.deed {
+                    Deed::Said => format!("{} to you: {}{}", self.me, line.text, attached(line)),
+                    Deed::Did => format!("(Only you see this: {} {}{})", self.me, line.text, attached(line)),
+                    Deed::Ooc => {
+                        format!("({} to you, out of character: {}{})", self.me, line.text, attached(line))
+                    }
+                    Deed::Happened => format!("(Only you notice what happens: {}{})", line.text, attached(line)),
+                }),
                 Speaker::Aside { from, to } if from == who && to == HUMAN => {
                     Some(format!("You to {}: {}{}", self.me, line.text, attached(line)))
                 }
@@ -1987,6 +2129,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
         assert!(!t.names(claude));
@@ -1998,6 +2141,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
         t.lines.push(Line {
@@ -2008,6 +2152,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
@@ -2487,6 +2632,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
@@ -2872,7 +3018,7 @@ mod tests {
     #[test]
     fn line_breaks_are_kept() {
         assert_eq!(tidy("  one  two \r\n\n\n\nthree\n- four\n\n"), "one two\n\nthree\n- four");
-        assert_eq!(input("\n hi \n there \n", Vec::new()).unwrap().text, "hi\nthere");
+        assert_eq!(input(Deed::Said, "\n hi \n there \n", Vec::new()).unwrap().text, "hi\nthere");
         let reply = parse_reply("Two things:\n\n1. **Yes**\n2. No.\n@GPT", Claude, &[Claude, Gpt], "Me");
         assert_eq!(reply, ("Two things:\n\n1. **Yes**\n2. No.".into(), Some(Gpt)));
     }
@@ -3024,6 +3170,7 @@ mod tests {
             project: None,
             files: vec!["old.png".into()],
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         });
         for i in 0..100 {
@@ -3128,6 +3275,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let saved = serde_json::to_string(&joined).unwrap();
@@ -3141,6 +3289,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let saved = serde_json::to_string(&line).unwrap();
@@ -3232,5 +3381,116 @@ mod tests {
         t.used(1, &[used(None)]);
         assert_eq!(t.lines.last().unwrap().speaker, Speaker::Tool { by: Gpt, private: true });
         assert_eq!(t.transcript(), "");
+    }
+
+    #[test]
+    fn what_the_user_does_and_what_happens_are_told_apart_and_answered() {
+        let mut t = two(4);
+        t.set_me("Kim");
+        assert_eq!(t.typed_as(Deed::Did, "nods at GPT", Vec::new()), ask(1, Gpt, true));
+        assert!(t.prompt(Gpt).contains("(Kim nods at GPT)"));
+        let cue = t.cue(Gpt, 0).unwrap();
+        assert!(cue.contains("done, not said: \"Kim nods at GPT\"") && !cue.contains("Answer"), "{cue}");
+        say(&mut t, 1, "I nod back. @kim");
+
+        assert_eq!(t.typed_as(Deed::Happened, "the lights go out", vec!["dark.png".into()]), ask(2, Gpt, false));
+        let (parts, tail) = t.parts(Claude);
+        assert!(parts.last().unwrap().text.ends_with("(What happens: the lights go out [attached: dark.png])"));
+        assert!(tail.contains("The latest thing to happen: \"the lights go out"), "{tail}");
+    }
+
+    #[test]
+    fn a_line_put_down_asks_nobody_and_is_read_later() {
+        let mut t = two(4);
+        t.put_down(Deed::Happened, "it rains", Vec::new());
+        t.put_down(Deed::Did, "  ", Vec::new());
+        assert_eq!((t.lines.len(), t.phase()), (1, Phase::Idle));
+        assert_eq!(t.typed("Claude, hi"), ask(1, Claude, true));
+        assert!(t.prompt(Claude).contains("(What happens: it rains)"));
+        // While one speaks it goes in at once; cutting that one off still marks its own line.
+        t.replied(1, "Hello there. @me");
+        t.put_down(Deed::Did, "waves", Vec::new());
+        t.cut();
+        assert!(t.lines[2].text.ends_with("[cut off by Me]"), "{:?}", t.lines[2]);
+        assert_eq!(t.lines[3].text, "waves");
+    }
+
+    #[test]
+    fn a_waiting_deed_is_shown_and_taken_back_as_typed() {
+        let mut t = two(4);
+        t.typed("hi");
+        assert!(t.typed_as(Deed::Did, "sits down", Vec::new()).is_empty());
+        t.typed_as(Deed::Happened, "a bell rings", Vec::new());
+        assert_eq!(t.held(), ["/me sits down", "/it a bell rings"]);
+        assert_eq!(t.unhold(0), Some(("/me sits down".into(), Vec::new())));
+        t.send_now(0);
+        assert_eq!((t.lines[1].deed, t.lines[1].text.as_str()), (Deed::Happened, "a bell rings"));
+    }
+
+    #[test]
+    fn a_private_deed_is_seen_by_that_seat_alone() {
+        let mut t = two(4);
+        t.set_me("Kim");
+        assert_eq!(t.tell_as(Claude, Deed::Did, "winks", true, Vec::new()), ask(1, Claude, true));
+        t.tell_as(Claude, Deed::Happened, "a chill", false, Vec::new());
+        let told = t.prompt(Claude);
+        assert!(told.contains("(Only you see this: Kim winks)"), "{told}");
+        assert!(told.contains("(Only you notice what happens: a chill)"), "{told}");
+        let other = t.prompt(Gpt);
+        assert!(!other.contains("winks") && !other.contains("a chill"), "{other}");
+    }
+
+    #[test]
+    fn the_table_goes_on_without_a_message() {
+        let mut t = three(3);
+        t.typed("GPT, hi");
+        assert!(t.go_on(None).is_empty(), "not while one has the floor");
+        say(&mut t, 1, "Hi. @me");
+        assert_eq!(t.go_on(None), ask(2, Grok, false), "the one after who spoke last");
+        assert!(t.cue(Grok, 0).unwrap().contains("carry it on"));
+        assert_eq!(say(&mut t, 2, "Well. @me"), ask(3, Claude, false), "each in turn, as after a message");
+        assert_eq!(say(&mut t, 3, "So. @me"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "Right. @me"), vec![]);
+        assert_eq!(t.go_on(Some(Claude)), ask(5, Claude, false), "one alone");
+        assert_eq!(say(&mut t, 5, "So. @gpt"), ask(6, Gpt, false), "which may hand on");
+        assert_eq!(say(&mut t, 6, "Right. @me"), vec![]);
+        assert!(t.go_on(Some(Who::new("Opus"))).is_empty());
+        // A message is answered again.
+        t.typed("Claude, why?");
+        assert!(t.cue(Claude, 0).unwrap().contains("why?"));
+        assert!(Turns::new(3, Vec::new()).go_on(None).is_empty());
+    }
+
+    #[test]
+    fn a_deed_is_kept_and_lines_from_before_were_said() {
+        let mut t = two(4);
+        t.put_down(Deed::Did, "waves", Vec::new());
+        t.put_down(Deed::Said, "hi", Vec::new());
+        let kept = serde_json::to_string(&t.lines).unwrap();
+        assert_eq!(kept.matches("deed").count(), 1, "{kept}");
+        let lines: Vec<Line> = serde_json::from_str(&kept).unwrap();
+        assert_eq!((lines[0].deed, lines[1].deed), (Deed::Did, Deed::Said));
+    }
+
+    #[test]
+    fn what_is_said_out_of_character_is_answered_so_once() {
+        let mut t = two(4);
+        t.set_me("Kim");
+        t.typed_as(Deed::Ooc, "Claude, shorter please", Vec::new());
+        assert!(t.prompt(Claude).contains("(Kim, out of character: Claude, shorter please)"));
+        assert!(t.cue(Claude, 0).unwrap().contains(OUT_OF_CHARACTER));
+        say(&mut t, 1, "Sure. @kim");
+        t.typed("Claude, go on");
+        assert!(!t.prompt(Claude).contains(OUT_OF_CHARACTER), "back in the scene");
+        say(&mut t, 2, "Aye. @kim");
+
+        t.tell_as(Claude, Deed::Ooc, "why?", true, Vec::new());
+        let told = t.prompt(Claude);
+        assert!(told.contains("(Kim to you, out of character: why?)") && told.contains(OUT_OF_CHARACTER), "{told}");
+        t.replied(3, "Because.");
+        t.tell(Claude, "and now?", true);
+        assert!(!t.prompt(Claude).contains(OUT_OF_CHARACTER));
+        t.typed_as(Deed::Ooc, "wait", Vec::new());
+        assert_eq!(t.held(), ["/ooc wait"]);
     }
 }

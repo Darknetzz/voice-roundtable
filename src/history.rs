@@ -3,7 +3,7 @@
 use crate::config::Seat;
 use crate::markdown;
 use crate::project::Project;
-use crate::turns::{Flow, HUMAN, Line, Speaker, Who};
+use crate::turns::{Deed, Flow, HUMAN, Line, Speaker, Who};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -446,11 +446,22 @@ fn markdown(conversation: &Conversation, me: &str) -> String {
     text.push('\n');
     for line in &conversation.lines {
         let said = match line.speaker {
-            Speaker::Human => format!("**{me}:** {}", line.text),
+            Speaker::Human => match line.deed {
+                Deed::Said => format!("**{me}:** {}", line.text),
+                Deed::Did => format!("*{me} {}*", line.text),
+                Deed::Happened => format!("*{}*", line.text),
+                Deed::Ooc => format!("**{me} (out of character):** {}", line.text),
+            },
             Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
             Speaker::Note => continue,
             Speaker::Aside { from, to } if from == HUMAN => {
-                format!("*🔒 {me} to {}, private:* {}", to.name(), line.text)
+                let text = match line.deed {
+                    Deed::Said => line.text.clone(),
+                    Deed::Did => format!("*{me} {}*", line.text),
+                    Deed::Happened => format!("*{}*", line.text),
+                    Deed::Ooc => format!("(out of character) {}", line.text),
+                };
+                format!("*🔒 {me} to {}, private:* {text}", to.name())
             }
             Speaker::Aside { from, to } if to == HUMAN => {
                 format!("*🔒 {} to {me}, private:* {}", from.name(), line.text)
@@ -776,6 +787,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let long = "word ".repeat(40);
@@ -845,6 +857,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let made = create(
@@ -890,6 +903,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
@@ -944,6 +958,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let mut thinking = line(Speaker::Model(gpt), "A test.", Some(claude));
@@ -992,6 +1007,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
@@ -1015,6 +1031,7 @@ mod tests {
             project: None,
             files: Vec::new(),
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
@@ -1053,6 +1070,7 @@ mod tests {
             project: None,
             files: vec!["shot.png".into()],
             thought: String::new(),
+            deed: Deed::Said,
             usage: None,
         }];
         let a = 1_765_584_000_000;
@@ -1079,5 +1097,15 @@ mod tests {
         assert_eq!(age(0, 5 * minute), "5 min ago");
         assert_eq!(age(0, 150 * minute), "2 h ago");
         assert_eq!(age(0, 3 * 1440 * minute), "3 d ago");
+    }
+
+    #[test]
+    fn what_is_done_and_what_happens_are_exported() {
+        let mut t = crate::turns::Turns::new(1, vec![Who::new("Ada")]);
+        t.put_down(Deed::Did, "sits down", Vec::new());
+        t.put_down(Deed::Happened, "It rains.", Vec::new());
+        let kept = serde_json::json!({ "id": 1, "title": "Rain", "lines": t.lines });
+        let text = markdown(&serde_json::from_value(kept).unwrap(), "Kim");
+        assert!(text.contains("\n*Kim sits down*\n") && text.contains("\n*It rains.*\n"), "{text}");
     }
 }

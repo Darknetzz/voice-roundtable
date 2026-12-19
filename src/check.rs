@@ -16,11 +16,12 @@
 use crate::attach;
 use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
+use crate::command::Command;
 use crate::config::{Agent, Config, Connectors, Providers, Seat};
 use crate::project::Project;
 use crate::stt;
 use crate::tts::{self, Audio};
-use crate::turns::{self, Action, Speaker, Turns, Who};
+use crate::turns::{self, Action, Deed, Speaker, Turns, Who};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
@@ -272,7 +273,12 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     let mut tools = 0;
     for line in said {
         println!("{}: {line}", turns.me());
-        let mut actions = VecDeque::from(turns.typed_with(line, std::mem::take(&mut attached)));
+        let (deed, text) = match crate::command::parse(line, turns.seats()).map_err(anyhow::Error::msg)? {
+            Command::Say(text) => (Deed::Said, text),
+            Command::Do(deed, text) => (deed, text),
+            _ => bail!("only /me, /it and /ooc work here"),
+        };
+        let mut actions = VecDeque::from(turns.typed_as(deed, &text, std::mem::take(&mut attached)));
         while let Some(action) = actions.pop_front() {
             match action {
                 Action::Silence => {}

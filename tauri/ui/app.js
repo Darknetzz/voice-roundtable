@@ -241,6 +241,26 @@ function line(shown, tags, whole, picture) {
     el.append(fold);
     return el;
   }
+  // Something that happens is nobody's: a line across the transcript, without a name. Seen by
+  // one seat alone it is drawn as any private message, which says who that is.
+  if (shown.deed === "happened" && !shown.locked) {
+    el.className = "line happened";
+    const text = make("div", "text");
+    text.innerHTML = markdown(shown.text);
+    colourTags(text, tags);
+    el.append(text);
+    if (shown.files?.length) el.append(files(shown.files));
+    const row = make("div", "name");
+    if (shown.at) {
+      const time = make("time", "", ago(shown.at));
+      time.dataset.at = shown.at;
+      time.title = new Date(shown.at).toLocaleString();
+      row.append(time);
+    }
+    row.append(actions(shown));
+    el.append(row);
+    return el;
+  }
   const name = document.createElement("div");
   name.className = "name";
   // Before the name: a model's own icon, or your picture or initials.
@@ -275,6 +295,7 @@ function line(shown, tags, whole, picture) {
     pill.append(lock, "Private");
     name.append(pill);
   }
+  if (shown.deed === "ooc") name.append(make("span", "private", "Out of character"));
   if (shown.at) {
     const time = document.createElement("time");
     time.dataset.at = shown.at;
@@ -291,7 +312,7 @@ function line(shown, tags, whole, picture) {
   }
 
   const text = document.createElement("div");
-  text.className = "text";
+  text.className = ["did", "happened"].includes(shown.deed) ? "text deed" : "text";
   text.innerHTML = markdown(shown.text);
   // Notes keep their grey text; only the name is in the speaker's colour.
   if (whole && shown.colour && shown.kind !== "aside") text.style.color = rgb(shown.colour);
@@ -1724,12 +1745,19 @@ $("to").onclick = (e) => {
   toMenu({ clientX: e.clientX, clientY: e.clientY });
 };
 
-/// Send what was typed: aloud, or to some seats alone, each asked to answer if `answer`.
+/// Send what was typed: aloud, or to some seats alone, each asked to answer if `answer`. A
+/// command (`command.rs`) may be refused: then it goes back in the box.
 function send(answer) {
   const typed = $("typed");
   if (typed.disabled || (!typed.value.trim() && !view?.attached.length)) return;
-  if (dm.length) invoke("tell", { names: dm, text: typed.value, answer });
-  else invoke("say", { text: typed.value });
+  const text = typed.value;
+  const sent = dm.length ? invoke("tell", { names: dm, text, answer }) : invoke("say", { text, answer });
+  sent.catch((e) => {
+    toast(e);
+    if (typed.value) return;
+    typed.value = text;
+    sendable();
+  });
   typed.value = "";
   sendable();
   typed.focus();
@@ -1775,8 +1803,12 @@ function sendable() {
 function shade() {
   const typed = $("typed");
   const back = $("shade");
+  const command = /^\/([a-z]+)(?=\s|$)/i.exec(typed.value);
+  const known = command && COMMANDS.some(([name]) => name === command[1].toLowerCase());
+  const at = known ? command[0].length : 0;
   back.replaceChildren(
-    ...inline(typed.value, new Map(view?.tags ?? [])),
+    ...(known ? [span("command", command[0])] : []),
+    ...inline(typed.value.slice(at), new Map(view?.tags ?? [])),
     // A last empty line still takes its height.
     document.createTextNode("\u200b"),
   );
@@ -1907,9 +1939,19 @@ $("cut").onclick = () => invoke("cut");
 $("send").onclick = () => send(true);
 $("tell").onclick = () => send(false);
 
-// Typing @ in the message box suggests who is in the conversation. The arrow keys choose,
-// Enter or Tab takes the one chosen, Esc puts the list away.
-let mention = null; // { from: where the @ is, seats, at: the one chosen }
+// Typing @ in the message box suggests who is in the conversation, and / at its start the
+// commands. The arrow keys choose, Enter or Tab takes the one chosen, Esc puts the list away.
+let mention = null; // { from: where what it replaces begins, offers, at: the one chosen }
+
+/// The commands `command.rs` reads, with what each does. `bare` ones may be sent as they are.
+const COMMANDS = [
+  ["me", "you do something, without a word"],
+  ["it", "something happens, by nobody"],
+  ["ooc", "say something out of character"],
+  ["roll", "roll dice: 2d6+1, or one die", "bare"],
+  ["to", "write to one of them alone"],
+  ["next", "let them go on, or one of them by name", "bare"],
+];
 
 /// A seat's tag as typed: its name without spaces.
 const tagOf = (name) => name.replace(/[^\p{L}\p{N}]/gu, "");
@@ -1919,24 +1961,56 @@ function unmention() {
   mention = null;
 }
 
+/// What to suggest after `before`, the text up to the caret: where what it replaces begins,
+/// and for each its nodes and its text. `more`: there is something to pick after it too.
+function offered(before) {
+  const begins = (word, begun) => word.toLowerCase().startsWith(begun.toLowerCase());
+  const seats = (begun) => view.cast.filter(([name]) => begins(tagOf(name), begun));
+  let found = /^\/([a-z]*)$/i.exec(before);
+  if (found) {
+    // One that may be sent as it is and is typed in full: Enter sends it.
+    const offers = COMMANDS.filter(([name, , bare]) => begins(name, found[1]) && !(bare && name === found[1].toLowerCase()));
+    return {
+      from: 0,
+      offers: offers.map(([name, hint, bare]) => ({
+        nodes: [make("strong", "", `/${name}`), make("small", "", hint)],
+        text: bare ? `/${name}` : `/${name} `,
+        more: name === "to",
+      })),
+      hint: "Ctrl+Enter adds it without asking for an answer",
+    };
+  }
+  found = /^(\/(to|next)\s+)@?([\p{L}\p{N}]*)$/iu.exec(before);
+  if (found) {
+    const alone = found[2].toLowerCase() === "next";
+    const named = seats(found[3]).filter(([name]) => !alone || tagOf(name).toLowerCase() !== found[3].toLowerCase());
+    return {
+      from: found[1].length,
+      offers: named.map((seat) => ({ nodes: [seatName(seat)], text: tagOf(seat[0]) + (alone ? "" : " ") })),
+    };
+  }
+  found = /(^|[^\p{L}\p{N}])@([\p{L}\p{N}]*)$/u.exec(before);
+  if (!found) return { offers: [] };
+  const offers = seats(found[2]).map((seat) => ({ nodes: [seatName(seat)], text: `@${tagOf(seat[0])} ` }));
+  // With more than one seat, the whole table comes first.
+  if (view.cast.length > 1 && begins(EVERYONE, found[2])) offers.unshift({ nodes: ["Everyone"], text: `@${EVERYONE} ` });
+  return { from: before.length - found[2].length - 1, offers };
+}
+
 function suggest() {
   const typed = $("typed");
-  const before = typed.value.slice(0, typed.selectionStart);
-  const found = typed.selectionStart === typed.selectionEnd && /(^|[^\p{L}\p{N}])@([\p{L}\p{N}]*)$/u.exec(before);
-  const begun = found ? found[2].toLowerCase() : "";
-  const seats = found ? view.cast.filter(([name]) => tagOf(name).toLowerCase().startsWith(begun)) : [];
-  // With more than one seat, the whole table comes first.
-  if (found && view.cast.length > 1 && EVERYONE.startsWith(begun)) seats.unshift(EVERYONE);
-  if (!seats.length) return unmention();
-  const at = mention ? Math.min(mention.at, seats.length - 1) : 0;
-  mention = { from: before.length - found[2].length - 1, seats, at };
+  const caret = typed.selectionStart === typed.selectionEnd;
+  const { from, offers, hint } = caret ? offered(typed.value.slice(0, typed.selectionStart)) : { offers: [] };
+  if (!offers.length) return unmention();
+  const at = mention ? Math.min(mention.at, offers.length - 1) : 0;
+  mention = { from, offers, at };
   const box = $("mentions") ?? document.createElement("div");
   box.id = "mentions";
   box.replaceChildren(
-    ...seats.map((seat, i) => {
+    ...offers.map(({ nodes }, i) => {
       const button = document.createElement("button");
       button.classList.toggle("on", i === at);
-      button.append(seat === EVERYONE ? "Everyone" : seatName(seat));
+      button.append(...nodes);
       // Kept from taking the focus, so the message box stays the one typed in.
       button.onmousedown = (e) => e.preventDefault();
       button.onclick = (e) => {
@@ -1946,6 +2020,7 @@ function suggest() {
       };
       return button;
     }),
+    ...(hint ? [make("small", "", hint)] : []),
   );
   document.body.append(box);
   const place = typed.getBoundingClientRect();
@@ -1953,17 +2028,17 @@ function suggest() {
   box.style.bottom = `${innerHeight - place.top + 4}px`;
 }
 
-/// Put the chosen seat's tag where the @ was begun.
+/// Put the chosen text where what was typed of it began.
 function take() {
   const typed = $("typed");
-  const seat = mention.seats[mention.at];
-  const tag = `@${seat === EVERYONE ? EVERYONE : tagOf(seat[0])} `;
-  const rest = typed.value.slice(typed.selectionStart);
-  typed.value = typed.value.slice(0, mention.from) + tag + rest;
-  typed.selectionStart = typed.selectionEnd = mention.from + tag.length;
+  const { text, more } = mention.offers[mention.at];
+  const { from } = mention;
+  typed.value = typed.value.slice(0, from) + text + typed.value.slice(typed.selectionStart);
+  typed.selectionStart = typed.selectionEnd = from + text.length;
   unmention();
   sendable();
   typed.focus();
+  if (more) suggest();
 }
 
 $("typed").addEventListener("input", suggest);
@@ -1974,7 +2049,7 @@ $("typed").addEventListener("keydown", (e) => {
   if (mention) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step) {
-      mention.at = (mention.at + step + mention.seats.length) % mention.seats.length;
+      mention.at = (mention.at + step + mention.offers.length) % mention.offers.length;
       suggest();
     } else if (e.key === "Enter" || e.key === "Tab") take();
     else if (e.key === "Escape") unmention();

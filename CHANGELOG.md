@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Commands in the message box, in any conversation: `/me takes a step back` is something you do without a word, `/it the lights go out` something that happens, `/ooc shorter, please` something said out of character, `/roll 2d6+1` rolls dice, `/to Ada hello` writes to one seat alone and `/next` lets the seats go on. Type / for the list; Ctrl+Enter adds the first four without asking for an answer
 - Start a scenario: each character can be given another name, used wherever the scenario names it, and you can play one yourself by picking Me. Dice pick a name at random, for one or for all, and a character's role is shown beside its name when its text starts with a line such as `Role: Guard`
 - Settings, Scenarios: each character can have an agent that plays it unless another is picked as it starts
 - Actions, under Instructions for a conversation in character mode: characters may show what they do (*takes a step back*). You see it in italics, and the voice leaves it out. Off by default; a scenario can turn it on when it starts

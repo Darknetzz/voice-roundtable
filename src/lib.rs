@@ -20,6 +20,7 @@ pub mod audio;
 pub mod backend;
 pub mod backup;
 pub mod check;
+pub mod command;
 pub mod config;
 pub mod engine;
 pub mod handoff;

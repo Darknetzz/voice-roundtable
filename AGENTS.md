@@ -38,6 +38,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | File | Job |
 |---|---|
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
+| `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
 | `src/attach.rs` | Files on a message, yours or a seat's (`<file>`): checked by their bytes, kept in `conversations/<id>/`, written out for a reply |
@@ -211,6 +212,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - `Scenario::renamed` puts a character's new name in all the scenario's texts as it starts; the files
   keep theirs. A character the user plays (`Engine::scenario`'s `plays`) gets no seat: the brief says
   who it is, and its instructions are an app note, which no model is sent.
+- What you do (`/me`), what happens (`/it`, `/roll`) and what you say outside the scene (`/ooc`) are lines of yours, aloud or private, with
+  `Line::deed` set, not speakers of their own: who answers, titles and files treat them as messages, and
+  only what shows a line's text (`shown`, `private` and `cue` in `turns.rs`, the export, the page) looks
+  at `deed`. `/next` adds no line: `Turns::go_on` sets `nudged`, so `cue` does not have the last
+  message answered again, until the next one. A new command goes in `command.rs` and in `COMMANDS` in
+  `app.js`; only typed text is read for one, never speech.
 - With `Turns::actions` on (a conversation's own, character mode only: `Engine::set_actions`) what a
   reply has between single asterisks is an action: kept on the line and in the prompts, left out of
   the voice by `markdown::without_actions`, in `Turns::ready` and `speak` alike.

@@ -167,6 +167,8 @@ pub struct Shown {
     icon: Option<String>,
     colour: Option<[u8; 3]>,
     text: String,
+    /// What a line of yours is when it was not said in the scene: `did`, `happened` or `ooc`.
+    deed: turns::Deed,
     /// The tag the reply ended on, and its colour.
     to: Option<(String, Option<[u8; 3]>)>,
     /// When it was said, Unix milliseconds: none in files from before lines kept one.
@@ -266,6 +268,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             icon,
             colour,
             text,
+            deed: line.deed,
             to,
             at: line.at,
             who,
@@ -339,7 +342,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         me: (engine.here.turns.me().to_owned(), config.colour),
         picture: config.picture.clone(),
         lines: lines.collect(),
-        queued: engine.here.turns.held().into_iter().map(String::from).collect(),
+        queued: engine.here.turns.held(),
         attached: engine
             .here
             .attached

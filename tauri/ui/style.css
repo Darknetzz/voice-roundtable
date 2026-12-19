@@ -530,6 +530,31 @@ button.danger:hover:not(:disabled) {
   height: 11px;
 }
 
+/* What you do without a word. */
+.line .text.deed {
+  font-style: italic;
+}
+
+/* Something that happens: nobody's line, across the middle. */
+.line.happened {
+  align-self: center;
+  max-width: 80%;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  text-align: center;
+  font-style: italic;
+}
+
+.line.happened .name {
+  justify-content: center;
+  font-style: normal;
+}
+
+.line.happened .acts {
+  margin-left: 0;
+}
+
 .line.note {
   max-width: 100%;
   padding: 0;
@@ -918,6 +943,10 @@ button.square {
 /* Markdown in the message box: marks dimmed, what they hold set off without changing any glyph's width. */
 #shade .mark {
   color: var(--weak);
+}
+
+#shade .command {
+  color: var(--accent);
 }
 
 #shade .bold {
@@ -2908,6 +2937,19 @@ details pre {
 #mentions button {
   background: none;
   text-align: left;
+}
+
+#mentions small {
+  color: var(--weak);
+}
+
+#mentions button strong {
+  display: inline-block;
+  min-width: 52px;
+}
+
+#mentions > small {
+  padding: 4px 10px 2px;
 }
 
 #menu button:hover,

@@ -36,14 +36,20 @@ pub fn cut(window: WebviewWindow, call: State<Call>) {
 }
 
 #[tauri::command]
-pub fn say(window: WebviewWindow, call: State<Call>, text: String) {
-    call.with(&window, |engine| engine.say(&text))
+pub fn say(window: WebviewWindow, call: State<Call>, text: String, answer: bool) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.command(&[], &text, answer)))
 }
 
 /// Write to some seats alone, each its own copy. With `answer` each is asked to answer, privately.
 #[tauri::command]
-pub fn tell(window: WebviewWindow, call: State<Call>, names: Vec<String>, text: String, answer: bool) {
-    call.with(&window, |engine| engine.tell(&names, &text, answer))
+pub fn tell(
+    window: WebviewWindow,
+    call: State<Call>,
+    names: Vec<String>,
+    text: String,
+    answer: bool,
+) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.command(&names, &text, answer)))
 }
 
 /// Send a waiting message now, cutting off whoever has the floor.

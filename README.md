@@ -196,6 +196,21 @@ The quote button beside the message box puts a snippet there: a message kept und
 Settings → Snippets, such as a small experiment to run with the seats, to change and send.
 Snippets with tags sit in a submenu per tag; type in the menu's box to search them all.
 
+Type `/` in an empty message box for the commands, which work in any conversation:
+
+| Command | |
+|---|---|
+| `/me takes a step back` | You do something, without a word |
+| `/it the lights go out` | Something happens, by nobody |
+| `/ooc shorter, please` | Said outside the scene: the seats answer out of character, then go back in |
+| `/roll 2d6+1 for luck` | Rolls dice; `/roll` alone is one die. Everybody sees the result |
+| `/to Ada hello` | Writes to Ada alone, as the To menu does |
+| `/next`, `/next Ada` | The seats, or Ada, go on without a message from you |
+
+The seats answer the first four as they do a message: name one and only it answers. Ctrl+Enter adds
+them without asking for an answer, so you can set a scene and then speak, and with a seat picked in
+the To menu only it sees them. A space in front of the `/` sends the text as you wrote it.
+
 Settings has an Instructions box: what you write there is added to what every model is told.
 A conversation can have instructions of its own too (the scroll button beside who is in it):
 every seat in that conversation is given them, knows the others were too, and they are saved
@@ -274,6 +289,8 @@ conversation's Instructions page, for any conversation. **Actions**, below it, l
 what they do between asterisks, such as *takes a step back*: you see it in italics and the voice
 leaves it out. It is off at first; a scenario can have it on (Settings, Scenarios), and a tick
 where it is started says so for that conversation.
+You act with `/me` and make something happen with `/it`, and step out of the scene with
+`/ooc`, whether Actions is on or not.
 
 ## Projects
 
