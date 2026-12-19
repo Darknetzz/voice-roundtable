@@ -1355,6 +1355,20 @@ body.dropping #field {
   gap: 6px;
 }
 
+/* The title of a page that is a list, with what adds to it at the right. */
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+#page .list-head h2 {
+  margin: 0;
+}
+
 /* The add button under a list, set apart from it by a line. */
 .buttons.ender {
   justify-content: flex-end;

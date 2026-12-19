@@ -536,6 +536,10 @@ let fields = 0; // how many controls were given an id for their label
 const gridRows = new WeakMap(); // what each row's label cell, as drawn, is about: for the search
 /// A page's heading (`h2`) or a section's (`h3`), with what to know about it behind its ?.
 const headed = (tag, text, ...about) => el(tag, {}, text, help(text, ...about));
+/// The head of a page that is a list: its title, and at the right what adds to it, in reach however
+/// long the list is.
+const listHead = (title, about, ...buttons) =>
+  el("div", { className: "list-head" }, headed("h2", title, about), el("div", { className: "buttons" }, ...buttons));
 
 /// Rows of a label, its control and what to know about it, behind a ? after the label, or after
 /// the control where there is none. The label is the control's own: a click on it goes there.
@@ -2992,10 +2996,9 @@ function keptList(kind) {
     $("page").querySelector("input")?.select();
   };
   return [
-    headed("h2", title, KEPT[kind].about),
+    listHead(title, KEPT[kind].about, add),
     tags,
     items.length ? list : el("p", { className: "weak" }, `No ${key}.`),
-    el("div", { className: "buttons ender" }, add),
   ];
 }
 
@@ -3197,15 +3200,15 @@ function scenariosPage() {
   const take = el("button", { title: "Copy a scenario's folder in: Personalities, System.md, Modifiers, Opening.md" }, symbol("lucide/folder-open"), "Import a folder…");
   take.onclick = made(() => invoke("scenario_import"));
   return [
-    headed(
-      "h2",
+    listHead(
       "Scenarios",
       "Characters, the rules they share, modifiers to add to those and an opening. Start one with the masks button beside New conversation, or here. Each is a folder in scenarios, beside the conversations.",
+      add,
+      take,
     ),
+    sceneNote ? el("p", { className: "weak" }, sceneNote) : "",
     narrowing,
     scenes === null ? el("p", { className: "weak" }, "Looking…") : scenes.length ? list : el("p", { className: "weak" }, "No scenarios yet."),
-    el("div", { className: "buttons ender" }, add, take),
-    sceneNote ? el("p", { className: "weak" }, sceneNote) : "",
   ];
 }
 
@@ -3414,7 +3417,8 @@ function settingsIndex() {
   const add = (key, title, name, about, nth = 0) => found.push({ page: key, title, name, about, nth });
   const read = (key, title, drawn) => {
     // The page itself, with what it says first.
-    const about = helpIn(drawn.find((node) => node.tagName === "H2")) || (drawn.find((node) => node.tagName === "P")?.textContent ?? "");
+    const heads = drawn.flatMap((node) => [node, ...(node.className === "list-head" ? node.children : [])]);
+    const about = helpIn(heads.find((node) => node.tagName === "H2")) || (drawn.find((node) => node.tagName === "P")?.textContent ?? "");
     add(key, title, "", about);
     const seen = new Map();
     for (const { name, about } of rowsOf(drawn)) {
