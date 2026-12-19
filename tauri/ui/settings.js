@@ -772,6 +772,7 @@ function placeName(place) {
   if (name) return name;
   if (pluginOf(key)) return pluginOf(key).name;
   if (sceneOf(key) !== null) return listedScenes?.find((each) => each.id === sceneOf(key))?.title || "the scenario";
+  if (key === "call" && !pluginSet("voice")) return "Sound";
   return { brief: "Instructions", transfer: "Import/Export" }[key] ?? key[0].toUpperCase() + key.slice(1);
 }
 
@@ -974,7 +975,7 @@ const pages = {
       [
         "Reply language",
         text(...bind(draft, "reply_language")),
-        "The Kokoro voices only speak English well.",
+        pluginSet("voice") && "The Kokoro voices only speak English well.",
       ],
       [
         "Instructions",
@@ -1255,8 +1256,8 @@ const pages = {
   },
 
   call: () => [
-    el("h2", {}, "Call"),
-    el("h3", {}, "Sound"),
+    el("h2", {}, pluginSet("voice") ? "Call" : "Sound"),
+    ...(pluginSet("voice") ? [el("h3", {}, "Sound")] : []),
     grid([
       "Volume",
       slider(...bind(draft, "volume"), {
@@ -1269,38 +1270,9 @@ const pages = {
     ], [
       "Messages",
       check(...bind(draft, "message_sound"), "Sound when a message comes"),
-      "When it is not spoken: outside the call, or in another conversation.",
+      pluginSet("voice") && "When it is not spoken: outside the call, or in another conversation.",
     ]),
-    el("h3", {}, "Listening"),
-    grid(
-      [
-        "Languages you speak",
-        text(
-          () => draft.stt.languages.join(", "),
-          (v) => (draft.stt.languages = v.split(",").map((l) => l.trim().toLowerCase())),
-        ),
-        "Codes such as en, no",
-      ],
-      [
-        "Pause that ends your turn",
-        slider(...bind(draft.stt, "silence_ms"), {
-          min: 400,
-          max: 2500,
-          step: 50,
-          show: (v) => `${v} ms`,
-        }),
-      ],
-      [
-        "Mic threshold",
-        slider(...bind(draft.stt, "threshold"), {
-          min: 0.003,
-          max: 0.08,
-          step: 0.001,
-          log: true,
-        }),
-        "Raise if background noise keeps opening the mic.",
-      ],
-    ),
+    ...(pluginSet("voice") ? listening() : []),
   ],
 
   about: () => {
@@ -1379,7 +1351,7 @@ const pages = {
         edited();
         show();
       });
-      const voice = el("span", {}, seat.enabled ? voiceLabel(seat.voice) : "Hidden");
+      const voice = el("span", {}, !seat.enabled ? "Hidden" : pluginSet("voice") ? voiceLabel(seat.voice) : "");
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
       else voice.classList.add("weak");
       rows.append(
@@ -1450,6 +1422,42 @@ function choice(get, set, options) {
   const select = el("select", {}, ...options.map(([value, label]) => el("option", { value, selected: value === get() }, label)));
   select.onchange = () => (set(select.value), edited(), show());
   return select;
+}
+
+/// The Call page's settings of how you are heard.
+function listening() {
+  return [
+    el("h3", {}, "Listening"),
+    grid(
+      [
+        "Languages you speak",
+        text(
+          () => draft.stt.languages.join(", "),
+          (v) => (draft.stt.languages = v.split(",").map((l) => l.trim().toLowerCase())),
+        ),
+        "Codes such as en, no",
+      ],
+      [
+        "Pause that ends your turn",
+        slider(...bind(draft.stt, "silence_ms"), {
+          min: 400,
+          max: 2500,
+          step: 50,
+          show: (v) => `${v} ms`,
+        }),
+      ],
+      [
+        "Mic threshold",
+        slider(...bind(draft.stt, "threshold"), {
+          min: 0.003,
+          max: 0.08,
+          step: 0.001,
+          log: true,
+        }),
+        "Raise if background noise keeps opening the mic.",
+      ],
+    ),
+  ];
 }
 
 /// The Workspace page's settings of the terminals, there while they are on.
@@ -1786,9 +1794,9 @@ function autoSection() {
     ["random", "A name at random, to match the voice"],
     ["numbered", "The seat's with a number: Claude 2"],
   ]);
-  const rest = grid(["New names", names, "A name somebody has still gets a number."], ["Voices to pick from", pool, "With all of them in use, two seats share one."]);
+  const rest = grid(["New names", names, "A name somebody has still gets a number."], ...(pluginSet("voice") ? [["Voices to pick from", pool, "With all of them in use, two seats share one."]] : []));
   rest.classList.toggle("disabled", off);
-  rest.children[2].className = "term top";
+  if (rest.children[2]) rest.children[2].className = "term top";
   return [
     grid([
       "Name and voice",
@@ -2839,11 +2847,12 @@ function seatPage(i, own = -1) {
         : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
     ],
     ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml. Servers are added under Servers."],
-    ["Voice", el("div", { className: "pick" }, voices, play)],
-    [
-      "Speed",
-      slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` }),
-    ],
+    ...(pluginSet("voice")
+      ? [
+          ["Voice", el("div", { className: "pick" }, voices, play)],
+          ["Speed", slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` })],
+        ]
+      : []),
     ["Model", models],
     [
       "Context size",
@@ -3312,6 +3321,13 @@ const APP_PAGES = [
   ["Data", [["transfer", "Import/Export", "arrow-down-up"]]],
 ];
 
+/// Those there are now: less what belongs to a plugin that is off.
+const appPages = () =>
+  APP_PAGES.map(([heading, items]) => [
+    heading,
+    items.filter(([key]) => !pageOff(key)).map((each) => (each[0] === "call" && !pluginSet("voice") ? ["call", "Sound", "volume-2"] : each)),
+  ]);
+
 function nav() {
   $("about").classList.toggle("on", page === "about");
   $("seek").hidden = scope !== "app";
@@ -3325,7 +3341,7 @@ function nav() {
     return button;
   };
   $("nav").replaceChildren(
-    ...APP_PAGES.flatMap(([heading, items]) => [el("small", {}, heading), ...items.filter(([key]) => !pageOff(key)).map((each) => item(...each))]),
+    ...appPages().flatMap(([heading, items]) => [el("small", {}, heading), ...items.map((each) => item(...each))]),
   );
 }
 
@@ -3397,10 +3413,10 @@ function settingsIndex() {
       add(key, title, name, about, nth);
     }
   };
-  for (const [key, title] of APP_PAGES.flatMap(([, items]) => items)) {
-    if (pageOff(key)) continue;
+  for (const [key, title] of appPages().flatMap(([, items]) => items)) {
     if (!UNDRAWN.some(([undrawn, name]) => undrawn === key && !name)) read(key, title, pages[key]());
-    for (const [undrawn, name, about] of UNDRAWN) if (undrawn === key) add(key, title, name, about);
+    const there = ([, name]) => pluginSet("voice") || !["Voice", "Speed"].includes(name);
+    for (const [undrawn, name, about] of UNDRAWN.filter(there)) if (undrawn === key) add(key, title, name, about);
     if (key === "plugins") for (const plugin of meta.plugins) read(pluginKey(plugin.id), plugin.name, pluginPage(plugin));
   }
   return found;

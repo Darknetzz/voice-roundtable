@@ -640,7 +640,10 @@ function draw(next) {
 
   // Mic and sound belong to a call: shown beside your name only while one is on.
   $("mic").hidden = !view.live;
-  $("sound").hidden = !view.live;
+  // Without calls it is there only to bring the sound of messages back.
+  const voice = pluginOn("voice");
+  $("call").hidden = !voice;
+  $("sound").hidden = !view.live && (voice || view.sound_on);
   toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
   $("mic").disabled = view.mic_broken;
   toggle(
@@ -1280,7 +1283,7 @@ function cast() {
   if (view.cast.length) {
     icon(symbol, "settings");
     open.append("Conversation");
-    open.title = "Who is in this conversation, its instructions, and each seat's voice and model";
+    open.title = "Who is in this conversation, its instructions, and each seat's settings";
     open.onclick = () => window.settingsOpen("conversation");
   } else {
     icon(symbol, "plus");

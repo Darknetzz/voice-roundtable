@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
@@ -37,7 +38,8 @@ pub enum Heard {
 /// Runs the microphone on its own thread. The microphone itself is only opened while `live`
 /// is true, so nothing is captured outside a call. Within a call, audio is thrown away while
 /// `open` is false, which is how the assistants are kept from hearing themselves. New settings
-/// arrive on `changes`.
+/// arrive on `changes`; once nothing can send any, the thread lets go of the model and ends. It loads
+/// its own only after `before`, the thread it takes over from, has ended: never two at once.
 /// `level` is kept at the loudness of the latest audio (the bits of an `f32`), for a meter.
 pub fn listen(
     config: &Config,
@@ -45,24 +47,39 @@ pub fn listen(
     open: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
     changes: mpsc::Receiver<Stt>,
+    before: Option<JoinHandle<()>>,
     report: impl Fn(Heard) + Send + 'static,
-) {
+) -> JoinHandle<()> {
     let config = config.clone();
     std::thread::spawn(move || {
-        let run = || -> Result<()> {
-            let mut stt = config.stt.clone();
+        let run = move |report: &dyn Fn(Heard)| -> Result<()> {
+            if let Some(before) = before {
+                let _ = before.join();
+            }
+            let mut config = config;
+            // Turned off again before it got this far.
+            if !current(&changes, &mut config.stt, Duration::ZERO) {
+                return Ok(());
+            }
             let mut whisper = transcriber(&config)?;
+            let mut stt = config.stt;
             report(Heard::Ready);
             loop {
                 while !live.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(50));
+                    if !current(&changes, &mut stt, Duration::from_millis(50)) {
+                        return Ok(());
+                    }
                 }
                 let (tx, rx) = mpsc::channel();
                 let _stream = open_mic(tx)?;
                 let mut detector = Detector::new(&stt);
                 while live.load(Ordering::Relaxed) {
-                    while let Ok(changed) = changes.try_recv() {
-                        stt = changed;
+                    let was = stt.clone();
+                    if !current(&changes, &mut stt, Duration::ZERO) {
+                        level.store(0, Ordering::Relaxed);
+                        return Ok(());
+                    }
+                    if stt != was {
                         detector = Detector::new(&stt);
                     }
                     let block = match rx.recv_timeout(Duration::from_millis(100)) {
@@ -95,10 +112,30 @@ pub fn listen(
                 report(Heard::Nothing);
             }
         };
-        if let Err(e) = run() {
+        if let Err(e) = run(&report) {
             report(Heard::Failed(format!("{e:#}")));
         }
-    });
+    })
+}
+
+/// Take in the settings sent since, waiting this long for the first. False once nothing can send
+/// any more: listening was turned off.
+fn current(changes: &mpsc::Receiver<Stt>, stt: &mut Stt, wait: Duration) -> bool {
+    let mut next = if wait.is_zero() {
+        changes.try_recv()
+    } else {
+        changes.recv_timeout(wait).map_err(|e| match e {
+            mpsc::RecvTimeoutError::Timeout => mpsc::TryRecvError::Empty,
+            mpsc::RecvTimeoutError::Disconnected => mpsc::TryRecvError::Disconnected,
+        })
+    };
+    loop {
+        match next {
+            Ok(changed) => *stt = changed,
+            Err(e) => return e == mpsc::TryRecvError::Empty,
+        }
+        next = changes.try_recv();
+    }
 }
 
 const FRAME: usize = MIC_RATE as usize * 30 / 1000;
@@ -320,6 +357,32 @@ mod tests {
                 Edge::Ended(u) => format!("ended {}ms", u.len() * 1000 / MIC_RATE as usize),
             })
             .collect()
+    }
+
+    #[test]
+    fn listening_ends_once_nothing_can_change_it() {
+        let (send, changes) = mpsc::channel();
+        let mut stt = Stt::default();
+        assert!(current(&changes, &mut stt, Duration::ZERO));
+        send.send(Stt { silence_ms: 1, ..Stt::default() }).unwrap();
+        send.send(Stt { silence_ms: 2, ..Stt::default() }).unwrap();
+        assert!(current(&changes, &mut stt, Duration::from_millis(1)));
+        assert_eq!(stt.silence_ms, 2, "the last one sent counts");
+        drop(send);
+        assert!(!current(&changes, &mut stt, Duration::from_millis(1)));
+        assert!(!current(&changes, &mut stt, Duration::ZERO));
+
+        // Turned off while the one before was still going: it ends without loading a model.
+        let (send, changes) = mpsc::channel();
+        let off = || Arc::new(AtomicBool::new(false));
+        let before = std::thread::spawn(|| std::thread::sleep(Duration::from_millis(50)));
+        let config = Config { base: "nowhere".into(), ..Config::default() };
+        drop(send);
+        let said = Arc::new(AtomicBool::new(false));
+        let told = said.clone();
+        let heard = move |_| told.store(true, Ordering::Relaxed);
+        listen(&config, off(), off(), Arc::new(AtomicU32::new(0)), changes, Some(before), heard).join().unwrap();
+        assert!(!said.load(Ordering::Relaxed), "no model was looked for");
     }
 
     #[test]

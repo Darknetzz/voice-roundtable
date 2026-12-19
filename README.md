@@ -536,6 +536,7 @@ is on again.
 
 | Part | Turned off |
 |---|---|
+| Voice | No calls: you type and read. No call or microphone buttons, and no voices in the settings. The speech model and the voices are not loaded, or let go at once, which frees their graphics memory |
 | Scenarios | No masks button, no Scenarios in Settings or in Import/Export. Conversations started from one go on |
 | Files & editor | No file tree or editor, and with them no terminals, Changes or Problems tabs. The seats still read the projects. It stays on while a file has unsaved changes |
 | Code hand-off | Seats are not told they can hand work over, and nothing is run. Projects lists only what they may read |

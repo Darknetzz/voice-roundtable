@@ -156,3 +156,43 @@ impl Plugin for Handoff {
         ]
     }
 }
+
+pub struct Voice;
+
+impl Plugin for Voice {
+    fn id(&self) -> &'static str {
+        "voice"
+    }
+
+    fn name(&self) -> &'static str {
+        "Voice"
+    }
+
+    fn about(&self) -> &'static str {
+        "Calls: you talk, and the seats answer out loud."
+    }
+
+    fn icon(&self) -> &'static str {
+        "lucide/audio-lines"
+    }
+
+    fn tags(&self) -> &'static [&'static str] {
+        &["core"]
+    }
+
+    fn since(&self) -> &'static str {
+        "0.2.0"
+    }
+
+    fn needs(&self) -> &'static str {
+        "A microphone, and the speech model and voices in the models folder"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "Start call opens the microphone. What you say is written down on this computer, and replies are spoken in each seat's own voice.",
+            "Turned off, everything is typed and read. There is no call button, and seats have no voice or speed to set.",
+            "The speech model and the voices are not loaded then, which leaves their graphics memory to local models.",
+        ]
+    }
+}

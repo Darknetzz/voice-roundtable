@@ -19,10 +19,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 enum Event {
-    Mic(Heard),
+    /// From the listening thread started as number `run`: what an earlier one still says is dropped.
+    Mic {
+        run: u64,
+        heard: Heard,
+    },
     Reply {
         key: Key,
         id: u64,
@@ -220,7 +225,14 @@ pub struct Engine {
     providers: Providers,
     connectors: Connectors,
     voicing: Sender<Voicing>,
-    listening: Sender<config::Stt>,
+    /// The thread at the microphone, with its speech model. None while Voice is off.
+    listening: Option<Listening>,
+    /// How many there have been: the number of the last one.
+    listened: u64,
+    /// The one let go last, which the next waits for.
+    deaf: Option<JoinHandle<()>>,
+    /// Starts one.
+    ears: Ears,
     /// True during a call. The microphone is only opened while it is.
     live: Arc<AtomicBool>,
     /// The conversation in the call, the only one heard and spoken: 0 for none.
@@ -263,7 +275,17 @@ const SPEAKER_FULL: f32 = 0.2;
 
 /// What the voices are made from: each seat in the conversation with its engine, voice and
 /// speed, and where Kokoro's files are.
-type Voiced = (Vec<(String, String, String, f32)>, config::Kokoro);
+/// Whether Voice is on, the seats' voices, and where the models are.
+type Voiced = (bool, Vec<(String, String, String, f32)>, config::Kokoro);
+
+/// The thread that listens: it takes changed settings, and ends once this is dropped.
+struct Listening {
+    changes: Sender<config::Stt>,
+    thread: JoinHandle<()>,
+}
+
+/// Starts a thread that listens, by the settings, as this number, after the one given has ended.
+type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send + Sync>;
 
 /// Lines, the last line's length, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
@@ -281,16 +303,26 @@ pub struct Connected {
     pub seats: Vec<(Who, bool)>,
 }
 
-/// The settings as the voice thread reads them: its seats are the ones in the conversation.
+/// The settings as the voice thread reads them: its seats are the ones in the conversation, and
+/// none while Voice is off.
 fn voicing(config: &Config, cast: &[Seat], roster: &[Who]) -> Config {
     let seat = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
     let seats = roster.iter().filter_map(seat).map(|seat| Seat { enabled: true, ..seat }).collect();
-    Config { seats, ..config.clone() }
+    silenced(Config { seats, ..config.clone() })
+}
+
+/// The same settings, without their seats while Voice is off.
+fn silenced(mut config: Config) -> Config {
+    if !plugin::is_on(&config, "voice") {
+        config.seats.clear();
+    }
+    config
 }
 
 fn voiced(voicing: &Config) -> Voiced {
     let seat = |s: &Seat| (s.name.clone(), s.engine.clone(), s.voice.clone(), s.speed);
-    (voicing.seats.iter().filter(|s| s.enabled).map(seat).collect(), voicing.kokoro.clone())
+    let seats = voicing.seats.iter().filter(|s| s.enabled).map(seat).collect();
+    (plugin::is_on(voicing, "voice"), seats, voicing.kokoro.clone())
 }
 
 /// A seat taking part: where its replies come from, or why they cannot, the names of the
@@ -388,16 +420,21 @@ impl Wires {
         }
     }
 
-    /// Start the thread that listens at the microphone. It takes changed settings.
-    fn listen(&self, config: &Config, wake: &Wake) -> Sender<config::Stt> {
-        let (listening, changes) = mpsc::channel();
-        let (notify, woken) = (self.send.clone(), wake.clone());
+    /// What starts the thread that listens at the microphone.
+    fn ears(&self, wake: &Wake) -> Ears {
+        // A `Sender` is cloned for each thread, from under a lock: it is shared here.
+        let (notify, wake) = (std::sync::Mutex::new(self.send.clone()), wake.clone());
         let (live, open, level) = (self.live.clone(), self.mic_open.clone(), self.mic_level.clone());
-        stt::listen(config, live, open, level, changes, move |heard| {
-            let _ = notify.send(Event::Mic(heard));
-            woken();
-        });
-        listening
+        Arc::new(move |config, run, before| {
+            let (changes, changed) = mpsc::channel();
+            let (notify, woken) = (notify.lock().unwrap().clone(), wake.clone());
+            let heard = move |heard| {
+                let _ = notify.send(Event::Mic { run, heard });
+                woken();
+            };
+            let (live, open, level) = (live.clone(), open.clone(), level.clone());
+            Listening { changes, thread: stt::listen(config, live, open, level, changed, before, heard) }
+        })
     }
 
     /// Start the thread that speaks. It takes what to say and changed settings.
@@ -424,10 +461,10 @@ impl Wires {
 impl Engine {
     pub fn new(config: Config, wake: Wake) -> Engine {
         let wires = Wires::new(&config);
-        let listening = wires.listen(&config, &wake);
-        let voicing = wires.speak(&config, &wake);
+        let ears = wires.ears(&wake);
+        let voicing = wires.speak(&silenced(config.clone()), &wake);
         let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
-        Engine::wired(config, wake, wires, listening, voicing, sources)
+        Engine::wired(config, wake, wires, ears, voicing, sources)
     }
 
     /// The engine on threads already started, with the agents already found: it opens no device
@@ -436,7 +473,7 @@ impl Engine {
         config: Config,
         wake: Wake,
         wires: Wires,
-        listening: Sender<config::Stt>,
+        ears: Ears,
         voicing: Sender<Voicing>,
         sources: [Result<Source, String>; Agent::ALL.len()],
     ) -> Engine {
@@ -475,7 +512,10 @@ impl Engine {
             sources,
             providers,
             voicing,
-            listening,
+            listening: plugin::is_on(&config, "voice").then(|| ears(&config, 1, None)),
+            listened: 1,
+            deaf: None,
+            ears,
             mic_open,
             mic_on: config.mic,
             // Both off at start: take it that muting sound muted the mic.
@@ -485,7 +525,7 @@ impl Engine {
             volume,
             voices_ready: false,
             revoicing: true,
-            voiced: voiced(&config),
+            voiced: voiced(&silenced(config.clone())),
             quiet_until: Instant::now(),
             mic_level,
             out_level,
@@ -726,7 +766,7 @@ impl Engine {
             | Event::VoiceFailed { key, .. }
             | Event::Worked { key, .. } => Some(*key),
             // What is heard, and what goes wrong with the mic or the voices, is the call's.
-            Event::Mic(_) | Event::Voices(_) => self.call_key(),
+            Event::Mic { .. } | Event::Voices(_) => self.call_key(),
             _ => None,
         };
         key.is_none_or(|key| self.focus(key))
@@ -823,7 +863,8 @@ impl Engine {
                     self.here.turns.note(&format!("No voices, replies will be text only: {why}"));
                 }
             }
-            Event::Mic(heard) => match heard {
+            Event::Mic { run, .. } if self.listening.is_none() || run != self.listened => {}
+            Event::Mic { heard, .. } => match heard {
                 Heard::Ready | Heard::Nothing => self.mic = Mic::Waiting,
                 Heard::Speaking => self.mic = Mic::Hearing,
                 Heard::Working => self.mic = Mic::Transcribing,
@@ -1055,10 +1096,10 @@ impl Engine {
     }
 
     /// Start a call in the conversation being worked on, with the rising chime before the mic
-    /// opens; a call in another conversation ends first. Refused with nobody at the table or no
-    /// microphone.
+    /// opens; a call in another conversation ends first. Refused with nobody at the table, no
+    /// microphone or Voice off.
     pub fn start_call(&mut self) {
-        if self.calling() || self.here.turns.seats().is_empty() || self.mic == Mic::Broken {
+        if self.calling() || self.here.turns.seats().is_empty() || self.mic == Mic::Broken || !self.voiced_on() {
             return;
         }
         self.end_call();
@@ -1066,6 +1107,29 @@ impl Engine {
         self.revoice();
         self.chime(true);
         self.live.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether there are calls and voices at all: the Voice plugin.
+    fn voiced_on(&self) -> bool {
+        plugin::is_on(&self.config, "voice")
+    }
+
+    /// Start or let go of the thread that listens, as Voice was turned on or off. Off, the call
+    /// ends first; the speech model goes with the thread, and the voices with `revoice`.
+    fn listen(&mut self) {
+        if self.voiced_on() == self.listening.is_some() {
+            return;
+        }
+        self.mic = Mic::Loading;
+        if let Some(Listening { changes, thread }) = self.listening.take() {
+            self.end_call();
+            self.hush();
+            drop(changes);
+            self.deaf = Some(thread);
+        } else {
+            self.listened += 1;
+            self.listening = Some((self.ears)(&self.config, self.listened, self.deaf.take()));
+        }
     }
 
     /// Close the mic and the sound, then play the falling chime. A reply in progress carries
@@ -1140,6 +1204,9 @@ impl Engine {
     /// preview. `key` is what the page calls the seat.
     pub fn preview(&mut self, key: String, seat: Seat) {
         self.hush();
+        if !self.voiced_on() {
+            return;
+        }
         self.previews += 1;
         self.previewing = Some((self.previews, key));
         let job = Voicing::Preview { id: self.previews, seat: Box::new(seat), cancel: self.preview_cancel.clone() };
@@ -1774,6 +1841,8 @@ impl Engine {
         // The switches may have moved while the settings were open.
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
+        // Before the voices are looked at again, which a call would keep as they are.
+        self.listen();
         self.each(|engine| {
             let was = engine.here.turns.seats().to_vec();
             // A conversation keeps its own seats, whatever the settings now say, but a timeout
@@ -1786,8 +1855,10 @@ impl Engine {
             engine.here.turns.set_me(&engine.config.me());
         });
         let new = &self.config;
-        if new.stt != old.stt {
-            let _ = self.listening.send(new.stt.clone());
+        if let Some(listening) = &self.listening
+            && new.stt != old.stt
+        {
+            let _ = listening.changes.send(new.stt.clone());
         }
         match new.save() {
             Ok(()) => true,
@@ -2124,6 +2195,7 @@ impl Engine {
             Phase::Thinking(who) => format!("{} is thinking…", who.name()),
             Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
             Phase::Idle if self.here.turns.seats().is_empty() => "Nobody at the table · add someone above".into(),
+            Phase::Idle if !self.voiced_on() => self.ended().unwrap_or_else(|| "Type below".into()),
             Phase::Idle if !self.voices_ready => "Loading voices…".into(),
             Phase::Idle if !self.calling() && self.ended().is_some() => {
                 format!("{} · not in a call, type below", self.ended().unwrap_or_default())
@@ -2222,7 +2294,8 @@ fn speak(
     for job in jobs {
         match job {
             Voicing::Reload(new) => {
-                if new.kokoro != config.kokoro {
+                // Turned off, the model goes; with nobody at the table it stays for who comes next.
+                if new.kokoro != config.kokoro || !plugin::is_on(&new, "voice") {
                     engines = tts::Engines::default();
                 }
                 config = *new;
@@ -2349,8 +2422,7 @@ mod tests {
         engine: Engine,
         dir: PathBuf,
         /// What the voice thread would be sent, kept so that sending works.
-        _jobs: Receiver<Voicing>,
-        _changes: Receiver<config::Stt>,
+        jobs: Receiver<Voicing>,
     }
 
     impl Deref for Rig {
@@ -2398,17 +2470,25 @@ mod tests {
         std::fs::write(dir.join("connectors.toml"), CONNECTORS).unwrap();
         let auto = config::Auto { when: config::Recast::Never, colour: false, ..config::Auto::default() };
         let config = Config { base: dir.clone(), name: "Ada".into(), auto, ..Config::default() };
-        let (engine, _jobs, _changes) = start(config);
-        Rig { engine, dir, _jobs, _changes }
+        let (engine, jobs) = start(config);
+        Rig { engine, dir, jobs }
     }
 
-    fn start(config: Config) -> (Engine, Receiver<Voicing>, Receiver<config::Stt>) {
+    fn start(config: Config) -> (Engine, Receiver<Voicing>) {
         let wires = Wires::new(&config);
         let (voicing, jobs) = mpsc::channel();
-        let (listening, changes) = mpsc::channel();
+        // Listens to nothing until it is let go.
+        let ears: Ears = Arc::new(|_, _, before| {
+            let (changes, changed) = mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                before.map(JoinHandle::join);
+                while changed.recv().is_ok() {}
+            });
+            Listening { changes, thread }
+        });
         let stub = |seat: &Seat, timeout| Arc::new(Echo { seat: seat.clone(), timeout }) as Arc<dyn Backend>;
         let sources = Agent::ALL.map(|_| Ok(Source::Stub(stub)));
-        (Engine::wired(config, Arc::new(|| {}), wires, listening, voicing, sources), jobs, changes)
+        (Engine::wired(config, Arc::new(|| {}), wires, ears, voicing, sources), jobs)
     }
 
     impl Rig {
@@ -2890,7 +2970,7 @@ mod tests {
 
     /// What the voice thread was given for this reply.
     fn fed(rig: &Rig, reply: u64) -> (Receiver<String>, Arc<AtomicBool>) {
-        let job = rig._jobs.try_iter().find_map(|job| match job {
+        let job = rig.jobs.try_iter().find_map(|job| match job {
             Voicing::Say { id, text, broken, .. } if id == reply => Some((text, broken)),
             _ => None,
         });
@@ -3003,7 +3083,7 @@ mod tests {
         // As after a restart, with other seats in the settings by then.
         let mut config = rig.config.clone();
         config.seats.clear();
-        let (mut again, _jobs, _changes) = start(config);
+        let (mut again, _jobs) = start(config);
         assert_eq!(again.history.iter().map(|s| s.id).collect::<Vec<_>>(), [id]);
         again.open(id);
         assert_eq!(again.here.current, Some(id));
@@ -3056,6 +3136,45 @@ mod tests {
             rig.settle();
             assert_eq!(rig.replies(), [format!("{} here, 7 seconds", seats[0])]);
         }
+    }
+
+    #[test]
+    fn voice_is_turned_off_and_on_again() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.handle(Event::Mic { run: 1, heard: Heard::Ready });
+        rig.start_call();
+        assert!(rig.calling());
+        let turned = |rig: &mut Rig, on: bool| {
+            let mut config = rig.config.clone();
+            config.plugins.insert("voice".into(), on);
+            rig.apply(config);
+        };
+        let reloaded = |rig: &Rig| {
+            let voices =
+                rig.jobs.try_iter().filter_map(|job| if let Voicing::Reload(new) = job { Some(new) } else { None });
+            voices.last().map(|new| new.seats.len())
+        };
+        reloaded(&rig);
+
+        turned(&mut rig, false);
+        assert!(!rig.live() && rig.listening.is_none(), "the call ends and nobody listens");
+        assert_eq!(reloaded(&rig), Some(0), "the voices are let go");
+        rig.start_call();
+        assert!(!rig.calling());
+        rig.handle(Event::Mic { run: 1, heard: Heard::Failed("late".into()) });
+        assert!(rig.mic != Mic::Broken, "what the old thread still says is dropped");
+        rig.handle(Event::Voices(None));
+        assert_eq!(rig.status(), "Type below");
+
+        turned(&mut rig, true);
+        assert!(rig.listening.is_some() && rig.deaf.is_none());
+        assert_eq!(reloaded(&rig), Some(1));
+        rig.handle(Event::Mic { run: 1, heard: Heard::Failed("late".into()) });
+        assert!(rig.mic == Mic::Loading);
+        rig.handle(Event::Mic { run: 2, heard: Heard::Ready });
+        rig.start_call();
+        assert!(rig.calling());
     }
 
     #[test]

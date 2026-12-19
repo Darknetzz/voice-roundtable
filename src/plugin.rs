@@ -53,8 +53,16 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 6] {
-    [&parts::Scenarios, &parts::Workspace, &parts::Terminal, &parts::Handoff, &git::Git, &diagnostics::Diagnostics]
+pub fn all() -> [&'static dyn Plugin; 7] {
+    [
+        &parts::Voice,
+        &parts::Scenarios,
+        &parts::Workspace,
+        &parts::Terminal,
+        &parts::Handoff,
+        &git::Git,
+        &diagnostics::Diagnostics,
+    ]
 }
 
 pub fn by_id(id: &str) -> Option<&'static dyn Plugin> {
@@ -153,7 +161,7 @@ mod tests {
     #[test]
     fn the_parts_there_always_were_are_on_by_default() {
         let config = Config::default();
-        assert_eq!(on(&config), ["scenarios", "workspace", "terminal", "handoff", "git"]);
+        assert_eq!(on(&config), ["voice", "scenarios", "workspace", "terminal", "handoff", "git"]);
         // Only those with tools are named to a seat's backend.
         assert_eq!(for_seats(&config), ["git"]);
     }
@@ -164,7 +172,7 @@ mod tests {
         config.plugins.insert("diagnostics".into(), true);
         assert!(is_on(&config, "terminal") && is_on(&config, "diagnostics"));
         config.plugins.insert("workspace".into(), false);
-        assert_eq!(on(&config), ["scenarios", "handoff", "git"]);
+        assert_eq!(on(&config), ["voice", "scenarios", "handoff", "git"]);
         assert!(!is_on(&config, "nothing"));
     }
 

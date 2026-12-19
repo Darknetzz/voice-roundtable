@@ -49,7 +49,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal (`portable-pty`, ConPTY), opened, typed into, resized and stopped by number (`Terminals`) |
 | `src/workspace.rs` | The projects' files as the user works on them in the window: list a folder, read, write, create, rename, delete (recycle bin), every path through `guard` and every operation through `allowed(Actor, Op)`; the watch on the projects' folders |
 | `src/plugin.rs` | Plugins built into the app (`Plugin` trait, `all`), on or off by `Config::plugins`: tools for seats, commands from the page |
-| `src/plugin/parts.rs` | The app's own parts that can be turned off (Scenarios, Files & editor, Terminal, Code hand-off): what each is called and does, no code |
+| `src/plugin/parts.rs` | The app's own parts that can be turned off (Voice, Scenarios, Files & editor, Terminal, Code hand-off): what each is called and does, no code |
 | `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push, fetch and sync for the user |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
@@ -172,6 +172,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `PLUGIN_OWNS` in `settings.js`. Off, what the user made with it stays.
 - Files & editor is not turned off while any window has an unsaved file (`apply_settings`, `Unsaved`): the page
   closes the tabs as it goes. Off, `pump` watches no folders.
+- Voice off, `Engine::listening` is None: its thread ends once the sender is dropped, and the speech model with it.
+  The next one waits for it (`deaf`), so two are never loaded at once, and `Event::Mic` carries the thread's number,
+  so what an old one still says is dropped. The voice thread stays, for the sound of messages, with no voices.
 
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
   folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never

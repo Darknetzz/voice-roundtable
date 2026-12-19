@@ -41,7 +41,7 @@ class Element {
 
 /// What the app answers to `settings`, with only what the pages opened here read.
 const answer = () => ({
-  config: { volume: 100, seat: [], preset: [], snippet: [], plugins: { scenarios: true, workspace: true, terminal: true, handoff: true } },
+  config: { volume: 100, seat: [], preset: [], snippet: [], plugins: { voice: true, scenarios: true, workspace: true, terminal: true, handoff: true } },
   cast: [],
   servers: [],
   connectors: [],
@@ -63,7 +63,7 @@ function start() {
   const notes = { now: [] }; // what `notes_here` answers
   const held = { default_settings: null, import_pick: null, import_take: null };
   const window = { appearance() {} };
-  const view = { current: 1, cast: [], absent: [], templates: [], connectors: [], projects: [], plugins: ["scenarios", "workspace", "terminal", "handoff"], brief: "" };
+  const view = { current: 1, cast: [], absent: [], templates: [], connectors: [], projects: [], plugins: ["voice", "scenarios", "workspace", "terminal", "handoff"], brief: "" };
   const invoke = (command) =>
     command in held
       ? new Promise((resolve) => (held[command] = resolve))

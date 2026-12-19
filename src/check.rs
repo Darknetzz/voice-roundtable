@@ -51,6 +51,9 @@ pub fn setup(config: &Config, microphone: bool, cli: impl Fn(Agent) -> bool) -> 
         need("voice", voice && !config.voices().is_empty()),
         need("microphone", microphone),
     ];
+    if !crate::plugin::is_on(config, "voice") {
+        needs.clear();
+    }
     needs.extend(Agent::SEATED.map(|agent| Need { name: agent.key(), found: cli(agent), needed: seated(agent) }));
     needs.push(Need {
         name: "providers",
@@ -750,6 +753,10 @@ mod tests {
     fn the_setup_list_names_what_is_missing_and_needed() {
         let base = std::env::temp_dir().join(format!("roundtable-setup-{}", std::process::id()));
         let mut config = Config { base: base.clone(), ..Config::default() };
+        let mut typed = config.clone();
+        typed.plugins.insert("voice".into(), false);
+        let none = ["speech", "voice", "microphone"];
+        assert!(setup(&typed, false, |_| true).iter().all(|need| !none.contains(&need.name)), "without Voice");
         let needs = setup(&config, false, |agent| agent == Agent::Claude);
         assert_eq!(missing(&needs), ["speech", "voice", "microphone", "gpt", "grok"]);
         assert!(needs.iter().any(|need| need.name == "providers" && !need.found && !need.needed));

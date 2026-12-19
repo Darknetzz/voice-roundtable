@@ -1584,6 +1584,7 @@ impl Default for Config {
             terminal: Terminal::default(),
             auto: Auto::default(),
             plugins: BTreeMap::from([
+                ("voice".into(), true),
                 ("scenarios".into(), true),
                 ("workspace".into(), true),
                 ("terminal".into(), true),
