@@ -4523,12 +4523,12 @@ details.colours .grid {
   animation: none;
 }
 
-/* Diagnostics' Problems: each project, then its files and their problems. */
-#problems[hidden] {
+/* Diagnostics' Problems, and TODOs: each project, then its files and their problems. */
+:is(#problems, #todos)[hidden] {
   display: none;
 }
 
-#problems {
+:is(#problems, #todos) {
   flex: 1;
   min-width: 0;
   overflow: auto;
@@ -4537,7 +4537,7 @@ details.colours .grid {
   user-select: none;
 }
 
-#problems .node {
+:is(#problems, #todos) .node {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -4547,39 +4547,39 @@ details.colours .grid {
   outline: none;
 }
 
-#problems .node:hover {
+:is(#problems, #todos) .node:hover {
   background: var(--button);
 }
 
-#problems .node:focus-visible {
+:is(#problems, #todos) .node:focus-visible {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-#problems .node.project {
+:is(#problems, #todos) .node.project {
   padding: 4px 6px;
   font-weight: 600;
 }
 
-#problems .node.project:hover {
+:is(#problems, #todos) .node.project:hover {
   background: none;
 }
 
-#problems .node.problem {
+:is(#problems, #todos) .node.problem {
   padding-left: 30px;
 }
 
-#problems .entry {
+:is(#problems, #todos) .entry {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-#problems .node.project .entry,
-#problems .node.problem .entry {
+:is(#problems, #todos) .node.project .entry,
+:is(#problems, #todos) .node.problem .entry {
   flex: 1;
 }
 
-#problems .where {
+:is(#problems, #todos) .where {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4587,28 +4587,28 @@ details.colours .grid {
   font-size: 12px;
 }
 
-#problems .node.file .where {
+:is(#problems, #todos) .node.file .where {
   flex: 1;
 }
 
-#problems .node.problem .where {
+:is(#problems, #todos) .node.problem .where {
   flex: none;
 }
 
-#problems .counts {
+:is(#problems, #todos) .counts {
   flex: none;
   color: var(--weak);
   font-weight: normal;
   font-size: 12px;
 }
 
-#problems .icon {
+:is(#problems, #todos) .icon {
   flex: none;
   width: 14px;
   height: 14px;
 }
 
-#problems .mark {
+:is(#problems, #todos) .mark {
   flex: none;
   min-width: 10px;
   font-size: 12px;
@@ -4616,24 +4616,24 @@ details.colours .grid {
   text-align: center;
 }
 
-#problems button.square {
+:is(#problems, #todos) button.square {
   flex: none;
   padding: 2px;
   background: none;
   opacity: 0.7;
 }
 
-#problems button.square:hover,
-#problems button.square:focus-visible {
+:is(#problems, #todos) button.square:hover,
+:is(#problems, #todos) button.square:focus-visible {
   opacity: 1;
 }
 
-#problems button.square:disabled {
+:is(#problems, #todos) button.square:disabled {
   opacity: 0.3;
 }
 
-#problems .said,
-#problems .problem:not(.node) {
+:is(#problems, #todos) .said,
+:is(#problems, #todos) .problem:not(.node) {
   margin: 2px 10px 6px 18px;
   color: var(--weak);
   white-space: pre-wrap;
@@ -4641,25 +4641,25 @@ details.colours .grid {
   user-select: text;
 }
 
-#problems p.problem {
+:is(#problems, #todos) p.problem {
   color: var(--warn);
 }
 
-#problems .node.diag-error .icon,
-#problems .mark.diag-error,
+:is(#problems, #todos) .node.diag-error .icon,
+:is(#problems, #todos) .mark.diag-error,
 #tree .node .mark.diag-error,
 #tree .node .mark.diag-dir-error {
   color: var(--bad);
 }
 
-#problems .node.diag-warning .icon,
-#problems .mark.diag-warning,
+:is(#problems, #todos) .node.diag-warning .icon,
+:is(#problems, #todos) .mark.diag-warning,
 #tree .node .mark.diag-warning,
 #tree .node .mark.diag-dir-warning {
   color: var(--warn);
 }
 
-#problems .node.diag-info .icon {
+:is(#problems, #todos) .node.diag-info .icon {
   color: var(--weak);
 }
 

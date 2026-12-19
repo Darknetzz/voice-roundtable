@@ -190,6 +190,7 @@ git = true                   # changed files in the tree, a Changes panel to sta
 diagnostics = false          # runs the projects' compiler and linters on save, marks what they
                              # find; seats may read it. Checking runs the project's own code.
                              # Needs workspace
+todos = false                # TODO, FIXME, HACK and XXX comments listed in a panel; seats may list them
 
 # The Git plugin.
 [git]

@@ -262,12 +262,12 @@ fn resolve<'a>(projects: &'a [Project], path: &str) -> Result<(&'a Project, Path
 }
 
 /// How a file or folder is named to the models: its project's name, then its path in it.
-fn shown(project: &Project, root: &Path, path: &Path) -> String {
+pub(crate) fn shown(project: &Project, root: &Path, path: &Path) -> String {
     let inside = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
     if inside.is_empty() { project.name.clone() } else { format!("{}/{inside}", project.name) }
 }
 
-fn cut(mut text: String) -> String {
+pub(crate) fn cut(mut text: String) -> String {
     if text.chars().count() > MAX_CHARS {
         text = text.chars().take(MAX_CHARS).collect();
         text.push_str("\n… (cut short)");
@@ -318,36 +318,43 @@ fn read(projects: &[Project], path: &str, offset: usize, limit: usize) -> Result
 }
 
 /// Lines that hold `query`, case aside, in the files under a path (all projects for none).
+/// The places a search goes through, each with its project and that one's folder: the one at
+/// `path`, or every project when that is empty.
+pub(crate) fn places<'a>(projects: &'a [Project], path: &str) -> Result<Vec<(&'a Project, PathBuf, PathBuf)>> {
+    if !path.trim().trim_matches('/').is_empty() {
+        return Ok(vec![resolve(projects, path)?]);
+    }
+    let root = |p: &Project| p.path.canonicalize().ok();
+    Ok(projects.iter().filter_map(|p| root(p).map(|r| (p, r.clone(), r))).collect())
+}
+
+/// The text files in a folder that may be read, with what is in them; not those too large to search.
+pub(crate) fn texts(place: &Path) -> impl Iterator<Item = (PathBuf, String)> {
+    walk(place).flatten().filter_map(|entry| {
+        if !entry.file_type().is_some_and(|t| t.is_file())
+            || entry.metadata().is_ok_and(|m| m.len() > MAX_SEARCHED_BYTES)
+        {
+            return None;
+        }
+        let bytes = std::fs::read(entry.path()).ok()?;
+        (!bytes.contains(&0)).then(|| (entry.into_path(), String::from_utf8_lossy(&bytes).into_owned()))
+    })
+}
+
 fn search(projects: &[Project], query: &str, path: &str) -> Result<String> {
     let query = query.trim().to_lowercase();
     anyhow::ensure!(!query.is_empty(), "nothing to search for");
-    let places: Vec<(&Project, PathBuf, PathBuf)> = if path.trim().trim_matches('/').is_empty() {
-        let root = |p: &Project| p.path.canonicalize().ok();
-        projects.iter().filter_map(|p| root(p).map(|r| (p, r.clone(), r))).collect()
-    } else {
-        vec![resolve(projects, path)?]
-    };
     let mut found = Vec::new();
-    'all: for (project, root, place) in places {
-        for entry in walk(&place).flatten() {
-            let file = entry.path();
-            if !entry.file_type().is_some_and(|t| t.is_file())
-                || entry.metadata().is_ok_and(|m| m.len() > MAX_SEARCHED_BYTES)
-            {
-                continue;
-            }
-            let Ok(bytes) = std::fs::read(file) else { continue };
-            if bytes.contains(&0) {
-                continue;
-            }
-            for (n, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+    'all: for (project, root, place) in places(projects, path)? {
+        for (file, text) in texts(&place) {
+            for (n, line) in text.lines().enumerate() {
                 if line.to_lowercase().contains(&query) {
                     if found.len() == MAX_FOUND {
                         found.push("… and more: search a folder further down".to_string());
                         break 'all;
                     }
                     let line: String = line.trim().chars().take(200).collect();
-                    found.push(format!("{}:{}: {line}", shown(project, &root, file), n + 1));
+                    found.push(format!("{}:{}: {line}", shown(project, &root, &file), n + 1));
                 }
             }
         }

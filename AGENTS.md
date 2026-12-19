@@ -52,6 +52,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/plugin/parts.rs` | The app's own parts that can be turned off (Voice, Scenarios, Files & editor, Terminal, Code hand-off): what each is called and does, no code |
 | `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push, fetch and sync for the user |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
+| `src/plugin/todos.rs` | TODOs: the `TODO`, `FIXME`, `HACK` and `XXX` comments in the projects, for the panel and for seats |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait); the app's own voices mixed from two (`BLENDS`) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -80,7 +81,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
 | `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table; diffs drawn in the style of `[git]` (`work.openDiff`), side by side in two editors of their own |
 | `tauri/ui/terminal.js` | The terminals: tabs of xterm.js, typed and printed through `term_*` commands and `term` events |
-| `tauri/ui/plugins/` | Each plugin's part of the page (`git.js`: tree marks, the Changes panel; `diagnostics.js`: the Problems panel), through the `work` hooks (`marks`, `panels`, `states`, `saved`, `lints`) and `work.openText` |
+| `tauri/ui/plugins/` | Each plugin's part of the page (`git.js`: tree marks, the Changes panel; `diagnostics.js`: the Problems panel; `todos.js`: the TODOs panel), through the `work` hooks (`marks`, `panels`, `states`, `saved`, `lints`) and `work.openText` |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |

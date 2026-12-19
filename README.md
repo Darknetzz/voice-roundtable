@@ -586,6 +586,15 @@ project is set up for, and shows what they find.
 - Every seat in a conversation with projects may read what the last check found, with
   `diagnostics_list`.
 
+### TODOs
+
+Off by default. It lists the comments left for later in a conversation's projects: `TODO`, `FIXME`, `HACK`
+and `XXX`, in capitals and as whole words.
+
+- The **TODOs** tab beside Files lists them by file, and follows the files as they change. A click opens the line.
+- Every seat in a conversation with projects may list them, with `todos_list`.
+- What seats may not read (what git ignores, `.env`, keys) is left out for you too, and so are files over 1 MB.
+
 ## Parts
 
 | File | Job | Swap point |
@@ -606,6 +615,7 @@ project is set up for, and shows what they find.
 | `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |
 | `src/plugin.rs` | Plugins built into the app, on or off: tools for seats, commands from the page | `Plugin` trait |
 | `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
+| `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo, tsc, eslint and ruff run for you; seats read the last report | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/appearance.rs` | How the window looks: themes, colours, fonts, spacing; the fonts installed | |

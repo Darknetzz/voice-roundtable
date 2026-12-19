@@ -1591,6 +1591,7 @@ impl Default for Config {
                 ("handoff".into(), true),
                 ("git".into(), true),
                 ("diagnostics".into(), false),
+                ("todos".into(), false),
             ]),
             git: Git::default(),
             diagnostics: Diagnostics::default(),

@@ -12,6 +12,7 @@ use serde_json::Value;
 pub mod diagnostics;
 pub mod git;
 pub mod parts;
+pub mod todos;
 
 pub trait Plugin: Send + Sync {
     /// Its key in the settings, in commands from the page and in its tools' names.
@@ -53,7 +54,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 7] {
+pub fn all() -> [&'static dyn Plugin; 8] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -62,6 +63,7 @@ pub fn all() -> [&'static dyn Plugin; 7] {
         &parts::Handoff,
         &git::Git,
         &diagnostics::Diagnostics,
+        &todos::Todos,
     ]
 }
 
@@ -193,7 +195,9 @@ mod tests {
             assert!(!plugin.tags.is_empty(), "{id}: no tags");
             assert_eq!(crate::config::tags(plugin.tags), plugin.tags, "{id}: tags not tidy");
             assert_eq!(number(plugin.since).len(), 3, "{id}");
-            assert!(number(plugin.since) <= number(plugin.version), "{id} came in a later version than this");
+            // One not released yet comes with the next version.
+            let now = number(plugin.version);
+            assert!(number(plugin.since) <= vec![now[0], now[1] + 1, 0], "{id} came in a later version than this");
             assert!(!plugin.features.is_empty(), "{id}");
             assert!(plugin.requires.is_none_or(|whole| whole != id && by_id(whole).is_some()), "{id}");
             assert!(plugin.tools.iter().all(|(name, _)| name.starts_with(&format!("{id}_"))), "{id}");

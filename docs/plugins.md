@@ -4,8 +4,9 @@ A plugin is a part of the app that can be turned off: Settings → Plugins has a
 and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-Two are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy, and
-Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`).
+Three are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
+Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`), and TODOs
+(`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest.
 
 The others are parts of the app that can be turned off (`src/plugin/parts.rs`): only their names and
 descriptions are there, and their code is where it always was. See [A part of the app](#a-part-of-the-app).
@@ -38,8 +39,8 @@ pub trait Plugin: Send + Sync {
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 6] {
-    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &diagnostics::Diagnostics]
+pub fn all() -> [&'static dyn Plugin; 8] {
+    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &diagnostics::Diagnostics, &todos::Todos]
 }
 ```
 
