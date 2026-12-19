@@ -19,6 +19,10 @@ function tagged(items) {
   return { loose, groups };
 }
 
+/// What a preset or snippet is listed as, here and in the menus: its name, or its first words when
+/// it has none.
+const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
+
 /// How each list can be sorted, the first unless another is picked. Agents are kept in an order of
 /// their own; a new preset or snippet is kept last, so the newest first is that order backwards; a
 /// scenario is a folder, with no order or date to go by but its title.

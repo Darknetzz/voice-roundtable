@@ -7,7 +7,7 @@ use crate::backend::{self, Answer, Backend, Prompt, Source, Uses};
 use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
-use crate::history::{self, Summary};
+use crate::history::{self, Own, Summary};
 use crate::plugin;
 use crate::project::Project;
 use crate::scenario::Gender;
@@ -153,17 +153,8 @@ pub struct Conversation {
     pub projects: Vec<Project>,
     /// Character mode: its seats play characters in a scene, not AI assistants in a call.
     pub character: bool,
-    /// How its turns run, where it does not follow the settings (`Config::flow`).
-    pub flow: Option<Flow>,
-    /// Whether its seats are encouraged to whisper to each other, where it does not follow the
-    /// settings (`Config::whispers`).
-    pub whispers: Option<bool>,
-    /// Whether tags leave the floor to whoever waits (`Turns::fair`), where it does not follow the
-    /// settings (`Config::fair_rotation`).
-    pub fair: Option<bool>,
-    /// Whether a tag picked in the message box gets a space after it, where it does not follow the
-    /// settings (`Config::tag_space`).
-    pub tag_space: Option<bool>,
+    /// What it has its own say on, where it does not follow the settings.
+    pub own: Own,
     /// The tasks running in the conversation, by line, and what stops each.
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -184,7 +175,7 @@ impl Conversation {
         turns.set_me(&config.me());
         turns.flow(config.flow());
         turns.fair = config.fair_rotation;
-        let saved = written(&turns, &[], &on, &[], false, (None, None, None, None));
+        let saved = written(&turns, &[], &on, &[], false, Own::default());
         Conversation {
             key,
             turns,
@@ -194,10 +185,7 @@ impl Conversation {
             on,
             projects: Vec::new(),
             character: false,
-            flow: None,
-            whispers: None,
-            fair: None,
-            tag_space: None,
+            own: Own::default(),
             running: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             feed: None,
@@ -295,10 +283,6 @@ type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send
 /// Lines, the last line's text as a hash, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
 type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, Own));
-
-/// How a conversation's turns run, whether its seats whisper, whether they rotate fairly and
-/// whether a tag picked gets a space, where it has a say of its own.
-type Own = (Option<Flow>, Option<bool>, Option<bool>, Option<bool>);
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -1263,10 +1247,7 @@ impl Engine {
             projects: &self.here.projects,
             character: self.here.character,
             actions: self.here.turns.actions,
-            flow: self.here.flow,
-            whispers: self.here.whispers,
-            fair: self.here.fair,
-            tag_space: self.here.tag_space,
+            own: self.here.own,
         };
         match history::save(&self.folder(), id, kept, archived, name.as_deref()) {
             Ok(Some(summary)) => {
@@ -1289,22 +1270,17 @@ impl Engine {
         Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects }
     }
 
-    /// What the conversation being worked on has its own say on.
-    fn own(&self) -> Own {
-        (self.here.flow, self.here.whispers, self.here.fair, self.here.tag_space)
-    }
-
-    /// Give it these.
-    fn owns(&mut self, (flow, whispers, fair, tag_space): Own) {
-        self.set_flow(flow);
-        self.set_whispers(whispers);
-        self.set_fair(fair);
-        self.set_tag_space(tag_space);
+    /// Give the conversation being worked on what it has its own say on.
+    fn owns(&mut self, own: Own) {
+        self.set_flow(own.flow);
+        self.set_whispers(own.whispers);
+        self.set_fair(own.fair);
+        self.set_tag_space(own.tag_space);
     }
 
     fn written(&self) -> Written {
         let here = &self.here;
-        written(&here.turns, &here.cast, &here.on, &here.projects, here.character, self.own())
+        written(&here.turns, &here.cast, &here.on, &here.projects, here.character, here.own)
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -1516,32 +1492,32 @@ impl Engine {
     /// Give the conversation on screen its own way of running turns, or (`None`) the settings'
     /// again, from the next reply on. It leaves no line: the system prompt says what to do.
     pub fn set_flow(&mut self, flow: Option<Flow>) {
-        self.here.flow = flow;
+        self.here.own.flow = flow;
         self.here.turns.flow(flow.unwrap_or_else(|| self.config.flow()));
     }
 
     /// Have tags in the conversation on screen leave the floor to whoever waits or not, or (`None`)
     /// as the settings say, from the next reply on. It leaves no line.
     pub fn set_fair(&mut self, on: Option<bool>) {
-        self.here.fair = on;
+        self.here.own.fair = on;
         self.here.turns.fair = on.unwrap_or(self.config.fair_rotation);
     }
 
     /// Have the seats in the conversation on screen encouraged to whisper to each other or not,
     /// or (`None`) as the settings say, from the next reply on. It leaves no line.
     pub fn set_whispers(&mut self, on: Option<bool>) {
-        self.here.whispers = on;
+        self.here.own.whispers = on;
     }
 
     /// Have a tag picked in the conversation on screen get a space after it or not, or (`None`) as
     /// the settings say. It leaves no line.
     pub fn set_tag_space(&mut self, on: Option<bool>) {
-        self.here.tag_space = on;
+        self.here.own.tag_space = on;
     }
 
     /// Whether the seats in the conversation are encouraged to whisper to each other.
     fn whispers(&self) -> bool {
-        self.here.whispers.unwrap_or(self.config.whispers)
+        self.here.own.whispers.unwrap_or(self.config.whispers)
     }
 
     /// Start afresh, with nobody in the conversation yet. The one left carries on with what it
@@ -1586,7 +1562,7 @@ impl Engine {
                 brief,
                 Some(self.here.on.clone()),
                 self.here.projects.clone(),
-                (self.here.character, self.here.turns.actions, self.own()),
+                (self.here.character, self.here.turns.actions, self.here.own),
             )
         } else {
             match history::load(&self.folder(), id) {
@@ -1595,8 +1571,7 @@ impl Engine {
                     let _ = turns.load(loaded.lines);
                     let brief = turns.brief().to_owned();
                     let seats = loaded.seats.unwrap_or_default();
-                    let own = (loaded.flow, loaded.whispers, loaded.fair, loaded.tag_space);
-                    let own = (loaded.character, loaded.actions, own);
+                    let own = (loaded.character, loaded.actions, loaded.own);
                     (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
                 }
                 Err(e) => return self.here.turns.note(&format!("{e:#}")),
@@ -1736,10 +1711,7 @@ impl Engine {
             projects: &self.here.projects,
             character: self.here.character,
             actions: self.here.turns.actions,
-            flow: self.here.flow,
-            whispers: self.here.whispers,
-            fair: self.here.fair,
-            tag_space: self.here.tag_space,
+            own: self.here.own,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
@@ -1796,7 +1768,7 @@ impl Engine {
                 self.here.projects = loaded.projects;
                 self.here.character = loaded.character;
                 self.set_actions(loaded.actions);
-                self.owns((loaded.flow, loaded.whispers, loaded.fair, loaded.tag_space));
+                self.owns(loaded.own);
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.here.current = Some(id);
@@ -1864,9 +1836,9 @@ impl Engine {
             // may have changed.
             engine.reseat(&was);
             engine.here.turns.cap = engine.config.reply_cap;
-            let flow = engine.here.flow.unwrap_or_else(|| engine.config.flow());
+            let flow = engine.here.own.flow.unwrap_or_else(|| engine.config.flow());
             engine.here.turns.flow(flow);
-            engine.here.turns.fair = engine.here.fair.unwrap_or(engine.config.fair_rotation);
+            engine.here.turns.fair = engine.here.own.fair.unwrap_or(engine.config.fair_rotation);
             engine.here.turns.set_me(&engine.config.me());
         });
         let new = &self.config;
@@ -2747,18 +2719,18 @@ mod tests {
         rig.settle();
         rig.keep();
         let id = rig.here.current.unwrap();
-        assert_eq!(history::load(&rig.folder(), id).unwrap().fair, Some(false));
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.fair, Some(false));
         rig.new_like(id);
-        assert_eq!((rig.here.fair, rig.here.turns.fair), (Some(false), false));
+        assert_eq!((rig.here.own.fair, rig.here.turns.fair), (Some(false), false));
         rig.new_conversation();
-        assert_eq!((rig.here.fair, rig.here.turns.fair), (None, true));
+        assert_eq!((rig.here.own.fair, rig.here.turns.fair), (None, true));
         rig.load(id);
-        assert_eq!((rig.here.fair, rig.here.turns.fair), (Some(false), false));
+        assert_eq!((rig.here.own.fair, rig.here.turns.fair), (Some(false), false));
         // Back to the settings, with nothing new said, is written too.
         rig.set_fair(None);
         assert!(rig.here.turns.fair);
         rig.keep();
-        assert_eq!(history::load(&rig.folder(), id).unwrap().fair, None);
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.fair, None);
     }
 
     #[test]
@@ -2837,14 +2809,14 @@ mod tests {
         rig.keep();
         let id = rig.here.current.unwrap();
         rig.new_conversation();
-        assert_eq!(rig.here.tag_space, None, "a new one follows the settings");
+        assert_eq!(rig.here.own.tag_space, None, "a new one follows the settings");
         rig.new_like(id);
-        assert_eq!(rig.here.tag_space, Some(false));
+        assert_eq!(rig.here.own.tag_space, Some(false));
         rig.load(id);
-        assert_eq!(rig.here.tag_space, Some(false));
+        assert_eq!(rig.here.own.tag_space, Some(false));
         rig.set_tag_space(None);
         rig.keep();
-        assert_eq!(history::load(&rig.folder(), id).unwrap().tag_space, None);
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.tag_space, None);
     }
 
     #[test]
@@ -2862,19 +2834,19 @@ mod tests {
         rig.settle();
         rig.keep();
         let id = rig.here.current.unwrap();
-        assert_eq!(history::load(&rig.folder(), id).unwrap().whispers, Some(false));
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.whispers, Some(false));
         // Changed with nothing new said, it is written all the same.
         rig.set_whispers(None);
         rig.keep();
-        assert_eq!(history::load(&rig.folder(), id).unwrap().whispers, None);
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.whispers, None);
         rig.set_whispers(Some(false));
         rig.keep();
         rig.new_like(id);
-        assert_eq!(rig.here.whispers, Some(false));
+        assert_eq!(rig.here.own.whispers, Some(false));
         rig.new_conversation();
-        assert_eq!(rig.here.whispers, None);
+        assert_eq!(rig.here.own.whispers, None);
         rig.load(id);
-        assert_eq!(rig.here.whispers, Some(false));
+        assert_eq!(rig.here.own.whispers, Some(false));
     }
 
     #[test]

@@ -408,11 +408,11 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
         actions: engine.here.turns.actions,
-        flow: engine.here.flow,
-        whispers: engine.here.whispers,
-        fair: engine.here.fair,
-        tag_space: engine.here.tag_space,
-        spaced: engine.here.tag_space.unwrap_or(config.tag_space),
+        flow: engine.here.own.flow,
+        whispers: engine.here.own.whispers,
+        fair: engine.here.own.fair,
+        tag_space: engine.here.own.tag_space,
+        spaced: engine.here.own.tag_space.unwrap_or(config.tag_space),
         connectors: engine
             .connected()
             .into_iter()

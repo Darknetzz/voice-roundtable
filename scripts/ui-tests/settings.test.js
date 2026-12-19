@@ -404,7 +404,7 @@ test("the conversation's instructions are saved when their box is left, not whil
   assert.ok(!holds(ui.elements.page, "Save"));
 });
 
-test("every tick under Messages shows more, and notes unfolded is fold_notes off", async () => {
+test("the tick that shows notes unfolded is fold_notes off", async () => {
   const ui = start();
   const names = ["accent", "back", "panel", "edge", "text", "weak", "button", "select", "voice", "warn"];
   const appearance = { theme: "dark", colours: Object.fromEntries(names.map((name) => [name, [1, 2, 3]])), ui_font: "", message_font: "", code_font: "", message_size: 14, code_size: 13, line_spacing: 150, density: "comfortable", message_width: 860 };

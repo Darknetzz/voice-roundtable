@@ -14,6 +14,23 @@ const TITLE_CHARS: usize = 60;
 /// The title of a conversation listed before anything was said in it.
 pub const UNTITLED: &str = "New conversation";
 
+/// What a conversation has its own say on: each is `None` where it follows the settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Own {
+    /// How its turns run (`Config::flow`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<Flow>,
+    /// Whether its seats are encouraged to whisper to each other (`Config::whispers`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whispers: Option<bool>,
+    /// Whether tags leave the floor to whoever waits (`Turns::fair`, `Config::fair_rotation`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fair: Option<bool>,
+    /// Whether a tag picked in the message box gets a space after it (`Config::tag_space`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_space: Option<bool>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Conversation {
     id: u64,
@@ -42,18 +59,9 @@ struct Conversation {
     /// Its characters show what they do, between asterisks and not spoken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     actions: bool,
-    /// How its turns run, if not as the settings say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    flow: Option<Flow>,
-    /// Whether its seats are encouraged to whisper, if not as the settings say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    whispers: Option<bool>,
-    /// Whether tags leave the floor to whoever waits (`Turns::fair`), if not as the settings say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fair: Option<bool>,
-    /// Whether a tag picked gets a space after it, if not as the settings say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tag_space: Option<bool>,
+    /// What it has its own say on, each beside the rest in the file.
+    #[serde(flatten)]
+    own: Own,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -188,9 +196,7 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
     let (character, actions) = (conversation.character, conversation.actions);
-    let (flow, whispers, fair) = (conversation.flow, conversation.whispers, conversation.fair);
-    let tag_space = conversation.tag_space;
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, flow, whispers, fair, tag_space })
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, own: conversation.own })
 }
 
 /// A conversation as it is opened.
@@ -205,10 +211,7 @@ pub struct Loaded {
     pub projects: Vec<Project>,
     pub character: bool,
     pub actions: bool,
-    pub flow: Option<Flow>,
-    pub whispers: Option<bool>,
-    pub fair: Option<bool>,
-    pub tag_space: Option<bool>,
+    pub own: Own,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -268,14 +271,8 @@ pub struct Kept<'a> {
     pub character: bool,
     /// Its characters show what they do.
     pub actions: bool,
-    /// How its turns run, if not as the settings say.
-    pub flow: Option<Flow>,
-    /// Whether its seats are encouraged to whisper, if not as the settings say.
-    pub whispers: Option<bool>,
-    /// Whether tags leave the floor to whoever waits (`Turns::fair`), if not as the settings say.
-    pub fair: Option<bool>,
-    /// Whether a tag picked gets a space after it, if not as the settings say.
-    pub tag_space: Option<bool>,
+    /// What it has its own say on.
+    pub own: Own,
 }
 
 /// Whether anything was said in these lines that would title a conversation.
@@ -297,7 +294,7 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (character, actions, flow, whispers, fair, tag_space) = (false, false, None, None, None, None);
+    let (character, actions, own) = (false, false, Own::default());
     Conversation {
         id,
         title,
@@ -309,10 +306,7 @@ fn blank(id: u64) -> Conversation {
         projects,
         character,
         actions,
-        flow,
-        whispers,
-        fair,
-        tag_space,
+        own,
         changed,
         lines,
     }
@@ -336,7 +330,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
     let (named, character, actions) = (name.is_some(), kept.character, kept.actions);
-    let (flow, whispers, fair, tag_space) = (kept.flow, kept.whispers, kept.fair, kept.tag_space);
+    let own = kept.own;
     let conversation = Conversation {
         id,
         title,
@@ -348,10 +342,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
         projects,
         character,
         actions,
-        flow,
-        whispers,
-        fair,
-        tag_space,
+        own,
         changed,
         lines,
     };
@@ -755,14 +746,25 @@ mod tests {
                 projects: &[],
                 character: false,
                 actions: false,
-                flow: None,
-                whispers: None,
-                fair: None,
-                tag_space: None,
+                own: Own::default(),
             },
             archived,
             name,
         )
+    }
+
+    #[test]
+    fn what_a_conversation_has_its_own_say_on_is_kept_beside_the_rest() {
+        let own = Own { fair: Some(false), tag_space: Some(true), ..Own::default() };
+        let json = serde_json::to_value(Conversation { own, ..blank(1) }).unwrap();
+        assert_eq!((json["fair"].as_bool(), json["tag_space"].as_bool()), (Some(false), Some(true)));
+        for absent in ["own", "flow", "whispers"] {
+            assert!(json.get(absent).is_none(), "{absent}");
+        }
+        // A file from before they were held together.
+        let old = r#"{"id":1,"title":"t","whispers":true,"lines":[]}"#;
+        let read: Conversation = serde_json::from_str(old).unwrap();
+        assert_eq!(read.own, Own { whispers: Some(true), ..Own::default() });
     }
 
     #[test]
@@ -894,10 +896,7 @@ mod tests {
                 projects: &[],
                 character: false,
                 actions: false,
-                flow: None,
-                whispers: None,
-                fair: None,
-                tag_space: None,
+                own: Own::default(),
             },
         )
         .unwrap();

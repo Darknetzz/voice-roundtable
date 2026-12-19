@@ -1868,9 +1868,8 @@ $("snippets").onclick = async (e) => {
     typed.focus();
     typed.setSelectionRange(typed.value.length, typed.value.length);
   };
-  const named = (snippet) => snippet.name.trim() || snippet.text.trim().slice(0, 40) || "Unnamed";
-  const usable = sorted("snippet", kept.filter((snippet) => snippet.text.trim()), named);
-  const entry = (snippet) => [named(snippet), () => put(snippet.text)];
+  const usable = sorted("snippet", kept.filter((snippet) => snippet.text.trim()), keptName);
+  const entry = (snippet) => [keptName(snippet), () => put(snippet.text)];
   const manage = ["Snippets…", () => window.settingsOpen("snippets"), false, "settings"];
   if (!usable.length) return popup(e, [manage]);
   // Those with no tag first, then a submenu per tag; typing searches them all.

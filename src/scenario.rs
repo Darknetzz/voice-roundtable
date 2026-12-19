@@ -620,15 +620,22 @@ pub fn import(dir: &Path, from: &Path) -> Result<String> {
 /// What a copy of a scenario called `title` is called: "Duel (copy)", then "Duel (copy 2)", also
 /// when it is a copy that is copied.
 fn copy_title(title: &str, taken: &[String]) -> String {
-    let number = |rest: &str| rest.is_empty() || rest.strip_prefix(' ').is_some_and(|n| n.parse::<u32>().is_ok());
+    let digits = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    let number = |rest: &str| rest.is_empty() || rest.strip_prefix(' ').is_some_and(digits);
     let base = title
         .strip_suffix(')')
         .and_then(|cut| cut.rsplit_once(" (copy"))
         .filter(|(_, rest)| number(rest))
         .map_or(title, |(base, _)| base);
-    let name = |n: usize| if n == 1 { format!("{base} (copy)") } else { format!("{base} (copy {n})") };
-    let free = |tried: &String| !taken.iter().any(|one| one.to_lowercase() == tried.to_lowercase());
-    (1..).map(name).find(free).unwrap_or_else(|| name(1))
+    let taken = |tried: &str| taken.iter().any(|one| one.trim().to_lowercase() == tried.to_lowercase());
+    let mut n = 1;
+    loop {
+        let tried = if n == 1 { format!("{base} (copy)") } else { format!("{base} (copy {n})") };
+        if !taken(&tried) {
+            return tried;
+        }
+        n += 1;
+    }
 }
 
 /// A copy of scenario `id`, under a title of its own (`copy_title`).
@@ -937,6 +944,8 @@ mod tests {
         let again = copy(&dir, &copied).unwrap();
         assert_eq!(load(&dir, &again).unwrap().title, "Renamed (copy 2)");
         assert_eq!(copy_title("Say (copy that)", &[]), "Say (copy that) (copy)");
+        assert_eq!(copy_title("Say (copy +2)", &[]), "Say (copy +2) (copy)", "a number is digits alone");
+        assert_eq!(copy_title("Duel", &[" duel (COPY) ".into()]), "Duel (copy 2)");
         assert_eq!(add(&dir, &lighthouse()).unwrap(), "The-Lighthouse-2");
         fs::remove_dir_all(dir).unwrap();
     }

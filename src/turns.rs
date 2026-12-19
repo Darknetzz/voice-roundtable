@@ -676,15 +676,19 @@ impl Turns {
 
     /// Set the instructions for this conversation; empty text takes them away. Line breaks
     /// are kept. Nobody is interrupted: the next reply follows them. False if nothing changed.
-    /// Changed again with nothing said since, the line of the last change is the one that changes.
+    /// Changed again with nothing said since, the line of the last change is the one that changes,
+    /// and goes when they are back to what they were before it.
     pub fn set_brief(&mut self, text: &str) -> bool {
         let lines: Vec<String> = text.lines().map(squash).filter(|line| !line.is_empty()).collect();
         let text: String = lines.join("\n").chars().take(MAX_BRIEF_CHARS).collect();
         if text == self.brief() {
             return false;
         }
-        if let Some(last) = self.lines.last_mut().filter(|line| line.speaker == Speaker::Brief) {
-            last.text = text;
+        if self.lines.last().is_some_and(|line| line.speaker == Speaker::Brief) {
+            let last = self.lines.pop();
+            if text != self.brief() {
+                self.lines.extend(last.map(|line| Line { text, ..line }));
+            }
             return true;
         }
         self.lines.push(Line {
@@ -3932,6 +3936,15 @@ mod tests {
             "(Me changed the instructions for this call)\nMe: hello\n(Me took away the instructions for this call)",
             "changed twice with nothing said between, it is one line"
         );
+        // Changed and then put back with nothing said between, no line is left.
+        let before = t.lines.len();
+        assert!(t.set_brief("Be loud."));
+        assert!(t.set_brief(""));
+        assert_eq!((t.lines.len(), t.brief()), (before, ""));
+        let mut fresh = Turns::new(3, vec![Claude]);
+        assert!(fresh.set_brief("Be loud."));
+        assert!(fresh.set_brief(""));
+        assert_eq!(fresh.transcript(), "", "none were taken away: there were none");
         assert!(t.set_brief(&"x".repeat(MAX_BRIEF_CHARS + 1_000)));
         assert_eq!(t.brief().len(), MAX_BRIEF_CHARS);
         let saved = serde_json::to_string(t.lines.last().unwrap()).unwrap();

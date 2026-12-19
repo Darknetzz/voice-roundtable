@@ -171,8 +171,6 @@ function laidOut(kind, items, nameOf) {
 const groupHead = (heading) => (heading === null ? [] : [el("div", { className: "group weak" }, heading)]);
 /// Whether an item shows under the tag picked for its list.
 const shownFor = (kind, item) => !narrowed[kind] || hasTags(item, [narrowed[kind]]);
-/// What a preset or snippet is listed as: its name, or its first words when it has none.
-const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
 
 /// A colour picked at random that reads well on the dark window: any hue, never dull or dim.
 function randomColour() {
