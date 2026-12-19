@@ -77,7 +77,7 @@ function start() {
       : Promise.resolve(command === "notes_here" ? notes.now : null);
   const stored = {}; // `localStorage`
   const said = []; // every command with what it was sent
-  const document = { activeElement: null, addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null };
+  const document = { activeElement: null, body: new Element("body"), addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null };
   const context = vm.createContext({
     clearTimeout,
     console,
@@ -400,6 +400,28 @@ test("the conversation's instructions are saved when their box is left, not whil
   assert.deepEqual(sent(), ["Be brief."]);
   assert.ok(holds(ui.elements.saved, "Saved"));
   assert.ok(!holds(ui.elements.page, "Save"));
+});
+
+test("every tick under Messages shows more, and notes unfolded is fold_notes off", async () => {
+  const ui = start();
+  const names = ["accent", "back", "panel", "edge", "text", "weak", "button", "select", "voice", "warn"];
+  const appearance = { theme: "dark", colours: Object.fromEntries(names.map((name) => [name, [1, 2, 3]])), ui_font: "", message_font: "", code_font: "", message_size: 14, code_size: 13, line_spacing: 150, density: "comfortable", message_width: 860 };
+  const open = ui.window.settingsOpen("appearance");
+  await settled();
+  ui.asked.splice(0)[0].answer({
+    config: { ...answer().config, appearance, zoom: 100, fold_notes: true, show_thinking: false, unfold_thinking: false },
+    look: [[10, 20], [10, 20], [100, 200], [400, 1200]], zoom: [75, 200], themes: [], fonts: [], palette: [],
+  });
+  await open;
+  const box = (label) => pick(ui.elements.page, (node) => node.children?.[1] === label && node.children[0].type === "checkbox").children[0];
+  const set = (label, on) => ((box(label).checked = on), box(label).onchange());
+  assert.equal(box("Show the seats' notes unfolded").checked, false);
+  set("Show the seats' notes unfolded", true);
+  assert.equal(box("Show the seats' notes unfolded").checked, true);
+  ui.window.settingsClose(); // which saves at once
+  await settled();
+  const [, { config }] = ui.said.find(([command]) => command === "apply_settings");
+  assert.equal(config.fold_notes, false);
 });
 
 test("a preset is duplicated under a name of its own, last, and its copy opens", async () => {

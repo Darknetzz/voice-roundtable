@@ -356,10 +356,12 @@ function folded(shown, label, body) {
   return fold;
 }
 
-/// The reasoning a seat showed before its reply, folded: the button that opens it, for the line's
-/// header, and the text.
+/// The lines whose reasoning was opened by hand, or folded where the setting shows it opened.
+const turned = new Set();
+/// The reasoning a seat showed before its reply, folded unless the setting says otherwise: the
+/// button that opens it, for the line's header, and the text.
 function thought(shown) {
-  const key = foldKey(shown, "Thinking");
+  const key = foldKey(shown, `Thinking ${view.unfold_thinking}`);
   // A model's text: through markdown(), as its reply is.
   const body = make("div", "text thought");
   body.innerHTML = markdown(shown.thought);
@@ -371,10 +373,10 @@ function thought(shown) {
   };
   button.onclick = () => {
     open(body.hidden);
-    if (body.hidden) unfolded.delete(key);
-    else unfolded.add(key);
+    if (body.hidden === view.unfold_thinking) turned.add(key);
+    else turned.delete(key);
   };
-  open(unfolded.has(key));
+  open(turned.has(key) !== view.unfold_thinking);
   return { button, body };
 }
 
@@ -678,7 +680,7 @@ function draw(next) {
   const lines = $("lines");
   const tags = new Map(view.tags);
   // The colours are part of what a line was drawn from: a new setting redraws them all.
-  const style = JSON.stringify([view.tags, view.whole, view.picture]);
+  const style = JSON.stringify([view.tags, view.whole, view.picture, view.fold_notes, view.unfold_thinking]);
   forgetPictures();
   view.lines.forEach((shown, i) => {
     const key = JSON.stringify(shown) + style;

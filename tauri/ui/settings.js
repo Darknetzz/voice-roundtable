@@ -571,11 +571,11 @@ function dotsCheck() {
   return box;
 }
 
-/// Matters only while roles are shown at all.
-function roleModelsCheck() {
-  const box = check(...bind(draft, "show_role_models"), "Show the model with the role too");
-  box.querySelector("input").disabled = !draft.show_roles;
-  box.classList.toggle("weak", !draft.show_roles);
+/// A tick box for `key` that matters only while the setting `needs` is on.
+function checkUnder(needs, key, label) {
+  const box = check(...bind(draft, key), label);
+  box.querySelector("input").disabled = !draft[needs];
+  box.classList.toggle("weak", !draft[needs]);
   return box;
 }
 
@@ -1236,6 +1236,11 @@ const pages = {
         "Opened with Thinking at the top of its reply. Never spoken or sent to other seats.",
       ],
       [
+        "",
+        checkUnder("show_thinking", "unfold_thinking", "Show thoughts unfolded"),
+        "Thinking folds one away again.",
+      ],
+      [
         "Token usage",
         check(...bind(draft, "show_usage"), "Show the tokens used"),
         "On each reply, and for the whole conversation at its top.",
@@ -1247,13 +1252,13 @@ const pages = {
       ],
       [
         "",
-        roleModelsCheck(),
+        checkUnder("show_roles", "show_role_models", "Show the model with the role too"),
         "In a scenario, such as Guard · Claude · opus.",
       ],
       [
         "Notes",
-        check(...bind(draft, "fold_notes"), "Fold the seats' notes"),
-        "Only who wrote one shows until it is opened.",
+        check(() => !draft.fold_notes, (v) => (draft.fold_notes = !v), "Show the seats' notes unfolded"),
+        "Off, only who wrote one shows until it is opened.",
       ],
       [
         "Conversations",

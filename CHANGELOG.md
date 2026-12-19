@@ -22,6 +22,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings, About: the Changelog button shows what each version brought
 - Import/Export: "Select all" ticks everything that can go in an export at once. Keys are still ticked on their own
 - Settings: Duplicate copies a preset, a snippet or a scenario and opens the copy, such as "Debate (copy)"
+- Settings, Appearance: "Show thoughts unfolded" shows what a seat thought without a click, while "Show what a seat thought" is on
 
 ### Changed
 
@@ -34,6 +35,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Deleting or removing something asks in a box over the window, instead of in the button itself. Removing a preset or snippet from its own page asks too
 - Instructions of a conversation save by themselves when you leave their box; the Save button is gone. Changed again before anything is said, they leave one line in the conversation, not several
 - Settings: the buttons that add a preset, a snippet or a scenario are at the top of their lists
+- Settings, Appearance: "Fold the seats' notes" is now "Show the seats' notes unfolded", so that a tick always shows more. What you had set stays as it was
 
 ### Fixed
 

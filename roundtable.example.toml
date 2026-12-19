@@ -21,6 +21,7 @@ list_last = true             # the list shows the last message and its sender; f
 keep_empty = true            # false removes a conversation left with nothing said in it
 reply_quote = true           # a message's Reply buttons quote it; false only names who it is for
 show_thinking = false        # true shows a seat's reasoning above its reply, folded
+unfold_thinking = false      # true shows it opened, with show_thinking on
 show_usage = false           # true shows the tokens each reply took, and the conversation's total
 show_roles = false           # true shows a character's role beside its name, or a seat's agent and model
 show_role_models = false     # true shows the agent and model beside a role too

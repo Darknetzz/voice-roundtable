@@ -30,6 +30,8 @@ pub struct View {
     reply_quote: bool,
     /// Seats' notes are folded.
     fold_notes: bool,
+    /// Show a seat's reasoning opened.
+    unfold_thinking: bool,
     /// What the page calls the seat whose voice preview is playing.
     previewing: Option<String>,
     /// Who an `@tag` in a message names, lower case, and their colour.
@@ -375,6 +377,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         whole: config.colour_messages,
         reply_quote: config.reply_quote,
         fold_notes: config.fold_notes,
+        unfold_thinking: config.unfold_thinking,
         previewing: engine.previewing.as_ref().map(|(_, key)| key.clone()),
         tags,
         groups,

@@ -51,6 +51,8 @@ pub struct Config {
     pub reply_quote: bool,
     /// The reasoning a seat showed before a reply is shown above it, folded.
     pub show_thinking: bool,
+    /// With that on, it is shown opened.
+    pub unfold_thinking: bool,
     /// The tokens each reply took are shown on it, and the conversation's at its top.
     pub show_usage: bool,
     /// Beside a seat's name: the role it plays in a scenario, else its agent and model.
@@ -1567,6 +1569,7 @@ impl Default for Config {
             keep_empty: true,
             reply_quote: true,
             show_thinking: false,
+            unfold_thinking: false,
             show_usage: false,
             show_roles: false,
             show_role_models: false,
@@ -2033,6 +2036,7 @@ mod tests {
         config.list_last = false;
         config.reply_quote = false;
         config.show_thinking = true;
+        config.unfold_thinking = true;
         config.show_usage = true;
         config.show_roles = true;
         config.show_role_models = true;
