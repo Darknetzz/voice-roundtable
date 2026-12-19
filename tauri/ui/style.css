@@ -1414,7 +1414,8 @@ body.dropping #field {
   width: 340px;
 }
 
-/* Who plays whom: a name, its dice, what they are, and who plays them. */
+/* The list to pick from, and who plays whom: as wide as each other, so Back does not jump. */
+#ask .scenario.picking,
 #ask .scenario.casting {
   width: 740px;
   max-width: calc(100vw - 24px);
@@ -1446,6 +1447,24 @@ body.dropping #field {
 
 #ask .scenario h3 {
   margin: 0 0 10px;
+}
+
+#ask .scenario .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#ask .scenario .head h3 {
+  margin: 0;
+}
+
+#ask .scenario .back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
 }
 
 #ask .scenario .row {
@@ -1535,7 +1554,6 @@ body.dropping #field {
   gap: 2px;
   max-height: 50vh;
   overflow-y: auto;
-  min-width: 300px;
 }
 
 #ask .scenario .scenes button {
@@ -1544,7 +1562,6 @@ body.dropping #field {
   align-items: stretch;
   gap: 2px;
   text-align: left;
-  max-width: 420px;
 }
 
 #ask .scenario .scenes .top {
@@ -2473,6 +2490,10 @@ label.switch {
   grid-template-columns: 2fr 3fr;
 }
 
+.plugin-art.git.diff-split {
+  grid-template-columns: 4fr 3fr 3fr;
+}
+
 .plugin-art .pane {
   display: flex;
   flex-direction: column;
@@ -2524,6 +2545,32 @@ label.switch {
 .plugin-art .del {
   --mark: var(--muted);
   background: var(--diff-del);
+}
+
+/* Plain diff text: coloured, with nothing behind the lines. */
+.plugin-art.diff-plain :is(.add, .del) {
+  background: none;
+}
+
+/* The words that changed in a line. */
+.plugin-art.git .bar {
+  position: relative;
+}
+
+.plugin-art .word {
+  position: absolute;
+  inset-block: -4px;
+  border-radius: 2px;
+  background: var(--diff-add-word);
+}
+
+.plugin-art .del .word {
+  background: var(--diff-del-word);
+}
+
+/* The room left across from lines only the other side has. */
+.plugin-art .filler {
+  background: repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--text) 7%, transparent) 4px 5px);
 }
 
 .plugin-art .error {

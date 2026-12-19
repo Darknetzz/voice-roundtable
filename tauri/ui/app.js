@@ -1404,18 +1404,18 @@ $("scenario").onclick = async () => {
   scenarioPicker(list);
 };
 
-/// Start scenario `id`: ask who plays whom.
-window.scenarioStart = async (id) => {
+/// Start scenario `id`: ask who plays whom. `back` returns to the list it was picked from, if any.
+window.scenarioStart = async (id, back) => {
   try {
-    scenarioBox(await invoke("scenario_open", { id }));
+    scenarioBox(await invoke("scenario_open", { id }), "", back);
   } catch (e) {
-    scenarioBox(null, `Not started: ${e}`);
+    scenarioBox(null, `Not started: ${e}`, back);
   }
 };
 
 /// The app's scenarios to start one from, with a folder to import and the way to manage them.
 function scenarioPicker(list) {
-  const panel = el("section", { className: "scenario" });
+  const panel = el("section", { className: "scenario picking" });
   panel.append(el("h3", {}, "Start a scenario"));
   if (!list.length) panel.append(el("p", { className: "weak" }, "No scenarios yet: import a folder, or make one in Settings, Scenarios."));
   const items = el("div", { className: "scenes" });
@@ -1428,7 +1428,15 @@ function scenarioPicker(list) {
     if (summary) pick.append(el("span", { className: "summary weak" }, summary));
     if (tags.length) pick.append(el("span", { className: "tagline weak" }, tags.join(" · ")));
     pick.title = `Start ${title}`;
-    pick.onclick = () => window.scenarioStart(id);
+    pick.onclick = () => {
+      // Back shows this same list again, as it was searched, narrowed and scrolled.
+      const top = items.scrollTop;
+      window.scenarioStart(id, () => {
+        overlay(panel);
+        items.scrollTop = top;
+        pick.focus({ preventScroll: true });
+      });
+    };
     return pick;
   };
   // A search box and the tags to narrow the list by: a card shows when it has every tag picked
@@ -1474,9 +1482,10 @@ function scenarioPicker(list) {
   take.onclick = async () => {
     try {
       const id = await invoke("scenario_import");
-      if (id) window.scenarioStart(id);
+      // The list has one more now, so Back reads it again.
+      if (id) window.scenarioStart(id, $("scenario").onclick);
     } catch (e) {
-      scenarioBox(null, `Not imported: ${e}`);
+      scenarioBox(null, `Not imported: ${e}`, $("scenario").onclick);
     }
   };
   const manage = el("button", {}, "Manage…");
@@ -1497,19 +1506,24 @@ function scenarioPicker(list) {
 /// Who plays a character when the user does: no agent's name, since none is empty.
 const ME = "";
 
-/// Ask what each character of a scenario is called and who plays it, then start it.
-function scenarioBox(peek, failed) {
+/// Ask what each character of a scenario is called and who plays it, then start it. With `back`, a
+/// button returns to the list of scenarios.
+function scenarioBox(peek, failed, back) {
   const panel = el("section", { className: "scenario" });
   const buttons = el("div", { className: "buttons" });
   const close = el("button", {}, peek ? "Cancel" : "Close");
   close.onclick = unask;
+  const goBack = back ? [el("button", { className: "plain back", title: "Back to the list of scenarios" }, symbol("lucide/arrow-left"), "Back")] : [];
+  for (const button of goBack) button.onclick = () => back();
   if (!peek) {
-    buttons.append(close);
+    buttons.append(...goBack, close);
     panel.append(el("p", {}, failed), buttons);
   } else {
     const agents = (view?.templates ?? []).map(([name]) => name);
     const players = [[ME, "Me", "lucide/user"], ...(view?.templates ?? []).map(([name, colour, face]) => [name, name, face, colour])];
-    panel.append(el("h3", {}, peek.title || "Scenario"));
+    const head = el("div", { className: "head" });
+    head.append(...goBack, el("h3", {}, peek.title || "Scenario"));
+    panel.append(head);
     if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
     panel.classList.add("casting");
     const roles = peek.characters.some(([, , both]) => both.some(Boolean));

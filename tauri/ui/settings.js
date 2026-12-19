@@ -1494,14 +1494,25 @@ function artwork(className, ...children) {
   return art;
 }
 
-/// The tree with git's letters, beside a diff.
+/// The tree with git's letters, beside a diff drawn as the Diffs setting says.
 function gitArt() {
+  const style = draft.git.diff;
   const row = (width, letter = "", kind = "") => part(`row ${kind}`, bar(width), part("letter", letter));
-  const line = (width, sign = "", kind = "") => part(`row ${kind}`, part("sign", sign), bar(width));
+  const line = (width, sign = "", kind = "", word = null) => {
+    const text = bar(width);
+    if (word && (style === "words" || style === "split")) text.append(el("i", { className: "word", style: `left: ${word[0]}%; width: ${word[1]}%` }));
+    return part(`row ${kind}`, ...(style === "split" ? [] : [part("sign", sign)]), text);
+  };
+  const del = line(72, "−", "del", [45, 25]);
+  const adds = [line(84, "+", "add", [38, 36]), line(38, "+", "add")];
+  const diff =
+    style === "split"
+      ? [part("pane", line(50), del, part("row filler"), line(62), line(30), line(44)), part("pane", line(50), ...adds, line(62), line(30), line(44))]
+      : [part("pane", line(50), del, ...adds, line(62), line(30))];
   return artwork(
-    "git",
+    `git diff-${style}`,
     part("pane", row(45), row(70, "M", "changed"), row(55, "A", "added"), row(80), row(60, "U", "added"), row(40)),
-    part("pane", line(50), line(72, "−", "del"), line(84, "+", "add"), line(38, "+", "add"), line(62), line(30)),
+    ...diff,
   );
 }
 
