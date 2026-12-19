@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
 ### Added
 
 - Scenarios: a character the others know by a number, such as a prisoner, can have a real name too (Settings, Scenarios). Start a scenario shows the real name to change, and draws a new number each time. Only that character is told its real name
@@ -318,7 +320,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.11.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.12.0...tauri
+[0.12.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.12.0
 [0.11.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.11.0
 [0.10.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.10.0
 [0.9.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.9.0
