@@ -21,6 +21,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
   - Code hand-off: seats are not told they can hand work to Claude Code or Codex, and nothing is run
 - Settings, About: the Changelog button shows what each version brought
 - Import/Export: "Select all" ticks everything that can go in an export at once. Keys are still ticked on their own
+- Settings: Duplicate copies a preset, a snippet or a scenario and opens the copy, such as "Debate (copy)"
 
 ### Changed
 

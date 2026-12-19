@@ -617,10 +617,25 @@ pub fn import(dir: &Path, from: &Path) -> Result<String> {
     add(dir, &read(from)?)
 }
 
-/// A copy of scenario `id`, called "<title> copy".
+/// What a copy of a scenario called `title` is called: "Duel (copy)", then "Duel (copy 2)", also
+/// when it is a copy that is copied.
+fn copy_title(title: &str, taken: &[String]) -> String {
+    let number = |rest: &str| rest.is_empty() || rest.strip_prefix(' ').is_some_and(|n| n.parse::<u32>().is_ok());
+    let base = title
+        .strip_suffix(')')
+        .and_then(|cut| cut.rsplit_once(" (copy"))
+        .filter(|(_, rest)| number(rest))
+        .map_or(title, |(base, _)| base);
+    let name = |n: usize| if n == 1 { format!("{base} (copy)") } else { format!("{base} (copy {n})") };
+    let free = |tried: &String| !taken.iter().any(|one| one.to_lowercase() == tried.to_lowercase());
+    (1..).map(name).find(free).unwrap_or_else(|| name(1))
+}
+
+/// A copy of scenario `id`, under a title of its own (`copy_title`).
 pub fn copy(dir: &Path, id: &str) -> Result<String> {
     let mut scenario = load(dir, id)?;
-    scenario.title = format!("{} copy", scenario.title);
+    let taken: Vec<String> = list(dir).into_iter().map(|entry| entry.title).collect();
+    scenario.title = copy_title(&scenario.title, &taken);
     add(dir, &scenario)
 }
 
@@ -917,7 +932,11 @@ mod tests {
                 characters: 1
             }]
         );
-        assert_eq!(copy(&dir, &id).unwrap(), "Renamed-copy");
+        let copied = copy(&dir, &id).unwrap();
+        assert_eq!((copied.as_str(), load(&dir, &copied).unwrap().title.as_str()), ("Renamed-copy", "Renamed (copy)"));
+        let again = copy(&dir, &copied).unwrap();
+        assert_eq!(load(&dir, &again).unwrap().title, "Renamed (copy 2)");
+        assert_eq!(copy_title("Say (copy that)", &[]), "Say (copy that) (copy)");
         assert_eq!(add(&dir, &lighthouse()).unwrap(), "The-Lighthouse-2");
         fs::remove_dir_all(dir).unwrap();
     }

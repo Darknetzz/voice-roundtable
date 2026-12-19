@@ -13,6 +13,7 @@ const vm = require("node:vm");
 const SOURCE = path.join(__dirname, "../../tauri/ui/settings.js");
 // What the settings build with (`el`, `symbol`, `$`) runs first, as in the page.
 const SHARED = path.join(__dirname, "../../tauri/ui/dom.js");
+const LISTS = path.join(__dirname, "../../tauri/ui/lists.js");
 const IDS = ["about", "back", "close-x", "me-settings", "nav", "nav-side", "open-settings", "page", "saved", "seek", "settings", "sought", "title"];
 
 class Element {
@@ -36,6 +37,7 @@ class Element {
     if (on === "focusout") this.left = act;
   }
   focus() {}
+  select() {}
   setAttribute() {}
   querySelector() {
     return new Element();
@@ -73,6 +75,7 @@ function start() {
       : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
       : Promise.resolve(command === "notes_here" ? notes.now : null);
+  const stored = {}; // `localStorage`
   const said = []; // every command with what it was sent
   const document = { activeElement: null, addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null };
   const context = vm.createContext({
@@ -80,16 +83,17 @@ function start() {
     console,
     document,
     invoke,
+    localStorage: { getItem: (key) => stored[key] ?? null, setItem: (key, value) => (stored[key] = value) },
     markdown: String,
+    Option: class extends Element {},
     rgb: String,
     setTimeout,
     structuredClone,
-    tagged: () => ({ loose: [], groups: [] }),
     view,
     window,
   });
-  for (const file of [SHARED, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
-  return { asked, document, elements, held, notes, said, view, window };
+  for (const file of [SHARED, LISTS, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
+  return { asked, document, elements, held, notes, said, stored, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -396,6 +400,24 @@ test("the conversation's instructions are saved when their box is left, not whil
   assert.deepEqual(sent(), ["Be brief."]);
   assert.ok(holds(ui.elements.saved, "Saved"));
   assert.ok(!holds(ui.elements.page, "Save"));
+});
+
+test("a preset is duplicated under a name of its own, last, and its copy opens", async () => {
+  const ui = start();
+  const open = ui.window.settingsOpen("presets");
+  await settled();
+  const { config } = answer();
+  ui.asked.splice(0)[0].answer({ config: { ...config, preset: [{ name: "Debate", text: "Argue.", tags: ["style"] }, { name: "Brief", text: "Short." }] } });
+  await open;
+  const copy = (what) => pick(ui.elements.page, (node) => node.title === `A copy of ${what} to change`).onclick();
+  const name = () => pick(ui.elements.page, (node) => node.tagName === "INPUT").value;
+  copy("Debate");
+  shows(ui, "app", "preset-2");
+  assert.equal(name(), "Debate (copy)");
+  assert.equal(pick(ui.elements.page, (node) => node.tagName === "TEXTAREA").value, "Argue.");
+  copy("Debate (copy)");
+  shows(ui, "app", "preset-3");
+  assert.equal(name(), "Debate (copy 2)");
 });
 
 /// Every ? under `node`.

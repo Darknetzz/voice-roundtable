@@ -2964,6 +2964,37 @@ function seatPage(i, own = -1) {
   ];
 }
 
+/// What a copy of a preset or snippet called `name` is called: "Debate (copy)", then "Debate (copy 2)",
+/// also when it is a copy that is copied. As `scenario::copy_title` has it for scenarios.
+function copyName(name, taken) {
+  const base = name.replace(/ \(copy( \d+)?\)$/, "");
+  const used = new Set(taken.map((each) => each.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tried = `${base} (copy${n === 1 ? "" : ` ${n}`})`;
+    if (!used.has(tried.toLowerCase())) return tried;
+  }
+}
+
+/// A button that copies a preset or snippet and opens the copy, with its name ready to be typed over.
+/// A copy comes last, as a new one does.
+function duplicating(kind, item, ...label) {
+  const button = el("button", { title: `A copy of ${keptName(item)} to change` }, symbol("lucide/copy"), ...label);
+  button.onclick = () => {
+    const items = draft[kind];
+    items.push({ ...structuredClone(item), name: copyName(keptName(item), items.map(keptName)) });
+    openNew(kind);
+  };
+  return button;
+}
+
+/// Open the page of the preset or snippet just added, its name picked to be typed over.
+function openNew(kind) {
+  page = keptKey(kind, draft[kind].length - 1);
+  edited();
+  show();
+  $("page").querySelector("input")?.select();
+}
+
 /// The presets or the snippets, each opening its own page.
 function keptList(kind) {
   const { list: key, title } = KEPT[kind];
@@ -2979,7 +3010,7 @@ function keptList(kind) {
       edited();
       show();
     });
-    list.append(open, drop);
+    list.append(open, duplicating(kind, item), drop);
   };
   // Each with its place in the settings, which its page and its removal go by.
   const shown = items.map((item, i) => ({ item, i, tags: item.tags })).filter(({ item }) => shownFor(kind, item));
@@ -2990,10 +3021,7 @@ function keptList(kind) {
   const add = el("button", {}, symbol("plus"), `Add a ${kind}`);
   add.onclick = () => {
     items.push({ name: `New ${kind}`, text: "" });
-    page = keptKey(kind, items.length - 1);
-    edited();
-    show();
-    $("page").querySelector("input")?.select();
+    openNew(kind);
   };
   return [
     listHead(title, KEPT[kind].about, add),
@@ -3013,14 +3041,14 @@ function keptPage(kind, i) {
   const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
   const back = el("button", { className: "back" }, `‹ ${title}`);
   back.onclick = () => up(list);
-  const remove = el("button", { className: "remove danger" }, symbol("trash"), `Remove ${kind}`);
+  const remove = el("button", { className: "danger" }, symbol("trash"), `Remove ${kind}`);
   remove.onclick = () =>
     askRemove(dropKept(kind, item), () => {
       draft[kind].splice(i, 1);
       edited();
       up(list);
     });
-  return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), remove];
+  return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), el("div", { className: "buttons ender" }, duplicating(kind, item, "Duplicate"), remove)];
 }
 
 // Scenarios: the app's own, kept as folders of Markdown and saved through their own commands,
@@ -3165,6 +3193,15 @@ function scenariosPage() {
   // Not while the list is asked for, which would let go of the tag picked.
   const narrowing = scenes === null ? "" : tagRow("scenario", scenes, show);
   const list = el("div", { className: "grid scenes" });
+  const made = (doing) => async () => {
+    try {
+      const id = await doing();
+      if (id) toScene(id);
+    } catch (e) {
+      sceneNote = `${e}`;
+      show();
+    }
+  };
   const row = (listed) => {
     const { id, title, summary, characters, tags = [] } = listed;
     const open = el("button", { className: "plain", title: summary ? `${summary}\n\nEdit ${title}` : `Edit ${title}` }, title);
@@ -3179,22 +3216,15 @@ function scenariosPage() {
       forget(sceneKey(id));
       show();
     });
-    list.append(open, count, start, drop);
+    const copy = el("button", { title: `A copy of ${title} to change` }, symbol("lucide/copy"));
+    copy.onclick = made(() => invoke("scenario_copy", { id }));
+    list.append(open, count, start, copy, drop);
   };
   const shown = (scenes ?? []).filter((listed) => shownFor("scenario", listed));
   for (const [heading, group] of laidOut("scenario", shown, (listed) => listed.title)) {
     list.append(...groupHead(heading));
     group.forEach(row);
   }
-  const made = (doing) => async () => {
-    try {
-      const id = await doing();
-      if (id) toScene(id);
-    } catch (e) {
-      sceneNote = `${e}`;
-      show();
-    }
-  };
   const add = el("button", {}, symbol("plus"), "New scenario");
   add.onclick = made(() => invoke("scenario_new", { title: "New scenario" }));
   const take = el("button", { title: "Copy a scenario's folder in: Personalities, System.md, Modifiers, Opening.md" }, symbol("lucide/folder-open"), "Import a folder…");

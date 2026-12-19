@@ -1,0 +1,84 @@
+// How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, on
+// the page and in the settings alike.
+
+/// Items by their tags: `loose`, those with none, and `groups`, each tag (case ignored, its
+/// first spelling shown) with every item that has it, in alphabetical order.
+function tagged(items) {
+  const loose = [];
+  const byTag = new Map();
+  for (const item of items) {
+    const tags = item.tags ?? [];
+    if (!tags.length) loose.push(item);
+    for (const tag of tags) {
+      const key = tag.toLowerCase();
+      if (!byTag.has(key)) byTag.set(key, [tag, []]);
+      if (!byTag.get(key)[1].includes(item)) byTag.get(key)[1].push(item);
+    }
+  }
+  const groups = [...byTag.values()].sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  return { loose, groups };
+}
+
+/// Items as their list is arranged: [heading, items] for each group, or one with no heading.
+/// By tag, an item is under each of its tags, and those with none come last.
+function arranged(items, { sort, group }, nameOf) {
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base", numeric: true });
+  const sorted = sort === "name" ? [...items].sort(byName) : items;
+  const { loose, groups } = tagged(group === "tag" ? sorted : []);
+  if (!groups.length) return [[null, sorted]];
+  return loose.length ? [...groups, ["No tag", loose]] : groups;
+}
+
+/// How a list ("preset", "snippet", "scenario", "agent") is arranged: `sort` is "listed" or
+/// "name", `group` is "none", "tag" or, for agents, "server". Kept in `localStorage`, which the
+/// windows share; the items keep their places in the settings.
+function arrangement(kind) {
+  let kept = null;
+  try {
+    kept = JSON.parse(localStorage.getItem(`arrange-${kind}`));
+  } catch {}
+  // As kept before there was more than servers to group by.
+  kept ??= kind === "agent" && localStorage.getItem("agents-grouped") === "1" ? { group: "server" } : {};
+  const groups = kind === "agent" ? ["tag", "server"] : ["tag"];
+  return { sort: kept.sort === "name" ? "name" : "listed", group: groups.includes(kept.group) ? kept.group : "none" };
+}
+
+/// The Sort and Group menus of a list, or "" when there is nothing to arrange. `redraw` draws
+/// the list again; `more` is what else it can be grouped by.
+function arrangeMenus(kind, items, redraw, more = []) {
+  if (items.length < 2) return "";
+  const now = arrangement(kind);
+  const menu = (what, label, options) => {
+    const select = document.createElement("select");
+    select.dataset.arrange = `${kind}-${what}`;
+    select.append(...options.map(([value, text]) => new Option(text, value, false, value === now[what])));
+    select.onchange = () => {
+      localStorage.setItem(`arrange-${kind}`, JSON.stringify({ ...arrangement(kind), [what]: select.value }));
+      redraw();
+      // The menu may have been drawn again too: keep the keyboard on it.
+      document.querySelector(`[data-arrange="${kind}-${what}"]`)?.focus();
+    };
+    const held = document.createElement("label");
+    held.append(label, select);
+    return held;
+  };
+  const groups = [...(items.some((item) => item.tags?.length) ? [["tag", "Tag"]] : []), ...more];
+  const menus = document.createElement("div");
+  menus.className = "arrange weak";
+  menus.append(menu("sort", "Sort", [["listed", "As listed"], ["name", "Name"]]));
+  if (groups.length) menus.append(menu("group", "Group", [["none", "None"], ...groups]));
+  return menus;
+}
+
+/// Whether every word `typed` is in the item's name, text or tags, case ignored.
+function matches(item, typed) {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = [item.name, item.title, item.text, item.summary, ...(item.tags ?? [])].filter(Boolean).join("\n").toLowerCase();
+  return words.every((word) => hay.includes(word));
+}
+
+/// Whether the item has every tag in `picked` (lower case).
+function hasTags(item, picked) {
+  const own = (item.tags ?? []).map((tag) => tag.toLowerCase());
+  return [...picked].every((tag) => own.includes(tag));
+}

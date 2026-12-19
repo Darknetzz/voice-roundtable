@@ -2004,9 +2004,9 @@ input.missing::placeholder {
   gap: 6px;
 }
 
-/* Presets: one row each, its name opening its page, and its remove button. */
+/* Presets: one row each, its name opening its page, and its copy and remove buttons. */
 .grid.presets {
-  grid-template-columns: 1fr max-content;
+  grid-template-columns: 1fr max-content max-content;
 }
 
 .grid.presets button.plain {
@@ -2021,9 +2021,9 @@ input.missing::placeholder {
   color: var(--accent);
 }
 
-/* The app's scenarios: a title, how many characters, Start and remove. */
+/* The app's scenarios: a title, how many characters, Start, copy and remove. */
 .grid.scenes {
-  grid-template-columns: 1fr max-content max-content max-content;
+  grid-template-columns: 1fr max-content max-content max-content max-content;
   align-items: center;
 }
 
