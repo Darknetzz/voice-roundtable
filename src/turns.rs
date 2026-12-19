@@ -676,11 +676,16 @@ impl Turns {
 
     /// Set the instructions for this conversation; empty text takes them away. Line breaks
     /// are kept. Nobody is interrupted: the next reply follows them. False if nothing changed.
+    /// Changed again with nothing said since, the line of the last change is the one that changes.
     pub fn set_brief(&mut self, text: &str) -> bool {
         let lines: Vec<String> = text.lines().map(squash).filter(|line| !line.is_empty()).collect();
         let text: String = lines.join("\n").chars().take(MAX_BRIEF_CHARS).collect();
         if text == self.brief() {
             return false;
+        }
+        if let Some(last) = self.lines.last_mut().filter(|line| line.speaker == Speaker::Brief) {
+            last.text = text;
+            return true;
         }
         self.lines.push(Line {
             speaker: Speaker::Brief,
@@ -3924,8 +3929,8 @@ mod tests {
         assert_eq!(t.brief(), "");
         assert_eq!(
             t.transcript(),
-            "(Me changed the instructions for this call)\nMe: hello\n(Me changed the instructions \
-             for this call)\n(Me took away the instructions for this call)"
+            "(Me changed the instructions for this call)\nMe: hello\n(Me took away the instructions for this call)",
+            "changed twice with nothing said between, it is one line"
         );
         assert!(t.set_brief(&"x".repeat(MAX_BRIEF_CHARS + 1_000)));
         assert_eq!(t.brief().len(), MAX_BRIEF_CHARS);

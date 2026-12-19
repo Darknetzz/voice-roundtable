@@ -82,7 +82,7 @@ The window is a webview (Tauri).
   Settings button. Changes
   apply and save by themselves half a second after the last edit, to `roundtable.toml`
   (git-ignored; `roundtable.example.toml` lists every setting with its default); a green
-  "Saved" confirms it. The play
+  "Saved" confirms it. A conversation's own instructions save when you leave their box. The play
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
 - **Presets** are instructions kept under a name, picked beside any instructions box. Tags

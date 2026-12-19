@@ -31,9 +31,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings: what decides who speaks next, the reply cap, the most seats and the time limits moved from Call to a page of their own, Turns & limits, under Conversations. So did "Keep empty conversations", from Appearance
 - Settings, Git: the drawing at the top shows the style picked under Diffs
 - Deleting or removing something asks in a box over the window, instead of in the button itself. Removing a preset or snippet from its own page asks too
+- Instructions of a conversation save by themselves when you leave their box; the Save button is gone. Changed again before anything is said, they leave one line in the conversation, not several
 
 ### Fixed
 
+- Typing in a seat's settings in a conversation, such as its name, no longer loses the cursor or the last letters when it saves
 - What you have typed and not sent stays with its conversation, as does who it is for. Starting a scenario put its opening over what was typed in another conversation
 
 ## [0.10.0] - 2026-12-19

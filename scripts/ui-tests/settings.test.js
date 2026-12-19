@@ -32,7 +32,10 @@ class Element {
     this.children = children;
     this.drawn += 1;
   }
-  addEventListener() {}
+  addEventListener(on, act) {
+    if (on === "focusout") this.left = act;
+  }
+  focus() {}
   setAttribute() {}
   querySelector() {
     return new Element();
@@ -64,16 +67,18 @@ function start() {
   const held = { default_settings: null, import_pick: null, import_take: null };
   const window = { appearance() {} };
   const view = { current: 1, cast: [], absent: [], templates: [], connectors: [], projects: [], plugins: ["voice", "scenarios", "workspace", "terminal", "handoff"], brief: "" };
-  const invoke = (command) =>
-    command in held
+  const invoke = (command, sent) =>
+    said.push([command, sent]) && command in held
       ? new Promise((resolve) => (held[command] = resolve))
       : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
       : Promise.resolve(command === "notes_here" ? notes.now : null);
+  const said = []; // every command with what it was sent
+  const document = { activeElement: null, addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null };
   const context = vm.createContext({
     clearTimeout,
     console,
-    document: { addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null },
+    document,
     invoke,
     markdown: String,
     rgb: String,
@@ -84,7 +89,7 @@ function start() {
     window,
   });
   for (const file of [SHARED, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
-  return { asked, elements, held, notes, view, window };
+  return { asked, document, elements, held, notes, said, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -329,6 +334,68 @@ test("a seat's page lists its notes as text and follows new ones", async () => {
   await settled();
   assert.ok(holds(ui.elements.page, "(from Bob) B2"));
   assert.equal(ui.elements.page.drawn, drawn, "the page itself is not drawn again");
+});
+
+/// The first element under `node` that `is` holds for.
+const pick = (node, is) => (node.children ?? []).reduce((found, child) => found ?? (is(child) ? child : pick(child, is)), undefined);
+const inside = (node, at) => node === at || (node.children ?? []).some((child) => inside(child, at));
+
+test("a seat's page is left alone while its name is typed, and drawn again once the box is left", async () => {
+  const ui = start();
+  const { page } = ui.elements;
+  page.contains = (at) => inside(page, at);
+  const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "" };
+  const given = (name) => ({ cast: [{ ...seat, name }], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
+  ui.view.cast = [["Ada"]];
+  const open = ui.window.settingsOpen("seat:Ada");
+  await settled();
+  ui.asked.splice(0)[0].answer(given("Ada"));
+  await open;
+  const box = pick(page, (node) => node.id === "seat-name");
+  ui.document.activeElement = box;
+  box.type = "text";
+  box.value = "Adal";
+  box.oninput(true);
+  // What was saved comes back while more is typed.
+  ui.view.cast = [["Adal"]];
+  ui.window.settingsSeen(ui.view);
+  await settled();
+  box.value = "Adaline";
+  box.oninput(true);
+  const { drawn } = page;
+  // `follow` may first apply what is waiting.
+  for (let i = 0; i < 3; i++) {
+    ui.asked.splice(0).forEach((each) => each.answer(given("Adal")));
+    await settled();
+  }
+  assert.equal(page.drawn, drawn, "not drawn under the caret");
+  assert.equal(pick(page, (node) => node.id === "seat-name"), box);
+  assert.equal(box.value, "Adaline");
+  box.onblur();
+  assert.equal(box.value, "Adaline", "what was typed since is kept");
+  ui.document.activeElement = null;
+  ui.elements.page.left();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(page.drawn, drawn + 1);
+  assert.equal(pick(page, (node) => node.id === "seat-name").value, "Adaline");
+});
+
+test("the conversation's instructions are saved when their box is left, not while typed", async () => {
+  const ui = start();
+  ui.elements.page.contains = () => false;
+  await opened(ui, "conversation:brief");
+  const box = pick(ui.elements.page, (node) => node.tagName === "TEXTAREA");
+  const sent = () => ui.said.filter(([command]) => command === "set_brief").map(([, { text }]) => text);
+  box.value = "Be brief.";
+  box.oninput();
+  await settled();
+  assert.deepEqual(sent(), []);
+  box.onblur();
+  box.onblur();
+  await settled();
+  assert.deepEqual(sent(), ["Be brief."]);
+  assert.ok(holds(ui.elements.saved, "Saved"));
+  assert.ok(!holds(ui.elements.page, "Save"));
 });
 
 /// Every ? under `node`.

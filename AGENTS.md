@@ -422,7 +422,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `settings.js`). The app's lists no seats in its sidebar: an agent's page opens from the Agents
   list. The conversation's lists People, Instructions, Connectors, Projects and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
-  saved with a button or on close, never while typed.
+  saved when their box is left, never while typed; changed again with nothing said since, that line changes.
+- The settings page is not drawn again under a box being typed in: `follow` in `settings.js` puts it off
+  (`busy`, `stale`) until the box is left and the mouse let go. Anything else that redraws after an `await` must too.
 - What a setting does is said behind its ? (`help` in `dom.js`): the third item of a `grid` row, `headed` for a
   page or a section, never a grey paragraph. What stays in sight is state: an empty list, progress, an error, a
   result. The search reads the text off the button (`about`).

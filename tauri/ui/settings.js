@@ -27,6 +27,8 @@ let loads = 0; // how many times the settings were read to open them: only the n
 let applying = Promise.resolve(); // what closing was still putting into effect
 let settling = null; // the timer of a change that has not been applied yet
 let held = false; // a slider is held: a new size would move it under the pointer
+let pressed = false; // a button of the mouse is down: a page drawn again now would lose the click
+let stale = false; // the page is to be drawn again, once the box being typed in is left
 let fading = null;
 let noted = null; // the notes box of the seat's page on show: see `notesBox`
 
@@ -280,7 +282,8 @@ async function applyCast() {
   castEdited = false;
   const sent = cast;
   const names = await invoke("edit_seats", { seats: sent }).catch((e) => (showUnsaved(e), null));
-  if (!names || sent !== cast || names.length !== cast.length) return;
+  // Edited again meanwhile, the names are of what was typed before: the next answer has the right ones.
+  if (!names || sent !== cast || castEdited || names.length !== cast.length) return;
   names.forEach((name, i) => (cast[i].name = name));
   nav();
   const box = $("seat-name");
@@ -301,7 +304,8 @@ async function apply() {
   const applied = await invoke("apply_settings", { config: sent }).catch((e) => (showUnsaved(e), null));
   if (!applied) return;
   // A name that was taken comes back with a number. A name being typed is left alone.
-  if (sent === draft && applied.names.length === draft.seat.length) {
+  // Edited again meanwhile, the names are old: the next answer has the right ones.
+  if (sent === draft && !draftEdited && applied.names.length === draft.seat.length) {
     applied.names.forEach((name, i) => (draft.seat[i].name = name));
     nav();
     const box = $("seat-name");
@@ -802,12 +806,17 @@ function forget(key) {
   if (here?.page === key) here = null;
 }
 
-/// Save the conversation's instructions if they were changed. Each change is a line in it.
-function saveBrief() {
+/// Save the conversation's instructions if they were changed. A change is a line in it, so this is
+/// done when their box is left, not while they are typed.
+async function saveBrief() {
   if (!briefEdited) return;
   briefEdited = false;
-  invoke("set_brief", { text: brief });
-  showSaved();
+  const mine = loads;
+  const problem = await invoke("set_brief", { text: brief }).then(() => null, String);
+  if (!draft || loads !== mine) return;
+  if (problem === null) return showSaved();
+  briefEdited = true;
+  showUnsaved(problem);
 }
 
 const pages = {
@@ -882,25 +891,20 @@ const pages = {
     const box = el("textarea", { rows: 6, maxLength: 8000 });
     box.placeholder = "Such as: this is a debate, Claude argues for and Grok against";
     box.value = brief;
-    const save = el("button", { className: "accent", title: "Ctrl+Enter", disabled: !briefEdited }, symbol("check"), "Save");
     box.oninput = () => {
       brief = box.value;
       briefEdited = true;
-      save.disabled = false;
     };
+    box.onblur = () => void saveBrief();
     // A handler that returns false cancels the key, so it returns nothing.
     box.onkeydown = (e) => {
-      if (e.key === "Enter" && e.ctrlKey) save.onclick();
+      if (e.key === "Enter" && e.ctrlKey) saveBrief();
     };
     const picker = presetPicker(() => brief, (v) => (brief = v), () => {
       box.value = brief;
       briefEdited = true;
-      save.disabled = false;
-    });
-    save.onclick = () => {
       saveBrief();
-      save.disabled = true;
-    };
+    });
     // The masks button's list: closing saves the instructions first, as it always does.
     const scenes = el("button", { className: "plain link", title: "Start a scenario: a new conversation with its characters" }, symbol("lucide/drama"), "Scenarios…");
     scenes.onclick = () => {
@@ -908,7 +912,8 @@ const pages = {
       $("scenario").click();
     };
     if (pluginOn("scenarios")) picker.append(scenes);
-    setTimeout(() => box.focus());
+    // Not when drawn again in place, with another control in use.
+    setTimeout(() => $("page").contains(document.activeElement) || box.focus());
     // Takes effect at once, from the next reply: it leaves no line.
     const character = el("input", { type: "checkbox", checked: !!view?.character });
     const actions = el("input", { type: "checkbox", checked: !!view?.actions, disabled: !view?.character });
@@ -944,10 +949,9 @@ const pages = {
     const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
     const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
     return [
-      headed("h2", "Instructions", "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
+      headed("h2", "Instructions", "Given to everyone in this conversation, after the instructions under General. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation."),
       box,
       picker,
-      el("div", { className: "buttons" }, save),
       el(
         "div",
         { className: "pick" },
@@ -3566,12 +3570,35 @@ const kindOf = (key) => KINDS.find((kind) => kind.is(key));
 function placeOf(node) {
   const path = [];
   for (let at = node; at !== $("page"); at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at));
-  return { path, tag: node.tagName };
+  return { path, tag: node.tagName, caret: [node.selectionStart, node.selectionEnd], scroll: node.scrollTop };
 }
 function controlAt({ path, tag }) {
   let at = $("page");
   for (const i of path) at = at?.children[i];
   return at?.tagName === tag ? at : null;
+}
+/// Put the focus back where `placeOf` found it, with the caret and the scrolling it had.
+function refocus(place) {
+  const control = controlAt(place);
+  if (!control) return;
+  control.focus();
+  // Only text has a caret.
+  if (typeof place.caret[0] === "number") control.setSelectionRange(...place.caret);
+  control.scrollTop = place.scroll;
+}
+
+/// The kinds of input that are no text being typed.
+const UNTYPED = ["button", "checkbox", "color", "radio", "range"];
+/// Whether a box on the page is being typed in, or a list on it chosen from: drawing the page
+/// again would take it away.
+function busy() {
+  const at = document.activeElement;
+  if (!at || !$("page").contains?.(at)) return false;
+  return ["TEXTAREA", "SELECT"].includes(at.tagName) || (at.tagName === "INPUT" && !UNTYPED.includes(at.type));
+}
+/// Draw the page again if that was put off, once nothing on it is in use.
+function catchUp() {
+  if (stale && draft && !pressed && !busy()) show();
 }
 
 /// Draw the page on show.
@@ -3587,6 +3614,7 @@ function show() {
   const link = connectorAt(page);
   if (link >= 0 && !linking) linking = meta.connectors[link] ? editable(meta.connectors[link]) : null;
   const off = scope === "app" && pageOff(page);
+  stale = false;
   const known = pages[page] || kindOf(page)?.known(page);
   if (off) page = "plugins";
   else if (!known) page = scope === "app" ? "agents" : "people";
@@ -3594,6 +3622,7 @@ function show() {
   if (moved) {
     remember(left());
     noted = null;
+    if (page !== "brief") saveBrief();
   }
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
   backButton();
@@ -3604,7 +3633,7 @@ function show() {
   $("page").dataset.page = page;
   $("page").replaceChildren(...drawn);
   if (moved) $("page").scrollTop = 0;
-  if (held) controlAt(held)?.focus();
+  if (held) refocus(held);
   settingsSeen(view);
 }
 
@@ -3656,9 +3685,14 @@ async function follow(view) {
   if (loads !== mine) return;
   const fresh = await invoke("settings");
   if (!draft || loads !== mine) return;
-  cast = fresh.cast;
   meta.fixed = fresh.fixed;
-  show();
+  // What was edited since it was asked for is kept, and so is the seat whose page is being typed
+  // on: its controls write to the copy here. A seat keeps its place; new ones come last.
+  const mineStill = (i) => cast[i] && (castEdited || (busy() && i === castAt(page)));
+  cast = fresh.cast.map((seat, i) => (mineStill(i) ? cast[i] : seat));
+  if (!busy()) return show();
+  stale = true;
+  nav();
 }
 
 /// Open the window: `where` is "app" or "conversation". Open on the other one, it is closed
@@ -3711,7 +3745,7 @@ async function load(where) {
   linking = null;
   draft = meta.config;
   cast = meta.cast;
-  castEdited = draftEdited = false;
+  castEdited = draftEdited = stale = false;
   $("saved").replaceChildren();
   $("settings").hidden = false;
   return true;
@@ -3761,8 +3795,13 @@ document.addEventListener("mouseup", (e) => e.button === 3 && backHere(e));
 $("settings").addEventListener("pointerdown", (e) => {
   if (e.target === $("settings")) settingsClose();
   held = e.target.type === "range";
+  pressed = true;
 });
-document.addEventListener("pointerup", () => (held = false));
+// After the click that the release makes.
+const released = () => ((held = pressed = false), setTimeout(catchUp));
+document.addEventListener("pointerup", released);
+document.addEventListener("pointercancel", released);
+$("page").addEventListener("focusout", () => setTimeout(catchUp));
 
 // What the rest of the page calls.
 window.settingsSeen = settingsSeen;

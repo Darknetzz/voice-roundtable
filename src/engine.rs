@@ -15,6 +15,7 @@ use crate::stt::{self, Heard};
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::{audio, tts};
 use serde::Serialize;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -287,9 +288,9 @@ struct Listening {
 /// Starts a thread that listens, by the settings, as this number, after the one given has ended.
 type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send + Sync>;
 
-/// Lines, the last line's length, who is in the conversation, what they are there, the
+/// Lines, the last line's text as a hash, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
-type Written = (usize, usize, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, Own));
+type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, Own));
 
 /// How a conversation's turns run, whether its seats whisper and whether they rotate fairly, where
 /// it has a say of its own.
@@ -2264,10 +2265,14 @@ impl Engine {
     }
 }
 
-/// What `Engine::saved` compares: changes whenever a line is added or cut off, somebody comes
+/// What `Engine::saved` compares: changes whenever a line is added, cut off or written over, somebody comes
 /// or goes, a connector is turned on or off, or a project is added or removed.
 fn written(turns: &Turns, cast: &[Seat], on: &[String], projects: &[Project], character: bool, own: Own) -> Written {
-    let last = turns.lines.last().map_or(0, |line| line.text.len());
+    let last = turns.lines.last().map_or(0, |line| {
+        let mut hash = DefaultHasher::new();
+        line.text.hash(&mut hash);
+        hash.finish()
+    });
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
     (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, own))
 }
@@ -2790,6 +2795,22 @@ mod tests {
         // The one the user plays, or who is left out, is in none.
         rig.scenario(&scene, &["".into(), "Claude".into(), "Claude".into()], &[], Some(0), &[]);
         assert_eq!(rig.here.turns.groups(), [(Who::new("guards"), vec![di])]);
+    }
+
+    #[test]
+    fn instructions_changed_again_at_the_same_length_are_saved() {
+        let mut rig = rig();
+        rig.add_all(&["Claude"]);
+        rig.say("hello");
+        rig.settle();
+        rig.brief("Be kind.");
+        rig.keep();
+        let lines = rig.here.turns.lines.len();
+        rig.brief("Be rude.");
+        rig.keep();
+        assert_eq!(rig.here.turns.lines.len(), lines);
+        let saved = history::load(&rig.folder(), rig.here.current.unwrap()).unwrap();
+        assert_eq!(saved.lines.last().unwrap().text, "Be rude.");
     }
 
     #[test]
