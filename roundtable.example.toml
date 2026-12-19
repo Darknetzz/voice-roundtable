@@ -4,6 +4,7 @@
 reply_cap = 4                # most model replies after one thing you say
 until_tagged = false         # seats go on around the table until one tags you (the cap still ends it)
 next_by = "order"            # who goes on when a reply tags nobody: "order" or "quietest"
+fair_rotation = true         # two seats cannot tag each other back and forth while another waits
 whispers = false             # true encourages the seats to write to each other alone, in notes
 max_seats = 8                # most seats in one conversation (1-16)
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English

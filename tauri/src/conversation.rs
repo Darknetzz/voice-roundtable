@@ -255,6 +255,13 @@ pub fn set_flow(window: WebviewWindow, call: State<Call>, flow: Option<turns::Fl
     call.with(&window, |engine| engine.set_flow(flow))
 }
 
+/// Have tags in the conversation on screen leave the floor to whoever waits or not, or (none) as
+/// the settings say.
+#[tauri::command]
+pub fn set_fair(window: WebviewWindow, call: State<Call>, on: Option<bool>) {
+    call.with(&window, |engine| engine.set_fair(on))
+}
+
 /// Have the seats in the conversation on screen encouraged to whisper to each other or not, or
 /// (none) as the settings say.
 #[tauri::command]

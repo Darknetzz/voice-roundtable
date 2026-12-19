@@ -15,6 +15,9 @@ pub struct Config {
     pub until_tagged: bool,
     /// Who speaks next then when a reply tags nobody: `order` or `quietest`.
     pub next_by: turns::Next,
+    /// Seats that tag each other cannot keep the floor while another waits for a turn
+    /// (`Turns::fair`), where a conversation does not say.
+    pub fair_rotation: bool,
     /// Seats are encouraged to write to each other alone, where a conversation does not say.
     pub whispers: bool,
     /// Most seats in one conversation.
@@ -589,6 +592,10 @@ pub struct Seat {
     /// model's context goes to what it writes.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
+    /// Outside the fair rotation (`Turns::exempt`), as a judge is: any seat may tag it at any time,
+    /// and nobody waits for it to speak.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub exempt: bool,
     /// Words it is found by and grouped under in the Agents list and Add a seat. The server its
     /// replies come from is a tag of its own, worked out by the page, never kept here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1518,6 +1525,7 @@ impl Default for Config {
             reply_cap: 4,
             until_tagged: false,
             next_by: turns::Next::Order,
+            fair_rotation: true,
             whispers: false,
             max_seats: 8,
             reply_language: "English".into(),
@@ -1628,6 +1636,7 @@ impl Seat {
             icon: String::new(),
             without: Vec::new(),
             files: false,
+            exempt: false,
             tags: Vec::new(),
         }
     }
@@ -1993,6 +2002,8 @@ mod tests {
         config.show_role_models = true;
         config.fold_notes = true;
         config.whispers = true;
+        config.fair_rotation = false;
+        config.seats[1].exempt = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.seats[2].instructions = "Be the sceptic.".into();

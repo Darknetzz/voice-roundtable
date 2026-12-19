@@ -269,6 +269,8 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     let mut turns = Turns::new(config.reply_cap, config.enabled());
     turns.set_me(&config.me());
     turns.flow(config.flow());
+    turns.fair = config.fair_rotation;
+    turns.exempt = config.seats.iter().filter(|seat| seat.exempt).map(crate::config::Seat::who).collect();
     let never = AtomicBool::new(false);
     let mut tools = 0;
     for line in said {

@@ -53,6 +53,11 @@ The window is a webview (Tauri).
   Instructions) the seats talk on: a reply that tags nobody passes the turn to the next seat
   (`next_by`: in seating order, or whoever spoke least lately) until one tags you or the cap
   runs out. A seat you addressed alone still hands back to you.
+- With **Fair rotation** (`fair_rotation`, on by default, in Settings or for one conversation under
+  Instructions) two seats cannot tag each other back and forth while another waits: tags may call
+  one seat back once, then whoever waited longest speaks. The seat that was tagged is reminded of it
+  when its turn comes. Your own tags always count. A seat with **Outside the rotation** on its page,
+  such as a judge, can always be tagged and is never waited for.
 - The mic is ignored while an assistant is speaking, so they never hear themselves.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
 - A message typed while a model is thinking or speaking waits until that reply ends.

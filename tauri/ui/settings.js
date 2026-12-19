@@ -900,12 +900,17 @@ const pages = {
     };
     nextBy.disabled = !own;
     until.onchange = nextBy.onchange = sendFlow;
-    // Whether the seats are encouraged to whisper, or as in the settings (none); also at once.
-    const hushed = { true: "on", false: "off" }[view?.whispers] ?? "app";
-    const whispers = el("select", {},
-      ...[["app", `As in Settings (${draft?.whispers ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
-        el("option", { value, selected: value === hushed }, label)));
-    whispers.onchange = () => invoke("set_whispers", { on: whispers.value === "app" ? null : whispers.value === "on" });
+    // On, off, or as in the settings (none); also at once.
+    const ownSay = (now, app, command) => {
+      const said = { true: "on", false: "off" }[now] ?? "app";
+      const pick = el("select", {},
+        ...[["app", `As in Settings (${app ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
+          el("option", { value, selected: value === said }, label)));
+      pick.onchange = () => invoke(command, { on: pick.value === "app" ? null : pick.value === "on" });
+      return pick;
+    };
+    const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
+    const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
     return [
       el("h2", {}, "Instructions"),
       el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
@@ -919,6 +924,9 @@ const pages = {
       el("h3", {}, "Go on until tagged"),
       el("div", { className: "buttons" }, until, nextBy),
       el("p", { className: "weak" }, "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
+      el("h3", {}, "Fair rotation"),
+      el("div", { className: "buttons" }, fair),
+      el("p", { className: "weak" }, "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
       el("h3", {}, "Whispers"),
       el("div", { className: "buttons" }, whispers),
       el("p", { className: "weak" }, "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
@@ -1204,6 +1212,11 @@ const pages = {
         "Next to speak",
         choice(...bind(draft, "next_by"), NEXT_BY),
         "Who goes on when a reply tags nobody.",
+      ],
+      [
+        "Fair rotation",
+        check(...bind(draft, "fair_rotation"), "Stop two seats from tagging each other back and forth"),
+        "While a seat waits, tags can call one other back once; then the one that waited longest speaks. Your own tags always count. A conversation can choose its own.",
       ],
       [
         "Whispers",
@@ -2735,6 +2748,11 @@ function seatPage(i, own = -1) {
       "Files",
       check(() => !!seat.files, (v) => (seat.files = v), "May hand you files"),
       "Code, notes, tables, drawings as SVG, shown in the transcript. Leave it off for small models: what it writes costs them context.",
+    ],
+    [
+      "Fair rotation",
+      check(() => !!seat.exempt, (v) => (seat.exempt = v), "Outside the rotation"),
+      "For a judge or moderator: it can always be tagged, and nobody waits for it.",
     ],
     [
       "Instructions",

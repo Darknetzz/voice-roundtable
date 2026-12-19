@@ -336,6 +336,10 @@ pub struct Turns {
     pub until_tagged: bool,
     /// Who goes on when a reply tags nobody, with `until_tagged`.
     pub next_by: Next,
+    /// Tags cannot keep the floor between a few seats while another waits (`may_go`).
+    pub fair: bool,
+    /// The seats outside that rotation, such as a judge: always free to be tagged, never waited for.
+    pub exempt: Vec<Who>,
     /// What a reply has between single asterisks is what its character does: shown, not spoken.
     pub actions: bool,
     left: u32,
@@ -434,6 +438,15 @@ fn attached(line: &Line) -> String {
     format!("{space}[attached: {}]", line.files.join(", "))
 }
 
+/// What a line says, with its files, cut to fit the end of a prompt.
+fn said(line: &Line) -> String {
+    let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
+    if said.len() < line.text.len() {
+        said.push('…');
+    }
+    format!("{said}{}", attached(line)).trim().to_string()
+}
+
 impl Turns {
     pub fn new(cap: u32, seats: Vec<Who>) -> Self {
         Turns {
@@ -441,6 +454,8 @@ impl Turns {
             cap: cap.max(1),
             until_tagged: false,
             next_by: Next::Order,
+            fair: false,
+            exempt: Vec::new(),
             actions: false,
             left: 0,
             seats,
@@ -1086,8 +1101,13 @@ impl Turns {
         {
             // The model asked goes next, in place of any turn it already had coming. This holds
             // after a remark to one model too, so a word to a player does not stop a game.
-            self.queue.retain(|who| *who != to);
-            self.queue.push_front(to);
+            if self.may_go(to) {
+                self.queue.retain(|who| *who != to);
+                self.queue.push_front(to);
+            } else if self.queue.is_empty() {
+                // Others have waited long enough. The line keeps its tag, for `passed_over`.
+                self.queue.extend(self.waiting(cur.who));
+            }
             self.solo = false;
         } else if cur.passes
             && self.until_tagged
@@ -1096,6 +1116,7 @@ impl Turns {
             && self.held.is_empty()
             && let Some(next) = self.pass_from(cur.who)
         {
+            let next = if self.may_go(next) { next } else { self.waiting(cur.who).unwrap_or(next) };
             // It tagged nobody, so the table goes on; the cap still ends it. The line shows who
             // got the floor, unless the cap leaves nobody to have it.
             if self.left > 0
@@ -1521,6 +1542,7 @@ impl Turns {
             return tail;
         }
         tail.extend(self.cue(who, first));
+        tail.extend(self.passed_over(who, first));
         if !private.is_empty() {
             // Told each time: here a forgotten note is read aloud to the whole table.
             tail.push(format!(
@@ -1538,13 +1560,6 @@ impl Turns {
     /// the user's latest message. None if the transcript holds none of them.
     fn cue(&self, who: Who, first: usize) -> Option<String> {
         let lines = self.lines.get(first..).unwrap_or_default();
-        let said = |line: &Line| {
-            let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
-            if said.len() < line.text.len() {
-                said.push('…');
-            }
-            format!("{said}{}", attached(line)).trim().to_string()
-        };
         let heard = |line: &&Line| matches!(line.speaker, Speaker::Human | Speaker::Model(_) | Speaker::Worked(_));
         match lines.iter().rev().find(heard) {
             Some(Line { speaker: Speaker::Worked(by), project, .. }) if *by == who => {
@@ -1578,6 +1593,25 @@ impl Turns {
             }
             Deed::Ooc => format!("{me} said this out of character: \"{latest}\". {OUT_OF_CHARACTER}"),
             Deed::Happened => format!("The latest thing to happen: \"{latest}\". React to that{after}."),
+        })
+    }
+
+    /// A seat's tag of `who` that was passed over for one that had waited longer (`may_go`), and
+    /// that it has had no turn to answer since. The user's next message puts an end to it.
+    fn passed_over(&self, who: Who, first: usize) -> Option<String> {
+        if !self.fair {
+            return None;
+        }
+        let lines = self.lines.get(first..).unwrap_or_default();
+        let over = |line: &Line| line.speaker == Speaker::Human || self.turn_of(line) == Some(who);
+        let since = lines.iter().rposition(over).map_or(0, |at| at + 1);
+        // The last one heard gave it the turn, if it spoke to it: `cue` says so.
+        let heard = |line: &&Line| matches!(line.speaker, Speaker::Model(_) | Speaker::Worked(_));
+        lines[since..].iter().rev().filter(heard).skip(1).find_map(|line| match line.speaker {
+            Speaker::Model(by) if line.to == Some(who) => {
+                Some(format!("{} spoke to you earlier: \"{}\". Answer that too.", by.name(), said(line)))
+            }
+            _ => None,
         })
     }
 
@@ -1651,19 +1685,67 @@ impl Turns {
         vec![Action::Ask { id, who, solo: private || self.solo }]
     }
 
-    /// Who goes on after `who` when its reply tagged nobody, by `next_by`; none if it is alone.
-    fn pass_from(&self, who: Who) -> Option<Who> {
+    /// Everyone but `who`, in seating order from there.
+    fn others(&self, who: Who) -> Vec<Who> {
         let at = self.seats.iter().position(|seat| *seat == who).unwrap_or(0);
         let mut others: Vec<Who> = self.seats.iter().copied().filter(|seat| *seat != who).collect();
         let turn = at.min(others.len());
         others.rotate_left(turn);
+        others
+    }
+
+    /// Who goes on after `who` when its reply tagged nobody, by `next_by`; none if it is alone.
+    fn pass_from(&self, who: Who) -> Option<Who> {
+        let others = self.others(who);
         match self.next_by {
             Next::Order => others.first().copied(),
-            // Ties go in seating order: one that never spoke comes first.
-            Next::Quietest => others.into_iter().min_by_key(|seat| {
-                self.lines.iter().rposition(|line| line.speaker == Speaker::Model(*seat)).map_or(0, |at| at + 1)
-            }),
+            Next::Quietest => self.quietest(others),
         }
+    }
+
+    /// Whose turn this line was. With `fair` a failed turn counts too, or a seat whose model is
+    /// down would be the one to wait for every time.
+    fn turn_of(&self, line: &Line) -> Option<Who> {
+        match line.speaker {
+            Speaker::Model(who) => Some(who),
+            Speaker::Failed(who) if self.fair => Some(who),
+            _ => None,
+        }
+    }
+
+    /// The line after this seat's last turn: 0 if it had none.
+    fn since(&self, who: Who) -> usize {
+        self.lines.iter().rposition(|line| self.turn_of(line) == Some(who)).map_or(0, |at| at + 1)
+    }
+
+    /// The one of these that has been quiet longest. Ties go in their order: one that never spoke
+    /// comes first.
+    fn quietest(&self, seats: Vec<Who>) -> Option<Who> {
+        seats.into_iter().min_by_key(|seat| self.since(*seat))
+    }
+
+    /// The seat in the rotation, other than `who`, that has waited longest for a turn.
+    fn waiting(&self, who: Who) -> Option<Who> {
+        self.quietest(self.others(who).into_iter().filter(|seat| !self.exempt.contains(seat)).collect())
+    }
+
+    /// Whether a seat may hand the floor to `to`. With `fair`, while a seat waits, one that has
+    /// spoken meanwhile may be called back, but only one, once: two seats that tag each other
+    /// cannot both speak again before it has.
+    fn may_go(&self, to: Who) -> bool {
+        if !self.fair || self.exempt.contains(&to) {
+            return true;
+        }
+        let Some(waits) = self.waiting(to) else { return true };
+        let mut turns: Vec<Who> = self.lines[self.since(waits)..]
+            .iter()
+            .filter_map(|line| self.turn_of(line))
+            .filter(|who| !self.exempt.contains(who))
+            .collect();
+        // What was heard of a reply that then failed, or one tried again, is one turn.
+        turns.dedup();
+        let again = turns.iter().enumerate().any(|(at, who)| turns[..at].contains(who));
+        !(again && turns.contains(&to))
     }
 }
 
@@ -2398,6 +2480,152 @@ mod tests {
         assert_eq!(say(&mut t, 2, "Hm."), ask(3, Grok, false));
         assert_eq!(say(&mut t, 3, "Yes."), ask(4, Claude, false));
         assert_eq!(say(&mut t, 4, "Right."), ask(5, Gpt, false));
+    }
+
+    #[test]
+    fn two_seats_cannot_keep_the_floor_from_a_third() {
+        let mut t = three(20);
+        t.fair = true;
+        t.heard("discuss");
+        say(&mut t, 1, "One. @gpt");
+        say(&mut t, 2, "Two. @grok");
+        // One call back is allowed, the second is not: Claude has waited.
+        assert_eq!(say(&mut t, 3, "Three. @gpt"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "Four. @grok"), ask(5, Claude, false));
+        // The line keeps the tag, and Grok is told of it once it has its turn, in both forms.
+        assert_eq!(t.lines.last().unwrap().to, Some(Grok));
+        assert_eq!(say(&mut t, 5, "Five. @grok"), ask(6, Grok, false));
+        let told = "GPT spoke to you earlier";
+        assert!(!t.prompt(Claude).contains(told));
+        assert!(t.prompt(Grok).contains(told) && t.prompt(Grok).contains("Claude gave you the turn"));
+
+        // Four seats, two of them at it.
+        let dee = Who::new("Dee");
+        let mut t = Turns::new(20, vec![Claude, Gpt, Grok, dee]);
+        t.fair = true;
+        t.heard("Claude, start");
+        assert_eq!(say(&mut t, 1, "a @gpt"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "b @claude"), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "c @gpt"), ask(4, Grok, false));
+        // GPT is still refused while Dee waits; Dee goes, and tags nobody.
+        assert_eq!(say(&mut t, 4, "d @gpt"), ask(5, dee, false));
+        assert_eq!(say(&mut t, 5, "e"), vec![]);
+        assert!(!t.capped());
+    }
+
+    #[test]
+    fn a_seat_passed_over_is_told_who_spoke_to_it() {
+        let mut t = three(20);
+        (t.fair, t.until_tagged, t.next_by) = (true, true, Next::Quietest);
+        t.heard("discuss");
+        say(&mut t, 1, "One. @gpt");
+        say(&mut t, 2, "Two. @grok");
+        say(&mut t, 3, "Three. @gpt");
+        assert_eq!(say(&mut t, 4, "What of the cat? @grok"), ask(5, Claude, false));
+        assert_eq!(say(&mut t, 5, "Five."), ask(6, Grok, false));
+        let told = "GPT spoke to you earlier: \"What of the cat?\". Answer that too.";
+        assert!(t.prompt(Grok).contains(told), "{}", t.prompt(Grok));
+        assert!(t.parts(Grok).1.contains(told));
+        assert!(!t.prompt(Gpt).contains("spoke to you earlier"));
+        // Once it has answered, or the user has spoken, that is over.
+        say(&mut t, 6, "It sleeps.");
+        assert!(!t.prompt(Grok).contains(told));
+    }
+
+    #[test]
+    fn without_fair_rotation_two_seats_go_on_until_the_cap() {
+        let mut t = three(6);
+        t.heard("discuss");
+        say(&mut t, 1, "1 @gpt");
+        say(&mut t, 2, "2 @grok");
+        assert_eq!(say(&mut t, 3, "3 @gpt"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "4 @grok"), ask(5, Grok, false));
+        assert_eq!(say(&mut t, 5, "5 @gpt"), ask(6, Gpt, false));
+        assert_eq!(say(&mut t, 6, "6 @grok"), vec![]);
+        assert!(t.capped());
+    }
+
+    #[test]
+    fn the_users_tags_win_over_the_rotation() {
+        let mut t = three(20);
+        t.fair = true;
+        t.heard("discuss");
+        say(&mut t, 1, "1 @gpt");
+        say(&mut t, 2, "2 @grok");
+        say(&mut t, 3, "3 @gpt");
+        t.replied(4, "4 @grok");
+        // GPT could not give Grok the floor now; the user can, and so can a list of theirs.
+        assert!(!t.may_go(Grok));
+        assert_eq!(t.heard("Grok, you"), [Action::Silence, ask(5, Grok, true).remove(0)]);
+        t.cut();
+        assert_eq!(t.heard("@gpt and @grok, again"), ask(6, Gpt, false));
+        assert_eq!(say(&mut t, 6, "Claude? @grok"), ask(7, Grok, false));
+        // A tag that is refused leaves those still to answer the user their turns.
+        assert_eq!(t.heard("@grok and @gpt, again"), [Action::Silence, ask(8, Grok, false).remove(0)]);
+        assert!(!t.may_go(Gpt));
+        assert_eq!(say(&mut t, 8, "8 @gpt"), ask(9, Gpt, false));
+    }
+
+    #[test]
+    fn an_exempt_seat_is_never_waited_for_nor_refused() {
+        let judge = Who::new("Judge");
+        let mut t = Turns::new(20, vec![Claude, Gpt, judge]);
+        (t.fair, t.exempt) = (true, vec![judge]);
+        t.heard("Claude, start");
+        // Two seats and a judge who has said nothing: nobody is waiting.
+        assert_eq!(say(&mut t, 1, "1 @gpt"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "2 @claude"), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "3 @gpt"), ask(4, Gpt, false));
+        // Tagged as often as they like.
+        assert_eq!(say(&mut t, 4, "4 @judge"), ask(5, judge, false));
+        assert_eq!(say(&mut t, 5, "5 @gpt"), ask(6, Gpt, false));
+        assert_eq!(say(&mut t, 6, "6 @judge"), ask(7, judge, false));
+
+        // Its turns do not count as a seat called back.
+        let mut t = Turns::new(20, vec![Claude, Gpt, Grok, judge]);
+        (t.fair, t.exempt) = (true, vec![judge]);
+        t.heard("Gpt, start");
+        say(&mut t, 1, "1 @judge");
+        say(&mut t, 2, "2 @grok");
+        say(&mut t, 3, "3 @judge");
+        assert_eq!(say(&mut t, 4, "4 @gpt"), ask(5, Gpt, false));
+        assert_eq!(say(&mut t, 5, "5 @grok"), ask(6, Claude, false));
+    }
+
+    #[test]
+    fn two_seats_alone_alternate_and_a_failing_one_holds_nobody_up() {
+        let mut t = two(20);
+        t.fair = true;
+        t.heard("Claude, start");
+        assert_eq!(say(&mut t, 1, "1 @gpt"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "2 @claude"), ask(3, Claude, false));
+        assert_eq!(say(&mut t, 3, "3 @gpt"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "4 @claude"), ask(5, Claude, false));
+
+        // Claude's model is down: it had its turn, so the others go on from there.
+        let mut t = three(20);
+        t.fair = true;
+        t.heard("discuss");
+        assert_eq!(t.failed(1, "down"), ask(2, Gpt, false));
+        assert_eq!(say(&mut t, 2, "2 @grok"), ask(3, Grok, false));
+        assert_eq!(say(&mut t, 3, "3 @gpt"), ask(4, Gpt, false));
+        assert_eq!(say(&mut t, 4, "4 @grok"), ask(5, Claude, false));
+        assert_eq!(t.failed(5, "down"), vec![]);
+        t.heard("Gpt, go on");
+        assert_eq!(say(&mut t, 6, "6 @grok"), ask(7, Grok, false));
+    }
+
+    #[test]
+    fn an_untagged_reply_cannot_pass_the_floor_back_either() {
+        let mut t = three(20);
+        (t.fair, t.until_tagged) = (true, true);
+        t.heard("discuss");
+        say(&mut t, 1, "1 @gpt");
+        say(&mut t, 2, "2 @grok");
+        assert_eq!(say(&mut t, 3, "3 @gpt"), ask(4, Gpt, false));
+        // Grok is next in seating order, but Claude has waited.
+        assert_eq!(say(&mut t, 4, "4"), ask(5, Claude, false));
+        assert_eq!(t.lines.last().unwrap().to, Some(Claude));
     }
 
     #[test]

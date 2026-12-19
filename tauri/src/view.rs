@@ -71,6 +71,8 @@ pub struct View {
     flow: Option<turns::Flow>,
     /// Whether its seats are encouraged to whisper, where it does not follow the settings.
     whispers: Option<bool>,
+    /// Whether tags leave the floor to whoever waits, where it does not follow the settings.
+    fair: Option<bool>,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
     /// The code projects its seats may read.
@@ -388,6 +390,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         actions: engine.here.turns.actions,
         flow: engine.here.flow,
         whispers: engine.here.whispers,
+        fair: engine.here.fair,
         connectors: engine
             .connected()
             .into_iter()

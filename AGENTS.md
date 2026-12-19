@@ -221,6 +221,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   at `deed`. `/next` adds no line: `Turns::go_on` sets `nudged`, so `cue` does not have the last
   message answered again, until the next one. A new command goes in `command.rs` and in `COMMANDS` in
   `app.js`; only typed text is read for one, never speech.
+- With `Turns::fair` on, a seat's tag (and the pass of a reply without one) goes through
+  `Turns::may_go`: since the seat that has waited longest last spoke, one other may have a second turn,
+  no more. A refused tag stays in `Line::to`, so a line's `to` is who was spoken to, not always who went
+  next, and `passed_over` tells that seat when its turn comes. What the user asks for (`take`, `go_on`,
+  `tell`, `retry`) never goes through it. `Turns::exempt` is set from the cast in `Engine::reseat`.
 - With `Turns::actions` on (a conversation's own, character mode only: `Engine::set_actions`) what a
   reply has between single asterisks is an action: kept on the line and in the prompts, left out of
   the voice by `markdown::without_actions`, in `Turns::ready` and `speak` alike.
