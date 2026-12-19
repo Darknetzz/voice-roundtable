@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
 ### Added
 
 - Fair rotation, in Settings and for one conversation under Instructions: two seats can no longer tag each other back and forth while another waits for a turn. Your own tags always count. On by default, in saved conversations too. A seat such as a judge can be left out of it with "Outside the rotation" on its page
@@ -306,7 +308,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.10.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.11.0...tauri
+[0.11.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.11.0
 [0.10.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.10.0
 [0.9.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.9.0
 [0.8.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.8.0
