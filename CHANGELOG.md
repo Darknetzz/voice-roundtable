@@ -18,6 +18,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Settings: explanations are behind a small ? beside the heading or setting they belong to, so the pages are shorter. Point at it, or tab to it, to read one; click it to keep it open
 - Messages: the role or model beside a name is a pill in the seat's colour, with the time and tokens at the right edge. What a seat thought opens from Thinking there, instead of taking a line of its own
+- Settings, Appearance: the theme previews show your own accent colour, if you have set one
 
 ### Fixed
 

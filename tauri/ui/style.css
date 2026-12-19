@@ -4257,7 +4257,8 @@ details pre {
   color: var(--text);
 }
 
-/* The themes on the Appearance page, each a small window in its own colours. */
+/* The themes on the Appearance page, each a small window in its own colours, with the accent
+   set by hand if there is one. */
 .themes,
 .layouts {
   display: flex;
@@ -4290,7 +4291,7 @@ button.layout:hover:not(:disabled) {
 
 button.theme.on,
 button.layout.on {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--own-accent, var(--accent));
   outline-offset: 1px;
 }
 
@@ -4318,7 +4319,7 @@ button.layout.on {
 .theme .sample .mine {
   margin-left: 28px;
   border-radius: 6px;
-  background: var(--accent);
+  background: var(--own-accent, var(--accent));
 }
 
 /* Where the files and the terminals sit, on the Workspace page: the window drawn small, its parts

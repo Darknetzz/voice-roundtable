@@ -18,6 +18,8 @@
     root.dataset.motion = look.reduce_motion ? "reduce" : "";
     const own = look.colours ?? {};
     for (const name of COLOURS) set(`--${name}`, own[name] ? `rgb(${own[name].join(", ")})` : "");
+    // The theme cards set their own `--accent`, so one's own reaches them under another name.
+    set("--own-accent", own.accent ? `rgb(${own.accent.join(", ")})` : "");
     // An accent of one's own also colours what is picked in a list, unless that is set too.
     if (own.accent && !own.select) set("--select", "color-mix(in srgb, var(--accent) 35%, var(--back))");
     set("--ui-font", font(look.ui_font, "system-ui, sans-serif"));
