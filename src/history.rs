@@ -51,6 +51,9 @@ struct Conversation {
     /// Whether tags leave the floor to whoever waits (`Turns::fair`), if not as the settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fair: Option<bool>,
+    /// Whether a tag picked gets a space after it, if not as the settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tag_space: Option<bool>,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -186,7 +189,8 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
     let (character, actions) = (conversation.character, conversation.actions);
     let (flow, whispers, fair) = (conversation.flow, conversation.whispers, conversation.fair);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, flow, whispers, fair })
+    let tag_space = conversation.tag_space;
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, flow, whispers, fair, tag_space })
 }
 
 /// A conversation as it is opened.
@@ -204,6 +208,7 @@ pub struct Loaded {
     pub flow: Option<Flow>,
     pub whispers: Option<bool>,
     pub fair: Option<bool>,
+    pub tag_space: Option<bool>,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -269,6 +274,8 @@ pub struct Kept<'a> {
     pub whispers: Option<bool>,
     /// Whether tags leave the floor to whoever waits (`Turns::fair`), if not as the settings say.
     pub fair: Option<bool>,
+    /// Whether a tag picked gets a space after it, if not as the settings say.
+    pub tag_space: Option<bool>,
 }
 
 /// Whether anything was said in these lines that would title a conversation.
@@ -290,7 +297,7 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (character, actions, flow, whispers, fair) = (false, false, None, None, None);
+    let (character, actions, flow, whispers, fair, tag_space) = (false, false, None, None, None, None);
     Conversation {
         id,
         title,
@@ -305,6 +312,7 @@ fn blank(id: u64) -> Conversation {
         flow,
         whispers,
         fair,
+        tag_space,
         changed,
         lines,
     }
@@ -328,7 +336,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
     let (named, character, actions) = (name.is_some(), kept.character, kept.actions);
-    let (flow, whispers, fair) = (kept.flow, kept.whispers, kept.fair);
+    let (flow, whispers, fair, tag_space) = (kept.flow, kept.whispers, kept.fair, kept.tag_space);
     let conversation = Conversation {
         id,
         title,
@@ -343,6 +351,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
         flow,
         whispers,
         fair,
+        tag_space,
         changed,
         lines,
     };
@@ -749,6 +758,7 @@ mod tests {
                 flow: None,
                 whispers: None,
                 fair: None,
+                tag_space: None,
             },
             archived,
             name,
@@ -887,6 +897,7 @@ mod tests {
                 flow: None,
                 whispers: None,
                 fair: None,
+                tag_space: None,
             },
         )
         .unwrap();

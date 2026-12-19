@@ -41,7 +41,8 @@ The window is a webview (Tauri).
   turn to another model, as in a game under way or when you asked it to put a question to
   another, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
-- Typing @ in the message box suggests who is in the conversation. Everyone tagged
+- Typing @ in the message box suggests who is in the conversation; the one picked gets a space
+  after it (`tag_space`, in Settings or for one conversation under Instructions). Everyone tagged
   ("… @Claude and @Grok?") answers, wherever in the sentence the tags are.
 - Name nobody, or say "all of you", and everyone answers once. Whoever spoke last goes first.
   `@everyone` does the same even with a seat named, which then goes first; a seat can end

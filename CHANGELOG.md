@@ -23,6 +23,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Import/Export: "Select all" ticks everything that can go in an export at once. Keys are still ticked on their own
 - Settings: Duplicate copies a preset, a snippet or a scenario and opens the copy, such as "Debate (copy)"
 - Settings, Appearance: "Show thoughts unfolded" shows what a seat thought without a click, while "Show what a seat thought" is on
+- The space added after a tag you pick in the message box, such as `@Ada `, can be turned off: "Add a space after a tag you pick" under Settings, General, or for one conversation under Instructions
 
 ### Changed
 

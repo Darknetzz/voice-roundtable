@@ -79,6 +79,10 @@ pub struct View {
     whispers: Option<bool>,
     /// Whether tags leave the floor to whoever waits, where it does not follow the settings.
     fair: Option<bool>,
+    /// Whether a tag picked gets a space after it, where it does not follow the settings.
+    tag_space: Option<bool>,
+    /// Whether it gets one here.
+    spaced: bool,
     /// Every connector, and how it stands in the conversation on screen.
     connectors: Vec<Plug>,
     /// The code projects its seats may read.
@@ -407,6 +411,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         flow: engine.here.flow,
         whispers: engine.here.whispers,
         fair: engine.here.fair,
+        tag_space: engine.here.tag_space,
+        spaced: engine.here.tag_space.unwrap_or(config.tag_space),
         connectors: engine
             .connected()
             .into_iter()

@@ -20,6 +20,8 @@ pub struct Config {
     pub fair_rotation: bool,
     /// Seats are encouraged to write to each other alone, where a conversation does not say.
     pub whispers: bool,
+    /// A tag picked in the message box gets a space after it, where a conversation does not say.
+    pub tag_space: bool,
     /// Most seats in one conversation.
     pub max_seats: usize,
     /// Language the models are told to answer in. Kokoro has no Norwegian voice.
@@ -1553,6 +1555,7 @@ impl Default for Config {
             next_by: turns::Next::Order,
             fair_rotation: true,
             whispers: false,
+            tag_space: true,
             max_seats: 8,
             reply_language: "English".into(),
             request_timeout_secs: 60,
@@ -2042,6 +2045,7 @@ mod tests {
         config.show_role_models = true;
         config.fold_notes = true;
         config.whispers = true;
+        config.tag_space = false;
         config.fair_rotation = false;
         config.seats[1].exempt = true;
         config.seats[2].context = Some(256_000);

@@ -6,6 +6,7 @@ until_tagged = false         # seats go on around the table until one tags you (
 next_by = "order"            # who goes on when a reply tags nobody: "order" or "quietest"
 fair_rotation = true         # two seats cannot tag each other back and forth while another waits
 whispers = false             # true encourages the seats to write to each other alone, in notes
+tag_space = true             # a space after a tag picked in the message box, such as "@Ada "
 max_seats = 8                # most seats in one conversation (1-16)
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English
 request_timeout_secs = 60

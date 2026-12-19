@@ -262,6 +262,13 @@ pub fn set_fair(window: WebviewWindow, call: State<Call>, on: Option<bool>) {
     call.with(&window, |engine| engine.set_fair(on))
 }
 
+/// Have a tag picked in the conversation on screen get a space after it or not, or (none) as the
+/// settings say.
+#[tauri::command]
+pub fn set_tag_space(window: WebviewWindow, call: State<Call>, on: Option<bool>) {
+    call.with(&window, |engine| engine.set_tag_space(on))
+}
+
 /// Have the seats in the conversation on screen encouraged to whisper to each other or not, or
 /// (none) as the settings say.
 #[tauri::command]

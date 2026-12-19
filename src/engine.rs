@@ -161,6 +161,9 @@ pub struct Conversation {
     /// Whether tags leave the floor to whoever waits (`Turns::fair`), where it does not follow the
     /// settings (`Config::fair_rotation`).
     pub fair: Option<bool>,
+    /// Whether a tag picked in the message box gets a space after it, where it does not follow the
+    /// settings (`Config::tag_space`).
+    pub tag_space: Option<bool>,
     /// The tasks running in the conversation, by line, and what stops each.
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -181,7 +184,7 @@ impl Conversation {
         turns.set_me(&config.me());
         turns.flow(config.flow());
         turns.fair = config.fair_rotation;
-        let saved = written(&turns, &[], &on, &[], false, (None, None, None));
+        let saved = written(&turns, &[], &on, &[], false, (None, None, None, None));
         Conversation {
             key,
             turns,
@@ -194,6 +197,7 @@ impl Conversation {
             flow: None,
             whispers: None,
             fair: None,
+            tag_space: None,
             running: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             feed: None,
@@ -292,9 +296,9 @@ type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send
 /// connectors that are on and the projects, as last written to its file.
 type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, Own));
 
-/// How a conversation's turns run, whether its seats whisper and whether they rotate fairly, where
-/// it has a say of its own.
-type Own = (Option<Flow>, Option<bool>, Option<bool>);
+/// How a conversation's turns run, whether its seats whisper, whether they rotate fairly and
+/// whether a tag picked gets a space, where it has a say of its own.
+type Own = (Option<Flow>, Option<bool>, Option<bool>, Option<bool>);
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -1262,6 +1266,7 @@ impl Engine {
             flow: self.here.flow,
             whispers: self.here.whispers,
             fair: self.here.fair,
+            tag_space: self.here.tag_space,
         };
         match history::save(&self.folder(), id, kept, archived, name.as_deref()) {
             Ok(Some(summary)) => {
@@ -1284,16 +1289,22 @@ impl Engine {
         Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects }
     }
 
+    /// What the conversation being worked on has its own say on.
+    fn own(&self) -> Own {
+        (self.here.flow, self.here.whispers, self.here.fair, self.here.tag_space)
+    }
+
+    /// Give it these.
+    fn owns(&mut self, (flow, whispers, fair, tag_space): Own) {
+        self.set_flow(flow);
+        self.set_whispers(whispers);
+        self.set_fair(fair);
+        self.set_tag_space(tag_space);
+    }
+
     fn written(&self) -> Written {
         let here = &self.here;
-        written(
-            &here.turns,
-            &here.cast,
-            &here.on,
-            &here.projects,
-            here.character,
-            (here.flow, here.whispers, here.fair),
-        )
+        written(&here.turns, &here.cast, &here.on, &here.projects, here.character, self.own())
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -1522,6 +1533,12 @@ impl Engine {
         self.here.whispers = on;
     }
 
+    /// Have a tag picked in the conversation on screen get a space after it or not, or (`None`) as
+    /// the settings say. It leaves no line.
+    pub fn set_tag_space(&mut self, on: Option<bool>) {
+        self.here.tag_space = on;
+    }
+
     /// Whether the seats in the conversation are encouraged to whisper to each other.
     fn whispers(&self) -> bool {
         self.here.whispers.unwrap_or(self.config.whispers)
@@ -1560,31 +1577,31 @@ impl Engine {
     /// Start afresh with the seats that are in conversation `id` now, its instructions and its
     /// connectors, copied: nothing said in it comes along. A call that is running carries on.
     pub fn new_like(&mut self, id: u64) {
-        let (cast, seats, brief, on, projects, (character, actions, flow, whispers, fair)) =
-            if self.here.current == Some(id) {
-                let seats = self.here.turns.seats().to_vec();
-                let brief = self.here.turns.brief().to_owned();
-                (
-                    self.here.cast.clone(),
-                    seats,
-                    brief,
-                    Some(self.here.on.clone()),
-                    self.here.projects.clone(),
-                    (self.here.character, self.here.turns.actions, self.here.flow, self.here.whispers, self.here.fair),
-                )
-            } else {
-                match history::load(&self.folder(), id) {
-                    Ok(loaded) => {
-                        let mut turns = Turns::new(self.config.reply_cap, Vec::new());
-                        let _ = turns.load(loaded.lines);
-                        let brief = turns.brief().to_owned();
-                        let seats = loaded.seats.unwrap_or_default();
-                        let own = (loaded.character, loaded.actions, loaded.flow, loaded.whispers, loaded.fair);
-                        (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
-                    }
-                    Err(e) => return self.here.turns.note(&format!("{e:#}")),
+        let (cast, seats, brief, on, projects, (character, actions, own)) = if self.here.current == Some(id) {
+            let seats = self.here.turns.seats().to_vec();
+            let brief = self.here.turns.brief().to_owned();
+            (
+                self.here.cast.clone(),
+                seats,
+                brief,
+                Some(self.here.on.clone()),
+                self.here.projects.clone(),
+                (self.here.character, self.here.turns.actions, self.own()),
+            )
+        } else {
+            match history::load(&self.folder(), id) {
+                Ok(loaded) => {
+                    let mut turns = Turns::new(self.config.reply_cap, Vec::new());
+                    let _ = turns.load(loaded.lines);
+                    let brief = turns.brief().to_owned();
+                    let seats = loaded.seats.unwrap_or_default();
+                    let own = (loaded.flow, loaded.whispers, loaded.fair, loaded.tag_space);
+                    let own = (loaded.character, loaded.actions, own);
+                    (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
                 }
-            };
+                Err(e) => return self.here.turns.note(&format!("{e:#}")),
+            }
+        };
         self.keep();
         self.leave_empty();
         self.new_conversation();
@@ -1594,9 +1611,7 @@ impl Engine {
         self.here.projects = projects;
         self.here.character = character;
         self.set_actions(actions);
-        self.set_flow(flow);
-        self.here.whispers = whispers;
-        self.set_fair(fair);
+        self.owns(own);
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
         self.here.cast = seats.iter().filter_map(find).take(self.config.max_seats).collect();
         self.seat(self.here.cast.iter().map(Seat::who).collect());
@@ -1724,6 +1739,7 @@ impl Engine {
             flow: self.here.flow,
             whispers: self.here.whispers,
             fair: self.here.fair,
+            tag_space: self.here.tag_space,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
@@ -1780,9 +1796,7 @@ impl Engine {
                 self.here.projects = loaded.projects;
                 self.here.character = loaded.character;
                 self.set_actions(loaded.actions);
-                self.set_flow(loaded.flow);
-                self.here.whispers = loaded.whispers;
-                self.set_fair(loaded.fair);
+                self.owns((loaded.flow, loaded.whispers, loaded.fair, loaded.tag_space));
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
                 self.here.current = Some(id);
@@ -2811,6 +2825,26 @@ mod tests {
         assert_eq!(rig.here.turns.lines.len(), lines);
         let saved = history::load(&rig.folder(), rig.here.current.unwrap()).unwrap();
         assert_eq!(saved.lines.last().unwrap().text, "Be rude.");
+    }
+
+    #[test]
+    fn a_conversation_keeps_its_own_say_on_the_space_after_a_tag() {
+        let mut rig = rig();
+        rig.add_all(&["Claude"]);
+        rig.say("hello");
+        rig.settle();
+        rig.set_tag_space(Some(false));
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        rig.new_conversation();
+        assert_eq!(rig.here.tag_space, None, "a new one follows the settings");
+        rig.new_like(id);
+        assert_eq!(rig.here.tag_space, Some(false));
+        rig.load(id);
+        assert_eq!(rig.here.tag_space, Some(false));
+        rig.set_tag_space(None);
+        rig.keep();
+        assert_eq!(history::load(&rig.folder(), id).unwrap().tag_space, None);
     }
 
     #[test]

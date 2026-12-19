@@ -2089,10 +2089,11 @@ function offered(before) {
   }
   found = /(^|[^\p{L}\p{N}])@([\p{L}\p{N}]*)$/u.exec(before);
   if (!found) return { offers: [] };
-  const offers = seats(found[2]).map((seat) => ({ nodes: [seatName(seat)], text: `@${tagOf(seat[0])} ` }));
-  offers.unshift(...groups(found[2]).map((group) => ({ nodes: groupName(group), text: `@${tagOf(group[0])} ` })));
+  const space = view.spaced ? " " : "";
+  const offers = seats(found[2]).map((seat) => ({ nodes: [seatName(seat)], text: `@${tagOf(seat[0])}${space}` }));
+  offers.unshift(...groups(found[2]).map((group) => ({ nodes: groupName(group), text: `@${tagOf(group[0])}${space}` })));
   // With more than one seat, the whole table comes first.
-  if (view.cast.length > 1 && begins(EVERYONE, found[2])) offers.unshift({ nodes: ["Everyone"], text: `@${EVERYONE} ` });
+  if (view.cast.length > 1 && begins(EVERYONE, found[2])) offers.unshift({ nodes: ["Everyone"], text: `@${EVERYONE}${space}` });
   return { from: before.length - found[2].length - 1, offers };
 }
 

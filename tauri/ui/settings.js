@@ -951,6 +951,7 @@ const pages = {
       return pick;
     };
     const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
+    const spaced = ownSay(view?.tag_space, draft?.tag_space, "set_tag_space");
     const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
     return [
       headed("h2", "Instructions", "Given to everyone in this conversation, after the instructions under General. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation."),
@@ -974,6 +975,8 @@ const pages = {
       el("div", { className: "buttons" }, fair),
       headed("h3", "Whispers", "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
       el("div", { className: "buttons" }, whispers),
+      headed("h3", "Space after a tag", "A tag picked from the list that @ opens in the message box gets a space after it, to type on."),
+      el("div", { className: "buttons" }, spaced),
     ];
   },
 
@@ -989,6 +992,11 @@ const pages = {
         "Instructions",
         instructions(...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
+      ],
+      [
+        "Tags",
+        check(...bind(draft, "tag_space"), "Add a space after a tag you pick"),
+        "When you pick a seat or a group from the list that @ opens in the message box. A conversation can choose its own.",
       ],
     ),
   ],
