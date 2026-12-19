@@ -61,6 +61,8 @@ pub struct View {
     last: bool,
     /// The conversation on screen, once it has been given a file.
     current: Option<u64>,
+    /// The app's own number for it while it is open, which it has from the start.
+    key: Key,
     /// The instructions for it, which every seat in it is given.
     brief: String,
     /// Character mode: its seats play characters in a scene.
@@ -385,6 +387,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         dots: config.list_dots,
         last: config.list_last,
         current: engine.here.current,
+        key: engine.here.key,
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
         actions: engine.here.turns.actions,

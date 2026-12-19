@@ -582,6 +582,9 @@ document.addEventListener("drop", (e) => {
 
 function draw(next) {
   view = next;
+  // Another conversation: what is typed stays with the one it was typed in.
+  const draft = drafts.show(view, { text: $("typed").value, to: dm });
+  if (draft) fill(draft);
   $("status").textContent = view.status;
   // Before the status: the icon of the model that is thinking or speaking, in its colour.
   const [symbol, colour] = view.floor ?? [];
@@ -872,7 +875,10 @@ function row(conversation) {
   if (deleting === id) {
     const bin = rowButton("trash", "", () => {
       deleting = null;
-      const gone = () => invoke("delete_conversation", { id });
+      const gone = () => {
+        drafts.forget(id);
+        invoke("delete_conversation", { id });
+      };
       if (id === view.current) leaving("Deleting this conversation", () => interrupting("Deleting this conversation", gone));
       else gone();
     });
@@ -1614,7 +1620,7 @@ function scenarioBox(peek, failed) {
         unask();
         const modifiers = ticks.flatMap(([, tick], i) => (tick.checked ? [i] : []));
         const mine = picks.findIndex(({ pick }) => pick.value === ME);
-        const opening = await invoke("scenario_take", {
+        const started = await invoke("scenario_take", {
           cast: picks.map((one) => [nameOf(one), one.gender.value, one.pick.value]),
           plays: mine < 0 ? null : mine,
           gone: picks.flatMap((one, i) => (one.gone ? [i] : [])),
@@ -1622,12 +1628,13 @@ function scenarioBox(peek, failed) {
           modifiers,
           actions: actions.checked,
         });
-        if (opening) {
-          const typed = $("typed");
-          typed.value = opening;
-          sendable();
-          typed.focus();
-        }
+        if (!started?.opening) return;
+        // The page may not show the new conversation yet: its opening then waits for it.
+        const draft = { text: started.opening, to: [] };
+        if (!drafts.shown(started)) return drafts.file(started, draft);
+        fill(draft);
+        addressing();
+        $("typed").focus();
       });
     const shuffle = el("button", { className: "shuffle", title: "Give every character another name, at random" }, symbol("dices"), "Random names");
     shuffle.onclick = () => {
@@ -1763,6 +1770,12 @@ window.leaving = leaving;
 // Who the message box writes to: everyone, aloud (none named), or some seats alone, by name,
 // each sent a copy of its own. It stays on them until changed, so nothing meant for one is sent to all.
 let dm = [];
+
+/// Put a conversation's draft in the message box, for those it was meant for.
+function fill({ text, to }) {
+  $("typed").value = text;
+  dm = to;
+}
 const ALOUD = $("typed").placeholder;
 
 /// Names in a sentence: "A", "A and B", "A, B and C".
@@ -1841,14 +1854,16 @@ $("to").onclick = (e) => {
 };
 
 /// Send what was typed: aloud, or to some seats alone, each asked to answer if `answer`. A
-/// command (`command.rs`) may be refused: then it goes back in the box.
+/// command (`command.rs`) may be refused: then it goes back in the box of its conversation.
 function send(answer) {
   const typed = $("typed");
   if (typed.disabled || (!typed.value.trim() && !view?.attached.length)) return;
   const text = typed.value;
+  const [from, to] = [{ current: view.current, key: view.key }, dm];
   const sent = dm.length ? invoke("tell", { names: dm, text, answer }) : invoke("say", { text, answer });
   sent.catch((e) => {
     toast(e);
+    if (!drafts.shown(from)) return drafts.filed(from) || drafts.file(from, { text, to });
     if (typed.value) return;
     typed.value = text;
     sendable();

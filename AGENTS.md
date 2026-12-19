@@ -16,6 +16,7 @@ cargo run --release -p roundtable -- --live --project . "Claude, what does src/t
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
+node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
@@ -71,6 +72,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
 | `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`), the ? that explains a setting (`help`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
+| `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
@@ -429,6 +431,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   tidied by `config::tags` as presets' and snippets' are. A kept scenario takes
   nothing from the folder above it (`load`, not `read`). The Scenarios settings page saves
   through its own commands, not `apply_settings`.
+- The window has one message box for every conversation it shows: `draw` swaps its text and recipients through
+  `drafts.js`. What puts text there after an `await` first asks `drafts.shown` whether its conversation is still
+  the one on screen, and files it for that one if not. A conversation is known by `current`, or by `key` until it has one.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
 - Windows cannot replace an exe that is running. Close the app before building, and when
   testing stop only the instance you started, by process id: the user may have one open.

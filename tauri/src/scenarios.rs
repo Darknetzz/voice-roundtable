@@ -2,6 +2,7 @@
 
 use crate::{Call, dialog, locked, said};
 use roundtable::config::{FEMALE_NAMES, MALE_NAMES};
+use roundtable::engine::Key;
 use roundtable::scenario::{self, Gender, Scenario};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -25,6 +26,14 @@ pub struct Peek {
     names: [&'static [&'static str]; 2],
     /// Most seats a conversation holds.
     seats: usize,
+}
+
+/// A conversation started from a scenario, named as the page's `View` names it, and its opening.
+#[derive(Serialize)]
+pub struct Started {
+    current: Option<u64>,
+    key: Key,
+    opening: String,
 }
 
 /// The folder of the app's own scenarios, beside the conversations.
@@ -110,7 +119,8 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 /// place, is called and is, and the agent that plays it; the one at `plays`, if any, is the user's.
 /// Those at `gone` are left out, and the instructions in `added` are those of characters of this
 /// conversation alone, the last in `cast`: the scenario kept is not changed. With `actions` the
-/// characters show what they do. Gives back its opening, for the message box.
+/// characters show what they do. Gives back the opening for the message box, and the conversation
+/// it is for; none when it did not start.
 #[tauri::command]
 pub fn scenario_take(
     window: WebviewWindow,
@@ -120,7 +130,7 @@ pub fn scenario_take(
     added: Vec<String>,
     modifiers: Vec<usize>,
     actions: bool,
-) -> Result<String, String> {
+) -> Result<Option<Started>, String> {
     let call = window.state::<Call>();
     let read = said(locked(&call.scenario).take().ok_or("no scenario picked"))?;
     let own = read.characters.len();
@@ -134,6 +144,10 @@ pub fn scenario_take(
     let read = said(read.gendered(&genders[..own]))?;
     let mut read = said(read.renamed(&names[..own]).and_then(|read| read.with(&added)))?;
     read.actions = actions;
-    call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers, plays, &gone));
-    Ok(read.opening)
+    let (current, key, started) = call.with(&window, |engine| {
+        let was = engine.here.key;
+        engine.scenario(&read, &agents, &modifiers, plays, &gone);
+        (engine.here.current, engine.here.key, engine.here.key != was)
+    });
+    Ok(started.then_some(Started { current, key, opening: read.opening }))
 }

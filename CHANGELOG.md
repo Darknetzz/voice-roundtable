@@ -15,6 +15,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Settings: explanations are behind a small ? beside the heading or setting they belong to, so the pages are shorter. Point at it, or tab to it, to read one; click it to keep it open
 
+### Fixed
+
+- What you have typed and not sent stays with its conversation, as does who it is for. Starting a scenario put its opening over what was typed in another conversation
+
 ## [0.10.0] - 2026-12-19
 
 ### Added
