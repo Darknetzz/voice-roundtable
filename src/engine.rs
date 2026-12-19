@@ -8,6 +8,7 @@ use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Summary};
 use crate::project::Project;
+use crate::scenario::Gender;
 use crate::stt::{self, Heard};
 use crate::turns::{Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::{audio, tts};
@@ -1520,7 +1521,6 @@ impl Engine {
         }
         let mut cast: Vec<Seat> = Vec::new();
         let voices = self.config.voices();
-        let keep = config::Auto { when: config::Recast::Clash, ..self.config.auto.clone() };
         for (i, (name, text)) in scenario.characters.iter().enumerate().filter(|(i, _)| Some(*i) != plays) {
             let agent = agents.get(i).map(String::as_str).unwrap_or_default();
             let Some(seat) = self.config.seat(Who::new(agent)).filter(|seat| self.providers.offered(seat)).cloned()
@@ -1529,8 +1529,12 @@ impl Engine {
             };
             let here: Vec<&Seat> = cast.iter().collect();
             let roll = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), i);
-            // Only the voice is picked: the character keeps its name.
-            let (_, voice) = config::recast(&seat, &here, &[], &voices, &keep, roll);
+            // Only the voice is picked: the character keeps its name. The agent's own stays if it fits.
+            let gender = scenario.genders.get(i).copied().unwrap_or_default();
+            let fitting: Vec<String> = voices.iter().filter(|voice| gender.fits(voice)).cloned().collect();
+            let when = if gender.fits(&seat.voice) { config::Recast::Clash } else { config::Recast::Always };
+            let keep = config::Auto { when, ..self.config.auto.clone() };
+            let (_, voice) = config::recast(&seat, &here, &[], &fitting, &keep, roll);
             let colour = if self.config.auto.colour { config::random_colour(&here, roll) } else { seat.colour };
             cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions: text.clone(), ..seat });
         }
@@ -1542,9 +1546,12 @@ impl Engine {
                  them {name}. Never speak, act or decide for {name}."
             )
         });
+        let said = scenario.characters.iter().zip(&scenario.genders).filter(|(_, gender)| **gender != Gender::Unset);
+        let said = said.map(|((name, _), gender)| format!("{name} is a {}.", gender.word()));
+        let genders = said.collect::<Vec<_>>().join(" ");
         let brief: Vec<&str> = std::iter::once(scenario.shared.as_str())
             .chain(modifiers.iter().filter_map(|i| scenario.modifiers.get(*i)).map(|(_, text)| text.as_str()))
-            .chain([playing.as_str()])
+            .chain([genders.as_str(), playing.as_str()])
             .filter(|text| !text.trim().is_empty())
             .collect();
         self.keep();
@@ -2421,6 +2428,35 @@ mod tests {
         assert!(rig.here.turns.actions);
         rig.set_character(false);
         assert!(!rig.here.turns.actions);
+    }
+
+    #[test]
+    fn a_character_speaks_with_a_voice_of_its_gender() {
+        let mut rig = rig();
+        let voices = rig.config.path(&rig.config.kokoro.voices);
+        std::fs::create_dir_all(&voices).unwrap();
+        for voice in ["af_heart", "bf_emma", "am_adam", "bm_lewis"] {
+            std::fs::write(voices.join(format!("{voice}.bin")), "").unwrap();
+        }
+        rig.config.auto.excluded.clear();
+        rig.config.seats[0].voice = "af_heart".into();
+        let mut scene = crate::scenario::Scenario {
+            title: "Keep".into(),
+            characters: ["Cy", "Bo", "Di"].map(|name| (name.into(), String::new())).into(),
+            genders: vec![Gender::Man, Gender::Woman, Gender::Man],
+            ..Default::default()
+        };
+        let agents = vec!["Claude".to_string(); 3];
+        rig.scenario(&scene, &agents, &[], None);
+        let voices: Vec<String> = rig.here.cast.iter().map(|seat| seat.voice.clone()).collect();
+        assert!(Gender::Man.fits(&voices[0]) && Gender::Man.fits(&voices[2]) && voices[0] != voices[2], "{voices:?}");
+        assert_eq!(voices[1], "af_heart", "the agent's own voice fits");
+        assert!(rig.here.turns.brief().contains("Cy is a man. Bo is a woman. Di is a man."));
+        // Not said, it is the agent's own, and the seats are told nothing.
+        scene.genders.clear();
+        rig.scenario(&scene, &agents, &[], None);
+        assert_eq!(rig.here.cast[0].voice, "af_heart");
+        assert!(!rig.here.turns.brief().contains("is a "));
     }
 
     #[test]

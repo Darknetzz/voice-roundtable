@@ -1339,7 +1339,7 @@ body.dropping #field {
 
 /* Who plays whom: a name, its dice, what they are, and who plays them. */
 #ask .scenario.casting {
-  width: 520px;
+  width: 660px;
   max-width: calc(100vw - 24px);
 }
 
@@ -1351,11 +1351,16 @@ body.dropping #field {
   white-space: nowrap;
 }
 
+#ask .casting .dice {
+  display: flex;
+  gap: 8px;
+  margin-right: auto;
+}
+
 #ask .casting .shuffle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-right: auto;
 }
 
 #ask .scenario h3 {
@@ -1373,6 +1378,10 @@ body.dropping #field {
 #ask .scenario .row .adder {
   flex: none;
   width: 180px;
+}
+
+#ask .scenario .row .adder.gender {
+  width: 126px;
 }
 
 #ask .scenario .row .adder span {
@@ -1853,6 +1862,10 @@ input.missing::placeholder {
 .scene-head .adder {
   flex: none;
   width: 190px;
+}
+
+.scene-head .adder.gender {
+  width: 126px;
 }
 
 .scene-item .grip {

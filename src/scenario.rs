@@ -3,7 +3,7 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `System.md`, `Opening.md`,
+//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `Genders.md`, `System.md`, `Opening.md`,
 //! `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
@@ -14,6 +14,45 @@ use std::path::{Path, PathBuf};
 
 /// Largest file read, in bytes.
 const MAX_FILE: u64 = 64 * 1024;
+
+/// Whether a character is a woman or a man: the two there are voices and names for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Gender {
+    /// Not said: any name and any voice will do.
+    #[default]
+    #[serde(rename = "")]
+    Unset,
+    Woman,
+    Man,
+}
+
+impl Gender {
+    /// The word `Genders.md` has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Gender::Unset => "",
+            Gender::Woman => "woman",
+            Gender::Man => "man",
+        }
+    }
+
+    fn of(word: &str) -> Gender {
+        let word = word.trim();
+        let is = |gender: &Gender| word.eq_ignore_ascii_case(gender.word());
+        [Gender::Woman, Gender::Man].into_iter().find(is).unwrap_or_default()
+    }
+
+    /// Whether a character of this gender may speak with `voice`: "af_bella" is American, female.
+    pub fn fits(self, voice: &str) -> bool {
+        let kind = voice.split_once('_').and_then(|(kind, _)| kind.chars().nth(1));
+        match self {
+            Gender::Unset => true,
+            Gender::Woman => kind == Some('f'),
+            Gender::Man => kind == Some('m'),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Scenario {
@@ -36,12 +75,45 @@ pub struct Scenario {
     /// line such as `Ada: Claude` for each that has one. Empty when none has.
     #[serde(default)]
     pub players: Vec<String>,
+    /// Each character's gender, at its place: `Genders.md`, with a line such as `Ada: woman` for
+    /// each that has one. Empty when none has.
+    #[serde(default)]
+    pub genders: Vec<Gender>,
     /// Extra rules the user may add to the shared ones, by name.
     pub modifiers: Vec<(String, String)>,
     pub opening: String,
 }
 
 impl Scenario {
+    /// The scenario with its characters of these `genders`, by place. A text says what depends on
+    /// one as `{Ada: widow|widower}`, the woman's word first, or in Ada's own file `{widow|widower}`;
+    /// the first is used for a character whose gender is not said. Braces about nobody stay.
+    /// To be done before `renamed`: the braces hold the names the files have.
+    pub fn gendered(&self, genders: &[Gender]) -> Result<Scenario> {
+        let of = |i: usize| genders.get(i).copied().unwrap_or_default();
+        let braces = regex::Regex::new(r"\{(?:([^{}:|]+):)?([^{}|]*)\|([^{}|]*)\}")?;
+        let put = |text: &str, own: Option<usize>| {
+            braces
+                .replace_all(text, |c: &regex::Captures| {
+                    let who = c.get(1).map_or(own, |name| {
+                        let tag = crate::turns::tag(name.as_str().trim());
+                        self.characters.iter().position(|(name, _)| crate::turns::tag(name) == tag)
+                    });
+                    who.map_or(c[0].to_string(), |i| c[if of(i) == Gender::Man { 3 } else { 2 }].trim().to_string())
+                })
+                .into_owned()
+        };
+        let characters = self.characters.iter().enumerate();
+        Ok(Scenario {
+            shared: put(&self.shared, None),
+            characters: characters.map(|(i, (name, text))| (name.clone(), put(text, Some(i)))).collect(),
+            modifiers: self.modifiers.iter().map(|(name, text)| (name.clone(), put(text, None))).collect(),
+            opening: put(&self.opening, None),
+            genders: genders.to_vec(),
+            ..self.clone()
+        })
+    }
+
     /// The scenario with its characters called `names`, by place: one left out or empty keeps its
     /// name. Every text that names one, the opening's tags too, gets the new name.
     pub fn renamed(&self, names: &[String]) -> Result<Scenario> {
@@ -129,20 +201,29 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
     let summary = file(&folder.join("Summary.md"))?.unwrap_or_default();
     let tags = crate::config::tags(&file(&folder.join("Tags.md"))?.unwrap_or_default().lines().collect::<Vec<_>>());
     let actions = file(&folder.join("Actions.md"))?.is_some_and(|text| text.eq_ignore_ascii_case("on"));
-    let players = players_of(&file(&folder.join("Players.md"))?.unwrap_or_default(), &named);
-    Ok(Scenario { title, summary, tags, actions, players, shared, characters: named, modifiers, opening })
+    let players = by_name(&file(&folder.join("Players.md"))?.unwrap_or_default(), &named, str::to_string);
+    let genders = by_name(&file(&folder.join("Genders.md"))?.unwrap_or_default(), &named, Gender::of);
+    Ok(Scenario { title, summary, tags, actions, players, genders, shared, characters: named, modifiers, opening })
 }
 
-/// Who plays each of `characters` by the lines of a `Players.md`. Empty when it names none of them.
-fn players_of(text: &str, characters: &[(String, String)]) -> Vec<String> {
+/// What the lines of `text`, such as `Ada: Claude`, say of each of `characters`, as `read` takes it.
+/// Empty when they say nothing of any.
+fn by_name<T: Default + PartialEq>(text: &str, characters: &[(String, String)], read: impl Fn(&str) -> T) -> Vec<T> {
     let lines: Vec<(String, &str)> = text
         .lines()
         .filter_map(|line| line.split_once(':'))
-        .map(|(name, agent)| (crate::turns::tag(name), agent.trim()))
+        .map(|(name, said)| (crate::turns::tag(name), said.trim()))
         .collect();
-    let agent = |name: &str| lines.iter().find(|(line, _)| *line == crate::turns::tag(name)).map_or("", |(_, a)| a);
-    let players: Vec<String> = characters.iter().map(|(name, _)| agent(name).to_string()).collect();
-    if players.iter().all(String::is_empty) { Vec::new() } else { players }
+    let said = |name: &str| lines.iter().find(|(line, _)| *line == crate::turns::tag(name)).map_or("", |(_, s)| s);
+    let all: Vec<T> = characters.iter().map(|(name, _)| read(said(name))).collect();
+    if all.iter().all(|one| *one == T::default()) { Vec::new() } else { all }
+}
+
+/// The file `by_name` reads back: a line for each of `characters` that has something in `said`.
+fn lines_of<'a>(characters: &[(String, String)], said: impl Iterator<Item = &'a str>) -> String {
+    let said = said.map(|one| one.split_whitespace().collect::<Vec<_>>().join(" "));
+    let lines = characters.iter().zip(said).filter(|(_, said)| !said.is_empty());
+    lines.map(|((name, _), said)| format!("{}: {said}", plain_name(name))).collect::<Vec<_>>().join("\n")
 }
 
 /// Largest hover summary of a character or modifier, in characters.
@@ -344,16 +425,12 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
     if scenario.actions {
         out.push(("Actions.md".into(), "on".into()));
     }
-    let players: Vec<String> = scenario
-        .characters
-        .iter()
-        .zip(&scenario.players)
-        .map(|((name, _), agent)| (plain_name(name), agent.split_whitespace().collect::<Vec<_>>().join(" ")))
-        .filter(|(_, agent)| !agent.is_empty())
-        .map(|(name, agent)| format!("{name}: {agent}"))
-        .collect();
-    if !players.is_empty() {
-        out.push(("Players.md".into(), players.join("\n")));
+    let players = lines_of(&scenario.characters, scenario.players.iter().map(String::as_str));
+    let genders = lines_of(&scenario.characters, scenario.genders.iter().map(|gender| gender.word()));
+    for (name, text) in [("Players.md", players), ("Genders.md", genders)] {
+        if !text.is_empty() {
+            out.push((name.into(), text));
+        }
     }
     let mut seen: Vec<String> = Vec::new();
     for (i, (name, text)) in scenario.characters.iter().enumerate() {
@@ -409,7 +486,14 @@ pub fn file_ok(path: &str) -> bool {
     match parts.as_slice() {
         [name] => matches!(
             *name,
-            "Title.md" | "Summary.md" | "Tags.md" | "Actions.md" | "Players.md" | "System.md" | "Opening.md"
+            "Title.md"
+                | "Summary.md"
+                | "Tags.md"
+                | "Actions.md"
+                | "Players.md"
+                | "Genders.md"
+                | "System.md"
+                | "Opening.md"
         ),
         ["Personalities" | "Modifiers", name] => md(name),
         _ => false,
@@ -637,6 +721,47 @@ mod tests {
     }
 
     #[test]
+    fn the_words_follow_a_characters_gender() {
+        let scenario = Scenario {
+            shared: "{Big Jo: She|He} rules. {Cy: her|his} {a|b} {} {x}".into(),
+            characters: vec![
+                ("Big Jo".into(), "Role: {Widow|Widower}\n\nTrust {Ada:her|him}.".into()),
+                ("Ada".into(), "You are Ada, a {woman|man}.".into()),
+            ],
+            modifiers: vec![("Log".into(), "{Ada: |Old }Ada reads.".into())],
+            opening: "{bigjo: Lady|Lord} Big Jo?".into(),
+            ..Scenario::default()
+        };
+        let cast = [Gender::Man, Gender::Woman];
+        let new = scenario.gendered(&cast).unwrap();
+        assert_eq!(new.shared, "He rules. {Cy: her|his} {a|b} {} {x}", "braces about nobody stay");
+        assert_eq!(new.characters[0].1, "Role: Widower\n\nTrust her.");
+        assert_eq!(new.characters[1].1, "You are Ada, a woman.");
+        assert_eq!((new.modifiers[0].1.as_str(), new.opening.as_str()), ("Ada reads.", "Lord Big Jo?"));
+        assert_eq!(new.genders, cast);
+        // Not said, the first word; names are changed after.
+        let unset = scenario.gendered(&[]).unwrap().renamed(&["Bea".into()]).unwrap();
+        assert_eq!((unset.shared.split('.').next(), unset.opening.as_str()), (Some("She rules"), "Lady Bea?"));
+    }
+
+    #[test]
+    fn genders_are_kept_by_name() {
+        let dir = folder("genders");
+        let mut scenario = lighthouse();
+        scenario.characters.truncate(3);
+        scenario.genders = vec![Gender::Woman, Gender::Unset, Gender::Man];
+        let id = add(&dir, &scenario).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(&id).join("Genders.md")).unwrap(), "Cast 1: woman\nCast 3: man");
+        assert_eq!(load(&dir, &id).unwrap(), scenario);
+        assert!(export(&dir).iter().any(|(path, _)| path.ends_with("/Genders.md")) && file_ok("Genders.md"));
+        // The page sends and gets them as words; what is neither is not said.
+        assert_eq!(serde_json::to_string(&scenario.genders).unwrap(), r#"["woman","","man"]"#);
+        assert_eq!((Gender::of(" Man "), Gender::of("robot")), (Gender::Man, Gender::Unset));
+        assert!(Gender::Man.fits("bm_george") && !Gender::Man.fits("af_wren") && Gender::Unset.fits("af_wren"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_role_is_the_first_line_when_it_says_so() {
         assert_eq!(role("Role: Head guard\n\nYou are Harlan."), "Head guard");
         assert_eq!(gist("Role: Head guard\n\nYou are Harlan."), "You are Harlan.");
@@ -674,6 +799,7 @@ mod tests {
             tags: vec!["Sea".into(), "dark".into()],
             actions: true,
             players: Vec::new(),
+            genders: Vec::new(),
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],

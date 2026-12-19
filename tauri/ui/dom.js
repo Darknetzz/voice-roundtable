@@ -167,6 +167,9 @@ function picker(options, value, title, changed) {
   return picked;
 }
 
+/// What a scenario's character may be, for a `picker`: its gender as the app has it, or not said.
+const GENDERS = [["", "Any", "lucide/venus-and-mars"], ["woman", "Woman", "lucide/venus"], ["man", "Man", "lucide/mars"]];
+
 /// A path's folder and its last name, with `/` between the parts.
 const folderOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const leaf = (path) => path.slice(path.lastIndexOf("/") + 1);

@@ -209,6 +209,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   of a private answer. A new tag must begin with one of those marks. The whole reply is still what
   makes the line and the turn; `Speak` then holds only the rest, and the voice thread reports
   `Spoken` only once its feed is closed (`Feed`), so never before the reply is in.
+- `Scenario::gendered` picks the words of `{Ada: she|he}` and goes before `Scenario::renamed`: the braces
+  hold the names the files have. A character with a gender gets a voice that fits it (`Gender::fits`, the
+  second letter of a voice's name), the agent's own if it does.
 - `Scenario::renamed` puts a character's new name in all the scenario's texts as it starts; the files
   keep theirs. A character the user plays (`Engine::scenario`'s `plays`) gets no seat: the brief says
   who it is, and its instructions are an app note, which no model is sent.

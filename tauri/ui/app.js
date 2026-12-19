@@ -1454,12 +1454,14 @@ function scenarioBox(peek, failed) {
     panel.append(el("h3", {}, peek.title || "Scenario"));
     if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
     panel.classList.add("casting");
-    const roles = peek.characters.some(([, , role]) => role);
-    const picks = peek.characters.map(([name, about, role], i) => {
+    const roles = peek.characters.some(([, , both]) => both.some(Boolean));
+    const picks = peek.characters.map(([name, about, both], i) => {
       const row = el("div", { className: "row" });
       row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${name} is called, and who plays them.`;
       const called = el("input", { type: "text", value: name, placeholder: name, maxLength: 24, spellcheck: false, ariaLabel: `Name of ${name}` });
-      called.oninput = () => ready();
+      // A name typed is kept when the gender changes; one the dice or the scenario gave is not.
+      const one = { name, typed: false };
+      called.oninput = () => ((one.typed = !!called.value.trim()), ready());
       // The scenario's own pick while there is such an agent, else the next in order.
       const own = peek.players[i];
       const agent = (agents.includes(own) ? own : agents[i % agents.length]) ?? ME;
@@ -1469,18 +1471,41 @@ function scenarioBox(peek, failed) {
         ready();
       });
       const roll = squareButton("dices", `Another name for ${name}, at random`, () => {
-        called.value = anyName(name);
+        rename(one);
         ready();
       });
-      row.append(called, roll, ...(roles ? [el("span", { className: "role weak", title: role }, role)] : []), pick.button);
+      const was = peek.genders[i] ?? "";
+      const gender = picker(GENDERS, was, `Whether ${name} is a woman or a man: the name, the voice and the scenario's words follow`, () => regender(one));
+      gender.button.classList.add("gender");
+      const role = el("span", { className: "role weak" });
+      row.append(called, roll, gender.button, ...(roles ? [role] : []), pick.button);
       panel.append(row);
-      return { called, pick, agent, name };
+      return Object.assign(one, { called, pick, agent, gender, was, role, both });
     });
+    // Another name for a character, by the dice.
+    const rename = (one) => {
+      one.called.value = anyName(one.name, one.gender.value);
+      one.typed = false;
+    };
+    // What follows a character's gender here: its role, and its name unless that fits or was typed.
+    const regender = (one) => {
+      const gender = one.gender.value;
+      if (gender === one.now) return;
+      one.now = gender;
+      const role = one.both[gender === "man" ? 1 : 0];
+      one.role.textContent = one.role.title = role;
+      const named = (list) => list.some((name) => plainOf(name) === plainOf(nameOf(one)));
+      const [women, men] = peek.names;
+      const fits = !gender || /^\d+$/.test(nameOf(one)) || named(gender === "man" ? men : women);
+      if (!one.typed && gender === one.was) one.called.value = one.name;
+      else if (!one.typed && !fits) rename(one);
+      ready();
+    };
     // One of the app's names that nobody here has; a character called by a number gets a number as long.
-    const anyName = (name) => {
+    const anyName = (name, gender) => {
       const taken = [...picks.map(nameOf), ...peek.characters.map(([name]) => name), view?.me?.[0]].map(plainOf);
       const digits = /^\d{1,6}$/.test(name) ? name.length : 0;
-      const free = digits ? [] : peek.names.filter((one) => !taken.includes(plainOf(one)));
+      const free = digits ? [] : (gender ? peek.names[gender === "man" ? 1 : 0] : peek.names.flat()).filter((one) => !taken.includes(plainOf(one)));
       for (let tries = 0; tries < 200; tries++) {
         const least = digits > 1 ? 10 ** (digits - 1) : 1;
         const one = digits ? `${least + Math.floor(Math.random() * (10 ** digits - least))}` : free[Math.floor(Math.random() * free.length)];
@@ -1521,6 +1546,7 @@ function scenarioBox(peek, failed) {
     }
     if (!agents.length) panel.append(el("p", { className: "weak" }, "No agents to play them: turn one on in Settings, Agents."));
     const go = el("button", {}, "Start");
+    picks.forEach(regender);
     ready();
     go.onclick = () =>
       leaving("A new conversation", async () => {
@@ -1528,8 +1554,7 @@ function scenarioBox(peek, failed) {
         const modifiers = ticks.flatMap(([, tick], i) => (tick.checked ? [i] : []));
         const mine = picks.findIndex(({ pick }) => pick.value === ME);
         const opening = await invoke("scenario_take", {
-          names: picks.map(nameOf),
-          agents: picks.map(({ pick }) => pick.value),
+          cast: picks.map((one) => [nameOf(one), one.gender.value, one.pick.value]),
           plays: mine < 0 ? null : mine,
           modifiers,
           actions: actions.checked,
@@ -1543,10 +1568,17 @@ function scenarioBox(peek, failed) {
       });
     const shuffle = el("button", { className: "shuffle", title: "Give every character another name, at random" }, symbol("dices"), "Random names");
     shuffle.onclick = () => {
-      for (const { called, name } of picks) called.value = anyName(name);
+      picks.forEach(rename);
       ready();
     };
-    buttons.append(shuffle, go, close);
+    const mix = el("button", { className: "shuffle", title: "Make every character a woman or a man, at random" }, symbol("dices"), "Random genders");
+    mix.onclick = () => {
+      for (const one of picks) {
+        one.gender.value = Math.random() < 0.5 ? "woman" : "man";
+        regender(one);
+      }
+    };
+    buttons.append(el("div", { className: "dice" }, shuffle, mix), go, close);
     panel.append(buttons);
   }
   overlay(panel);

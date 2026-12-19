@@ -249,7 +249,9 @@ A scenario, such as a roleplay, is a set of characters that becomes a new conver
 masks button beside New conversation lists yours: pick one, then which agent plays each
 character and which modifiers to add. A character can be given another name there, which the
 scenario's texts then use too, and **Me** plays it yourself: nobody is seated for it, the others are
-told it is you, and its own instructions are shown to you alone. The dice pick names at random. A character whose
+told it is you, and its own instructions are shown to you alone. The dice pick names at random. Each
+character can be made a woman or a man there too, by hand or with **Random genders**: the name the dice
+give, the voice and the words of the texts follow. A character whose
 text starts with a line such as `Role: Guard` has that shown beside its name. Who plays whom at first
 is set beside each character in **Settings, Scenarios**; the others get your agents in order. **Import a folder…** there copies a folder of Markdown in
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
@@ -272,6 +274,7 @@ Scenarios/
     Summary.md            a line or two on what it is, shown in the lists
     Actions.md            optional: the word `on` ticks Actions when it starts
     Players.md            optional: who plays whom at first, a line each: `Ada: Claude`
+    Genders.md            optional: who is a woman or a man, a line each: `Ada: woman`
     Tags.md               optional: tags to find it by, one a line or split at commas
     Opening.md            put in the message box for you to send
     Personalities/
@@ -282,6 +285,10 @@ Scenarios/
 `System.md` and `Modifiers/` may also sit in the scenario's own folder. Without `Personalities/`,
 the files of `Agents/` are taken whole and nothing is shared. The text is copied in: changing the
 files later changes nothing in the conversation.
+
+What depends on a character's gender is written `{Ada: widow|widower}`, the woman's word first, in any
+of the texts but the summary; in Ada's own file `{widow|widower}` will do. The first word is used for a
+character whose gender is not set, and such a one speaks with any voice.
 
 An imported scenario is in character mode: each seat is told it plays a character in a scene, as
 its instructions describe, not that it is an AI assistant in a call. The switch is on the

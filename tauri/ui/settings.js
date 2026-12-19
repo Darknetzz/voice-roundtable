@@ -2866,10 +2866,11 @@ function flushScene() {
 async function saveScene() {
   const { id, data } = scene;
   try {
-    // Here a character is [name, text, agent], so the agent moves with it; the app keeps the agents apart.
+    // Here a character is [name, text, agent, gender], so those move with it; the app keeps them apart.
     const characters = data.characters.map(([name, text]) => [name, text]);
     const players = data.characters.map(([, , agent]) => agent ?? "");
-    await invoke("scenario_save", { id, scenario: { ...data, characters, players } });
+    const genders = data.characters.map(([, , , gender]) => gender ?? "");
+    await invoke("scenario_save", { id, scenario: { ...data, characters, players, genders } });
     scenes = null;
     sceneState("");
     showSaved();
@@ -2885,7 +2886,7 @@ function sceneState(line) {
 }
 
 /// A scenario's characters or its modifiers, each a name and its text, to edit, reorder and
-/// remove, with the button that adds one. `beside` makes what stands beside the name. `place` is which `.scene-list` of the page it is.
+/// remove, with the button that adds one. `beside` makes a list of what stands beside the name. `place` is which `.scene-list` of the page it is.
 function sceneList(items, place, { what, called, name: [max, tip], words: [about, rows], least = 0, most = Infinity, beside = null }) {
   const list = el("div", { className: "scene-list" });
   const changed = () => (sceneEdited(), show());
@@ -2896,7 +2897,7 @@ function sceneList(items, place, { what, called, name: [max, tip], words: [about
     name.title = tip;
     const drop = confirming(`Remove ${item[0] || `this ${what}`}`, () => (items.splice(i, 1), changed()));
     drop.disabled = items.length <= least;
-    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, ...(beside ? [beside(item)] : []), drop), sceneArea(...bind(item, 1), about, rows));
+    const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, ...(beside?.(item) ?? []), drop), sceneArea(...bind(item, 1), about, rows));
     list.append(row);
     if (items.length > 1) moving.push([row, item[0], grip]);
   });
@@ -2941,6 +2942,13 @@ function playedBy(item) {
   // One since removed or turned off is still shown: it may come back.
   if (item[2] && !offered.some(([name]) => name === item[2])) options.push([item[2], `${item[2]} (not there)`]);
   return picker(options, item[2] ?? "", `Who plays ${item[0] || "this character"} unless you pick another`, (to) => ((item[2] = to), sceneEdited())).button;
+}
+
+/// Whether a character is a woman or a man unless changed when its scenario starts, kept fourth in `item`.
+function genderOf(item) {
+  const { button } = picker(GENDERS, item[3] ?? "", `Whether ${item[0] || "this character"} is a woman or a man unless you pick another`, (to) => ((item[3] = to), sceneEdited()));
+  button.classList.add("gender");
+  return button;
 }
 
 /// Open a scenario's page after the list changed under it.
@@ -3027,7 +3035,7 @@ function scenarioPage(id) {
     const asked = scene;
     invoke("scenario_get", { id }).then(
       (data) => {
-        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? ""]);
+        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? "", data.genders[i] ?? ""]);
         asked.data = data;
         if (scene === asked) show();
       },
@@ -3053,7 +3061,7 @@ function scenarioPage(id) {
     words: ["Role: Guard\n\nWho they are, what they want, how they speak", 5],
     least: 1,
     most: limit,
-    beside: playedBy,
+    beside: (item) => [genderOf(item), playedBy(item)],
   });
   const [rules, addRule] = sceneList(data.modifiers, 1, {
     what: "modifier",
@@ -3100,6 +3108,7 @@ function scenarioPage(id) {
     ),
     el("h3", {}, "Characters"),
     el("p", { className: "weak" }, `Each is a seat. The agent beside the name plays it unless you pick another when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`),
+    el("p", { className: "weak" }, "The name, the voice and the words follow whether a character is a woman or a man. In any text but the summary, write {Ada: she|he} for what depends on Ada, the woman's word first; in Ada's own text {she|he} will do."),
     people,
     el("div", { className: "buttons" }, addPerson),
     el("h3", {}, "Modifiers"),
