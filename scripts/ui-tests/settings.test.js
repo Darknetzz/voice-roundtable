@@ -357,6 +357,37 @@ test("a row's hint is behind a ? after its label, or after its tick box without 
   assert.match(helps(ticked)[0].about, /^Off, terminals stay open/);
 });
 
+test("Select all ticks every part of an export that is there, and never the keys", async () => {
+  for (const scenarios of [true, false]) {
+    const ui = start();
+    const open = ui.window.settingsOpen("transfer");
+    await settled();
+    const { config } = answer();
+    ui.asked.splice(0)[0].answer({ config: { ...config, plugins: { ...config.plugins, scenarios } } });
+    await open;
+    const ticks = (node) => (node.children ?? []).flatMap((each) => (each.children?.[0]?.type === "checkbox" ? [[each.children[1], each.children[0]]] : ticks(each)));
+    const box = (label) => Object.fromEntries(ticks(ui.elements.page))[label];
+    const set = (label, on) => ((box(label).checked = on), box(label).onchange());
+    const parts = ["Conversations", "Instruction presets", "Message snippets", "Agents", "Servers", "Connectors", "Other settings"];
+    if (scenarios) parts.push("Scenarios");
+    else assert.equal(box("Scenarios"), undefined);
+    const all = (on) => parts.every((label) => box(label).checked === on);
+
+    assert.equal(box("Select all").checked, false);
+    set("Select all", true);
+    assert.ok(all(true) && box("Select all").checked);
+    assert.equal(box("Include keys").checked, false);
+    set("Include keys", true);
+    set("Agents", false);
+    assert.equal(box("Select all").checked, false, "one part is left out");
+    set("Agents", true);
+    assert.equal(box("Select all").checked, true);
+    set("Select all", false);
+    assert.ok(all(false));
+    assert.equal(box("Include keys").checked, true);
+  }
+});
+
 /// Answer whatever is read until nothing more is.
 async function answered(ui) {
   while (ui.asked.length) {

@@ -1071,6 +1071,12 @@ const pages = {
   transfer: () => {
     const keyed = outgoing.servers || outgoing.connectors;
     const ticks = partsOn().map(([key, label]) => tick(() => outgoing[key], (v) => (outgoing[key] = v), label));
+    // Not the keys: those go in a file only when asked for by themselves.
+    const all = tick(
+      () => partsOn().every(([key]) => outgoing[key]),
+      (v) => partsOn().forEach(([key]) => (outgoing[key] = v)),
+      "Select all",
+    );
     return [
       el("h2", {}, "Import/Export"),
       el("h3", {}, "Export"),
@@ -1080,7 +1086,7 @@ const pages = {
           check(...bind(draft, "ask_where"), "Ask where to save"),
           "Off, exports go in your Downloads folder.",
         ],
-        ["What", el("div", { className: "buttons checks" }, ...ticks), "What goes in the export."],
+        ["What", el("div", {}, all, el("div", { className: "buttons checks" }, ...ticks)), "What goes in the export. Select all leaves Keys as it is."],
         [
           "Keys",
           el(

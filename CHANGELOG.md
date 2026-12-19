@@ -20,6 +20,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
   - Files & editor, and Terminal on its own: the projects' files beside the conversation. The seats can still read the projects
   - Code hand-off: seats are not told they can hand work to Claude Code or Codex, and nothing is run
 - Settings, About: the Changelog button shows what each version brought
+- Import/Export: "Select all" ticks everything that can go in an export at once. Keys are still ticked on their own
 
 ### Changed
 

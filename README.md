@@ -99,8 +99,8 @@ The window is a webview (Tauri).
   reduced motion and the width of the messages. The editor and terminals follow it.
 - **Token usage** (`show_usage`, off by default) shows the tokens each reply took, the conversation's
   total, and how full each seat's context is, in red from 80%.
-- **Import/Export** writes the parts you pick (conversations, presets, snippets, agents, other
-  settings, servers, connectors) to one zip, and reads them back. Keys and header values are
+- **Import/Export** writes the parts you pick (conversations, presets, snippets, agents, servers,
+  connectors, scenarios, other settings) to one zip, and reads them back. Keys and header values are
   blanked unless **Include keys** is ticked. Importing adds what is not there by name and keeps
   what is; a conversation comes without its projects.
 
