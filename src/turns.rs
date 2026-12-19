@@ -1871,13 +1871,15 @@ impl Turns {
 
     /// Whether a seat may hand the floor to `to`. With `fair`, while a seat waits, one that has
     /// spoken meanwhile may be called back, but only one, once: two seats that tag each other
-    /// cannot both speak again before it has.
+    /// cannot both speak again before it has. Only the turns since the user last spoke count: those
+    /// they asked for one by one are no back and forth of the seats' own.
     fn may_go(&self, to: Who) -> bool {
         if !self.fair || self.exempt.contains(&to) {
             return true;
         }
         let Some(waits) = self.waiting(to) else { return true };
-        let mut turns: Vec<Who> = self.lines[self.since(waits)..]
+        let human = self.lines.iter().rposition(|line| line.speaker == Speaker::Human).map_or(0, |at| at + 1);
+        let mut turns: Vec<Who> = self.lines[self.since(waits).max(human)..]
             .iter()
             .filter_map(|line| self.turn_of(line))
             .filter(|who| !self.exempt.contains(who))
@@ -1937,7 +1939,7 @@ static LEAD_IN: LazyLock<Regex> = LazyLock::new(|| {
 /// With several names, a name used to address someone ("Claude, ...", "..., GPT?") wins over
 /// names that are only mentioned, and a tag ("@claude") wins over both: everyone tagged answers.
 /// A group's tag is one of each of its seats, and without any tag so is its name where it opens a
-/// sentence ("Guards, ..."): speech has no tags.
+/// sentence ("Guards, ..."): speech has no tags. A seat whose name opens one too answers with them.
 fn addressed(text: &str, seats: &[Who], groups: &[Group]) -> Addressed {
     struct Named {
         who: Who,
@@ -1975,6 +1977,10 @@ fn addressed(text: &str, seats: &[Who], groups: &[Group]) -> Addressed {
         let tagged = named.iter().filter(|n| n.tagged);
         if called.is_empty() && tagged.clone().next().is_none() {
             called.extend(groups.iter().filter_map(|(name, them)| Some((name.opens(text)?, &them[..]))));
+            if !called.is_empty() {
+                // "Ada, explain. Guards, wait.": Ada was spoken to as well, not merely mentioned.
+                called.extend(named.iter().filter(|n| n.opens).map(|n| (n.at, std::slice::from_ref(&n.who))));
+            }
         } else if !called.is_empty() {
             called.extend(tagged.map(|n| (n.at, std::slice::from_ref(&n.who))));
         }
@@ -2742,8 +2748,28 @@ mod tests {
         assert_eq!(say(&mut t, 6, "Claude? @grok"), ask(7, Grok, false));
         // A tag that is refused leaves those still to answer the user their turns.
         assert_eq!(t.heard("@grok and @gpt, again"), [Action::Silence, ask(8, Grok, false).remove(0)]);
-        assert!(!t.may_go(Gpt));
+        // The count starts anew at the user's message.
+        assert!(t.may_go(Gpt));
         assert_eq!(say(&mut t, 8, "8 @gpt"), ask(9, Gpt, false));
+        assert_eq!(say(&mut t, 9, "9 @grok"), ask(10, Grok, false));
+        assert_eq!(say(&mut t, 10, "10 @gpt"), ask(11, Claude, false));
+    }
+
+    #[test]
+    fn turns_the_user_asked_for_are_no_back_and_forth() {
+        let mut t = three(20);
+        t.fair = true;
+        t.heard("@claude hi");
+        say(&mut t, 1, "Hi. @me");
+        t.heard("@gpt hi");
+        say(&mut t, 2, "Hi. @me");
+        // Claude and GPT have both spoken and Grok has not: Claude may still ask GPT when told to.
+        t.heard("@claude, ask GPT");
+        assert_eq!(say(&mut t, 3, "Well? @gpt"), ask(4, Gpt, false));
+        // From there the rule holds: one call back, then Grok, who has waited.
+        assert_eq!(say(&mut t, 4, "Yes. @claude"), ask(5, Claude, false));
+        assert_eq!(say(&mut t, 5, "And? @gpt"), ask(6, Grok, false));
+        assert_eq!(t.lines.last().unwrap().to, Some(Gpt));
     }
 
     #[test]
@@ -3014,6 +3040,10 @@ mod tests {
             // Said aloud there is no tag: the name that opens a sentence will do.
             ("Guards, bring Ada here.", Several(vec![Claude, Gpt])),
             ("Okay. Hey cell block, listen", Several(vec![Grok, ada, bo])),
+            // A seat spoken to by name beside them answers too, in the order they come.
+            ("Ada, explain. Guards, wait.", Several(vec![ada, Claude, Gpt])),
+            ("Guards, wait. Claude, you first.", Several(vec![Claude, Gpt])),
+            ("Guards, wait for Ada.", Several(vec![Claude, Gpt])),
             // A name merely mentioned is no tag, and nor is part of a word or an address.
             ("Ada, where are the guards, please?", One(ada)),
             ("The guards are late", Nobody),

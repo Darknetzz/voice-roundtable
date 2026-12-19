@@ -232,14 +232,18 @@ impl Backend for Api {
 
 impl Api {
     /// Find out what the model takes, beside the reply that is in: it is loaded now, so Ollama can
-    /// say what it gave it. Any other server is asked for its list of models once a run.
+    /// say what it gave it. Any other server is asked for its list of models once a run: one that
+    /// did not answer is asked again after the next reply.
     fn learn(&self) {
         let (provider, model, ollama) = (self.provider.clone(), self.model.clone(), self.ollama);
-        if !asks_ollama(&provider, ollama) && listed_before(&provider) {
+        let once = !asks_ollama(&provider, ollama);
+        if once && listed_before(&provider) {
             return;
         }
         std::thread::spawn(move || {
-            let _ = capacity(&provider, &model, ollama, Duration::from_secs(10));
+            if capacity(&provider, &model, ollama, Duration::from_secs(10)).is_err() && once {
+                unlisted(&provider);
+            }
         });
     }
 }
@@ -260,7 +264,8 @@ fn note_size(provider: &Provider, model: &str, size: u64) {
     SIZES.lock().unwrap_or_else(PoisonError::into_inner).insert(key, size);
 }
 
-/// Whether a server's list was asked for before; it counts as asked from here on.
+/// Whether a server's list was asked for before; it counts as asked from here on, so it is not
+/// asked twice at once.
 fn listed_before(provider: &Provider) -> bool {
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let before = listed.contains(&provider.url);
@@ -268,6 +273,11 @@ fn listed_before(provider: &Provider) -> bool {
         listed.push(provider.url.clone());
     }
     before
+}
+
+/// A server's list could not be read: it is asked again.
+fn unlisted(provider: &Provider) {
+    LISTED.lock().unwrap_or_else(PoisonError::into_inner).retain(|url| *url != provider.url);
 }
 
 /// Whether Ollama's own addresses may be asked: for an Ollama seat's keyless server at `/v1` alone.
@@ -1036,6 +1046,15 @@ mod tests {
         let ps = r#"{"models":[{"name":"gemma3:latest","context_length":65536},{"name":"old:4b"}]}"#;
         assert_eq!(loaded_size(ps, "gemma3"), Some(65_536));
         assert_eq!((loaded_size(ps, "old:4b"), loaded_size(ps, "gone")), (None, None));
+    }
+
+    #[test]
+    fn a_server_that_did_not_answer_is_asked_for_its_list_again() {
+        let server: Provider = toml::from_str("url = \"https://asked-again.example/v1\"").unwrap();
+        assert!(!listed_before(&server));
+        assert!(listed_before(&server), "not twice at once, nor again once it answered");
+        unlisted(&server);
+        assert!(!listed_before(&server));
     }
 
     #[test]
