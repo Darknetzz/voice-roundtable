@@ -1363,7 +1363,7 @@ const pages = {
       if (seat.tags?.length) label.append(el("span", { className: "tagline weak" }, seat.tags.join(" · ")));
       const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = seatKey(i)), show());
-      const drop = confirming(`Remove ${seat.name} from the table`, () => {
+      const drop = confirming(`Remove ${seat.name} from the table`, () => dropAgent(seat), () => {
         invoke("hush");
         draft.seat.splice(i, 1);
         edited();
@@ -1751,30 +1751,24 @@ function autoSection() {
   ];
 }
 
-/// A trash button that asks first: the first click turns it into "Remove?", a second one
-/// within a few seconds does it. Moving away or waiting puts it back.
-function confirming(title, act) {
+/// Ask `question`, then `act`. The box can outlive what it asks about: another conversation opened
+/// closes the settings under it, and what is removed goes by its place in them.
+function askRemove(question, act, label = "Remove") {
+  const of = draft;
+  askDelete(question, () => draft === of && act(), label);
+}
+
+/// A trash button that asks first. `question` is a function, read at the click: names are edited
+/// on the same page.
+function confirming(title, question, act, label) {
   const button = el("button", { className: "drop danger", title }, symbol("trash"));
-  let timer = 0;
-  const reset = () => {
-    clearTimeout(timer);
-    timer = 0;
-    button.classList.remove("asking");
-    button.replaceChildren(symbol("trash"));
-  };
-  button.onclick = () => {
-    if (timer) {
-      reset();
-      act();
-      return;
-    }
-    button.classList.add("asking");
-    button.replaceChildren(symbol("trash"), "Remove?");
-    timer = setTimeout(reset, 4000);
-  };
-  button.onblur = reset;
+  button.onclick = () => askRemove(question(), act, label);
   return button;
 }
+
+/// What is asked before an agent, and a preset or snippet, is removed: in its list and on its page.
+const dropAgent = (seat) => `Remove ${seat.name} from the table? Conversations it is in keep it.`;
+const dropKept = (kind, item) => `Remove the ${kind} “${keptName(item)}”?`;
 
 /// The name itself, or with the first number that makes it one no seat has: "Claude 2".
 function freeName(name) {
@@ -2007,7 +2001,7 @@ function serversPage() {
         : el("span", { className: server.has_key || server.headers.length ? "good" : "weak", title: sent }, sent);
     const more = el("button", { title: `Address, key and model of [${server.table}]` }, symbol("settings"), "Edit");
     more.onclick = () => editServer(i);
-    const drop = confirming(`Remove [${server.table}] from providers.toml`, async () => {
+    const drop = confirming(`Remove [${server.table}] from providers.toml`, () => `Remove [${server.table}] from providers.toml?`, async () => {
       const problem = await saveServers(meta.servers.filter((_, at) => at !== i));
       if (problem) failed.textContent = problem;
       show();
@@ -2302,7 +2296,7 @@ function connectorsPage() {
         : el("span", { className: "weak" }, "Nobody");
     const more = el("button", { title: `Address, tools and headers of [${link.name}]` }, symbol("settings"), "Edit");
     more.onclick = () => editConnector(i);
-    const drop = confirming(`Remove [${link.name}] from connectors.toml`, async () => {
+    const drop = confirming(`Remove [${link.name}] from connectors.toml`, () => `Remove [${link.name}] from connectors.toml?`, async () => {
       const problem = await saveConnectors(meta.connectors.filter((_, at) => at !== i));
       if (problem) failed.textContent = problem;
       show();
@@ -2693,20 +2687,13 @@ function seatPage(i, own = -1) {
   else where.replaceChildren(link);
 
   const remove = el("button", { className: "remove danger" }, symbol("trash"), "Remove from the table");
-  // Asked twice, as the bin in the Agents list does.
-  let sure = 0;
-  remove.onclick = () => {
-    if (!sure) {
-      remove.lastChild.textContent = "Remove? Click again";
-      sure = setTimeout(() => ((sure = 0), (remove.lastChild.textContent = "Remove from the table")), 4000);
-      return;
-    }
-    clearTimeout(sure);
-    invoke("hush");
-    draft.seat.splice(i, 1);
-    edited();
-    up("agents");
-  };
+  remove.onclick = () =>
+    askRemove(dropAgent(seat), () => {
+      invoke("hush");
+      draft.seat.splice(i, 1);
+      edited();
+      up("agents");
+    });
 
   const voices = el("select");
   const all = new Set([...meta.voices, seat.voice]);
@@ -2903,7 +2890,7 @@ function keptList(kind) {
     const open = el("button", { className: "plain", title: `Edit ${keptName(item)}` }, keptName(item));
     if (item.tags?.length) open.append(el("span", { className: "tagline weak" }, item.tags.join(" · ")));
     open.onclick = () => ((page = keptKey(kind, i)), show());
-    const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => {
+    const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => dropKept(kind, item), () => {
       items.splice(i, 1);
       edited();
       show();
@@ -2944,11 +2931,12 @@ function keptPage(kind, i) {
   const back = el("button", { className: "back" }, `‹ ${title}`);
   back.onclick = () => up(list);
   const remove = el("button", { className: "remove danger" }, symbol("trash"), `Remove ${kind}`);
-  remove.onclick = () => {
-    draft[kind].splice(i, 1);
-    edited();
-    up(list);
-  };
+  remove.onclick = () =>
+    askRemove(dropKept(kind, item), () => {
+      draft[kind].splice(i, 1);
+      edited();
+      up(list);
+    });
   return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), remove];
 }
 
@@ -3002,7 +2990,7 @@ function sceneList(items, place, { what, called, name: [max, tip], words: [about
     const grip = el("span", { className: "grip" }, items.length > 1 ? symbol("grip-vertical") : "");
     const name = sceneText(...bind(item, 0), "Name", max);
     name.title = tip;
-    const drop = confirming(`Remove ${item[0] || `this ${what}`}`, () => (items.splice(i, 1), changed()));
+    const drop = confirming(`Remove this ${what}`, () => `Remove ${item[0] || `this ${what}`}?`, () => (items.splice(i, 1), changed()));
     drop.disabled = items.length <= least;
     const row = el("div", { className: "scene-item" }, el("div", { className: "scene-head" }, grip, name, ...(beside?.(item) ?? []), drop), sceneArea(...bind(item, 1), about, rows));
     list.append(row);
@@ -3102,7 +3090,7 @@ function scenariosPage() {
     const count = el("span", { className: "weak" }, characters === 1 ? "1 character" : `${characters} characters`);
     const start = el("button", { title: `Start a conversation from ${title}` }, symbol("play"), "Start");
     start.onclick = () => startScene(id);
-    const drop = confirming(`Move ${title} to the recycle bin`, async () => {
+    const drop = confirming(`Move ${title} to the recycle bin`, () => `Move “${title}” to the recycle bin?`, async () => {
       sceneNote = await invoke("scenario_delete", { id }).then(() => `${title} is in the recycle bin.`, (e) => `Not removed: ${e}`);
       scenes = null;
       forget(sceneKey(id));
@@ -3196,7 +3184,7 @@ function scenarioPage(id) {
       sceneState(`Not copied: ${e}`);
     }
   };
-  const remove = confirming("Move this scenario to the recycle bin", async () => {
+  const remove = confirming("Move this scenario to the recycle bin", () => `Move “${data.title}” to the recycle bin?`, async () => {
     clearTimeout(scene.timer);
     scene.timer = null;
     try {

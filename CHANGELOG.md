@@ -23,6 +23,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings, Appearance: the theme previews show your own accent colour, if you have set one
 - Settings: what decides who speaks next, the reply cap, the most seats and the time limits moved from Call to a page of their own, Turns & limits, under Conversations. So did "Keep empty conversations", from Appearance
 - Settings, Git: the drawing at the top shows the style picked under Diffs
+- Deleting or removing something asks in a box over the window, instead of in the button itself. Removing a preset or snippet from its own page asks too
 
 ### Fixed
 

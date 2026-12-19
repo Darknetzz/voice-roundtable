@@ -309,16 +309,9 @@
   }
 
   function remove(project, path, dir) {
-    ask(`Move ${leaf(path)}${dir ? " and all that is in it" : ""} to the recycle bin?`, [
-      [
-        "Delete",
-        async () => {
-          if (await act("ws_delete", { project, path }, folderOf(path))) for (const gone of work.gone) gone(project, path);
-        },
-        true,
-      ],
-      ["Keep it"],
-    ]);
+    askDelete(`Move ${leaf(path)}${dir ? " and all that is in it" : ""} to the recycle bin?`, async () => {
+      if (await act("ws_delete", { project, path }, folderOf(path))) for (const gone of work.gone) gone(project, path);
+    });
   }
 
   /// The menu of a file or folder, or of a project (an empty path).

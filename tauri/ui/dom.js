@@ -316,6 +316,9 @@ function ask(text, buttons) {
   row.lastElementChild.focus();
 }
 
+/// Ask before something is deleted: every deletion that asks does it here. Enter keeps it.
+const askDelete = (text, run, label = "Delete") => ask(text, [[label, run, true], ["Keep it"]]);
+
 /// Say something went wrong, at the foot of the window, for a few seconds. Said twice, it
 /// shows once.
 function toast(text) {

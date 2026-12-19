@@ -2165,15 +2165,8 @@ button.link {
   color: var(--accent);
 }
 
-/* The one asking takes more room; the others keep their size. */
 .grid .drop {
   justify-self: end;
-}
-
-.grid.agents .drop.asking,
-.grid.servers .drop.asking,
-.grid.presets .drop.asking {
-  background: var(--danger-over);
 }
 
 .pick.add {
@@ -3018,7 +3011,7 @@ details pre {
 }
 
 /* Two-line rows need the width: their buttons show only while the row is pointed at. */
-.kept.two:not(:hover) .bin:not(.off) {
+.kept.two:not(:hover) .bin {
   display: none;
 }
 
@@ -3146,27 +3139,12 @@ details pre {
 }
 
 .kept:hover .bin,
-.kept .bin:focus-visible,
-.kept .bin.off {
+.kept .bin:focus-visible {
   opacity: 1;
 }
 
 .kept .bin:hover {
   color: var(--text);
-}
-
-.kept .bin.danger {
-  color: var(--muted);
-}
-
-.kept .bin.danger:hover {
-  color: var(--bad);
-}
-
-/* Asking "Delete?": the one place a row's bin is filled. */
-.kept .bin.danger.off {
-  background: var(--danger);
-  color: white;
 }
 
 .kept .naming {

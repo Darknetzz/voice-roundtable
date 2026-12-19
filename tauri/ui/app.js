@@ -793,9 +793,7 @@ function queued() {
 }
 
 // The saved conversations down the left side, archived ones folded away below them. Its ⋮
-// button or a right click opens its menu. Delete there asks once more in the row; a click
-// anywhere else takes the question back.
-let deleting = null;
+// button or a right click opens its menu.
 let renaming = null;
 let showArchived = false;
 let listed = "";
@@ -901,30 +899,15 @@ function row(conversation) {
   el.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    menu(e, { id, archived });
+    menu(e, { id, title, archived });
   };
   if (renaming === id) {
     el.append(naming(id, title));
     return el;
   }
-  if (deleting === id) {
-    const bin = rowButton("trash", "", () => {
-      deleting = null;
-      const gone = () => {
-        drafts.forget(id);
-        invoke("delete_conversation", { id });
-      };
-      if (id === view.current) leaving("Deleting this conversation", () => interrupting("Deleting this conversation", gone));
-      else gone();
-    });
-    bin.classList.add("danger", "off");
-    bin.append("Delete?");
-    el.append(open, bin);
-    return el;
-  }
   const more = rowButton("ellipsis-vertical", "More", (e) => {
     const at = e.currentTarget.getBoundingClientRect();
-    menu({ clientX: at.left, clientY: at.bottom }, { id, archived });
+    menu({ clientX: at.left, clientY: at.bottom }, { id, title, archived });
   });
   const marks = [];
   const mark = (name, tip, kind = "going-mark") => {
@@ -1150,18 +1133,22 @@ async function copy(id, format) {
   }
 }
 
+/// Delete a conversation, once the user has said so.
+function deleting(id, title) {
+  const gone = () => {
+    drafts.forget(id);
+    invoke("delete_conversation", { id });
+  };
+  askDelete(`Delete “${title}”? Its messages and attached files are gone for good.`, () => {
+    if (id === view.current) leaving("Deleting this conversation", () => interrupting("Deleting this conversation", gone));
+    else gone();
+  });
+}
+
 /// The menu a conversation's ⋮ button or a right click on it opens.
-function menu(at, { id, archived }) {
+function menu(at, { id, title, archived }) {
   popup(at, [
-    [
-      "Rename",
-      () => {
-        deleting = null;
-        renaming = id;
-      },
-      false,
-      "pencil",
-    ],
+    ["Rename", () => (renaming = id), false, "pencil"],
     ["Settings", () => conversationSettings(id), false, "settings"],
     ["Open in new window", () => invoke("open_window", { id }), false, "lucide/app-window"],
     null,
@@ -1180,7 +1167,7 @@ function menu(at, { id, archived }) {
       false,
       archived ? "archive-arrow-up" : "archive",
     ],
-    ["Delete", () => (deleting = id), true, "trash"],
+    ["Delete", () => deleting(id, title), true, "trash"],
   ]);
 }
 
@@ -1230,7 +1217,7 @@ addEventListener("storage", (e) => e.key === "seen" && view && conversations());
 
 function conversations() {
   unread = unseen();
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, deleting, renaming, showArchived, [...unread]]);
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, renaming, showArchived, [...unread]]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
@@ -1382,12 +1369,7 @@ function brief() {
   box.onclick = () => window.settingsOpen("conversation:brief");
 }
 
-document.addEventListener("click", () => {
-  unmenu();
-  if (deleting === null) return;
-  deleting = null;
-  conversations();
-});
+document.addEventListener("click", unmenu);
 $("empty-settings").onclick = () => window.settingsOpen("conversation");
 $("new").onclick = () => leaving("A new conversation", () => invoke("new_conversation"));
 $("new-window").onclick = () => invoke("open_window", { id: null });
