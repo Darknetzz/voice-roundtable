@@ -21,15 +21,15 @@ The window is a webview (Tauri).
   begin with, Gemini or DeepSeek once `providers.toml` says where they are (see Providers), and
   Ollama on this computer.
   Each has a name, model, voice, colour and instructions, and the same agent can be there more
-  than once (up to eight): two Claudes as "Opus" and "Haiku", say. A seat goes by its name, so
+  than once: two Claudes as "Opus" and "Haiku", say. A seat goes by its name, so
   pick one Whisper spells the way you say it.
-- Each conversation has its own table, of seats that are its own. A new one starts with a copy
-  of every seat that is on in Settings. The Conversation button in the bar above the chat (or
+- Each conversation has its own table, of seats that are its own. A new one starts empty: **Add a
+  seat** puts a copy of a seat from Settings in it. The Conversation button in the bar above the chat (or
   Settings in a conversation's right-click menu) opens its own settings. Under People a seat is
   taken out or brought back, and a copy of any seat in Settings is added (a second "Claude" comes
-  in as "Claude 2", or with a name and a voice of its own: Settings, Agents, Added to a
-  conversation says when, what the name is made from and which voices may be picked); a
-  conversation holds up to eight. Dragging a seat there or in the sidebar changes the order
+  in as "Claude 2", or with a name and a voice of its own: Settings, New seats
+  says when, what the name is made from and which voices may be picked); a
+  conversation holds up to eight, or as many as Settings, Turns & limits says (16 at most). Dragging a seat there or in the sidebar changes the order
   they answer in when nobody is named. The conversation says who joined or
   left, to the models too.
 - Its Instructions are given to everyone in it, and each seat has a page there: its voice,
@@ -97,6 +97,8 @@ The window is a webview (Tauri).
   contrast), an accent and any of the theme's colours by hand, the fonts and sizes of the
   window, the messages and code (from the fonts installed), line spacing, a compact density,
   reduced motion and the width of the messages. The editor and terminals follow it.
+- **Token usage** (`show_usage`, off by default) shows the tokens each reply took, the conversation's
+  total, and how full each seat's context is, in red from 80%.
 - **Import/Export** writes the parts you pick (conversations, presets, snippets, agents, other
   settings, servers, connectors) to one zip, and reads them back. Keys and header values are
   blanked unless **Include keys** is ticked. Importing adds what is not there by name and keeps
@@ -105,7 +107,7 @@ The window is a webview (Tauri).
 ## Providers
 
 Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Gemini, DeepSeek,
-Ollama and Custom have no CLI here: a seat of theirs (Settings, Agents, Add a seat) sends each reply's request to
+Ollama and Custom have no CLI here: a seat of theirs (Settings, Agents, Add an agent) sends each reply's request to
 a server that speaks OpenAI's chat completions, and `providers.toml` says which. Copy
 `providers.example.toml` to `providers.toml` (git ignores it because it holds keys) and fill in
 a table for each agent you want:
@@ -158,7 +160,8 @@ they may call, and which seats get it. A seat gets a server only if there is a t
 headers under `[name.claude]`, `[name.gpt]`, `[name.grok]`, `[name.gemini]` or
 `[name.deepseek]` (or `[name.ollama]`, `[name.custom]`) are sent by the seats of that agent alone, and a table named after one seat
 (`[name.haiku]`, or `[name.claude2]` for "Claude 2") by that seat alone in place of its
-agent's, so each can have its own account. An empty table lets a seat in with no key of its
+agent's, so each can have its own account. A table named after a server in `providers.toml`
+(`[name.local]`) is for every seat that uses that server, and goes before the agent's too. An empty table lets a seat in with no key of its
 own.
 
 Settings > Connectors edits the same file: add a server, change its address, headers and who is
@@ -218,7 +221,7 @@ them without asking for an answer, so you can set a scene and then speak, and wi
 the To menu only it sees them. A space in front of the `/` sends the text as you wrote it.
 
 Settings has an Instructions box: what you write there is added to what every model is told.
-A conversation can have instructions of its own too (the scroll button beside who is in it):
+A conversation can have instructions of its own too (Conversation, above it, then Instructions):
 every seat in that conversation is given them, knows the others were too, and they are saved
 with it. Changing them leaves a line in the conversation.
 
@@ -332,14 +335,14 @@ each seat is told what it may read with its next reply.
 While a conversation has projects, their names are shown above it, beside the seats. A click
 shows or hides their files (see [Workspace](#workspace)).
 
-A new conversation starts without projects. **New like this** copies them, and a conversation
+A new conversation starts without projects. **New conversation, same seats**, in a conversation's menu, copies them, and a conversation
 imported from a backup comes without them: a file from elsewhere never lets the seats into a
 folder here.
 
 ### What the seats can read
 
 Every seat in the conversation gets three tools, and only these (plus the read-only tools of the
-plugins that are on: see [Git](#git)):
+plugins that are on: see [Plugins](#plugins)):
 
 | Tool | What it does |
 |---|---|
@@ -473,8 +476,8 @@ time, as you open them.
 
 A click on a file opens it in a tab right of the conversation, with syntax colours for Rust,
 JavaScript and TypeScript, Python, TOML, JSON, YAML, Markdown, HTML, CSS, PowerShell, shell and
-a dozen more, by the file's ending. There are no language servers: no errors underlined, no
-go to definition.
+a dozen more, by the file's ending. There are no language servers, so no go to definition; errors
+are underlined while the [Diagnostics](#diagnostics) plugin is on.
 
 | Key | Does |
 |---|---|
@@ -550,11 +553,33 @@ be on PATH.
 - What the seats may not read (`.env`, keys, `.git`, ...) is left out of every status, diff and
   stage, for you too. A project in a folder of a larger repository sees only its own files.
 
+### Diagnostics
+
+Off by default (`[plugins]` and `[diagnostics]` in `roundtable.toml`). It runs the checkers a
+project is set up for, and shows what they find.
+
+| Checker | Runs where the project has |
+|---|---|
+| `cargo check`, or `clippy` if you pick it | `Cargo.toml` |
+| `tsc` | `tsconfig.json`, and `tsc` in `node_modules` |
+| `eslint` | an eslint config, and `eslint` in `node_modules` |
+| `ruff` | `ruff.toml` or `[tool.ruff]` in `pyproject.toml`, and `ruff` on PATH |
+
+- A project is checked when you save one of its files in the editor (which can be turned off), or
+  when you press Check in the **Problems** tab beside Files. A checker is stopped after five minutes.
+- Problems are listed by file in that tab, marked in the tree and underlined in the editor. A click
+  on one opens the file at its line.
+- A check runs the project's own code (build scripts, macros, linter configs), so only you can start
+  one. Each checker can be turned off on the plugin's page.
+- Every seat in a conversation with projects may read what the last check found, with
+  `diagnostics_list`.
+
 ## Parts
 
 | File | Job | Swap point |
 |---|---|---|
 | `src/turns.rs` | Who answers, in what order, the cap | |
+| `src/command.rs` | The commands typed in the message box, read | |
 | `src/backend.rs` | Gets replies by running `claude` / `codex` / `grok` | `Backend` trait |
 | `src/api.rs` | Gets replies from Gemini, DeepSeek or another OpenAI-style server | `Backend` trait |
 | `src/attach.rs` | Files on a message: checked, kept with the conversation, written out for a reply | |
@@ -568,10 +593,12 @@ be on PATH.
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal, for you alone | |
 | `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |
 | `src/plugin.rs` | Plugins built into the app, on or off: tools for seats, commands from the page | `Plugin` trait |
-| `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push and fetch for you | |
+| `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
+| `src/plugin/diagnostics.rs` | Diagnostics: cargo, tsc, eslint and ruff run for you; seats read the last report | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/appearance.rs` | How the window looks: themes, colours, fonts, spacing; the fonts installed | |
 | `src/history.rs` | Saved conversations, one JSON file each | |
+| `src/scenario.rs` | Scenario folders: read, kept, listed and changed | |
 | `src/backup.rs` | Import/Export of the parts picked, in one zip | |
 | `src/engine.rs` | The call without a window: the rules wired to mic, models and voices | |
 | `src/check.rs` | Headless checks | |
@@ -664,8 +691,8 @@ cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
 - The default microphone and speakers are picked at start; replugging needs a restart.
-- Projects are read with three plain tools, and git's status, log and diffs while the Git
-  plugin is on: no symbols or references. Search is a plain text match, not a regular
+- Projects are read with three plain tools, git's status, log and diffs while the Git plugin is
+  on, and the last check's problems while Diagnostics is: no symbols or references. Search is a plain text match, not a regular
   expression.
 - A code agent's own questions cannot be answered from the conversation: what its settings do
   not allow is refused. Only Claude Code's sessions can be picked from the Projects page.

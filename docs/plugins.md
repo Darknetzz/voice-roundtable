@@ -89,6 +89,11 @@ has projects, and never to a seat whose server has `tools = false`:
 - The API seats (`api.rs`) get them from `project::tools` and run them through
   `project::call`, in the app itself.
 
+Either way `call` is given the projects and the arguments, not the settings, and for a CLI it runs in
+a process of its own: nothing the plugin holds in memory in the window is there. What a command finds
+and a seat should read is kept in a file, as Diagnostics keeps its last report in the temp folder
+(`keep`, `cached`).
+
 Rules for a seat tool:
 
 - **It only reads.** A seat changes no file and runs nothing that does; that is
@@ -124,7 +129,7 @@ Rules for a command:
 
 - Start each one with `workspace::allowed(Actor::User, op)` for what it does: `Op::Read` or
   `List` to look, `Write`, `Create`, `Rename`, `Delete` for files, and a new `Op` for anything
-  else (Git added `Stage`, `Commit`, `Push`, `Fetch`, `Pull`). Those are the user's alone, and the one
+  else (Git added `Stage`, `Commit`, `Push`, `Fetch`, `Pull`; Diagnostics added `Check`). Those are the user's alone, and the one
   policy is where that is written down.
 - The page names a project by its index in `Engine::projects` (`args.project`) and a path
   inside it, never by a path of the disk. Check the path as a seat's would be checked.
@@ -138,7 +143,9 @@ Rules for a command:
 `[plugins]` in `roundtable.toml` turns each on or off (`Config::plugins`, a map from id to
 bool). A plugin that is on by default is put in that map in `Config::default()` and in
 `roundtable.example.toml`; the test `the_shipped_settings_file_is_the_defaults` checks they
-agree.
+agree. One that is off by default goes in both too, as `false`. Two tests in `plugin.rs` say that Git
+alone is on by default (`git_is_on_by_default`, `every_plugin_has_what_its_page_shows`): change them
+for another that is.
 
 A plugin with settings of its own gets a table of its own (Git's is `[git]`, `config::Git`):
 
@@ -182,6 +189,8 @@ while it is off.
 | `moved` | when the user renamed something in the tree | `(project, from, to)` | nothing |
 | `gone` | when the user deleted something in the tree | `(project, path)` | nothing |
 | `marks` | for each row of the tree as it is drawn | `(project, path, dir)` | `{ className, letter, title }` or nothing |
+| `saved` | when a file was saved in the editor | `(project, path)` | nothing |
+| `lints` | for each file open in the editor, to mark its problems | `(project, path)` | `[{ line, col, end_line, end_col, severity, message, source }]`, counted from 1; `severity` is `error`, `warning` or `info` |
 | `panels` | holds panels, not functions: each is a tab over the tree beside Files | | `{ id, name, icon, element, on() }` |
 
 And what a plugin can call:
@@ -189,8 +198,10 @@ And what a plugin can call:
 | Call | Does |
 |---|---|
 | `work.repaint()` | Draw the tree again, as when the plugin's marks changed |
+| `work.relint()` | Ask `lints` again for the open files, as when a check is done |
 | `work.showSide(id)` | Show the tree (`"files"`) or a panel by its id |
-| `work.openFile(project, path)` | Open a project's file in the editor |
+| `work.openFile(project, path, line, col)` | Open a project's file in the editor, at a line and column if given |
+| `work.openTerminal(project, path)` | Open a terminal in a folder of a project, for the user |
 | `work.openText(key, project, title, text, language, focus)` | Show text read-only in an editor tab of its own; `key` finds it again, `language` is a file name its colours are told by (`"x.diff"`). An open tab gets the new text, and is shown only if `focus` |
 | `work.openDiff(key, project, title, text, path, focus)` | The same for a `git diff`, drawn as the Git settings say (`view.git.diff`) |
 | `work.textOpen(key)` | Whether such a tab is still open |
@@ -216,8 +227,8 @@ Rules for the page part:
 2. `src/plugin.rs`: `pub mod <id>;` and an entry in `all()`.
 3. `roundtable.example.toml` and `Config::default()`: its line under `[plugins]`, and a table
    of its own if it has settings.
-4. A new `Op` in `workspace.rs` for each kind of change its commands make, let through for the
-   user only.
+4. A new `Op` in `workspace.rs` for each kind of change its commands make, with its place in
+   `guard`'s match. `allowed` already lets only the user do what is not `List` or `Read`.
 5. `tauri/ui/plugins/<id>.js`, a `<script>` for it in `index.html`, styles in `style.css`.
 6. In `settings.js`, its settings (`PLUGIN_PAGES`), if it has any, and its drawing (`PLUGIN_ART`).
 7. `CHANGELOG.md`, the plugin's section in `README.md`, and the layout table in `AGENTS.md`.

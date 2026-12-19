@@ -60,7 +60,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
 | `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
-| `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`; what the app needs and whether it is there (`setup`), for an empty conversation |
+| `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`, `--handoff`, `--probe`; what the app needs and whether it is there (`setup`), for an empty conversation |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
@@ -71,6 +71,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
+| `tauri/ui/index.html`, `style.css` | The page itself, which loads every script below in order, and its looks |
 | `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`; `askDelete` before anything is deleted), the ? that explains a setting (`help`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
@@ -408,7 +409,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   conversation changes or a project other than the last is removed.
 - The settings window opens for the app or for the conversation on screen (`scope` in
   `settings.js`). The app's lists no seats in its sidebar: an agent's page opens from the Agents
-  list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and
+  list. The conversation's lists People, Instructions, Connectors, Projects and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
 - What a setting does is said behind its ? (`help` in `dom.js`): the third item of a `grid` row, `headed` for a
