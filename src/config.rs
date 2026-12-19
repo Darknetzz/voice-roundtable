@@ -1587,6 +1587,7 @@ impl Default for Config {
                 ("scenarios".into(), true),
                 ("workspace".into(), true),
                 ("terminal".into(), true),
+                ("handoff".into(), true),
                 ("git".into(), true),
                 ("diagnostics".into(), false),
             ]),

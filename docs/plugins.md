@@ -38,8 +38,8 @@ pub trait Plugin: Send + Sync {
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 5] {
-    [&parts::Scenarios, &parts::Workspace, &parts::Terminal, &git::Git, &diagnostics::Diagnostics]
+pub fn all() -> [&'static dyn Plugin; 6] {
+    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &diagnostics::Diagnostics]
 }
 ```
 

@@ -300,6 +300,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             about: &config.about,
                             connectors: names,
                             projects: &read,
+                            handoff: crate::plugin::is_on(config, "handoff"),
                             brief: turns.brief(),
                             extra: &config.instructions_for(who),
                             files: config.seat(who).is_some_and(|seat| seat.files),

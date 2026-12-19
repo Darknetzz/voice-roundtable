@@ -116,3 +116,43 @@ impl Plugin for Terminal {
         ]
     }
 }
+
+pub struct Handoff;
+
+impl Plugin for Handoff {
+    fn id(&self) -> &'static str {
+        "handoff"
+    }
+
+    fn name(&self) -> &'static str {
+        "Code hand-off"
+    }
+
+    fn about(&self) -> &'static str {
+        "Work on a project's code, handed by you or a seat to Claude Code or Codex."
+    }
+
+    fn icon(&self) -> &'static str {
+        "lucide/hammer"
+    }
+
+    fn tags(&self) -> &'static [&'static str] {
+        &["code"]
+    }
+
+    fn since(&self) -> &'static str {
+        "0.5.0"
+    }
+
+    fn needs(&self) -> &'static str {
+        "The claude or codex CLI, signed in"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "A seat writes down the work, and it runs once you press Run. You can hand over work yourself under Projects.",
+            "The code agent works in the project's folder with your own settings for it, and its report comes back to the conversation.",
+            "Turned off, seats are not told they can hand work over. Work that is running finishes.",
+        ]
+    }
+}

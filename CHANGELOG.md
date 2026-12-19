@@ -16,6 +16,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings, Plugins: parts of the app can be turned off, and "Turn all off" leaves conversations alone. All are on until you do, and what you made with one is kept
   - Scenarios: the masks button and Settings, Scenarios
   - Files & editor, and Terminal on its own: the projects' files beside the conversation. The seats can still read the projects
+  - Code hand-off: seats are not told they can hand work to Claude Code or Codex, and nothing is run
 - Settings, About: the Changelog button shows what each version brought
 
 ### Changed

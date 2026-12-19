@@ -116,6 +116,8 @@ pub struct Told<'a> {
     pub about: &'a str,
     pub connectors: &'a [String],
     pub projects: &'a [String],
+    /// Whether work on those projects can be handed to their code agent.
+    pub handoff: bool,
     pub brief: &'a str,
     pub extra: &'a str,
     pub character: bool,
@@ -147,6 +149,7 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
         about,
         connectors,
         projects,
+        handoff: hands,
         brief,
         extra,
         character,
@@ -271,12 +274,19 @@ pub fn system_prompt(who: Who, told: &Told) -> String {
     let code = if projects.is_empty() {
         String::new()
     } else {
+        let hand = if hands {
+            format!(
+                " To have code changed, write <task project=\"name\">the work, in full</task>: once {h} lets \
+                 it run, a code agent does it in that project, and its report comes back to you to tell. The \
+                 tag is not read aloud: say in a few words what you handed off."
+            )
+        } else {
+            String::new()
+        };
         format!(
             " You may read the code of {} with the project tools (list, read, search), whose paths start \
              with the project's name. You cannot change it yourself. Look before you answer about the code, \
-             and name files by their path. To have code changed, write <task project=\"name\">the work, in \
-             full</task>: once {h} lets it run, a code agent does it in that project, and its report comes \
-             back to you to tell. The tag is not read aloud: say in a few words what you handed off.",
+             and name files by their path.{hand}",
             projects.join(" and ")
         )
     };
@@ -1568,6 +1578,10 @@ mod tests {
         );
         assert!(told.contains("the project tools") && told.contains("You cannot change it"), "{told}");
         assert!(told.contains("You may use the project tools"), "{told}");
+        assert!(!told.contains("<task"), "with hand-off off it is not told of it: {told}");
+        let told =
+            Told { human: "Ada", language: "English", projects: &["app".into()], handoff: true, ..Told::default() };
+        assert!(system_prompt(Who::new("Claude"), &told).contains("by their path. To have code changed, write <task"));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(folder);
     }

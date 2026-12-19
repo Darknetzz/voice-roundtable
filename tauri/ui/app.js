@@ -198,7 +198,7 @@ function line(shown, tags, whole, picture) {
       no.onclick = () => invoke("drop_task", { index });
       const row = document.createElement("div");
       row.className = "pick";
-      row.append(run, no);
+      row.append(...(pluginOn("handoff") ? [run] : []), no);
       el.append(row);
     } else if (shown.job === "running") {
       const stop = document.createElement("button");

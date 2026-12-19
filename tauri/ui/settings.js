@@ -1029,15 +1029,15 @@ const pages = {
           show: (v) => `${v} s`,
         }),
       ],
-      [
-        "Stop handed-off work after",
-        slider(...bind(draft, "handoff_timeout_mins"), {
-          min: 5,
-          max: 120,
-          show: (v) => `${v} min`,
-        }),
-        "Work a project's code agent was given.",
-      ],
+      ...(pluginSet("handoff")
+        ? [
+            [
+              "Stop handed-off work after",
+              slider(...bind(draft, "handoff_timeout_mins"), { min: 5, max: 120, show: (v) => `${v} min` }),
+              "Work a project's code agent was given.",
+            ],
+          ]
+        : []),
     ),
     el("h3", {}, "List"),
     grid([
@@ -2551,6 +2551,7 @@ function plugsPage() {
 /// The folders the conversation's seats may read: each with a button to take it away, and one to
 /// pick another. The app picks the folder; the page never names one.
 function projectsPage() {
+  const hands = pluginOn("handoff");
   const rows = el("div", { className: "stack plugs" });
   for (const { name, path, coder, model, thinking, session, fork } of view.projects) {
     const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
@@ -2583,11 +2584,15 @@ function projectsPage() {
         { className: "plug" },
         el("div", { className: "pick" }, symbol("folder-code"), el("strong", {}, name), remove),
         el("span", { className: "weak" }, path),
-        el("div", { className: "pick" }, el("span", {}, "Work handed off goes to"), who),
-        el("div", { className: "pick" }, el("span", {}, "Model"), tuned, el("span", {}, "Thinking"), think),
-        ...(coder === "claude" || session ? sessionPicker(name, coder, session, fork) : []),
-        task,
-        el("div", { className: "pick" }, hand),
+        ...(hands
+          ? [
+              el("div", { className: "pick" }, el("span", {}, "Work handed off goes to"), who),
+              el("div", { className: "pick" }, el("span", {}, "Model"), tuned, el("span", {}, "Thinking"), think),
+              ...(coder === "claude" || session ? sessionPicker(name, coder, session, fork) : []),
+              task,
+              el("div", { className: "pick" }, hand),
+            ]
+          : []),
       ),
     );
   }
@@ -2598,7 +2603,7 @@ function projectsPage() {
       "h2",
       "Projects",
       "Code the seats may read in this conversation, to talk about it. They can list, read and search its files, and cannot change them. Files git ignores, .env files and keys are never read.",
-      "To change code, a seat hands the work to the project's code agent, which runs once you press Run. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow.",
+      ...(hands ? ["To change code, a seat hands the work to the project's code agent, which runs once you press Run. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow."] : []),
     ),
     view.projects.length ? rows : el("p", { className: "weak" }, "No projects yet."),
     el("div", { className: "pick add" }, add),

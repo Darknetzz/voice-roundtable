@@ -8,6 +8,7 @@ use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Summary};
+use crate::plugin;
 use crate::project::Project;
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
@@ -348,7 +349,7 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
         let mcp = tables.connectors.for_seat(seat, tables.on);
         let (connectors, projects) = (tables.allowed(seat), tables.readable(seat));
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
-            let plugins = crate::plugin::for_seats(config);
+            let plugins = plugin::for_seats(config);
             let (timeout, projects) = (config.request_timeout_secs, tables.projects);
             let backend = source.for_seat(seat, timeout, mcp, projects, &plugins, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
@@ -673,6 +674,7 @@ impl Engine {
                 about: &self.config.about,
                 connectors,
                 projects,
+                handoff: plugin::is_on(&self.config, "handoff"),
                 brief: self.here.turns.brief(),
                 extra: &self.instructions_for(who),
                 character: self.here.character,
@@ -1303,6 +1305,7 @@ impl Engine {
                 about: &self.config.about,
                 connectors: &self.connectors_for(draft),
                 projects: &self.tables().readable(draft),
+                handoff: plugin::is_on(&self.config, "handoff"),
                 brief: self.here.turns.brief(),
                 extra: &self.instructions_with(Some(draft)),
                 character: self.here.character,
@@ -1843,11 +1846,23 @@ impl Engine {
         self.reseat(&was);
     }
 
+    /// Whether work can be handed off; with Code hand-off turned off, a note says so.
+    fn may_hand(&mut self) -> bool {
+        let may = plugin::is_on(&self.config, "handoff");
+        if !may {
+            self.here.turns.note("Not run: Code hand-off is off. Turn it on under Settings, Plugins.");
+        }
+        may
+    }
+
     /// Let the task at this line run, once you have read it.
     pub fn run_task(&mut self, index: usize) {
         let Some((_, crate::turns::Job::Asked, project, _)) = self.here.turns.task(index) else { return };
-        if !self.here.projects.iter().any(|p| p.name.eq_ignore_ascii_case(project)) {
-            let project = project.to_string();
+        let project = project.to_string();
+        if !self.may_hand() {
+            return;
+        }
+        if !self.here.projects.iter().any(|p| p.name.eq_ignore_ascii_case(&project)) {
             self.here.turns.set_job(index, crate::turns::Job::Dropped);
             return self.here.turns.note(&format!("There is no project {project} in this conversation."));
         }
@@ -1866,7 +1881,7 @@ impl Engine {
 
     /// Hand work to a project's code agent yourself: it runs at once.
     pub fn hand(&mut self, project: &str, text: &str) {
-        if !self.here.projects.iter().any(|p| p.name == project) {
+        if !self.here.projects.iter().any(|p| p.name == project) || !self.may_hand() {
             return;
         }
         if let Some(index) = self.here.turns.hand(project, text) {
@@ -3041,6 +3056,22 @@ mod tests {
             rig.settle();
             assert_eq!(rig.replies(), [format!("{} here, 7 seconds", seats[0])]);
         }
+    }
+
+    #[test]
+    fn with_hand_off_turned_off_nothing_is_run() {
+        let mut rig = rig();
+        let folder = rig.dir.clone();
+        rig.add_project(&folder);
+        let name = rig.here.projects[0].name.clone();
+        let asked = rig.here.turns.hand(&name, "add a test").unwrap();
+        rig.here.turns.lines[asked].speaker = Speaker::Task { by: HUMAN, job: crate::turns::Job::Asked };
+        rig.config.plugins.insert("handoff".into(), false);
+        rig.run_task(asked);
+        rig.hand(&name, "and another");
+        assert!(rig.here.running.is_empty());
+        assert_eq!(rig.here.turns.task(asked).map(|task| task.1), Some(crate::turns::Job::Asked), "it waits");
+        assert!(rig.here.turns.lines.last().unwrap().text.contains("Code hand-off is off"));
     }
 
     #[test]
