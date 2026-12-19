@@ -50,6 +50,10 @@ pub struct Config {
     pub show_thinking: bool,
     /// The tokens each reply took are shown on it, and the conversation's at its top.
     pub show_usage: bool,
+    /// Beside a seat's name: the role it plays in a scenario, else its agent and model.
+    pub show_roles: bool,
+    /// Beside a role, the agent and model too.
+    pub show_role_models: bool,
     /// A seat's notes to itself or to another seat are folded: only who wrote one shows.
     pub fold_notes: bool,
     /// What the models call you. Empty is your Windows account name.
@@ -1053,6 +1057,23 @@ impl Providers {
         self.0.iter().filter(|(key, _)| !agent(key)).map(fresh).collect()
     }
 
+    /// The agent and model a seat's replies come from, such as `Claude · opus`. An agent with a
+    /// server of one's own goes by that server's name. No model where none is set: a CLI's own
+    /// default is not known here.
+    pub fn played_by(&self, seat: &Seat) -> String {
+        // A CLI asks no server, whatever table has its name.
+        let server = if Agent::SEATED.contains(&seat.agent) { None } else { self.for_seat(seat) };
+        let named = server.as_ref().map_or("", |server| server.name.trim());
+        let agent = match seat.agent {
+            Agent::Custom if !named.is_empty() => named.to_string(),
+            Agent::Custom if !seat.provider.trim().is_empty() => capital(seat.provider.trim()),
+            agent => agent.name().to_string(),
+        };
+        let own = seat.model.trim();
+        let model = if own.is_empty() { server.as_ref().map_or("", |server| server.model.trim()) } else { own };
+        if model.is_empty() { agent } else { format!("{agent} · {model}") }
+    }
+
     /// Whether a seat of the settings may be added: it is on, and its server is not off.
     pub fn offered(&self, seat: &Seat) -> bool {
         seat.enabled && self.for_seat(seat).is_none_or(|provider| provider.enabled)
@@ -1515,6 +1536,8 @@ impl Default for Config {
             reply_quote: true,
             show_thinking: false,
             show_usage: false,
+            show_roles: false,
+            show_role_models: false,
             fold_notes: false,
             name: String::new(),
             picture: String::new(),
@@ -1913,6 +1936,37 @@ mod tests {
     }
 
     #[test]
+    fn a_seat_is_played_by_its_agent_and_model() {
+        let providers: Providers = toml::from_str(
+            r#"
+            [claude]
+            url = "http://SECRET"
+            model = "not-a-clis"
+            [gemini]
+            url = "http://SECRET"
+            key = "SECRET"
+            model = "flash"
+            [box]
+            url = "http://SECRET"
+            [gate]
+            name = "The Gate"
+            url = "http://SECRET"
+            "#,
+        )
+        .unwrap();
+        let by = |agent, provider: &str, model: &str| {
+            providers.played_by(&Seat { provider: provider.into(), model: model.into(), ..Seat::of(agent) })
+        };
+        assert_eq!(by(Agent::Claude, "", " opus "), "Claude · opus");
+        assert_eq!(by(Agent::Claude, "", ""), "Claude");
+        assert_eq!(by(Agent::Gemini, "", ""), "Gemini · flash");
+        assert_eq!(by(Agent::Gemini, "", "pro"), "Gemini · pro");
+        assert_eq!(by(Agent::Custom, "box", "m"), "Box · m");
+        assert_eq!(by(Agent::Custom, "gate", ""), "The Gate");
+        assert_eq!(by(Agent::Custom, "", ""), "Custom");
+    }
+
+    #[test]
     fn saved_settings_load_back_unchanged() {
         let mut config = Config { reply_cap: 7, ..Config::default() };
         config.seats[1].voice = "af_bella".into();
@@ -1935,6 +1989,8 @@ mod tests {
         config.reply_quote = false;
         config.show_thinking = true;
         config.show_usage = true;
+        config.show_roles = true;
+        config.show_role_models = true;
         config.fold_notes = true;
         config.whispers = true;
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();

@@ -252,7 +252,9 @@ scenario's texts then use too, and **Me** plays it yourself: nobody is seated fo
 told it is you, and its own instructions are shown to you alone. The dice pick names at random. Each
 character can be made a woman or a man there too, by hand or with **Random genders**: the name the dice
 give, the voice and the words of the texts follow. A character whose
-text starts with a line such as `Role: Guard` has that shown beside its name. Who plays whom at first
+text starts with a line such as `Role: Guard` has that shown beside its name, and beside its messages
+with **Show role or model beside names** on in **Settings, Appearance** (in other conversations that
+shows the agent and model, such as `Claude · opus`). Who plays whom at first
 is set beside each character in **Settings, Scenarios**; the others get your agents in order. **Import a folder…** there copies a folder of Markdown in
 and starts it. **Settings, Scenarios** is where they are made and changed: the title, a short summary shown in the lists, the rules
 every character is told, the opening, each character and modifier (dragged into order), and

@@ -156,7 +156,12 @@ impl Api {
                 calls = leaked(content);
             }
             if calls.is_empty() {
-                return Ok(Answer { text: said(&message)?, thought: thoughts.join("\n\n"), usage: spent });
+                return Ok(Answer {
+                    text: said(&message)?,
+                    thought: thoughts.join("\n\n"),
+                    usage: spent,
+                    ..Answer::default()
+                });
             }
             // The whole message goes back, with whatever the server wants to see again.
             messages.push(message);

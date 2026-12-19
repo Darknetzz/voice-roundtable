@@ -535,6 +535,14 @@ function dotsCheck() {
   return box;
 }
 
+/// Matters only while roles are shown at all.
+function roleModelsCheck() {
+  const box = check(...bind(draft, "show_role_models"), "Show the model with the role too");
+  box.querySelector("input").disabled = !draft.show_roles;
+  box.classList.toggle("weak", !draft.show_roles);
+  return box;
+}
+
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
@@ -1128,6 +1136,16 @@ const pages = {
         "Token usage",
         check(...bind(draft, "show_usage"), "Show the tokens used"),
         "On each reply, and for the whole conversation at its top.",
+      ],
+      [
+        "Names",
+        check(...bind(draft, "show_roles"), "Show role or model beside names"),
+        "A character's role in a scenario, else the agent and model. Point at it for both.",
+      ],
+      [
+        "",
+        roleModelsCheck(),
+        "In a scenario, such as Guard · Claude · opus.",
       ],
       [
         "Notes",

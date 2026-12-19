@@ -258,6 +258,10 @@ pub struct Line {
     /// the page alone, as `thought` is; none when the model's CLI or server did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    /// The agent and model that wrote it, such as `Claude · opus`: the seat may be given another
+    /// since. For the page alone, as `thought` is; empty in files from before lines kept it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
 }
 
 /// A stretch of the transcript as one seat is sent it in turns: what it said itself, or what
@@ -409,6 +413,7 @@ impl Said {
             thought: String::new(),
             deed: self.deed,
             usage: None,
+            by: String::new(),
         }
     }
 }
@@ -529,6 +534,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                by: String::new(),
             });
         }
     }
@@ -553,6 +559,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
@@ -596,6 +603,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
         true
     }
@@ -724,6 +732,7 @@ impl Turns {
             thought: String::new(),
             deed,
             usage: None,
+            by: String::new(),
         });
         if !answer {
             return Vec::new();
@@ -845,6 +854,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                by: String::new(),
             });
         }
     }
@@ -943,6 +953,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -955,6 +966,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -973,6 +985,7 @@ impl Turns {
                     thought: String::new(),
                     deed: Deed::Said,
                     usage: None,
+                    by: String::new(),
                 });
             } else if !confided && said.is_none() {
                 return self.failed(id, "empty reply");
@@ -1005,6 +1018,7 @@ impl Turns {
                     thought: String::new(),
                     deed: Deed::Said,
                     usage: None,
+                    by: String::new(),
                 });
             }
             // It wrote to the user alone, or only handed over files: its turn is over without a word.
@@ -1042,6 +1056,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -1117,6 +1132,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                by: String::new(),
             }
         } else {
             Line {
@@ -1129,6 +1145,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                by: String::new(),
             }
         };
         self.lines.push(line);
@@ -1198,6 +1215,7 @@ impl Turns {
                 thought: String::new(),
                 deed: Deed::Said,
                 usage: None,
+                by: String::new(),
             });
         }
     }
@@ -1265,6 +1283,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
         Some(self.lines.len() - 1)
     }
@@ -1288,6 +1307,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage,
+            by: String::new(),
         });
         if !self.seats.contains(&by) {
             return Vec::new();
@@ -1334,6 +1354,7 @@ impl Turns {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
     }
 
@@ -2131,6 +2152,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
         assert!(!t.names(claude));
         t.lines.push(Line {
@@ -2143,6 +2165,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -2154,6 +2177,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -2634,6 +2658,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -2974,6 +2999,19 @@ mod tests {
     }
 
     #[test]
+    fn what_wrote_a_line_is_kept_but_never_sent() {
+        let mut t = two(4);
+        t.heard("Claude, hi");
+        t.replied(1, "Hi. <note to=\"me\">Psst.</note> @me");
+        t.lines.iter_mut().for_each(|line| line.by = "Claude · SECRETMODEL".into());
+        assert!(!t.prompt(Claude).contains("SECRETMODEL") && !t.prompt(Gpt).contains("SECRETMODEL"));
+        assert!(!format!("{:?}", t.parts(Claude)).contains("SECRETMODEL"));
+        let old: Line = serde_json::from_str(r#"{"speaker":{"Model":"GPT"},"text":"Hi."}"#).unwrap();
+        assert_eq!(old.by, "");
+        assert!(!serde_json::to_string(&old).unwrap().contains("\"by\""));
+    }
+
+    #[test]
     fn reasoning_is_kept_on_the_reply_but_never_spoken_or_sent() {
         let mut t = two(4);
         t.heard("Claude, is 391 prime?");
@@ -3172,6 +3210,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         });
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
@@ -3277,6 +3316,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
@@ -3291,6 +3331,7 @@ mod tests {
             thought: String::new(),
             deed: Deed::Said,
             usage: None,
+            by: String::new(),
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

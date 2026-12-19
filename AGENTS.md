@@ -235,6 +235,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   whole session, so a resumed hand-off is the difference to `Project::spent`; Claude's `usage` is the
   run's, its `modelUsage` the session's. A count not given is `None`, never zero, and none is ever put
   in a prompt; the page gets them only with `show_usage` on.
+- What wrote a line (`Line::by`, such as `Claude · opus`, from `Providers::played_by`) is taken in `Engine::ask`,
+  as the reply is asked for, since the seat may be edited before it is in. Lines from before have none and
+  show what the seat is now. A role is not stored: it is the `Role:` line of the seat's instructions
+  (`scenario::role`), read in character mode only. Neither is put in a prompt for this; the page gets them
+  only with `show_roles` on (`titled` in `view.rs`).
 - `Agent::ALL` is every agent and `Agent::SEATED` the three with a CLI: the default table and the
   example settings file hold only those, since a Gemini or DeepSeek seat needs `providers.toml`.
   Arrays indexed by agent (`Engine::sources`) follow the order of the enum.

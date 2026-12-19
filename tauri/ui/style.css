@@ -442,6 +442,23 @@ button.danger:hover:not(:disabled) {
   font-weight: 400;
 }
 
+/* A seat's role, or its agent and model: cut short before anything else is. */
+.name .plays {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--weak);
+  font-weight: 400;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The names beside it stay whole. */
+.name:has(.plays) > :not(.plays) {
+  flex-shrink: 0;
+}
+
 /* The tokens it took, beside that. */
 .name .took {
   color: var(--weak);

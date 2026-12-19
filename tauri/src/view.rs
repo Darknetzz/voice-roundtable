@@ -4,7 +4,7 @@ use crate::{Call, elsewhere, locked};
 use roundtable::config::{self, Seat};
 use roundtable::engine::{Engine, Key, Mic};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
-use roundtable::{attach, history, plugin};
+use roundtable::{attach, history, plugin, scenario};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{State, WebviewWindow};
@@ -49,6 +49,8 @@ pub struct View {
     cast: Vec<Cast>,
     /// Those who left it, and so can come back.
     absent: Vec<Cast>,
+    /// What each seat of it plays, and as which agent and model, by name: empty with the setting off.
+    titles: Vec<(&'static str, String)>,
     /// The seats in the settings: each can be copied into it as a seat of its own.
     templates: Vec<Cast>,
     /// It holds as many seats as a conversation may.
@@ -159,6 +161,8 @@ pub struct Shown {
     /// A private message between you and one model.
     locked: bool,
     name: String,
+    /// What stands beside a seat's name, its role or agent and model, and all of it for the tooltip.
+    title: Option<(String, String)>,
     /// What stands after the name of a note or a private message (`notes for`, `→`), and who it
     /// is for with their colour: none for a note to oneself.
     link: &'static str,
@@ -192,12 +196,31 @@ pub struct Shown {
     usage: Option<turns::Usage>,
 }
 
+/// What stands beside the name of a seat with this `role` (empty: none) and written `by` this agent
+/// and model, and all of it for the tooltip. None when the name says it already.
+fn titled(name: &str, role: &str, by: &str, models: bool) -> Option<(String, String)> {
+    let join = |a: &str, b: &str| [a, b].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    // A seat called Claude need not say so twice.
+    let rest = if by == name { "" } else { by.strip_prefix(&format!("{name} · ")).unwrap_or(by) };
+    let title = if role.is_empty() || models { join(role, rest) } else { role.to_string() };
+    (!title.is_empty()).then(|| (title, join(role, by)))
+}
+
 /// The view of the conversation the engine is working on, for its window. `elsewhere` are the
 /// conversations other windows show.
 pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
     let config = &engine.config;
     let agent = |who| engine.seat_of(who).map(|seat| seat.icon().to_owned());
     let colour_of = |who| engine.colour_of(who);
+    // Each seat's role and what plays it now. A role is only looked for where characters are played.
+    let role = |seat: &Seat| if engine.here.character { scenario::role(&seat.instructions) } else { "" }.to_string();
+    let played = |seat: &Seat| (seat.who(), role(seat), engine.played_by(seat));
+    let played: Vec<(Who, String, String)> =
+        if config.show_roles { engine.here.cast.iter().map(played).collect() } else { Vec::new() };
+    let title = |who: Who, by: &str| {
+        let (_, role, now) = played.iter().find(|(seat, ..)| *seat == who)?;
+        titled(who.name(), role, if by.is_empty() { now } else { by }, config.show_role_models)
+    };
     let coder = |project: Option<&String>| {
         let project = engine.here.projects.iter().find(|p| Some(&p.name) == project);
         project.map_or("The code agent", |p| p.coder.name())
@@ -246,6 +269,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => Some(who),
             _ => None,
         };
+        let title = who.and_then(|who| title(who, &line.by));
         let seat = match line.speaker {
             Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) => Some(who.name()),
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
@@ -263,6 +287,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             kind,
             locked,
             name,
+            title,
             link,
             other,
             icon,
@@ -352,6 +377,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         history: engine.history.iter().map(listed).collect(),
         cast: cast(seated),
         absent: cast(&absent),
+        titles: seated.iter().filter_map(|who| Some((who.name(), title(*who, "")?.1))).collect(),
         templates: config.seats.iter().filter(|seat| engine.offered(seat)).map(drawn).collect(),
         full: seated.len() >= config.max_seats,
         dots: config.list_dots,
@@ -407,4 +433,22 @@ pub fn state(window: WebviewWindow, call: State<Call>) -> View {
     call.fresh.store(true, Ordering::Relaxed);
     let engine = call.lock(&window);
     view(&engine, &elsewhere(&locked(&call.windows), window.label()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::titled;
+
+    #[test]
+    fn a_title_says_the_role_or_else_the_agent_and_model() {
+        let of = |name, role, by, models| titled(name, role, by, models).unwrap_or_default();
+        let pair = |title: &str, about: &str| (title.to_string(), about.to_string());
+        let both = "Guard · Claude · opus";
+        assert_eq!(of("Iris", "", "Claude · opus", false), pair("Claude · opus", "Claude · opus"));
+        assert_eq!(of("Harlan", "Guard", "Claude · opus", false), pair("Guard", both));
+        assert_eq!(of("Harlan", "Guard", "Claude · opus", true), pair(both, both));
+        assert_eq!(of("Claude", "", "Claude · opus", false), pair("opus", "Claude · opus"));
+        assert_eq!(of("Iris", "", "Claude", false), pair("Claude", "Claude"));
+        assert_eq!(titled("Claude", "", "Claude", true), None);
+    }
 }

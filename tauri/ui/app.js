@@ -280,6 +280,12 @@ function line(shown, tags, whole, picture) {
     sender.append(badge, shown.name);
     name.append(opens(sender, shown.seat));
   } else name.append(badge, shown.name);
+  // Its role, or its agent and model: the whole of it in the tooltip.
+  if (shown.title) {
+    const plays = make("span", "plays", shown.title[0]);
+    plays.title = shown.title[1];
+    name.append(plays);
+  }
   // Who a note or a private message is for, in their own colour; the words between in neither.
   if (shown.link) name.append(make("span", "link", shown.link));
   if (shown.other) {
@@ -1232,7 +1238,7 @@ function seatName([name, colour, agent]) {
 /// settings: who is in it, its instructions and each seat's voice and model.
 let casted = "";
 function cast() {
-  const key = JSON.stringify([view.cast, view.brief, view.connectors, view.projects, view.usage]);
+  const key = JSON.stringify([view.cast, view.titles, view.brief, view.connectors, view.projects, view.usage]);
   if (key === casted) return;
   casted = key;
   const label = document.createElement("small");
@@ -1254,7 +1260,12 @@ function cast() {
     open.title = "Add a seat to this conversation";
     open.onclick = () => window.settingsOpen("conversation");
   }
-  const seats = view.cast.map((seat) => opens(seatName(seat), seat[0]));
+  const titles = new Map(view.titles);
+  const seats = view.cast.map((seat) => {
+    const name = opens(seatName(seat), seat[0]);
+    if (titles.has(seat[0])) name.title = `${titles.get(seat[0])}\n${name.title}`;
+    return name;
+  });
   const work = window.work?.buttons?.() ?? [];
   $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), ...spent(), open, $("call"), ...work);
 }

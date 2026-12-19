@@ -2,7 +2,7 @@
 //! voices. A window owns one `Engine`, calls `tick` and draws what it finds.
 
 use crate::attach::{self, Upload};
-use crate::backend::{self, Backend, Prompt, Source, Uses};
+use crate::backend::{self, Answer, Backend, Prompt, Source, Uses};
 use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
@@ -681,6 +681,8 @@ impl Engine {
         let (send, wake, cancel, key) = (self.send.clone(), self.wake.clone(), self.here.cancel.clone(), self.here.key);
         // Only a reply that is heard is worth following as it is written.
         let heard = self.audible();
+        // Taken now: the seat may be given another model before the reply is in.
+        let by = self.seat_of(who).map(|seat| self.played_by(seat)).unwrap_or_default();
         std::thread::spawn(move || {
             let uses = Uses::default();
             // Read here, off the window's thread: images and PDFs can be large.
@@ -696,7 +698,7 @@ impl Engine {
             } else {
                 backend.reply(&system, &prompt, &cancel, &uses)
             };
-            let result = result.map_err(|e| format!("{e:#}"));
+            let result = result.map(|answer| Answer { by, ..answer }).map_err(|e| format!("{e:#}"));
             if !cancel.load(Ordering::Relaxed) {
                 let used = std::mem::take(&mut *uses.lock().unwrap_or_else(|e| e.into_inner()));
                 let _ = send.send(Event::Reply { key, id, result, used });
@@ -730,7 +732,13 @@ impl Engine {
                 let (text, files, refused) = self.files_in(id, answer.text);
                 let before = self.here.turns.lines.len();
                 let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought, answer.usage);
-                let said = self.here.turns.lines[before.min(self.here.turns.lines.len())..].iter().any(|line| {
+                let start = before.min(self.here.turns.lines.len());
+                for line in &mut self.here.turns.lines[start..] {
+                    if matches!(line.speaker, Speaker::Model(_) | Speaker::Aside { .. }) {
+                        line.by = answer.by.clone();
+                    }
+                }
+                let said = self.here.turns.lines[start..].iter().any(|line| {
                     matches!(line.speaker, Speaker::Model(_))
                         || matches!(line.speaker, Speaker::Aside { to, .. } if to == HUMAN)
                 });
@@ -1945,6 +1953,11 @@ impl Engine {
         self.providers.offered(seat)
     }
 
+    /// The agent and model a seat's replies come from, as `Line::by` keeps it.
+    pub fn played_by(&self, seat: &Seat) -> String {
+        self.providers.played_by(seat)
+    }
+
     /// The server a seat's replies would go to, key and all: for asking it which models it has.
     pub fn server_of(&self, seat: &Seat) -> Option<config::Provider> {
         self.providers.for_seat(seat)
@@ -2212,7 +2225,6 @@ fn play(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::Answer;
     use anyhow::{Result, bail};
     use std::ops::{Deref, DerefMut};
 
@@ -2353,6 +2365,22 @@ mod tests {
     /// The reply `id` of a conversation, as its backend's thread reports it.
     fn reply(key: Key, id: u64, text: &str) -> Event {
         Event::Reply { key, id, result: Ok(Answer::text(text)), used: Vec::new() }
+    }
+
+    #[test]
+    fn a_reply_keeps_the_model_that_wrote_it() {
+        let mut rig = rig();
+        rig.add("Claude");
+        for model in ["opus", "haiku"] {
+            rig.here.cast[0].model = model.into();
+            rig.reseat(&[]);
+            rig.say("hello");
+            rig.settle();
+        }
+        let lines = rig.here.turns.lines.iter();
+        let by: Vec<_> = lines.filter(|l| matches!(l.speaker, Speaker::Model(_))).map(|l| l.by.as_str()).collect();
+        assert_eq!(by, ["Claude · opus", "Claude · haiku"]);
+        assert!(rig.here.turns.lines.iter().all(|l| l.speaker != Speaker::Human || l.by.is_empty()));
     }
 
     #[test]

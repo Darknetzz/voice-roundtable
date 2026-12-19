@@ -43,6 +43,8 @@ pub struct Answer {
     pub thought: String,
     /// The tokens it took, when the CLI or server said.
     pub usage: Option<Usage>,
+    /// The agent and model it is from (`Line::by`): put on by the engine.
+    pub by: String,
 }
 
 impl Answer {
@@ -1096,7 +1098,7 @@ fn events_of(kind: Kind, out: &str, used: &Uses) -> Result<Answer> {
     }
     think(&thinking, &mut thoughts);
     let text = reply.unwrap_or_else(|| Err(anyhow::anyhow!("the answer had no reply in it")))?;
-    Ok(Answer { text, thought: thoughts.join("\n\n"), usage })
+    Ok(Answer { text, thought: thoughts.join("\n\n"), usage, ..Answer::default() })
 }
 
 /// Whether a child process is started without this environment variable: a Claude Code
@@ -1533,7 +1535,7 @@ mod tests {
                 r#"{"type":"result","result":"12","is_error":false}"#,
             ],
         );
-        assert_eq!(claude, Answer { text: "12".into(), thought: "Twelve primes.".into(), usage: None });
+        assert_eq!(claude, Answer { text: "12".into(), thought: "Twelve primes.".into(), ..Answer::default() });
         let grok = answer(
             Kind::Grok,
             &[
@@ -1544,7 +1546,7 @@ mod tests {
                 r#"{"type":"result","result":"No.","is_error":false}"#,
             ],
         );
-        assert_eq!(grok, Answer { text: "No.".into(), thought: "The user asks.".into(), usage: None });
+        assert_eq!(grok, Answer { text: "No.".into(), thought: "The user asks.".into(), ..Answer::default() });
         let codex = answer(
             Kind::Codex,
             &[
@@ -1552,7 +1554,7 @@ mod tests {
                 r#"{"type":"item.completed","item":{"type":"agent_message","text":"12"}}"#,
             ],
         );
-        assert_eq!(codex, Answer { text: "12".into(), thought: "**Counting**".into(), usage: None });
+        assert_eq!(codex, Answer { text: "12".into(), thought: "**Counting**".into(), ..Answer::default() });
         let plain = answer(Kind::Codex, &[r#"{"type":"item.completed","item":{"type":"agent_message","text":"12"}}"#]);
         assert_eq!(plain, Answer::text("12"));
     }

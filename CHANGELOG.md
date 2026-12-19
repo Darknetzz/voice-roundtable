@@ -18,6 +18,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Thinking setting for Claude, GPT and Grok seats, from Low to Max: less makes for shorter waits in a call
 - Projects: the code agent's model and how much it thinks can be picked for each project, and work handed to Codex can branch off its last session or start a new one
 - Settings, "Token usage": each reply shows the tokens it took, and the top of the conversation its total, by seat, with work handed to Claude Code or Codex kept apart. Off by default; replies are counted either way from this version on
+- Settings, "Show role or model beside names": messages show a character's role in a scenario, such as Guard, and the agent and model in other conversations, such as Claude · opus. The model can be shown with the role too. Off by default; from this version on a reply keeps the model that wrote it, also when the seat is given another
 - Settings: a search box over the sidebar finds a setting by its name or hint and goes to it
 - Settings, an agent's page: for a model on Ollama, a line under Model says whether it thinks, sees images and takes tools, and Thinking is greyed for one that does not think
 - An empty conversation lists what the app needs and how to get it, while something needed is missing: the speech and voice models, a microphone, the agents' CLIs, `providers.toml`
