@@ -159,6 +159,10 @@ pub struct Shown {
     /// A private message between you and one model.
     locked: bool,
     name: String,
+    /// What stands after the name of a note or a private message (`notes for`, `→`), and who it
+    /// is for with their colour: none for a note to oneself.
+    link: &'static str,
+    other: Option<(String, [u8; 3])>,
     /// The icon that goes before the name.
     icon: Option<String>,
     colour: Option<[u8; 3]>,
@@ -208,16 +212,16 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
             Speaker::Worked(_) => ("worked", coder(line.project.as_ref()).to_string(), None),
-            Speaker::Aside { from, to } if from == HUMAN => ("me", format!("You → {}", to.name()), Some(config.colour)),
-            Speaker::Aside { from, to } if to == HUMAN => {
-                ("model", format!("{} → You", from.name()), Some(colour_of(from)))
-            }
-            Speaker::Aside { from, to } if from == to => {
-                ("aside", format!("{} notes", from.name()), Some(colour_of(from)))
-            }
-            Speaker::Aside { from, to } => {
-                ("aside", format!("{} notes for {}", from.name(), to.name()), Some(colour_of(from)))
-            }
+            Speaker::Aside { from, .. } if from == HUMAN => ("me", "You".to_string(), Some(config.colour)),
+            Speaker::Aside { from, to } if to == HUMAN => ("model", from.name().to_string(), Some(colour_of(from))),
+            Speaker::Aside { from, .. } => ("aside", from.name().to_string(), Some(colour_of(from))),
+        };
+        let (link, other) = match line.speaker {
+            Speaker::Aside { to, .. } if to == HUMAN => ("→", Some(("You".to_string(), config.colour))),
+            Speaker::Aside { from, to } if from == HUMAN => ("→", Some((to.name().to_string(), colour_of(to)))),
+            Speaker::Aside { from, to } if from == to => ("notes", None),
+            Speaker::Aside { to, .. } => ("notes for", Some((to.name().to_string(), colour_of(to)))),
+            _ => ("", None),
         };
         let to = line.to.map(|to| (to.tag(), (to != turns::EVERYONE).then(|| colour_of(to))));
         let icon = match line.speaker {
@@ -257,6 +261,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             kind,
             locked,
             name,
+            link,
+            other,
             icon,
             colour,
             text,

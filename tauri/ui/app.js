@@ -253,14 +253,20 @@ function line(shown, tags, whole, picture) {
     badge.textContent = picture;
   } else {
     badge.className = "initials";
-    // A private message is named "You → Claude": the sender comes first.
-    badge.textContent = initials(shown.name.split(" → ")[0]);
+    badge.textContent = initials(shown.name);
   }
   if (shown.seat) {
     const sender = document.createElement("span");
     sender.append(badge, shown.name);
     name.append(opens(sender, shown.seat));
   } else name.append(badge, shown.name);
+  // Who a note or a private message is for, in their own colour; the words between in neither.
+  if (shown.link) name.append(make("span", "link", shown.link));
+  if (shown.other) {
+    const other = make("span", "", shown.other[0]);
+    other.style.color = rgb(shown.other[1]);
+    name.append(other);
+  }
   // Only you and that one model see a private message: said with a pill after the name.
   if (shown.locked) {
     const pill = document.createElement("span");
@@ -306,7 +312,7 @@ function line(shown, tags, whole, picture) {
 /// label, so a redraw leaves them so.
 const unfolded = new Set();
 function folded(shown, label, body) {
-  const key = `${shown.at}:${shown.name}:${label}`;
+  const key = `${shown.at}:${shown.name}:${shown.other?.[0] ?? ""}:${label}`;
   const fold = document.createElement("details");
   fold.className = "fold";
   fold.open = unfolded.has(key);

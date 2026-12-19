@@ -22,6 +22,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- A note or private message shows each name in its own colour, not both in the sender's
 - In a call, Claude and Grok start speaking once the first sentence is written, not when the whole reply is. Seats with connectors or projects still wait for all of it
 - Closing the app unloads models only from the server of an Ollama seat; a server of your own is no longer asked what it holds
 - Settings, Workspace: where the files and the terminals sit is picked from small drawings of the window

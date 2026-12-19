@@ -436,6 +436,12 @@ button.danger:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+/* The words between two names: "notes for". */
+.name .link {
+  color: var(--weak);
+  font-weight: 400;
+}
+
 /* The tokens it took, beside that. */
 .name .took {
   color: var(--weak);
