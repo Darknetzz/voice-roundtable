@@ -2164,6 +2164,36 @@ body.dropping #field {
   display: none;
 }
 
+/* Over every page of a conversation's settings: what is changed there is changed nowhere else. */
+#only-here {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-left: 3px solid var(--warn);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+}
+
+#only-here[hidden] {
+  display: none;
+}
+
+#only-here .icon {
+  color: var(--warn);
+}
+
+#only-here span {
+  flex: 1;
+}
+
+#only-here button {
+  flex: none;
+}
+
 button.plain {
   background: none;
   padding: 4px;

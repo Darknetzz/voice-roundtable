@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Changed
+
+- A conversation's settings: a notice at the top of every page says that they apply to this conversation only, with a button to the app settings
+
 ## [0.11.0] - 2026-12-19
 
 ### Added

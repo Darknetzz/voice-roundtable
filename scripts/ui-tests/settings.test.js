@@ -14,7 +14,7 @@ const SOURCE = path.join(__dirname, "../../tauri/ui/settings.js");
 // What the settings build with (`el`, `symbol`, `$`) runs first, as in the page.
 const SHARED = path.join(__dirname, "../../tauri/ui/dom.js");
 const LISTS = path.join(__dirname, "../../tauri/ui/lists.js");
-const IDS = ["about", "back", "close-x", "me-settings", "nav", "nav-side", "open-settings", "page", "saved", "seek", "settings", "sought", "title"];
+const IDS = ["about", "back", "close-x", "me-settings", "nav", "nav-side", "only-here", "open-settings", "page", "saved", "seek", "settings", "sought", "title", "to-app"];
 
 class Element {
   children = [];

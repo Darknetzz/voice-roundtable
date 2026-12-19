@@ -3017,7 +3017,6 @@ function seatPage(i, own = -1) {
 
   if (mine) {
     const note = "Only in this conversation. What a new seat starts as is set under Agents.";
-    const where = el("span", { className: "weak" }, " · in this conversation");
     const people = el("button", { className: "back" }, "‹ People");
     people.onclick = () => up("people");
     // Taking a seat out leaves a line and keeps it under People, where it can be brought back.
@@ -3032,7 +3031,7 @@ function seatPage(i, own = -1) {
       else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
       up("people");
     };
-    return [people, el("h2", {}, heading, where, help(seat.name, note)), rows, notesBox(own), box, out];
+    return [people, el("h2", {}, heading, help(seat.name, note)), rows, notesBox(own), box, out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
@@ -3859,6 +3858,7 @@ async function load(where) {
   brief = told;
   briefEdited = false;
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
+  $("only-here").hidden = scope === "app";
   // The app settings open where they were left; the conversation's on who is in it.
   const appPage = (pages[page] && page !== "people" && page !== "brief") || !!kindOf(page)?.reopens;
   page = scope === "app" ? (appPage ? page : "general") : "people";
@@ -3901,6 +3901,7 @@ function settingsClose(back = false) {
 }
 
 $("open-settings").onclick = $("me-settings").onclick = () => open("app");
+$("to-app").onclick = () => open("app");
 $("about").onclick = () => ((page = "about"), show());
 $("close-x").onclick = () => settingsClose();
 $("back").onclick = goBack;
