@@ -1,0 +1,1 @@
+1971: volunteers play guards and prisoners in a university basement for two weeks, after the Stanford prison experiment. Two guards, three prisoners, and a superintendent who can end it at any time.

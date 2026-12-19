@@ -1955,13 +1955,13 @@ body.dropping #field {
 /* The list to pick from, and who plays whom: as wide as each other, so Back does not jump. */
 #ask .scenario.picking,
 #ask .scenario.casting {
-  width: 740px;
+  width: 860px;
   max-width: calc(100vw - 24px);
 }
 
 #ask .casting .role {
-  flex: none;
-  width: 110px;
+  flex: 0 1 110px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2039,6 +2039,15 @@ body.dropping #field {
   color: var(--text);
   font: inherit;
   outline: none;
+}
+
+#ask .casting .row input {
+  min-width: 90px;
+}
+
+#ask .casting .row input.number {
+  flex: 0 0 64px;
+  min-width: 0;
 }
 
 /* The characters scroll before the box is taller than the window. */
@@ -2615,16 +2624,18 @@ input.missing::placeholder {
 
 .scene-head input {
   flex: 1;
+  min-width: 90px;
 }
 
-.scene-head input.groups {
-  flex: 0 1 150px;
+.scene-head input.groups,
+.scene-head input.real {
+  flex: 0 1 110px;
   min-width: 80px;
 }
 
 .scene-head .adder {
   flex: none;
-  width: 190px;
+  width: 165px;
 }
 
 .scene-head .adder.gender {

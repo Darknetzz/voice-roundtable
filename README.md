@@ -281,8 +281,9 @@ and by the other characters. One may be in several, with a comma between.
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
 with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
 copied whole, the shared rules and modifiers from the folder above it included. Scenarios are a
-part of Import/Export of their own. One comes with the repository, `scenarios/Murder-at-Kolvik-Station`:
-a murder mystery for four characters, with you as the moderator. The others there are ignored by git.
+part of Import/Export of their own. Two come with the repository: Murder at Kolvik Station,
+a murder mystery with you as the moderator, and The Prison Study, after the Stanford prison experiment.
+Any others in `scenarios/` are ignored by git.
 
 A folder to import looks like this:
 
@@ -296,6 +297,7 @@ Scenarios/
     Players.md            optional: who plays whom at first, a line each: `Ada: Claude`
     Genders.md            optional: who is a woman or a man, a line each: `Ada: woman`
     Groups.md             optional: who is in which groups, a line each: `Ada: Guards, Staff`
+    RealNames.md          optional: real names of those known by a number, a line each: `427: Daniel`
     Tags.md               optional: tags to find it by, one a line or split at commas
     Opening.md            put in the message box for you to send
     Personalities/
@@ -310,6 +312,10 @@ files later changes nothing in the conversation.
 What depends on a character's gender is written `{Ada: widow|widower}`, the woman's word first, in any
 of the texts but the summary; in Ada's own file `{widow|widower}` will do. The first word is used for a
 character whose gender is not set, and such a one speaks with any voice.
+
+A character may be known to the others by a number, as a prisoner is, and have a real name beside it. Starting
+the scenario then shows the real name to change, and draws a new number each time (type one, or roll again).
+Write the real name in that character's own text alone: the others are not told it.
 
 An imported scenario is in character mode: each seat is told it plays a character in a scene, as
 its instructions describe, not that it is an AI assistant in a call. The switch is on the

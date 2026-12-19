@@ -8,7 +8,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
-- A scenario in the repository, `scenarios/Murder-at-Kolvik-Station`: a murder mystery for four characters, each with a secret, and you as the moderator. With the app alone, download that folder and use Import a folder
+- Scenarios: a character the others know by a number, such as a prisoner, can have a real name too (Settings, Scenarios). Start a scenario shows the real name to change, and draws a new number each time. Only that character is told its real name
+- Two scenarios in the repository, under `scenarios/`: Murder at Kolvik Station, a murder mystery with you as the moderator, and The Prison Study, after the Stanford prison experiment. With the app alone, download a folder and use Import a folder
 
 ### Changed
 

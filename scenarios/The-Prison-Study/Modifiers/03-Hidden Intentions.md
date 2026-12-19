@@ -1,0 +1,1 @@
+Choose what you want from the next exchange. Let it shape what you ask, evade or volunteer. Keep the motive private until revealing it would serve you.

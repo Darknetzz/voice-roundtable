@@ -1,0 +1,1 @@
+Before conceding, identify what persuaded you. If you still disagree on something important, name the sticking point and offer terms you could accept.

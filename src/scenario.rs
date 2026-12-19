@@ -3,8 +3,8 @@
 //! rules that may be added to those, and `Opening.md` the first message, which the user sends.
 //! The text is copied into the conversation: a later change to the files changes nothing there.
 //! The app keeps scenarios of its own in `scenarios/`, one folder each, made whole: `Title.md`,
-//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `Genders.md`, `Groups.md`, `System.md`, `Opening.md`,
-//! `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
+//! `Summary.md`, `Tags.md`, `Actions.md`, `Players.md`, `Genders.md`, `Groups.md`, `RealNames.md`, `System.md`,
+//! `Opening.md`, `Personalities/NN-Name.md` and `Modifiers/NN-Name.md`, `NN` the order.
 //! The page names one by its folder's name (its id) alone, never a path.
 
 use crate::config::{MAX_NAME_CHARS, MAX_SEATS_LIMIT, plain_name};
@@ -83,6 +83,11 @@ pub struct Scenario {
     /// `Groups.md`, with a line such as `Ada: Guards, Staff` for each in one. Empty when none is.
     #[serde(default)]
     pub groups: Vec<Vec<String>>,
+    /// The real name of each character the scene knows by another, such as a number, at its place:
+    /// `RealNames.md`, with a line such as `427: Daniel` for each that has one. Only its own text
+    /// should say it: nothing else tells the others. Empty when none has.
+    #[serde(default)]
+    pub real: Vec<String>,
     /// Extra rules the user may add to the shared ones, by name.
     pub modifiers: Vec<(String, String)>,
     pub opening: String,
@@ -118,20 +123,25 @@ impl Scenario {
         })
     }
 
-    /// The scenario with its characters called `names`, by place: one left out or empty keeps its
-    /// name. Every text that names one, the opening's tags too, gets the new name.
-    pub fn renamed(&self, names: &[String]) -> Result<Scenario> {
-        let mut new: Vec<String> = Vec::new();
-        for (i, (old, _)) in self.characters.iter().enumerate() {
-            let name = names.get(i).map(|name| plain_name(name)).filter(|name| !name.is_empty());
-            let name = name.unwrap_or_else(|| old.clone());
-            if new.iter().any(|other| crate::turns::tag(other) == crate::turns::tag(&name)) {
-                bail!("Two characters are called {name}");
-            }
-            new.push(name);
+    /// The scenario with its characters called `names`, and those with a real name `real`, by place:
+    /// one left out or empty keeps its name. Every text that names one, the opening's tags too, gets
+    /// the new name.
+    pub fn renamed(&self, names: &[String], real: &[String]) -> Result<Scenario> {
+        let pick = |old: &String, given: &[String], i: usize| {
+            let name = given.get(i).map(|name| plain_name(name)).filter(|name| !name.is_empty());
+            name.unwrap_or_else(|| old.clone())
+        };
+        let new: Vec<String> = self.characters.iter().enumerate().map(|(i, (old, _))| pick(old, names, i)).collect();
+        // Who has no real name is given none: no text would say it.
+        let known = self.real.iter().enumerate();
+        let known: Vec<String> =
+            known.map(|(i, old)| if old.is_empty() { String::new() } else { pick(old, real, i) }).collect();
+        if let Some(name) = twice(new.iter().chain(&known)) {
+            bail!("Two characters are called {name}");
         }
-        let mut pairs: Vec<(&str, &str)> =
-            self.characters.iter().zip(&new).map(|((old, _), new)| (old.as_str(), new.as_str())).collect();
+        let olds = self.characters.iter().map(|(old, _)| old).chain(&self.real);
+        let pairs = olds.zip(new.iter().chain(&known)).filter(|(old, _)| !old.is_empty());
+        let mut pairs: Vec<(&str, &str)> = pairs.map(|(old, new)| (old.as_str(), new.as_str())).collect();
         // Longest first, so "Ada Two" is not read as "Ada"; all at once, so two may swap names.
         pairs.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
         let any = pairs.iter().map(|(old, _)| regex::escape(old)).collect::<Vec<_>>().join("|");
@@ -149,6 +159,7 @@ impl Scenario {
             characters: new.iter().zip(&self.characters).map(|(name, (_, text))| (name.clone(), put(text))).collect(),
             modifiers: self.modifiers.iter().map(|(name, text)| (name.clone(), put(text))).collect(),
             opening: put(&self.opening),
+            real: known,
             ..self.clone()
         })
     }
@@ -164,7 +175,7 @@ impl Scenario {
             if name.is_empty() {
                 bail!("An added character has no name");
             }
-            if all.characters.iter().any(|(other, _)| crate::turns::tag(other) == crate::turns::tag(&name)) {
+            if twice(all.characters.iter().map(|(other, _)| other).chain(&all.real).chain([&name])).is_some() {
                 bail!("Two characters are called {name}");
             }
             all.characters.push((name, text.trim().to_string()));
@@ -173,6 +184,12 @@ impl Scenario {
         }
         Ok(all)
     }
+}
+
+/// The first of `names` that is the same as one before it to the app. Empty ones are nobody's.
+fn twice<'a>(names: impl Iterator<Item = &'a String>) -> Option<&'a String> {
+    let mut seen = std::collections::HashSet::new();
+    names.filter(|name| !name.is_empty()).find(|name| !seen.insert(crate::turns::tag(name)))
 }
 
 /// Read the scenario in `folder`. `System.md` and `Modifiers/` may also sit in the folder above,
@@ -230,6 +247,7 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
     let genders = by_name(&file(&folder.join("Genders.md"))?.unwrap_or_default(), &named, Gender::of);
     let groups =
         by_name(&file(&folder.join("Groups.md"))?.unwrap_or_default(), &named, |said| crate::config::tags(&[said]));
+    let real = by_name(&file(&folder.join("RealNames.md"))?.unwrap_or_default(), &named, plain_name);
     Ok(Scenario {
         title,
         summary,
@@ -238,6 +256,7 @@ fn read_in(folder: &Path, parent: Option<&Path>) -> Result<Scenario> {
         players,
         genders,
         groups,
+        real,
         shared,
         characters: named,
         modifiers,
@@ -468,7 +487,14 @@ pub fn files(scenario: &Scenario) -> Result<Vec<(String, String)>> {
     let genders = lines_of(&scenario.characters, scenario.genders.iter().map(|gender| gender.word()));
     let groups: Vec<String> = scenario.groups.iter().map(|groups| crate::config::tags(groups).join(", ")).collect();
     let groups = lines_of(&scenario.characters, groups.iter().map(String::as_str));
-    for (name, text) in [("Players.md", players), ("Genders.md", genders), ("Groups.md", groups)] {
+    let real: Vec<String> = scenario.real.iter().map(|name| plain_name(name)).collect();
+    if let Some(name) = twice(scenario.characters.iter().map(|(name, _)| name).chain(&real)) {
+        bail!("Two characters are called {name}");
+    }
+    let real = lines_of(&scenario.characters, real.iter().map(String::as_str));
+    for (name, text) in
+        [("Players.md", players), ("Genders.md", genders), ("Groups.md", groups), ("RealNames.md", real)]
+    {
         if !text.is_empty() {
             out.push((name.into(), text));
         }
@@ -534,6 +560,7 @@ pub fn file_ok(path: &str) -> bool {
                 | "Players.md"
                 | "Genders.md"
                 | "Groups.md"
+                | "RealNames.md"
                 | "System.md"
                 | "Opening.md"
         ),
@@ -719,13 +746,13 @@ mod tests {
             opening: "@Ada, begin.".into(),
             ..Scenario::default()
         };
-        let new = scenario.renamed(&["Big Jo".into(), "Ada".into()]).unwrap();
+        let new = scenario.renamed(&["Big Jo".into(), "Ada".into()], &[]).unwrap();
         assert_eq!(new.shared, "Big Jo and Ada live here. Adaptable folk.");
         let cast = [("Big Jo", "You are Big Jo. Ada's friend."), ("Ada", "Trust Big Jo.")];
         assert_eq!(new.characters, cast.map(|(name, text)| (name.to_string(), text.to_string())));
         assert_eq!((new.modifiers[0].1.as_str(), new.opening.as_str()), ("Big Jo reads a log.", "@BigJo, begin."));
-        assert_eq!(scenario.renamed(&[" ".into()]).unwrap(), scenario);
-        assert!(scenario.renamed(&["416".into()]).is_err());
+        assert_eq!(scenario.renamed(&[" ".into()], &[]).unwrap(), scenario);
+        assert!(scenario.renamed(&["416".into()], &[]).is_err());
     }
 
     #[test]
@@ -777,7 +804,7 @@ mod tests {
         );
         assert_eq!(load(&dir, &id).unwrap(), scenario);
         // A new name in the pop-up leaves them at their places; with none picked there is no file.
-        assert_eq!(scenario.renamed(&["Ada".into()]).unwrap().players, scenario.players);
+        assert_eq!(scenario.renamed(&["Ada".into()], &[]).unwrap().players, scenario.players);
         scenario.players = vec![String::new(); 3];
         save(&dir, &id, &scenario).unwrap();
         assert!(!dir.join(&id).join("Players.md").exists() && load(&dir, &id).unwrap().players.is_empty());
@@ -804,25 +831,67 @@ mod tests {
         assert_eq!((new.modifiers[0].1.as_str(), new.opening.as_str()), ("Ada reads.", "Lord Big Jo?"));
         assert_eq!(new.genders, cast);
         // Not said, the first word; names are changed after.
-        let unset = scenario.gendered(&[]).unwrap().renamed(&["Bea".into()]).unwrap();
+        let unset = scenario.gendered(&[]).unwrap().renamed(&["Bea".into()], &[]).unwrap();
         assert_eq!((unset.shared.split('.').next(), unset.opening.as_str()), (Some("She rules"), "Lady Bea?"));
     }
 
     #[test]
-    fn the_shipped_scenario_follows_names_and_genders() {
-        let shipped =
-            load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios"), "Murder-at-Kolvik-Station").unwrap();
-        let count = shipped.characters.len();
-        let names: Vec<String> = (1..=count).map(|i| format!("Newcomer {i}")).collect();
-        for gender in [Gender::Woman, Gender::Man] {
-            let new = shipped.gendered(&vec![gender; count]).unwrap().renamed(&names).unwrap();
-            let texts = new.characters.iter().chain(&new.modifiers).map(|(_, text)| text);
-            let all = texts.chain([&new.shared, &new.opening]).cloned().collect::<Vec<_>>().join("\n\n");
-            assert!(!all.contains(['{', '}']), "{all}");
-            for (old, _) in &shipped.characters {
-                assert!(!all.contains(old.as_str()), "{old} is still named: {all}");
+    fn the_shipped_scenarios_follow_names_and_genders() {
+        for id in ["Murder-at-Kolvik-Station", "The-Prison-Study"] {
+            let shipped = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios"), id).unwrap();
+            let count = shipped.characters.len();
+            let called = |what: &str| (1..=count).map(|i| format!("{what} {i}")).collect::<Vec<_>>();
+            for gender in [Gender::Woman, Gender::Man] {
+                let new = shipped.gendered(&vec![gender; count]).unwrap();
+                let new = new.renamed(&called("Newcomer"), &called("Secret")).unwrap();
+                let shared = new.modifiers.iter().map(|(_, text)| text).chain([&new.shared, &new.opening]);
+                let shared = shared.cloned().collect::<Vec<_>>().join("\n\n");
+                assert!(!shared.contains("Secret "), "{id}: everybody is told a real name: {shared}");
+                for (i, (_, text)) in new.characters.iter().enumerate() {
+                    let has = shipped.real.get(i).is_some_and(|name| !name.is_empty());
+                    assert_eq!(text.matches("Secret ").count(), usize::from(has), "{id}: {text}");
+                    assert_eq!(text.contains(&format!("Secret {}", i + 1)), has, "{id}: {text}");
+                }
+                let all = new.characters.iter().map(|(_, text)| text.as_str()).chain([shared.as_str()]);
+                let all = all.collect::<Vec<_>>().join("\n\n");
+                assert!(!all.contains(['{', '}']), "{all}");
+                for old in shipped.characters.iter().map(|(old, _)| old).chain(&shipped.real) {
+                    assert!(old.is_empty() || !all.contains(old.as_str()), "{old} is still named: {all}");
+                }
             }
         }
+    }
+
+    #[test]
+    fn a_real_name_is_kept_by_name_and_changed_with_the_number() {
+        let dir = folder("real");
+        let mut scenario = Scenario {
+            title: "Cells".into(),
+            characters: vec![
+                ("416".into(), "You are 416. Your real name is Ada Reyes.".into()),
+                ("Pike".into(), "Watch 416.".into()),
+            ],
+            real: vec!["Ada".into(), String::new()],
+            ..Scenario::default()
+        };
+        let id = add(&dir, &scenario).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(&id).join("RealNames.md")).unwrap(), "416: Ada");
+        assert_eq!(load(&dir, &id).unwrap(), scenario);
+        let to = folder("real-backup");
+        assert_eq!(adopt(&to, export(&dir)), (1, 0));
+        assert_eq!(load(&to, &id).unwrap().real, scenario.real);
+
+        // One without a real name gets none, and both change at once.
+        let new = scenario.renamed(&["583".into()], &["Bea".into(), "Cy".into()]).unwrap();
+        assert_eq!(new.characters[0], ("583".to_string(), "You are 583. Your real name is Bea Reyes.".to_string()));
+        assert_eq!((new.characters[1].1.as_str(), &new.real), ("Watch 583.", &vec!["Bea".to_string(), String::new()]));
+        assert_eq!(scenario.renamed(&[], &[]).unwrap(), scenario);
+        assert!(scenario.renamed(&[], &["pike".into()]).is_err());
+        assert!(new.with(&[("Bea".into(), String::new(), Gender::Unset)]).is_err());
+        scenario.real[1] = "Ada".into();
+        assert!(files(&scenario).is_err());
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(to).unwrap();
     }
 
     #[test]
@@ -831,7 +900,7 @@ mod tests {
             characters: vec![("Ada".into(), "You are Ada.".into()), ("Bo".into(), "Trust Ada.".into())],
             ..Scenario::default()
         };
-        let renamed = scenario.renamed(&["Bea".into()]).unwrap();
+        let renamed = scenario.renamed(&["Bea".into()], &[]).unwrap();
         let new = renamed.with(&[("Ada!".into(), "You are Ada, not Bea.\n".into(), Gender::Woman)]).unwrap();
         assert_eq!(new.characters[..2], renamed.characters);
         assert_eq!(new.characters[2], ("Ada".to_string(), "You are Ada, not Bea.".to_string()));
@@ -876,7 +945,7 @@ mod tests {
         assert_eq!(adopt(&to, files), (1, 0));
         assert_eq!(load(&to, &id).unwrap().groups, scenario.groups);
         // A new name leaves them at their places, and one added is in none.
-        let new = scenario.renamed(&["Ada".into()]).unwrap();
+        let new = scenario.renamed(&["Ada".into()], &[]).unwrap();
         assert_eq!(new.groups, scenario.groups);
         let new = new.with(&[("Cy".into(), String::new(), Gender::Unset)]).unwrap();
         assert_eq!((new.groups.len(), &new.groups[..3]), (4, &scenario.groups[..]));
@@ -924,6 +993,7 @@ mod tests {
             players: Vec::new(),
             genders: Vec::new(),
             groups: Vec::new(),
+            real: Vec::new(),
             shared: "Stay in character.".into(),
             characters: (1..=12).map(|i| (format!("Cast {i}"), format!("You are number {i}."))).collect(),
             modifiers: vec![("Short Answers".into(), "Be brief.".into()), ("Dark".into(), "Gloom.".into())],

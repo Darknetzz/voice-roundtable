@@ -230,6 +230,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - `Scenario::renamed` puts a character's new name in all the scenario's texts as it starts; the files
   keep theirs. A character the user plays (`Engine::scenario`'s `plays`) gets no seat: the brief says
   who it is, and its instructions are an app note, which no model is sent.
+- A character's real name (`Scenario::real`, `RealNames.md`) is changed by `renamed` with the names, all at once.
+  The seat is called by the name, such as a number: the real one is in the character's own text and goes nowhere
+  else, not in the brief either. The page, not the app, draws a new number as a scenario starts (`renumber` in `app.js`).
 - Who is left out (`Engine::scenario`'s `gone`) or added (`Scenario::with`) as a scenario starts is the
   conversation's alone: nothing is written to `scenarios/`. `gone` holds places, so the characters keep
   theirs for `agents` and `plays`, and the brief says who is absent. `with` goes after `renamed`, which

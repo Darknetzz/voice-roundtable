@@ -3158,12 +3158,13 @@ function flushScene() {
 async function saveScene() {
   const { id, data } = scene;
   try {
-    // Here a character is [name, text, agent, gender, groups], so those move with it; the app keeps them apart.
+    // Here a character is [name, text, agent, gender, groups, real name], so those move with it; the app keeps them apart.
     const characters = data.characters.map(([name, text]) => [name, text]);
     const players = data.characters.map(([, , agent]) => agent ?? "");
     const genders = data.characters.map(([, , , gender]) => gender ?? "");
     const groups = data.characters.map(([, , , , groups]) => groups ?? []);
-    await invoke("scenario_save", { id, scenario: { ...data, characters, players, genders, groups } });
+    const real = data.characters.map(([, , , , , real]) => real ?? "");
+    await invoke("scenario_save", { id, scenario: { ...data, characters, players, genders, groups, real } });
     scenes = null;
     sceneState("");
     showSaved();
@@ -3253,6 +3254,15 @@ function groupsOf(item) {
   return input;
 }
 
+/// A character's real name, when the others know it by another, kept sixth in `item`.
+function realOf(item) {
+  const input = sceneText(() => item[5] ?? "", (v) => (item[5] = v), "Real name", 24);
+  input.classList.add("real");
+  input.ariaLabel = `Real name of ${item[0] || "this character"}`;
+  input.title = "For one the others know by a number or another name";
+  return input;
+}
+
 /// Open a scenario's page after the list changed under it.
 function toScene(id) {
   scenes = null;
@@ -3338,7 +3348,7 @@ function scenarioPage(id) {
     const asked = scene;
     invoke("scenario_get", { id }).then(
       (data) => {
-        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? "", data.genders[i] ?? "", data.groups[i] ?? []]);
+        data.characters = data.characters.map((character, i) => [...character, data.players[i] ?? "", data.genders[i] ?? "", data.groups[i] ?? [], data.real[i] ?? ""]);
         asked.data = data;
         if (scene === asked) show();
       },
@@ -3364,7 +3374,7 @@ function scenarioPage(id) {
     words: ["Role: Guard\n\nWho they are, what they want, how they speak", 5],
     least: 1,
     most: limit,
-    beside: (item) => [groupsOf(item), genderOf(item), playedBy(item)],
+    beside: (item) => [realOf(item), groupsOf(item), genderOf(item), playedBy(item)],
   });
   const [rules, addRule] = sceneList(data.modifiers, 1, {
     what: "modifier",
@@ -3415,6 +3425,7 @@ function scenarioPage(id) {
       `Each is a seat. The agent beside the name plays it unless you pick another when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`,
       "The name, the voice and the words follow whether a character is a woman or a man. In any text but the summary, write {Ada: she|he} for what depends on Ada, the woman's word first; in Ada's own text {she|he} will do.",
       "Characters with the same word under Groups, such as Guards, can be spoken to at once: @guards. Comma between groups.",
+      "A Real name is for one the others know by a number, such as a prisoner. You can change it when it starts, and a number is then drawn anew. Write it in the character's own text alone: the others are not told it.",
     ),
     people,
     el("div", { className: "buttons" }, addPerson),

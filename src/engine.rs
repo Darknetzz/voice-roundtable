@@ -2617,7 +2617,7 @@ mod tests {
         let id = rig.here.current.unwrap();
         assert!(rig.here.turns.actions && history::load(&rig.folder(), id).unwrap().actions);
         // Its name may be the user's own, which no seat may have.
-        let named = scene.renamed(&[me]).unwrap();
+        let named = scene.renamed(&[me], &[]).unwrap();
         rig.scenario(&named, &["".into(), "Claude".into()], &[], Some(0), &[]);
         assert_eq!(rig.here.turns.seats(), [Who::new("Bo")]);
     }

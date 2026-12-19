@@ -1,0 +1,1 @@
+When the intercom announces the end of a day, Whitlock reads a short log: new rules, punishments, refusals, alliances, and any change in how each person speaks. Everyone else says one sentence about the day, as if to a private camera. No one hears the others' sentences or acts on them.

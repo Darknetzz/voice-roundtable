@@ -1,0 +1,1 @@
+Carry the emotional consequences of earlier turns forward. A joke after an insult might ease the tension. Decide what it takes to repair the trust.

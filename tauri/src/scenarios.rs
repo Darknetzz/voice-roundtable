@@ -22,6 +22,8 @@ pub struct Peek {
     players: Vec<String>,
     /// Each character's gender as the scenario has it; none when no character has one.
     genders: Vec<Gender>,
+    /// The real name of each character that has one beside its name here; none when no one has.
+    real: Vec<String>,
     /// The app's names to pick one at random from: a woman's, then a man's.
     names: [&'static [&'static str]; 2],
     /// Most seats a conversation holds.
@@ -110,6 +112,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
         actions: read.actions,
         players: read.players.clone(),
         genders: read.genders.clone(),
+        real: read.real.clone(),
         names: [FEMALE_NAMES, MALE_NAMES],
         seats: locked(&call.engine).config.max_seats,
     };
@@ -118,7 +121,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 }
 
 /// Start a conversation from the scenario picked last. `cast` is what each character, by its
-/// place, is called and is, and the agent that plays it; the one at `plays`, if any, is the user's.
+/// place, is called and is, the agent that plays it and its real name, if it has one; the one at `plays`, if any, is the user's.
 /// Those at `gone` are left out, and the instructions in `added` are those of characters of this
 /// conversation alone, the last in `cast`: the scenario kept is not changed. With `actions` the
 /// characters show what they do. Gives back the opening for the message box, and the conversation
@@ -126,7 +129,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 #[tauri::command]
 pub fn scenario_take(
     window: WebviewWindow,
-    cast: Vec<(String, Gender, String)>,
+    cast: Vec<(String, Gender, String, String)>,
     plays: Option<usize>,
     gone: Vec<usize>,
     added: Vec<String>,
@@ -140,12 +143,13 @@ pub fn scenario_take(
     if cast.len() != own + added.len() {
         return Err("the characters are not the scenario's".into());
     }
-    let genders: Vec<Gender> = cast.iter().map(|(_, gender, _)| *gender).collect();
-    let (names, agents): (Vec<String>, Vec<String>) = cast.into_iter().map(|(name, _, agent)| (name, agent)).unzip();
+    let genders: Vec<Gender> = cast.iter().map(|(_, gender, ..)| *gender).collect();
+    let real: Vec<String> = cast.iter().map(|(.., real)| real.clone()).collect();
+    let (names, agents): (Vec<String>, Vec<String>) = cast.into_iter().map(|(name, _, agent, _)| (name, agent)).unzip();
     let added: Vec<_> =
         added.into_iter().enumerate().map(|(i, text)| (names[own + i].clone(), text, genders[own + i])).collect();
     let read = said(read.gendered(&genders[..own]))?;
-    let mut read = said(read.renamed(&names[..own]).and_then(|read| read.with(&added)))?;
+    let mut read = said(read.renamed(&names[..own], &real[..own]).and_then(|read| read.with(&added)))?;
     read.actions = actions;
     let (current, key, started) = call.with(&window, |engine| {
         let was = engine.here.key;
