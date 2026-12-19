@@ -1908,8 +1908,8 @@ input.missing::placeholder {
   font: 44px/72px "Segoe UI Emoji", system-ui, sans-serif;
 }
 
-/* The sections of Call line up: one width for their labels. */
-#page[data-page="call"] .grid {
+/* The sections of Call, and of Turns & limits, line up: one width for their labels. */
+#page:is([data-page="call"], [data-page="turns"]) .grid {
   grid-template-columns: 216px 1fr;
 }
 

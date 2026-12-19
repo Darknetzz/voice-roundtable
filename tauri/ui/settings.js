@@ -958,6 +958,69 @@ const pages = {
     ),
   ],
 
+  turns: () => [
+    el("h2", {}, "Turns & limits"),
+    el("h3", {}, "Turns"),
+    grid(
+      [
+        "Go on until tagged",
+        check(...bind(draft, "until_tagged"), "Seats talk on until one tags you"),
+        "A reply that tags nobody passes the turn on; the reply cap still ends it. A conversation can choose its own.",
+      ],
+      [
+        "Next to speak",
+        choice(...bind(draft, "next_by"), NEXT_BY),
+        "Who goes on when a reply tags nobody.",
+      ],
+      [
+        "Fair rotation",
+        check(...bind(draft, "fair_rotation"), "Stop two seats from tagging each other back and forth"),
+        "While a seat waits, tags can call one other back once; then the one that waited longest speaks. Your own tags always count. A conversation can choose its own.",
+      ],
+      [
+        "Whispers",
+        check(...bind(draft, "whispers"), "Encourage seats to whisper to each other"),
+        "In notes only the two of them and you see. A conversation can choose its own.",
+      ],
+    ),
+    el("h3", {}, "Limits"),
+    grid(
+      [
+        "Reply cap",
+        slider(...bind(draft, "reply_cap"), { min: 1, max: meta.max_reply_cap, log: true }),
+        "Most model replies after one thing you say.",
+      ],
+      [
+        "Seats in a conversation",
+        slider(...bind(draft, "max_seats"), { min: 1, max: meta.max_seats_limit }),
+        "Most seats one conversation holds.",
+      ],
+      [
+        "Give up on a reply after",
+        slider(...bind(draft, "request_timeout_secs"), {
+          min: 10,
+          max: 180,
+          show: (v) => `${v} s`,
+        }),
+      ],
+      [
+        "Stop handed-off work after",
+        slider(...bind(draft, "handoff_timeout_mins"), {
+          min: 5,
+          max: 120,
+          show: (v) => `${v} min`,
+        }),
+        "Work a project's code agent was given.",
+      ],
+    ),
+    el("h3", {}, "List"),
+    grid([
+      "Empty conversations",
+      check(...bind(draft, "keep_empty"), "Keep them in the list"),
+      "Off removes one from the list when it is left with nothing said in it.",
+    ]),
+  ],
+
   presets: () => keptList("preset"),
 
   snippets: () => keptList("snippet"),
@@ -1177,11 +1240,6 @@ const pages = {
         check(...bind(draft, "list_last"), "Last message and who sent it"),
         "Off shows the first words instead.",
       ],
-      [
-        "",
-        check(...bind(draft, "keep_empty"), "Keep empty conversations"),
-        "Off removes one from the list when it is left with nothing said in it.",
-      ],
     ),
   ];
   },
@@ -1203,56 +1261,6 @@ const pages = {
       check(...bind(draft, "message_sound"), "Sound when a message comes"),
       "When it is not spoken: outside the call, or in another conversation.",
     ]),
-    el("h3", {}, "Replies"),
-    grid(
-      [
-        "Reply cap",
-        slider(...bind(draft, "reply_cap"), { min: 1, max: meta.max_reply_cap, log: true }),
-        "Most model replies after one thing you say.",
-      ],
-      [
-        "Go on until tagged",
-        check(...bind(draft, "until_tagged"), "Seats talk on until one tags you"),
-        "A reply that tags nobody passes the turn on; the reply cap still ends it. A conversation can choose its own.",
-      ],
-      [
-        "Next to speak",
-        choice(...bind(draft, "next_by"), NEXT_BY),
-        "Who goes on when a reply tags nobody.",
-      ],
-      [
-        "Fair rotation",
-        check(...bind(draft, "fair_rotation"), "Stop two seats from tagging each other back and forth"),
-        "While a seat waits, tags can call one other back once; then the one that waited longest speaks. Your own tags always count. A conversation can choose its own.",
-      ],
-      [
-        "Whispers",
-        check(...bind(draft, "whispers"), "Encourage seats to whisper to each other"),
-        "In notes only the two of them and you see. A conversation can choose its own.",
-      ],
-      [
-        "Seats in a conversation",
-        slider(...bind(draft, "max_seats"), { min: 1, max: meta.max_seats_limit }),
-        "Most seats one conversation holds.",
-      ],
-      [
-        "Give up on a reply after",
-        slider(...bind(draft, "request_timeout_secs"), {
-          min: 10,
-          max: 180,
-          show: (v) => `${v} s`,
-        }),
-      ],
-      [
-        "Stop handed-off work after",
-        slider(...bind(draft, "handoff_timeout_mins"), {
-          min: 5,
-          max: 120,
-          show: (v) => `${v} min`,
-        }),
-        "Work a project's code agent was given.",
-      ],
-    ),
     el("h3", {}, "Listening"),
     grid(
       [
@@ -3246,7 +3254,7 @@ function versions(changelog) {
 /// key, name and icon.
 const APP_PAGES = [
   ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"]]],
-  ["Conversations", [["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
+  ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
   [
     "Models",
     [["servers", "Servers", "custom"], ["agents", "Agents", "users"], ["seats", "New seats", "lucide/user-plus"], ["connectors", "Connectors", "plug"]],

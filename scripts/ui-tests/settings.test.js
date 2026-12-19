@@ -450,6 +450,26 @@ async function versions(changelog) {
   });
 }
 
+test("what goes for every conversation is under Turns & limits, not under Call", async () => {
+  // Every text on the page shown.
+  const words = (node) => (typeof node === "string" ? [node] : (node?.children ?? []).flatMap(words));
+  const config = { ...answer().config, stt: { languages: ["en"] } };
+  const on = async (page) => {
+    const ui = start();
+    const open = ui.window.settingsOpen(page);
+    await settled();
+    for (const each of ui.asked.splice(0)) each.answer({ config });
+    await open;
+    shows(ui, "app", page);
+    return words(ui.elements.page);
+  };
+  const [turns, call] = [await on("turns"), await on("call")];
+  const moved = ["Go on until tagged", "Next to speak", "Fair rotation", "Whispers", "Reply cap", "Seats in a conversation", "Give up on a reply after", "Stop handed-off work after"];
+  for (const name of [...moved, "Empty conversations"]) assert.ok(turns.includes(name), `${name} is under Turns & limits`);
+  for (const name of moved) assert.ok(!call.includes(name), `${name} is not under Call`);
+  for (const name of ["Volume", "Mic threshold"]) assert.ok(call.includes(name), `${name} is under Call`);
+});
+
 test("the changelog is read as versions, without its first lines, its links and what is empty", async () => {
   const log = `# Changelog
 

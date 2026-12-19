@@ -21,6 +21,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Start a scenario: the list is wider
 - Messages: the role or model beside a name is a pill in the seat's colour, with the time and tokens at the right edge. What a seat thought opens from Thinking there, instead of taking a line of its own
 - Settings, Appearance: the theme previews show your own accent colour, if you have set one
+- Settings: what decides who speaks next, the reply cap, the most seats and the time limits moved from Call to a page of their own, Turns & limits, under Conversations. So did "Keep empty conversations", from Appearance
 - Settings, Git: the drawing at the top shows the style picked under Diffs
 
 ### Fixed

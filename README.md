@@ -223,7 +223,7 @@ every seat in that conversation is given them, knows the others were too, and th
 with it. Changing them leaves a line in the conversation.
 
 Two models playing each other make one move per reply and hand the floor over, so a game
-lasts as long as the reply cap allows: raise it in Settings (up to 300) for a whole game.
+lasts as long as the reply cap allows: raise it in Settings, Turns & limits (up to 300) for a whole game.
 Try it without the window: `roundtable-check --live "Claude and GPT, play chess against each other"`.
 
 The rules live in `src/turns.rs` as a state machine with no audio or process code, and are
@@ -419,8 +419,8 @@ So check what your settings let it do before you press Run. With Claude Code, a 
 `permissions.allow` does not list is refused and reported. Your instructions still hold: if your
 `CLAUDE.md` says to commit and push, it will try, and say so when it cannot.
 
-Work is stopped after `handoff_timeout_mins` (30, Settings → General, "Stop handed-off work
-after").
+Work is stopped after `handoff_timeout_mins` (30, Settings → Turns & limits, "Stop handed-off
+work after").
 
 ### Sessions
 
