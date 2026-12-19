@@ -2699,9 +2699,15 @@ details pre {
   margin-top: 12px;
 }
 
-/* What each version brought, under it. */
+#page .about .links button.on {
+  background: var(--select);
+}
+
+/* What each version brought, under it once Changelog is pressed. */
 #page .news {
-  margin-top: 28px;
+  margin-top: 20px;
+  padding-top: 2px;
+  border-top: 1px solid var(--edge);
 }
 
 #page .news summary .weak {

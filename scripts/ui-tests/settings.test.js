@@ -439,7 +439,12 @@ async function versions(changelog) {
   for (const each of ui.asked.splice(0)) each.answer({ changelog });
   await open;
   const news = ui.elements.page.children.find((node) => node.className === "news");
-  return news.children.slice(1).map(({ open, children: [summary, body] }) => {
+  assert.equal(news.hidden, true, "hidden until asked for");
+  const about = ui.elements.page.children.find((node) => node.className === "about");
+  const button = about.children.at(-1).children.find((node) => node.children.includes("Changelog"));
+  button.onclick();
+  assert.equal(news.hidden, false, "shown by the button");
+  return news.children.map(({ open, children: [summary, body] }) => {
     const [name, date] = summary.children;
     return { name, date: date.children[0], text: body.innerHTML, open };
   });

@@ -1291,6 +1291,24 @@ const pages = {
       button.onclick = () => invoke("open_link", { url }).catch(() => {});
       return button;
     };
+    const news = el(
+      "div",
+      { className: "news", hidden: true },
+      ...versions(meta.changelog).map(({ name, date, text }, i) =>
+        el(
+          "details",
+          { open: i === 0 },
+          el("summary", {}, name, el("span", { className: "weak" }, date)),
+          el("div", { className: "text", innerHTML: markdown(text) }),
+        ),
+      ),
+    );
+    const changelog = el("button", { title: "What each version brought", ariaExpanded: "false" }, symbol("scroll-text"), "Changelog");
+    changelog.onclick = () => {
+      news.hidden = !news.hidden;
+      changelog.ariaExpanded = String(!news.hidden);
+      changelog.classList.toggle("on", !news.hidden);
+    };
     return [
       el(
         "div",
@@ -1305,21 +1323,10 @@ const pages = {
           { className: "links" },
           link("lucide/git-branch", "GitLab", "https://gitlab.roste.org/claude/voice-roundtable"),
           link("brands/github", "GitHub", "https://github.com/Darknetzz/voice-roundtable"),
+          changelog,
         ),
       ),
-      el(
-        "div",
-        { className: "news" },
-        el("h3", {}, "What's new"),
-        ...versions(meta.changelog).map(({ name, date, text }, i) =>
-          el(
-            "details",
-            { open: i === 0 },
-            el("summary", {}, name, el("span", { className: "weak" }, date)),
-            el("div", { className: "text", innerHTML: markdown(text) }),
-          ),
-        ),
-      ),
+      news,
     ];
   },
 
