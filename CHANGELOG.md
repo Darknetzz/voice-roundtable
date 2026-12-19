@@ -22,11 +22,14 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Settings, About: the Changelog button shows what each version brought
 - Import/Export: "Select all" ticks everything that can go in an export at once. Keys are still ticked on their own
 - Settings: Duplicate copies a preset, a snippet or a scenario and opens the copy, such as "Debate (copy)"
+- Settings, Appearance: ten more themes: GitHub Light and Dark, Solarized Light and Dark, Catppuccin Latte and Mocha, Dracula, Nord, One Dark and Gruvbox Dark
+- Settings, Appearance: the accent is picked from a row of ready colours, or any colour from the picker at its end. The first one goes back to the theme's own
 - Settings, Appearance: "Show thoughts unfolded" shows what a seat thought without a click, while "Show what a seat thought" is on
 - The space added after a tag you pick in the message box, such as `@Ada `, can be turned off: "Add a space after a tag you pick" under Settings, General, or for one conversation under Instructions
 
 ### Changed
 
+- Settings, Appearance: setting each colour by hand is now a theme of its own, Custom, which starts from any other. It keeps its colours while you use another theme. Colours you had set are in it already
 - Settings: explanations are behind a small ? beside the heading or setting they belong to, so the pages are shorter. Point at it, or tab to it, to read one; click it to keep it open
 - Start a scenario: the list is wider
 - Messages: the role or model beside a name is a pill in the seat's colour, with the time and tokens at the right edge. What a seat thought opens from Thinking there, instead of taking a line of its own
@@ -41,6 +44,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- Text on filled buttons is black or white by what is read better on your own accent
+- Settings, Appearance: "Picked" showed as black while you had an accent of your own
 - Typing in a seat's settings in a conversation, such as its name, no longer loses the cursor or the last letters when it saves
 - What you have typed and not sent stays with its conversation, as does who it is for. Starting a scenario put its opening over what was typed in another conversation
 

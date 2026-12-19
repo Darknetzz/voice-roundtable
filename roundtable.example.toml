@@ -164,7 +164,11 @@ close_on_switch = true       # terminals are closed when another conversation op
 
 # How the window looks. Everything here is on the Appearance page of the settings.
 [appearance]
-theme = "dark"               # "dark", "black", "dim", "light", "sepia" or "contrast"
+theme = "dark"               # "dark", "black", "dim", "light", "sepia", "contrast",
+                             # "github-light", "github-dark", "dracula", "nord",
+                             # "solarized-light", "solarized-dark", "catppuccin-latte",
+                             # "catppuccin-mocha", "one-dark", "gruvbox-dark", or "custom"
+base = ""                    # the theme "custom" starts from, one of those above
 ui_font = ""                 # font of the window; empty is Segoe UI
 message_font = ""            # font of the messages; empty is the window's
 message_size = 15            # size of the messages' text, pixels (11-24)
@@ -176,8 +180,8 @@ reduce_motion = false        # true: no animations
 message_width = 860          # width of the messages' column, pixels (560-1600); 0 is the
                              # whole width
 
-# Colours of the theme set by hand, as [red, green, blue]: accent, back, panel, edge, text,
-# weak, button, select, voice, warn. Left out, the theme's own.
+# Colours set by hand, as [red, green, blue]. accent goes with any theme; back, panel, edge,
+# text, weak, button, select, voice and warn with "custom" alone. Left out, the theme's own.
 [appearance.colours]
 
 # The plugins built into the app, on or off: parts you do without, and more it can do.

@@ -5,7 +5,14 @@
 [data-theme="dark"],
 [data-theme="black"],
 [data-theme="dim"],
-[data-theme="contrast"] {
+[data-theme="contrast"],
+[data-theme="github-dark"],
+[data-theme="dracula"],
+[data-theme="nord"],
+[data-theme="solarized-dark"],
+[data-theme="catppuccin-mocha"],
+[data-theme="one-dark"],
+[data-theme="gruvbox-dark"] {
   color-scheme: dark;
   --back: #1b1b1b;
   --panel: #242424;
@@ -254,6 +261,523 @@
   --ansi-bright-magenta: #a856ad;
   --ansi-bright-cyan: #3a968c;
   --ansi-bright-white: #8f7f66;
+}
+
+/* Themes known from elsewhere, in their published colours. Those too faint here for small text
+   (4.5:1 for text and marks, 3:1 for code) are lightened or darkened until they can be read. */
+/* GitHub Dark (Primer) */
+[data-theme="github-dark"] {
+  --back: #0d1117;
+  --panel: #151b23;
+  --edge: #3d444d;
+  --text: #f0f6fc;
+  --weak: #9198a1;
+  --warn: #d29922;
+  --muted: #f85149;
+  --voice: #4493f8;
+  --button: #212830;
+  --button-over: #2a313c;
+  --accent: #4493f8;
+  --on-accent: #0d1117;
+  --select: #1c3a63;
+  --good: #3fb950;
+  --bad: #f85149;
+  --code: #212830;
+  --code-block: #010409;
+  --scroll: #3d444d;
+  --git-changed: #d29922;
+  --git-added: #3fb950;
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-number: #79c0ff;
+  --syn-comment: #9198a1;
+  --syn-type: #ffa657;
+  --syn-function: #d2a8ff;
+  --syn-property: #79c0ff;
+  --syn-punct: #f0f6fc;
+  --syn-meta: #9198a1;
+  --syn-invalid: #f85149;
+  --ansi-black: #2f3742;
+  --ansi-red: #ff7b72;
+  --ansi-green: #3fb950;
+  --ansi-yellow: #d29922;
+  --ansi-blue: #58a6ff;
+  --ansi-magenta: #be8fff;
+  --ansi-cyan: #39c5cf;
+  --ansi-white: #f0f6fc;
+  --ansi-bright-black: #656c76;
+  --ansi-bright-red: #ffa198;
+  --ansi-bright-green: #56d364;
+  --ansi-bright-yellow: #e3b341;
+  --ansi-bright-blue: #79c0ff;
+  --ansi-bright-magenta: #d2a8ff;
+  --ansi-bright-cyan: #56d4dd;
+  --ansi-bright-white: #ffffff;
+}
+
+/* Dracula */
+[data-theme="dracula"] {
+  --back: #282a36;
+  --panel: #21222c;
+  --edge: #44475a;
+  --text: #f8f8f2;
+  --weak: #8591b8;
+  --warn: #ffb86c;
+  --muted: #ff5555;
+  --voice: #8be9fd;
+  --button: #3a3c4e;
+  --button-over: #44475a;
+  --accent: #bd93f9;
+  --on-accent: #282a36;
+  --select: #44475a;
+  --good: #50fa7b;
+  --bad: #ff5555;
+  --code: #3a3c4e;
+  --code-block: #21222c;
+  --scroll: #6272a4;
+  --git-changed: #ffb86c;
+  --git-added: #50fa7b;
+  --syn-keyword: #ff79c6;
+  --syn-string: #f1fa8c;
+  --syn-number: #bd93f9;
+  --syn-comment: #6272a4;
+  --syn-type: #8be9fd;
+  --syn-function: #50fa7b;
+  --syn-property: #8be9fd;
+  --syn-punct: #f8f8f2;
+  --syn-meta: #ffb86c;
+  --syn-invalid: #ff5555;
+  --ansi-black: #21222c;
+  --ansi-red: #ff5555;
+  --ansi-green: #50fa7b;
+  --ansi-yellow: #f1fa8c;
+  --ansi-blue: #bd93f9;
+  --ansi-magenta: #ff79c6;
+  --ansi-cyan: #8be9fd;
+  --ansi-white: #f8f8f2;
+  --ansi-bright-black: #6272a4;
+  --ansi-bright-red: #ff6e6e;
+  --ansi-bright-green: #69ff94;
+  --ansi-bright-yellow: #ffffa5;
+  --ansi-bright-blue: #d6acff;
+  --ansi-bright-magenta: #ff92df;
+  --ansi-bright-cyan: #a4ffff;
+  --ansi-bright-white: #ffffff;
+}
+
+/* Nord */
+[data-theme="nord"] {
+  --back: #2e3440;
+  --panel: #3b4252;
+  --edge: #4c566a;
+  --text: #eceff4;
+  --weak: #a9aeb7;
+  --warn: #ebcb8b;
+  --muted: #d9a0a6;
+  --voice: #88c0d0;
+  --button: #434c5e;
+  --button-over: #4c566a;
+  --accent: #88c0d0;
+  --on-accent: #2e3440;
+  --select: #4c566a;
+  --good: #a3be8c;
+  --bad: #d9a0a6;
+  --code: #434c5e;
+  --code-block: #292e39;
+  --scroll: #4c566a;
+  --git-changed: #ebcb8b;
+  --git-added: #a3be8c;
+  --syn-keyword: #81a1c1;
+  --syn-string: #a3be8c;
+  --syn-number: #b48ead;
+  --syn-comment: #747f96;
+  --syn-type: #8fbcbb;
+  --syn-function: #88c0d0;
+  --syn-property: #d8dee9;
+  --syn-punct: #eceff4;
+  --syn-meta: #5e81ac;
+  --syn-invalid: #bf616a;
+  --ansi-black: #3b4252;
+  --ansi-red: #bf616a;
+  --ansi-green: #a3be8c;
+  --ansi-yellow: #ebcb8b;
+  --ansi-blue: #81a1c1;
+  --ansi-magenta: #b48ead;
+  --ansi-cyan: #88c0d0;
+  --ansi-white: #e5e9f0;
+  --ansi-bright-black: #596377;
+  --ansi-bright-red: #bf616a;
+  --ansi-bright-green: #a3be8c;
+  --ansi-bright-yellow: #ebcb8b;
+  --ansi-bright-blue: #81a1c1;
+  --ansi-bright-magenta: #b48ead;
+  --ansi-bright-cyan: #8fbcbb;
+  --ansi-bright-white: #eceff4;
+}
+
+/* Solarized Dark */
+[data-theme="solarized-dark"] {
+  --back: #002b36;
+  --panel: #073642;
+  --edge: #1f4f5c;
+  --text: #c3caca;
+  --weak: #8d9d9e;
+  --warn: #bc951a;
+  --muted: #e87876;
+  --voice: #4da0da;
+  --button: #0d4452;
+  --button-over: #165363;
+  --accent: #4da0da;
+  --on-accent: #002b36;
+  --select: #134e62;
+  --good: #8fa114;
+  --bad: #e87876;
+  --code: #073642;
+  --code-block: #00212b;
+  --scroll: #586e75;
+  --git-changed: #bc951a;
+  --git-added: #8fa114;
+  --syn-keyword: #859900;
+  --syn-string: #2aa198;
+  --syn-number: #d33682;
+  --syn-comment: #5f747b;
+  --syn-type: #b58900;
+  --syn-function: #268bd2;
+  --syn-property: #6c71c4;
+  --syn-punct: #839496;
+  --syn-meta: #cb4b16;
+  --syn-invalid: #dc322f;
+  --ansi-black: #073642;
+  --ansi-red: #dc322f;
+  --ansi-green: #859900;
+  --ansi-yellow: #b58900;
+  --ansi-blue: #268bd2;
+  --ansi-magenta: #d33682;
+  --ansi-cyan: #2aa198;
+  --ansi-white: #eee8d5;
+  --ansi-bright-black: #335e69;
+  --ansi-bright-red: #cb4b16;
+  --ansi-bright-green: #586e75;
+  --ansi-bright-yellow: #657b83;
+  --ansi-bright-blue: #839496;
+  --ansi-bright-magenta: #6c71c4;
+  --ansi-bright-cyan: #93a1a1;
+  --ansi-bright-white: #fdf6e3;
+}
+
+/* Catppuccin Mocha */
+[data-theme="catppuccin-mocha"] {
+  --back: #1e1e2e;
+  --panel: #181825;
+  --edge: #45475a;
+  --text: #cdd6f4;
+  --weak: #9399b2;
+  --warn: #fab387;
+  --muted: #f38ba8;
+  --voice: #74c7ec;
+  --button: #313244;
+  --button-over: #45475a;
+  --accent: #cba6f7;
+  --on-accent: #1e1e2e;
+  --select: #45475a;
+  --good: #a6e3a1;
+  --bad: #f38ba8;
+  --code: #313244;
+  --code-block: #11111b;
+  --scroll: #585b70;
+  --git-changed: #f9e2af;
+  --git-added: #a6e3a1;
+  --syn-keyword: #cba6f7;
+  --syn-string: #a6e3a1;
+  --syn-number: #fab387;
+  --syn-comment: #9399b2;
+  --syn-type: #f9e2af;
+  --syn-function: #89b4fa;
+  --syn-property: #94e2d5;
+  --syn-punct: #9399b2;
+  --syn-meta: #a6adc8;
+  --syn-invalid: #f38ba8;
+  --ansi-black: #45475a;
+  --ansi-red: #f38ba8;
+  --ansi-green: #a6e3a1;
+  --ansi-yellow: #f9e2af;
+  --ansi-blue: #89b4fa;
+  --ansi-magenta: #f5c2e7;
+  --ansi-cyan: #94e2d5;
+  --ansi-white: #bac2de;
+  --ansi-bright-black: #585b70;
+  --ansi-bright-red: #f7aec2;
+  --ansi-bright-green: #c2ecbf;
+  --ansi-bright-yellow: #fcd682;
+  --ansi-bright-blue: #aeccfc;
+  --ansi-bright-magenta: #f398da;
+  --ansi-bright-cyan: #b1eae1;
+  --ansi-bright-white: #a6adc8;
+}
+
+/* One Dark */
+[data-theme="one-dark"] {
+  --back: #282c34;
+  --panel: #21252b;
+  --edge: #3e4452;
+  --text: #bdc3cd;
+  --weak: #8e939c;
+  --warn: #d19a66;
+  --muted: #e1727b;
+  --voice: #61afef;
+  --button: #3a3f4b;
+  --button-over: #404754;
+  --accent: #61afef;
+  --on-accent: #282c34;
+  --select: #3e4452;
+  --good: #98c379;
+  --bad: #e1727b;
+  --code: #30333d;
+  --code-block: #1d1f23;
+  --scroll: #4f5666;
+  --git-changed: #e5c07b;
+  --git-added: #98c379;
+  --syn-keyword: #c678dd;
+  --syn-string: #98c379;
+  --syn-number: #d19a66;
+  --syn-comment: #7f848e;
+  --syn-type: #e5c07b;
+  --syn-function: #61afef;
+  --syn-property: #e06c75;
+  --syn-punct: #abb2bf;
+  --syn-meta: #56b6c2;
+  --syn-invalid: #e06c75;
+  --ansi-black: #21252b;
+  --ansi-red: #e06c75;
+  --ansi-green: #98c379;
+  --ansi-yellow: #e5c07b;
+  --ansi-blue: #61afef;
+  --ansi-magenta: #c678dd;
+  --ansi-cyan: #56b6c2;
+  --ansi-white: #abb2bf;
+  --ansi-bright-black: #767676;
+  --ansi-bright-red: #e06c75;
+  --ansi-bright-green: #98c379;
+  --ansi-bright-yellow: #e5c07b;
+  --ansi-bright-blue: #61afef;
+  --ansi-bright-magenta: #c678dd;
+  --ansi-bright-cyan: #56b6c2;
+  --ansi-bright-white: #abb2bf;
+}
+
+/* Gruvbox Dark */
+[data-theme="gruvbox-dark"] {
+  --back: #282828;
+  --panel: #32302f;
+  --edge: #504945;
+  --text: #ebdbb2;
+  --weak: #a89984;
+  --warn: #fe8019;
+  --muted: #fc6a59;
+  --voice: #83a598;
+  --button: #3c3836;
+  --button-over: #504945;
+  --accent: #fabd2f;
+  --on-accent: #282828;
+  --select: #504945;
+  --good: #b8bb26;
+  --bad: #fc6a59;
+  --code: #3c3836;
+  --code-block: #1d2021;
+  --scroll: #665c54;
+  --git-changed: #fabd2f;
+  --git-added: #b8bb26;
+  --syn-keyword: #fb4934;
+  --syn-string: #b8bb26;
+  --syn-number: #d3869b;
+  --syn-comment: #928374;
+  --syn-type: #fabd2f;
+  --syn-function: #8ec07c;
+  --syn-property: #83a598;
+  --syn-punct: #ebdbb2;
+  --syn-meta: #fe8019;
+  --syn-invalid: #fb4934;
+  --ansi-black: #282828;
+  --ansi-red: #cc241d;
+  --ansi-green: #98971a;
+  --ansi-yellow: #d79921;
+  --ansi-blue: #458588;
+  --ansi-magenta: #b16286;
+  --ansi-cyan: #689d6a;
+  --ansi-white: #a89984;
+  --ansi-bright-black: #928374;
+  --ansi-bright-red: #fb4934;
+  --ansi-bright-green: #b8bb26;
+  --ansi-bright-yellow: #fabd2f;
+  --ansi-bright-blue: #83a598;
+  --ansi-bright-magenta: #d3869b;
+  --ansi-bright-cyan: #8ec07c;
+  --ansi-bright-white: #ebdbb2;
+}
+
+/* GitHub Light (Primer) */
+[data-theme="github-light"] {
+  color-scheme: light;
+  --back: #ffffff;
+  --panel: #f6f8fa;
+  --edge: #d1d9e0;
+  --text: #1f2328;
+  --weak: #59636e;
+  --warn: #9a6700;
+  --muted: #d1242f;
+  --voice: #0969da;
+  --button: #e6eaef;
+  --button-over: #d1d9e0;
+  --accent: #0969da;
+  --accent-over: color-mix(in srgb, var(--accent) 85%, black);
+  --on-accent: #ffffff;
+  --select: #ddf4ff;
+  --good: #1a7f37;
+  --bad: #d1242f;
+  --code: #eff2f5;
+  --code-block: #f6f8fa;
+  --scroll: #c1c8cf;
+  --shade: rgb(0 0 0 / 0.25);
+  --shadow: rgb(0 0 0 / 0.18);
+  --git-changed: #9a6700;
+  --git-added: #1a7f37;
+  --seat-dim: 40%;
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-number: #0550ae;
+  --syn-comment: #59636e;
+  --syn-type: #953800;
+  --syn-function: #6639ba;
+  --syn-property: #0550ae;
+  --syn-punct: #1f2328;
+  --syn-meta: #59636e;
+  --syn-invalid: #d1242f;
+  --ansi-black: #1f2328;
+  --ansi-red: #cf222e;
+  --ansi-green: #116329;
+  --ansi-yellow: #4d2d00;
+  --ansi-blue: #0969da;
+  --ansi-magenta: #8250df;
+  --ansi-cyan: #1b7c83;
+  --ansi-white: #59636e;
+  --ansi-bright-black: #393f46;
+  --ansi-bright-red: #a40e26;
+  --ansi-bright-green: #1a7f37;
+  --ansi-bright-yellow: #633c01;
+  --ansi-bright-blue: #218bff;
+  --ansi-bright-magenta: #a475f9;
+  --ansi-bright-cyan: #3192aa;
+  --ansi-bright-white: #818b98;
+}
+
+/* Solarized Light */
+[data-theme="solarized-light"] {
+  color-scheme: light;
+  --back: #fdf6e3;
+  --panel: #eee8d5;
+  --edge: #d8d0b8;
+  --text: #46585e;
+  --weak: #576a71;
+  --warn: #826300;
+  --muted: #c22c29;
+  --voice: #1e6ca4;
+  --button: #e4ddc8;
+  --button-over: #d9d1b9;
+  --accent: #1e6ca4;
+  --accent-over: color-mix(in srgb, var(--accent) 85%, black);
+  --on-accent: #ffffff;
+  --select: #d5e3e0;
+  --good: #606e00;
+  --bad: #c22c29;
+  --code: #eee8d5;
+  --code-block: #f5eedb;
+  --scroll: #c9c2ab;
+  --shade: rgb(0 0 0 / 0.25);
+  --shadow: rgb(0 0 0 / 0.18);
+  --git-changed: #826300;
+  --git-added: #606e00;
+  --seat-dim: 40%;
+  --syn-keyword: #829600;
+  --syn-string: #299e95;
+  --syn-number: #d33682;
+  --syn-comment: #849191;
+  --syn-type: #b18600;
+  --syn-function: #268bd2;
+  --syn-property: #6c71c4;
+  --syn-punct: #657b83;
+  --syn-meta: #cb4b16;
+  --syn-invalid: #dc322f;
+  --ansi-black: #073642;
+  --ansi-red: #dc322f;
+  --ansi-green: #859900;
+  --ansi-yellow: #b58900;
+  --ansi-blue: #268bd2;
+  --ansi-magenta: #d33682;
+  --ansi-cyan: #2aa198;
+  --ansi-white: #bbb5a2;
+  --ansi-bright-black: #002b36;
+  --ansi-bright-red: #cb4b16;
+  --ansi-bright-green: #586e75;
+  --ansi-bright-yellow: #657b83;
+  --ansi-bright-blue: #839496;
+  --ansi-bright-magenta: #6c71c4;
+  --ansi-bright-cyan: #93a1a1;
+  --ansi-bright-white: #fdf6e3;
+}
+
+/* Catppuccin Latte */
+[data-theme="catppuccin-latte"] {
+  color-scheme: light;
+  --back: #eff1f5;
+  --panel: #e6e9ef;
+  --edge: #bcc0cc;
+  --text: #3e4156;
+  --weak: #666879;
+  --warn: #b24608;
+  --muted: #ce0f38;
+  --voice: #177282;
+  --button: #ccd0da;
+  --button-over: #bcc0cc;
+  --accent: #8538ea;
+  --accent-over: color-mix(in srgb, var(--accent) 85%, black);
+  --on-accent: #ffffff;
+  --select: #bcc0cc;
+  --good: #2f7620;
+  --bad: #ce0f38;
+  --code: #ccd0da;
+  --code-block: #dce0e8;
+  --scroll: #acb0be;
+  --shade: rgb(0 0 0 / 0.25);
+  --shadow: rgb(0 0 0 / 0.18);
+  --git-changed: #8f5b13;
+  --git-added: #2f7620;
+  --seat-dim: 40%;
+  --syn-keyword: #8839ef;
+  --syn-string: #3f9d2a;
+  --syn-number: #ea5c0a;
+  --syn-comment: #7c7f93;
+  --syn-type: #c07a19;
+  --syn-function: #1e66f5;
+  --syn-property: #179299;
+  --syn-punct: #7c7f93;
+  --syn-meta: #6c6f85;
+  --syn-invalid: #d20f39;
+  --ansi-black: #bcc0cc;
+  --ansi-red: #d20f39;
+  --ansi-green: #40a02b;
+  --ansi-yellow: #df8e1d;
+  --ansi-blue: #1e66f5;
+  --ansi-magenta: #ea76cb;
+  --ansi-cyan: #179299;
+  --ansi-white: #5c5f77;
+  --ansi-bright-black: #acb0be;
+  --ansi-bright-red: #e7103f;
+  --ansi-bright-green: #46b02f;
+  --ansi-bright-yellow: #e49931;
+  --ansi-bright-blue: #3878f6;
+  --ansi-bright-magenta: #ef95d7;
+  --ansi-bright-cyan: #19a1a8;
+  --ansi-bright-white: #6c6f85;
 }
 
 * {
@@ -4463,12 +4987,82 @@ button.layout {
   background: var(--accent);
 }
 
-details.colours {
-  margin: 0;
+/* The colours of the Custom theme. */
+.own-colours .grid {
+  margin: 0 0 8px;
 }
 
-details.colours .grid {
-  margin: 8px 0;
+/* The accents to pick from, the one in use ringed. */
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+button.swatch,
+#page .swatch input[type="color"] {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+button.swatch {
+  justify-content: center;
+  border: 1px solid var(--edge);
+  background: var(--swatch, var(--accent));
+  color: var(--on-accent);
+}
+
+button.swatch:hover:not(:disabled) {
+  background: var(--swatch, var(--accent));
+  filter: brightness(1.12);
+}
+
+.swatch.on {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+button.swatch:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 4px;
+}
+
+/* A colour of one's own: the picker, a rainbow until it holds one. */
+.swatch .icon {
+  width: 14px;
+  height: 14px;
+}
+
+label.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--swatch, conic-gradient(red, yellow, lime, cyan, blue, magenta, red));
+  color: var(--on-accent);
+}
+
+/* On the rainbow. */
+label.swatch:not(.on) .icon {
+  background: white;
+  filter: drop-shadow(0 0 1px black) drop-shadow(0 0 1px black);
+}
+
+#page .swatch input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+label.swatch:focus-within {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 /* Compact: less room around messages, rows and buttons. */

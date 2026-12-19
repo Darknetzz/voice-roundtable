@@ -448,7 +448,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `-` that puts the prompt on stdin. Grok's CLI takes no files: its images are only named.
 - Colours in the page are CSS variables, never written out: a theme (`[data-theme="..."]` in
   `style.css`, listed in `appearance::THEMES`) sets them, and the editor and terminals read them
-  too. A seat's colour goes through `rgb()` in `app.js`, which darkens it by the theme's
+  too. `custom` is no block there: the page draws it as `Appearance::base` with the colours set by hand,
+  of which only the accent goes with other themes. A seat's colour goes through `rgb()` in `app.js`, which darkens it by the theme's
   `--seat-dim` on light themes. The window is made in `setup` (`create: false` in
   `tauri.conf.json`) so its first script holds the appearance and nothing is drawn dark first.
 - The app's scenarios (`scenario.rs`) are folders in `scenarios/`, named on the page by id

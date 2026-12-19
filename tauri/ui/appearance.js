@@ -11,15 +11,24 @@
   // A font name in a CSS string, then what to fall back on. The app keeps names plain already.
   const font = (name, fallback) => (name ? `"${name.replace(/["\\]/g, "")}", ${fallback}` : "");
 
+  // Black or white, whichever is read better on a colour.
+  const readable = (colour) => {
+    const [r, g, b] = colour.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+  };
+
   function apply(look) {
     if (!look) return;
-    root.dataset.theme = look.theme;
+    // The Custom theme is another one with colours set by hand; the accent goes with any.
+    const custom = look.theme === "custom";
+    root.dataset.theme = custom ? look.base || "dark" : look.theme;
     root.dataset.density = look.density;
     root.dataset.motion = look.reduce_motion ? "reduce" : "";
-    const own = look.colours ?? {};
+    const own = custom ? look.colours ?? {} : { accent: look.colours?.accent };
     for (const name of COLOURS) set(`--${name}`, own[name] ? `rgb(${own[name].join(", ")})` : "");
     // The theme cards set their own `--accent`, so one's own reaches them under another name.
     set("--own-accent", own.accent ? `rgb(${own.accent.join(", ")})` : "");
+    set("--on-accent", own.accent ? readable(own.accent) : "");
     // An accent of one's own also colours what is picked in a list, unless that is set too.
     if (own.accent && !own.select) set("--select", "color-mix(in srgb, var(--accent) 35%, var(--back))");
     set("--ui-font", font(look.ui_font, "system-ui, sans-serif"));

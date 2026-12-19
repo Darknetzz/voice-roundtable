@@ -40,6 +40,7 @@ class Element {
     return false;
   }
   focus() {}
+  remove() {}
   select() {}
   setAttribute() {}
   querySelector() {
@@ -424,6 +425,63 @@ test("the tick that shows notes unfolded is fold_notes off", async () => {
   await settled();
   const [, { config }] = ui.said.find(([command]) => command === "apply_settings");
   assert.equal(config.fold_notes, false);
+});
+
+test("an accent goes with every theme, and Custom starts from the one on screen", async () => {
+  const ui = start();
+  ui.context.getComputedStyle = () => ({ color: "color(srgb 0.2 0.4 0.6)" });
+  const open = ui.window.settingsOpen("appearance");
+  await settled();
+  ui.asked.splice(0)[0].answer({
+    config: { ...answer().config, appearance: { theme: "nord", base: "", colours: {}, ui_font: "", message_font: "", code_font: "", message_size: 14, code_size: 13, line_spacing: 150, density: "comfortable", message_width: 860 }, zoom: 100 },
+    look: [[10, 20], [10, 20], [100, 200], [400, 1200]], zoom: [75, 200], themes: [], fonts: [], palette: [],
+  });
+  await open;
+  const titled = (title) => pick(ui.elements.page, (node) => node.title === title);
+  const saved = async () => {
+    ui.window.settingsClose(); // which saves at once
+    await settled();
+    return ui.said.findLast(([command]) => command === "apply_settings")[1].config.appearance;
+  };
+  assert.ok(titled("The theme's own").className.endsWith(" on"));
+  assert.ok(!holds(ui.elements.page, "Start from"));
+  titled("Pink").onclick();
+  assert.ok(titled("Pink").className.endsWith(" on"));
+  titled("Dracula").onclick();
+  titled("Custom").onclick();
+  assert.ok(holds(ui.elements.page, "Start from"));
+  const back = pick(ui.elements.page, (node) => node.type === "color" && !node.title);
+  assert.equal(back.value, "#336699");
+  back.value = "#010203";
+  back.oninput();
+  back.onchange();
+  pick(ui.elements.page, (node) => node.children?.[0] === "Reset all").onclick();
+  // Elsewhere and back: Custom is as it was left.
+  titled("Light").onclick();
+  titled("Custom").onclick();
+  const look = await saved();
+  assert.equal(look.theme, "custom");
+  assert.equal(look.base, "dracula");
+  assert.deepEqual(Object.keys(look.colours), ["accent"]);
+});
+
+test("the theme's own accent takes away the one picked", async () => {
+  const ui = start();
+  ui.context.getComputedStyle = () => ({ color: "rgb(1, 2, 3)" });
+  const open = ui.window.settingsOpen("appearance");
+  await settled();
+  ui.asked.splice(0)[0].answer({
+    config: { ...answer().config, appearance: { theme: "dark", base: "", colours: { accent: [251, 126, 205] }, ui_font: "", message_font: "", code_font: "", message_size: 14, code_size: 13, line_spacing: 150, density: "comfortable", message_width: 860 }, zoom: 100 },
+    look: [[10, 20], [10, 20], [100, 200], [400, 1200]], zoom: [75, 200], themes: [], fonts: [], palette: [],
+  });
+  await open;
+  // One that is not among those ready is the picker's.
+  assert.ok(pick(ui.elements.page, (node) => node.className === "swatch on" && node.tagName === "LABEL"));
+  pick(ui.elements.page, (node) => node.title === "The theme's own").onclick();
+  ui.window.settingsClose();
+  await settled();
+  const [, { config }] = ui.said.findLast(([command]) => command === "apply_settings");
+  assert.deepEqual(Object.keys(config.appearance.colours), []);
 });
 
 test("Add a preset… is sorted by name within each tag, or newest first, and adds the one picked", async () => {

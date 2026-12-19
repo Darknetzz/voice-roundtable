@@ -96,7 +96,8 @@ The window is a webview (Tauri).
   groups by your tags or by server, and Add a seat and Add an agent list the agents under them,
   with a search box.
 - **Appearance** sets how the window looks: a theme (Dark, Black, Dim, Light, Sepia, High
-  contrast), an accent and any of the theme's colours by hand, the fonts and sizes of the
+  contrast, GitHub, Solarized and Catppuccin in light and dark, Dracula, Nord, One Dark, Gruvbox
+  Dark, or Custom, where you set each colour), an accent, ready or of your own, the fonts and sizes of the
   window, the messages and code (from the fonts installed), line spacing, a compact density,
   reduced motion and the width of the messages. The editor and terminals follow it.
 - **Token usage** (`show_usage`, off by default) shows the tokens each reply took, the conversation's

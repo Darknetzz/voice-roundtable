@@ -5,7 +5,27 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The themes `style.css` has, by the name in `data-theme`. The first is the default.
-pub const THEMES: [&str; 6] = ["dark", "black", "dim", "light", "sepia", "contrast"];
+pub const THEMES: [&str; 16] = [
+    "dark",
+    "black",
+    "dim",
+    "light",
+    "sepia",
+    "contrast",
+    "github-light",
+    "github-dark",
+    "dracula",
+    "nord",
+    "solarized-light",
+    "solarized-dark",
+    "catppuccin-latte",
+    "catppuccin-mocha",
+    "one-dark",
+    "gruvbox-dark",
+];
+
+/// The theme of one's own: `Appearance::base` with the colours set by hand.
+pub const CUSTOM: &str = "custom";
 
 /// The colours of a theme that may be set by hand, by their CSS variable without `--`.
 pub const COLOURS: [&str; 10] =
@@ -23,9 +43,12 @@ const MAX_FONT_CHARS: usize = 64;
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Appearance {
-    /// One of `THEMES`.
+    /// One of `THEMES`, or `CUSTOM`.
     pub theme: String,
-    /// Colours of the theme set by hand, by name in `COLOURS`, as red, green, blue.
+    /// The one of `THEMES` that `CUSTOM` starts from. Empty until it is first picked.
+    pub base: String,
+    /// Colours set by hand, by name in `COLOURS`, as red, green, blue. The accent goes with
+    /// every theme, the others with `CUSTOM` alone.
     pub colours: BTreeMap<String, [u8; 3]>,
     /// Font of the window. Empty is Segoe UI.
     pub ui_font: String,
@@ -58,6 +81,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Appearance {
             theme: THEMES[0].into(),
+            base: String::new(),
             colours: BTreeMap::new(),
             ui_font: String::new(),
             message_font: String::new(),
@@ -76,10 +100,21 @@ impl Appearance {
     /// Puts everything in range: a theme there is, colours by known names, font names that
     /// cannot break out of a CSS string.
     pub fn tidy(&mut self) {
-        if !THEMES.contains(&self.theme.as_str()) {
+        if self.theme != CUSTOM && !THEMES.contains(&self.theme.as_str()) {
             self.theme = THEMES[0].into();
         }
         self.colours.retain(|name, _| COLOURS.contains(&name.as_str()));
+        if !self.base.is_empty() && !THEMES.contains(&self.base.as_str()) {
+            self.base = THEMES[0].into();
+        }
+        if self.base.is_empty() {
+            if self.theme == CUSTOM {
+                self.base = THEMES[0].into();
+            } else if self.colours.keys().any(|name| name != "accent") {
+                // From before there was `CUSTOM`, when any theme took colours set by hand.
+                self.base = std::mem::replace(&mut self.theme, CUSTOM.into());
+            }
+        }
         for font in [&mut self.ui_font, &mut self.message_font, &mut self.code_font] {
             *font = font_name(font);
         }
@@ -200,10 +235,31 @@ mod tests {
         assert_eq!(full.message_width, 0);
     }
 
-    /// Each theme has its block in the page's style sheet.
+    #[test]
+    fn colours_set_by_hand_are_the_custom_themes() {
+        let look = |theme: &str, base: &str, names: &[&str]| {
+            let colours = names.iter().map(|name| (name.to_string(), [1, 2, 3])).collect();
+            let mut look = Appearance { theme: theme.into(), base: base.into(), colours, ..Appearance::default() };
+            look.tidy();
+            (look.theme, look.base, look.colours.len())
+        };
+        // From before: they stay in sight.
+        assert_eq!(look("light", "", &["accent", "back"]), ("custom".into(), "light".into(), 2));
+        assert_eq!(look("black", "", &["accent"]), ("black".into(), String::new(), 1));
+        // Kept for the next time Custom is picked.
+        assert_eq!(look("nord", "light", &["back"]), ("nord".into(), "light".into(), 1));
+        assert_eq!(look("custom", "", &[]), ("custom".into(), "dark".into(), 0));
+        assert_eq!(look("custom", "custom", &["back"]), ("custom".into(), "dark".into(), 1));
+    }
+
+    /// Each theme has its block in the page's style sheet, and its card in the settings.
     #[test]
     fn every_theme_is_in_the_style_sheet() {
         let css = include_str!("../tauri/ui/style.css");
+        let page = include_str!("../tauri/ui/settings.js");
+        for theme in THEMES {
+            assert!(page.contains(&format!("  [\"{theme}\", \"")), "{theme}");
+        }
         for theme in THEMES.iter().skip(1) {
             assert!(css.contains(&format!("[data-theme=\"{theme}\"] {{")), "{theme}");
         }

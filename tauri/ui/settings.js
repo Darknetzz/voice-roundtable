@@ -1165,8 +1165,13 @@ const pages = {
       el("h2", {}, "Appearance"),
       themeCards(),
       grid(
-        ["Accent", ownColour("accent"), "Links, focus and the filled buttons."],
-        ["Colours", ownColours(), "Any colour of the theme, set by hand. Reset goes back to the theme's."],
+        ["Accent", accentSwatches(), "Links, focus and the filled buttons. It stays as you change themes; the first one is the theme's own."],
+        ...(look.theme === "custom"
+          ? [
+              ["Start from", choice(...bind(look, "base"), THEMES), "The theme that gives the colours you have not set, and those of code and the terminals."],
+              ["Colours", ownColours(), "The colours of your Custom theme. Reset goes back to those of the theme it starts from."],
+            ]
+          : []),
       ),
       el("h3", {}, "Text"),
       grid(
@@ -1670,23 +1675,46 @@ const THEMES = [
   ["light", "Light"],
   ["sepia", "Sepia"],
   ["contrast", "High contrast"],
+  ["github-light", "GitHub Light"],
+  ["github-dark", "GitHub Dark"],
+  ["dracula", "Dracula"],
+  ["nord", "Nord"],
+  ["solarized-light", "Solarized Light"],
+  ["solarized-dark", "Solarized Dark"],
+  ["catppuccin-latte", "Catppuccin Latte"],
+  ["catppuccin-mocha", "Catppuccin Mocha"],
+  ["one-dark", "One Dark"],
+  ["gruvbox-dark", "Gruvbox Dark"],
 ];
 
 /// The themes as small windows drawn in their own colours: each card carries its `data-theme`.
+/// The last is Custom: the theme it starts from with the colours set by hand.
 function themeCards() {
   const look = draft.appearance;
   return el(
     "div",
     { className: "themes" },
-    ...THEMES.map(([key, label]) => {
+    ...[...THEMES, ["custom", "Custom"]].map(([key, label]) => {
       const card = el(
         "button",
         { className: `theme${look.theme === key ? " on" : ""}`, title: label },
         el("span", { className: "sample" }, el("i", { className: "side" }), el("i", { className: "said" }), el("i", { className: "mine" })),
         el("span", {}, label),
       );
-      card.dataset.theme = key;
-      card.onclick = () => ((look.theme = key), edited(), show());
+      card.dataset.theme = key === "custom" ? look.base || look.theme : key;
+      if (key === "custom") {
+        for (const [name] of COLOUR_NAMES) {
+          if (look.colours[name]) card.style.setProperty(`--${name}`, hex(look.colours[name]));
+        }
+      }
+      card.setAttribute("aria-pressed", look.theme === key);
+      card.onclick = () => {
+        // Custom starts from the theme on screen the first time, and as it was left after that.
+        if (key === "custom") look.base ||= look.theme;
+        look.theme = key;
+        edited();
+        show();
+      };
       return card;
     }),
   );
@@ -1717,9 +1745,11 @@ function themeColour(name) {
   const probe = el("i", { hidden: true });
   document.body.append(probe);
   probe.style.color = `var(--${name})`;
-  const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
+  const made = getComputedStyle(probe).color;
   probe.remove();
-  return hex([r, g, b].map(Math.round));
+  // A mixed colour comes as `color(srgb 0.1 0.2 0.3)`, any other as `rgb(26, 51, 77)`.
+  const whole = made.startsWith("color(") ? 255 : 1;
+  return hex(made.match(/[\d.]+/g).slice(0, 3).map((part) => Math.round(Number(part) * whole)));
 }
 
 /// A colour of the theme set by hand: a picker showing it, and Reset while it is one's own.
@@ -1734,6 +1764,50 @@ function ownColour(name) {
   return el("div", { className: "pick" }, input, ...(colours[name] ? [reset] : []));
 }
 
+/// The accents to pick from. All are read on dark themes and light ones.
+const ACCENTS = [
+  ["Blue", [59, 142, 234]],
+  ["Teal", [20, 163, 163]],
+  ["Green", [63, 164, 91]],
+  ["Yellow", [217, 165, 20]],
+  ["Orange", [232, 119, 46]],
+  ["Red", [229, 83, 75]],
+  ["Pink", [230, 103, 175]],
+  ["Purple", [160, 113, 232]],
+  ["Grey", [138, 143, 152]],
+];
+
+/// The accent: the theme's own, one of `ACCENTS`, or any colour from the picker.
+function accentSwatches() {
+  const look = draft.appearance;
+  const own = look.colours.accent;
+  const swatch = (label, on, pick, ...children) => {
+    const button = el("button", { className: `swatch${on ? " on" : ""}`, title: label, ariaLabel: label }, ...children);
+    button.setAttribute("aria-pressed", on);
+    button.onclick = () => (pick(), edited(), show());
+    return button;
+  };
+  const themes = swatch("The theme's own", !own, () => delete look.colours.accent, symbol("lucide/rotate-ccw"));
+  themes.dataset.theme = look.theme === "custom" ? look.base : look.theme;
+  const ready = ACCENTS.map(([label, colour]) => {
+    const button = swatch(label, !!own && hex(own) === hex(colour), () => (look.colours.accent = [...colour]));
+    button.style.setProperty("--swatch", hex(colour));
+    return button;
+  });
+  const picked = !!own && !ACCENTS.some(([, colour]) => hex(colour) === hex(own));
+  const input = el("input", { type: "color", title: "Custom…", ariaLabel: "Custom accent" });
+  input.value = own ? hex(own) : themeColour("accent");
+  const custom = el("label", { className: `swatch${picked ? " on" : ""}` }, symbol("lucide/pipette"), input);
+  if (picked) custom.style.setProperty("--swatch", hex(own));
+  input.oninput = () => {
+    look.colours.accent = unhex(input.value);
+    custom.style.setProperty("--swatch", input.value);
+    edited();
+  };
+  input.onchange = () => show();
+  return el("div", { className: "swatches" }, themes, ...ready, custom);
+}
+
 const COLOUR_NAMES = [
   ["back", "Background"],
   ["panel", "Panels"],
@@ -1746,22 +1820,25 @@ const COLOUR_NAMES = [
   ["warn", "Warnings"],
 ];
 
-/// Every colour of the theme but the accent, folded away until wanted.
+/// Every colour of the Custom theme but the accent, which goes with any theme.
 function ownColours() {
   const colours = draft.appearance.colours;
-  const set = COLOUR_NAMES.filter(([name]) => colours[name]).length;
-  const box = el("details", { className: "colours tall", open: set > 0 || coloursOpen });
-  box.ontoggle = () => (coloursOpen = box.open);
-  const all = el("button", { className: "plain link" }, "Reset all");
-  all.onclick = () => ((draft.appearance.colours = {}), edited(), show());
-  box.append(
-    el("summary", {}, set ? `${set} of your own` : "The theme's"),
+  const box = el(
+    "div",
+    { className: "own-colours tall" },
     el("div", { className: "grid" }, ...COLOUR_NAMES.flatMap(([name, label]) => [el("label", {}, label), ownColour(name)])),
   );
-  if (Object.keys(colours).length) box.append(all);
+  if (COLOUR_NAMES.some(([name]) => colours[name])) {
+    const all = el("button", { className: "plain link" }, "Reset all");
+    all.onclick = () => {
+      for (const [name] of COLOUR_NAMES) delete colours[name];
+      edited();
+      show();
+    };
+    box.append(all);
+  }
   return box;
 }
-let coloursOpen = false;
 
 /// A font by name: typed, or picked from those installed. The box shows the name in its font.
 function fontPick(get, set, placeholder) {
@@ -3406,7 +3483,7 @@ function nav() {
 /// one is picked. These lead to the list such a page is opened from. The themes are no row.
 const UNDRAWN = [
   ["scenarios", "", "Characters, the rules they share, modifiers and an opening to start a conversation from."],
-  ["appearance", "Theme", "Dark or light, and the colours that go with it."],
+  ["appearance", "Theme", "Dark or light, and the colours that go with it. Custom lets you set each colour yourself: background, panels, text, buttons."],
   ["agents", "Name", "On an agent's page: what you and the other models call it."],
   ["agents", "Agent", "On an agent's page: the CLI or server its replies come from."],
   ["agents", "Voice", "On an agent's page."],
