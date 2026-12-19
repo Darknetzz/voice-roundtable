@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
 ### Added
 
 - Commands in the message box, in any conversation: `/me takes a step back` is something you do without a word, `/it the lights go out` something that happens, `/ooc shorter, please` something said out of character, `/roll 2d6+1` rolls dice, `/to Ada hello` writes to one seat alone and `/next` lets the seats go on. Type / for the list; Ctrl+Enter adds the first four without asking for an answer
@@ -261,7 +263,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.9.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.10.0...tauri
+[0.10.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.10.0
 [0.9.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.9.0
 [0.8.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.8.0
 [0.7.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.7.0
