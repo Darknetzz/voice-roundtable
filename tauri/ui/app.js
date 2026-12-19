@@ -1855,7 +1855,9 @@ function addressing() {
     ? "Add someone to this conversation to start"
     : dm.length
       ? `Private message to ${sentence(dm)} · Enter asks for an answer, Ctrl+Enter only tells`
-      : ALOUD;
+      : pluginOn("voice")
+        ? ALOUD
+        : ALOUD.replace("Type instead of talking", "Type a message");
   sendable();
 }
 

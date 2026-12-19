@@ -2388,7 +2388,7 @@ label.switch {
 /* The Plugins page: its icon, a switch and its page, per plugin. */
 .grid.plugins {
   grid-template-columns: max-content 1fr max-content;
-  margin-top: 12px;
+  margin: 12px 0 18px;
 }
 
 .plugin-tile {
@@ -3799,6 +3799,7 @@ details pre {
 
 #side-tabs {
   flex: none;
+  container-type: inline-size;
   display: flex;
   gap: 2px;
   padding: 4px 6px 0;
@@ -3828,6 +3829,21 @@ details pre {
 #side-tabs .icon {
   width: 13px;
   height: 13px;
+}
+
+/* With no room for every name, only the tab on show has one. */
+@container (max-width: 290px) {
+  #side-tabs:has(button:nth-child(3)) button:not(.on) {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+@container (max-width: 380px) {
+  #side-tabs:has(button:nth-child(4)) button:not(.on) {
+    font-size: 0;
+    gap: 0;
+  }
 }
 
 /* A plugin's mark at the end of a row: git's letter. */

@@ -214,6 +214,7 @@
     if (!panels.some((panel) => panel.id === picked)) picked = "files";
     const tab = (id, name, face) => {
       const button = make("button", id === picked ? "on" : "", symbol(face), name);
+      button.title = name;
       button.onclick = () => work.showSide(id);
       return button;
     };
