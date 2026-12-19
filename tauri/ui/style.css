@@ -1649,6 +1649,68 @@ button.plain {
   font-size: 14px;
 }
 
+#page h3:has(.help) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* The ? beside a heading or a label, and the bubble that says what there is to know about it. */
+button.help {
+  flex: none;
+  padding: 2px;
+  border-radius: 50%;
+  background: none;
+  color: var(--weak);
+  cursor: help;
+}
+
+button.help .icon {
+  width: 14px;
+  height: 14px;
+}
+
+button.help:hover:not(:disabled),
+button.help:focus-visible,
+button.help.on {
+  background: none;
+  color: var(--accent);
+}
+
+summary .help {
+  margin-left: 6px;
+  vertical-align: -3px;
+}
+
+/* The ticks under the Instructions box and its Save button. */
+#page[data-page="brief"] > .pick:has(> .check) {
+  margin-top: 8px;
+}
+
+.help-bubble {
+  position: fixed;
+  z-index: 100;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 8px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px var(--shadow);
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: auto;
+}
+
+.help-bubble p {
+  margin: 0;
+}
+
+.help-bubble p + p {
+  margin-top: 8px;
+}
+
 #page h2 + h3 {
   margin-top: 0;
   padding-top: 0;
@@ -1737,7 +1799,7 @@ input.missing::placeholder {
 
 /* The sections of Call line up: one width for their labels. */
 #page[data-page="call"] .grid {
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: 216px 1fr;
 }
 
 /* Servers: table, name, address, key, edit, remove. The address gives way when narrow. */
@@ -2056,7 +2118,14 @@ button.link {
   margin-top: 14px;
 }
 
-.grid > label.top {
+/* A row's label and its ?. */
+.term {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.grid > .term.top {
   align-self: start;
   padding-top: 5px;
 }
@@ -2200,23 +2269,10 @@ label.switch {
   outline-offset: 2px;
 }
 
-/* The Plugins page: its icon, a switch, what it is, and its page, per plugin. */
+/* The Plugins page: its icon, a switch and its page, per plugin. */
 .grid.plugins {
-  grid-template-columns: max-content max-content 1fr max-content;
+  grid-template-columns: max-content 1fr max-content;
   margin-top: 12px;
-}
-
-/* Narrow: what it is goes under its name and button. */
-@media (max-width: 800px) {
-  .grid.plugins {
-    grid-template-columns: max-content 1fr max-content;
-    grid-auto-flow: dense;
-  }
-
-  .grid.plugins > .weak {
-    grid-column: 1 / -1;
-    margin-bottom: 8px;
-  }
 }
 
 .plugin-tile {
@@ -4211,6 +4267,10 @@ details.colours .grid {
 
 :root[data-density="compact"] button {
   padding: 3px 9px;
+}
+
+:root[data-density="compact"] button.help {
+  padding: 2px;
 }
 
 :root[data-density="compact"] button.square {

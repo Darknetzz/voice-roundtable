@@ -22,6 +22,9 @@ class Element {
   scrollTop = 0;
   style = { setProperty() {} };
   drawn = 0;
+  constructor(tag = "") {
+    this.tagName = tag.toUpperCase();
+  }
   append(...children) {
     this.children.push(...children);
   }
@@ -69,7 +72,7 @@ function start() {
   const context = vm.createContext({
     clearTimeout,
     console,
-    document: { addEventListener() {}, createElement: () => new Element(), getElementById: (id) => elements[id] ?? null },
+    document: { addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null },
     invoke,
     rgb: String,
     setTimeout,
@@ -310,6 +313,32 @@ test("a seat's page lists its notes as text and follows new ones", async () => {
   await settled();
   assert.ok(holds(ui.elements.page, "(from Bob) B2"));
   assert.equal(ui.elements.page.drawn, drawn, "the page itself is not drawn again");
+});
+
+/// Every ? under `node`.
+const helps = (node) => (node.children ?? []).flatMap((child) => (child.className === "help" ? [child] : helps(child)));
+
+test("what a page is about is behind its ?, not on the page", async () => {
+  const ui = start();
+  await opened(ui, "conversation:projects");
+  const [mark] = helps(ui.elements.page);
+  assert.equal(mark.ariaLabel, "Help: Projects");
+  assert.match(mark.about, /cannot change them.*once you press Run/);
+  assert.ok(!holds(ui.elements.page, "cannot change them"));
+  assert.ok(holds(ui.elements.page, "No projects yet."), "what there is stays in sight");
+});
+
+test("a row's hint is behind a ? after its label, or after its tick box without one", async () => {
+  const ui = start();
+  const open = ui.window.settingsOpen("workspace");
+  await settled();
+  ui.asked.splice(0)[0].answer({ config: { ...answer().config, terminal: { shell: "", close_on_switch: true }, workspace: { tree: "right", terminal: "right" } } });
+  await open;
+  const [, grid] = ui.elements.page.children;
+  const [shell, , bare, ticked] = grid.children.slice(4);
+  assert.deepEqual(helps(shell).map((mark) => mark.ariaLabel), ["Help: Shell"]);
+  assert.equal(helps(bare).length, 0);
+  assert.match(helps(ticked)[0].about, /^Off, terminals stay open/);
 });
 
 /// Answer whatever is read until nothing more is.

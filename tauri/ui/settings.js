@@ -506,23 +506,28 @@ function check(get, set, label) {
 }
 
 let fields = 0; // how many controls were given an id for their label
-const gridRows = new WeakMap(); // what each row's label, as drawn, is about: for the search
-/// Rows of a label, its control and what to know about it. The label is the control's own: a
-/// click on it goes there, and the hint shows over either.
+const gridRows = new WeakMap(); // what each row's label cell, as drawn, is about: for the search
+/// A page's heading (`h2`) or a section's (`h3`), with what to know about it behind its ?.
+const headed = (tag, text, ...about) => el(tag, {}, text, help(text, ...about));
+
+/// Rows of a label, its control and what to know about it, behind a ? after the label, or after
+/// the control where there is none. The label is the control's own: a click on it goes there.
 function grid(...rows) {
   const out = el("div", { className: "grid" });
   for (const [label, control, hint] of rows) {
     const top = control.tagName === "TEXTAREA" || ["instructions", "tall"].some((name) => control.classList.contains(name));
-    const named = el("label", { title: hint ?? "", className: top ? "top" : "" }, label);
+    const named = el("label", {}, label);
+    const mark = hint ? help(label || control.textContent, hint) : "";
+    const term = el("div", { className: top ? "term top" : "term" }, named, label ? mark : "");
     const own = "input, select, textarea";
     const field = control.matches?.(own) ? control : control.querySelector?.(own);
     if (field) {
       field.id ||= `field-${++fields}`;
       named.htmlFor = field.id;
-      if (hint && !field.title) field.title = hint;
+      if (hint) field.ariaDescription = hint;
     }
-    gridRows.set(named, { label, control, hint });
-    out.append(named, control);
+    gridRows.set(term, { label, control, hint });
+    out.append(term, mark && !label ? el("div", { className: "pick" }, control, mark) : control);
   }
   return out;
 }
@@ -834,7 +839,7 @@ const pages = {
     agents.onclick = () => window.settingsOpen("agents");
     const nobody = !view.cast.length && !view.absent.length;
     return [
-      el("h2", {}, "People"),
+      headed("h2", "People", "A seat added here is a copy of one in the app settings: changing it changes this conversation only."),
       nobody ? el("p", { className: "weak" }, "Nobody is in this conversation yet. Add a seat below.") : rows,
       el(
         "div",
@@ -842,7 +847,7 @@ const pages = {
         el("span", { className: "weak" }, view.full ? `The conversation is full (${draft.max_seats})` : view.templates.length ? "Add a seat" : "No agents to add"),
         add,
       ),
-      el("p", { className: "weak" }, "A seat added here is a copy of one in the app settings: changing it changes this conversation only. ", agents),
+      agents,
     ];
   },
 
@@ -912,24 +917,28 @@ const pages = {
     const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
     const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
     return [
-      el("h2", {}, "Instructions"),
-      el("p", { className: "weak" }, "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
+      headed("h2", "Instructions", "Given to everyone in this conversation, after the instructions under General. Saving adds a line to the conversation; closing saves too."),
       box,
       picker,
       el("div", { className: "buttons" }, save),
-      el("label", { className: "check" }, character, "Character mode"),
-      el("p", { className: "weak" }, "Each seat plays a character in a scene, as its instructions describe, instead of an AI assistant in a call. On for imported scenarios."),
-      el("label", { className: "check" }, actions, "Actions"),
-      el("p", { className: "weak" }, "Characters may show what they do between asterisks, such as *takes a step back*. You see it in italics; the voice leaves it out. Needs character mode."),
-      el("h3", {}, "Go on until tagged"),
+      el(
+        "div",
+        { className: "pick" },
+        el("label", { className: "check" }, character, "Character mode"),
+        help("Character mode", "Each seat plays a character in a scene, as its instructions describe, instead of an AI assistant in a call. On for imported scenarios."),
+      ),
+      el(
+        "div",
+        { className: "pick" },
+        el("label", { className: "check" }, actions, "Actions"),
+        help("Actions", "Characters may show what they do between asterisks, such as *takes a step back*. You see it in italics; the voice leaves it out. Needs character mode."),
+      ),
+      headed("h3", "Go on until tagged", "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
       el("div", { className: "buttons" }, until, nextBy),
-      el("p", { className: "weak" }, "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
-      el("h3", {}, "Fair rotation"),
+      headed("h3", "Fair rotation", "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
       el("div", { className: "buttons" }, fair),
-      el("p", { className: "weak" }, "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
-      el("h3", {}, "Whispers"),
+      headed("h3", "Whispers", "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
       el("div", { className: "buttons" }, whispers),
-      el("p", { className: "weak" }, "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
     ];
   },
 
@@ -1011,22 +1020,20 @@ const pages = {
   },
 
   plugins: () => [
-    el("h2", {}, "Plugins"),
-    el("p", { className: "weak" }, "Parts of the app that can be turned off. They are built in: nothing is installed."),
+    headed("h2", "Plugins", "Parts of the app that can be turned off. They are built in: nothing is installed."),
     el(
       "div",
       { className: "grid plugins" },
       ...meta.plugins.flatMap((plugin) => {
         const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
         open.onclick = () => ((page = pluginKey(plugin.id)), show());
-        const name = el("div", { className: "plugin-name" }, pluginSwitch(plugin), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
-        return [pluginTile(plugin), name, el("span", { className: "weak" }, plugin.about), open];
+        const name = el("div", { className: "plugin-name" }, el("div", { className: "pick" }, pluginSwitch(plugin), help(plugin.name, plugin.about)), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
+        return [pluginTile(plugin), name, open];
       }),
     ),
   ],
   workspace: () => [
-    el("h2", {}, "Workspace"),
-    el("p", { className: "weak" }, "The files and terminals of a conversation's projects. The editor is always right of the conversation."),
+    headed("h2", "Workspace", "The files and terminals of a conversation's projects. The editor is always right of the conversation."),
     grid(
       [
         "Files",
@@ -1375,10 +1382,9 @@ const pages = {
     const newSeats = el("button", { className: "plain link" }, symbol("lucide/user-plus"), "Names, voices and colours of new seats…");
     newSeats.onclick = () => ((page = "seats"), show());
     return [
-      el("h2", {}, "Agents"),
-      el(
-        "p",
-        { className: "weak" },
+      headed(
+        "h2",
+        "Agents",
         `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
       ),
       tags,
@@ -1393,8 +1399,7 @@ const pages = {
     ];
   },
   seats: () => [
-    el("h2", {}, "New seats"),
-    el("p", { className: "weak" }, "What a seat gets when it is added to a conversation. It can be changed there afterwards."),
+    headed("h2", "New seats", "What a seat gets when it is added to a conversation. It can be changed there afterwards."),
     ...autoSection(),
   ],
 };
@@ -1688,7 +1693,7 @@ function autoSection() {
   ]);
   const rest = grid(["New names", names, "A name somebody has still gets a number."], ["Voices to pick from", pool, "With all of them in use, two seats share one."]);
   rest.classList.toggle("disabled", off);
-  rest.children[2].className = "top";
+  rest.children[2].className = "term top";
   return [
     grid([
       "Name and voice",
@@ -1983,10 +1988,9 @@ function serversPage() {
     "Add a server",
   );
   return [
-    el("h2", {}, "Servers"),
-    el(
-      "p",
-      { className: "weak" },
+    headed(
+      "h2",
+      "Servers",
       "Where Gemini, DeepSeek, Ollama and Custom seats send their replies' requests: any server that speaks OpenAI's chat completions. " +
         "Kept in providers.toml. Keys are written there and never shown again. An unticked one's seats are hidden from Add a seat, but keep replying where they sit.",
     ),
@@ -2266,10 +2270,9 @@ function connectorsPage() {
   const add = el("button", {}, symbol("plus"), "Add a connector");
   add.onclick = () => editConnector(-1, { name: "", was: "", url: "", tools: [], default: true, headers: [], seats: [] });
   return [
-    el("h2", {}, "Connectors"),
-    el(
-      "p",
-      { className: "weak" },
+    headed(
+      "h2",
+      "Connectors",
       "MCP servers whose tools the seats may use, such as a chess board: only the tools ticked here, and only by the seats let in. " +
         "Kept in connectors.toml. Header values are written there and never shown again. Ticked ones start on in a new conversation; each conversation chooses which are on.",
     ),
@@ -2443,13 +2446,12 @@ function plugsPage() {
       ),
     );
   }
-  const app = el("button", { className: "plain link" }, symbol("plug"), "Connectors in the app settings…");
+  const app = el("button", { className: "plain link" }, symbol("plug"), "Servers, tools and who is let in…");
   app.onclick = () => window.settingsOpen("connectors");
   return [
-    el("h2", {}, "Connectors"),
-    el("p", { className: "weak" }, "What the seats may use in this conversation, such as a chess board. A connector that is on is used by every seat it lets in; untick a seat to leave it out here."),
+    headed("h2", "Connectors", "What the seats may use in this conversation, such as a chess board. A connector that is on is used by every seat it lets in; untick a seat to leave it out here."),
     view.connectors.length ? list : el("p", { className: "weak" }, "There are no connectors yet."),
-    el("p", { className: "weak" }, "Servers, tools and who is let in: ", app),
+    app,
   ];
 }
 
@@ -2499,9 +2501,12 @@ function projectsPage() {
   const add = el("button", {}, symbol("plus"), "Add a folder…");
   add.onclick = () => invoke("add_project");
   return [
-    el("h2", {}, "Projects"),
-    el("p", { className: "weak" }, "Code the seats may read in this conversation, to talk about it. They can list, read and search its files, and cannot change them. Files git ignores, .env files and keys are never read."),
-    el("p", { className: "weak" }, "To change code, a seat hands the work to the project's code agent, which runs once you press Run. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow."),
+    headed(
+      "h2",
+      "Projects",
+      "Code the seats may read in this conversation, to talk about it. They can list, read and search its files, and cannot change them. Files git ignores, .env files and keys are never read.",
+      "To change code, a seat hands the work to the project's code agent, which runs once you press Run. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow.",
+    ),
     view.projects.length ? rows : el("p", { className: "weak" }, "No projects yet."),
     el("div", { className: "pick add" }, add),
   ];
@@ -2529,8 +2534,7 @@ function sessionPicker(name, coder, session, fork) {
     }
   });
   return [
-    el("div", { className: "pick" }, el("span", {}, "in"), pick, el("label", { className: "check", title: "Leave that session as it is and go on in a copy of it" }, branch, "Branch off it")),
-    el("span", { className: "weak" }, `A session that is open in ${agent} at the same time gets in the way: close it there, or branch off it.`),
+    el("div", { className: "pick" }, el("span", {}, "in"), pick, el("label", { className: "check", title: "Leave that session as it is and go on in a copy of it" }, branch, "Branch off it"), help("Session", `A session that is open in ${agent} at the same time gets in the way: close it there, or branch off it.`)),
   ];
 }
 
@@ -2553,11 +2557,11 @@ function levelsOf(agent) {
 /// folded in the transcript. Drawn again in place, it stays open or folded as it was.
 function notesBox(own) {
   const { name } = cast[own];
-  const count = el("summary", {}, "Notes");
+  const count = el("span", {}, "Notes");
   const list = el("div", { className: "notes" });
   const about =
     "What it wrote down for itself, and what it and the others passed to each other. The oldest fade from its memory in a long conversation; they stay in the transcript.";
-  const box = el("details", { open: noted?.name === name ? noted.box.open : !draft.fold_notes }, count, el("small", {}, about), list);
+  const box = el("details", { open: noted?.name === name ? noted.box.open : !draft.fold_notes }, el("summary", {}, count, help("Notes", about)), list);
   // The newest are at the end.
   box.ontoggle = () => box.open && (list.scrollTop = list.scrollHeight);
   noted = { own, name, box, count, list, key: null };
@@ -2593,7 +2597,7 @@ function seatPage(i, own = -1) {
   const heading = el("span", {}, seat.name);
   if (seat.enabled || mine) heading.style.color = rgb(seat.colour);
 
-  const summary = el("summary", {}, `What ${seat.name} is told`);
+  const summary = el("span", {}, `What ${seat.name} is told`);
   const name = el("input", { id: "seat-name", type: "text", maxLength: meta.max_name, spellcheck: false });
   name.value = seat.name;
   // Also called with false, to show a name that was changed when it was applied.
@@ -2643,7 +2647,7 @@ function seatPage(i, own = -1) {
   const where = el("div", { className: "hint" });
   if (found.local) where.replaceChildren(el("span", { className: "weak" }, "Ollama on this computer. Add a server under "), link);
   else if (found.missing) where.replaceChildren(el("span", { className: "bad" }, `No [${found.missing}] in providers.toml: pick a server, or add one under `), link);
-  else where.replaceChildren(el("span", { className: "weak" }, "Servers are added under "), link);
+  else where.replaceChildren(link);
 
   const remove = el("button", { className: "remove danger" }, symbol("trash"), "Remove from the table");
   // Asked twice, as the bin in the Agents list does.
@@ -2711,9 +2715,7 @@ function seatPage(i, own = -1) {
       can.textContent = said.filter(Boolean).join(" · ");
       thinking.disabled = !!it && !it.thinks;
       if (!it) return;
-      thinking.title = it.thinks
-        ? "How long it thinks before it answers. Less is quicker; many local models only take on or off."
-        : "This model does not think.";
+      thinking.title = it.thinks ? "Many local models only take on or off." : "This model does not think.";
     });
   };
   const models = modelPick(seat, api, tell);
@@ -2727,7 +2729,7 @@ function seatPage(i, own = -1) {
         ? "It is named in this conversation, so its name stays."
         : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
     ],
-    ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml."],
+    ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml. Servers are added under Servers."],
     ["Voice", el("div", { className: "pick" }, voices, play)],
     [
       "Speed",
@@ -2775,8 +2777,7 @@ function seatPage(i, own = -1) {
   const box = el(
     "details",
     {},
-    summary,
-    el("small", {}, `${about} Naming one model changes the sentence about tags.`),
+    el("summary", {}, summary, help("What it is told", `${about} Naming one model changes the sentence about tags.`)),
     told,
   );
   box.ontoggle = async () => {
@@ -2802,7 +2803,7 @@ function seatPage(i, own = -1) {
       else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
       up("people");
     };
-    return [people, el("h2", {}, heading, where), el("p", { className: "weak" }, note), rows, notesBox(own), box, out];
+    return [people, el("h2", {}, heading, where, help(seat.name, note)), rows, notesBox(own), box, out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
@@ -2854,8 +2855,7 @@ function keptList(kind) {
     $("page").querySelector("input")?.select();
   };
   return [
-    el("h2", {}, title),
-    el("p", { className: "weak" }, KEPT[kind].about),
+    headed("h2", title, KEPT[kind].about),
     tags,
     items.length ? list : el("p", { className: "weak" }, `No ${key}.`),
     el("div", { className: "buttons ender" }, add),
@@ -3049,10 +3049,9 @@ function scenariosPage() {
   const take = el("button", { title: "Copy a scenario's folder in: Personalities, System.md, Modifiers, Opening.md" }, symbol("lucide/folder-open"), "Import a folder…");
   take.onclick = made(() => invoke("scenario_import"));
   return [
-    el("h2", {}, "Scenarios"),
-    el(
-      "p",
-      { className: "weak" },
+    headed(
+      "h2",
+      "Scenarios",
       "Characters, the rules they share, modifiers to add to those and an opening. Start one with the masks button beside New conversation, or here. Each is a folder in scenarios, beside the conversations.",
     ),
     narrowing,
@@ -3142,13 +3141,15 @@ function scenarioPage(id) {
       ["Actions", actions, "Ticked when it starts: characters may show what they do between asterisks, which the voice leaves out"],
       ["Opening", opening, "Put in the message box when it starts, for you to send"],
     ),
-    el("h3", {}, "Characters"),
-    el("p", { className: "weak" }, `Each is a seat. The agent beside the name plays it unless you pick another when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`),
-    el("p", { className: "weak" }, "The name, the voice and the words follow whether a character is a woman or a man. In any text but the summary, write {Ada: she|he} for what depends on Ada, the woman's word first; in Ada's own text {she|he} will do."),
+    headed(
+      "h3",
+      "Characters",
+      `Each is a seat. The agent beside the name plays it unless you pick another when it starts. A first line such as "Role: Guard" is shown beside the name there. Up to ${limit}.`,
+      "The name, the voice and the words follow whether a character is a woman or a man. In any text but the summary, write {Ada: she|he} for what depends on Ada, the woman's word first; in Ada's own text {she|he} will do.",
+    ),
     people,
     el("div", { className: "buttons" }, addPerson),
-    el("h3", {}, "Modifiers"),
-    el("p", { className: "weak" }, "Rules ticked when it starts, added to the shared ones."),
+    headed("h3", "Modifiers", "Rules ticked when it starts, added to the shared ones."),
     data.modifiers.length ? rules : el("p", { className: "weak" }, "No modifiers."),
     el("div", { className: "buttons" }, addRule),
     el("p", { className: "weak", id: "scene-state" }, ""),
@@ -3217,6 +3218,9 @@ const UNDRAWN = [
   ["connectors", "Tools", "On a connector's page: the tools a model may call."],
 ];
 
+/// What the ? beside a heading says.
+const helpIn = (heading) => [...(heading?.children ?? [])].map((child) => child.about ?? "").join(" ").trim();
+
 /// The rows and headings of a page, drawn or on show: what each is called, what else it says,
 /// and where it is. A row without a label goes by the words of its tick box.
 function rowsOf(nodes) {
@@ -3227,7 +3231,7 @@ function rowsOf(nodes) {
     if (row) {
       const ticked = row.control.className === "check" ? row.control.textContent : "";
       rows.push({ name: row.label || ticked, about: [row.label && ticked, row.hint].filter(Boolean).join(". "), at: node, control: row.control });
-    } else if (node.tagName === "H3") rows.push({ name: node.textContent, about: "", at: node });
+    } else if (node.tagName === "H3") rows.push({ name: node.textContent, about: helpIn(node), at: node });
     else for (const child of node.children) walk(child);
   };
   nodes.forEach(walk);
@@ -3242,7 +3246,7 @@ function settingsIndex() {
   const add = (key, title, name, about, nth = 0) => found.push({ page: key, title, name, about, nth });
   const read = (key, title, drawn) => {
     // The page itself, with what it says first.
-    const about = drawn.find((node) => node.tagName === "P")?.textContent ?? "";
+    const about = helpIn(drawn.find((node) => node.tagName === "H2")) || (drawn.find((node) => node.tagName === "P")?.textContent ?? "");
     add(key, title, "", about);
     const seen = new Map();
     for (const { name, about } of rowsOf(drawn)) {

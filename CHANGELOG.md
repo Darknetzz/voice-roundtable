@@ -10,6 +10,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Fair rotation, in Settings and for one conversation under Instructions: two seats can no longer tag each other back and forth while another waits for a turn. Your own tags always count. On by default, in saved conversations too. A seat such as a judge can be left out of it with "Outside the rotation" on its page
 
+### Changed
+
+- Settings: explanations are behind a small ? beside the heading or setting they belong to, so the pages are shorter. Point at it, or tab to it, to read one; click it to keep it open
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

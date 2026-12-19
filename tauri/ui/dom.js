@@ -36,6 +36,86 @@ const squareButton = (face, title, run, disabled = false) => {
   return button;
 };
 
+/// A small ? that explains what it stands beside: pointing at it or tabbing to it shows the text
+/// in a bubble, and a click keeps that open until the next one, a press elsewhere or Esc. `about`
+/// names the thing explained; each text is a paragraph. The search reads them off `button.about`.
+function help(about, ...texts) {
+  const button = el("button", { className: "help", type: "button", ariaLabel: `Help: ${about}`, about: texts.join(" ") }, symbol("lucide/circle-question-mark"));
+  let bubble = null;
+  let pinned = false;
+  let timer = 0;
+  const close = () => {
+    clearTimeout(timer);
+    bubble?.remove();
+    bubble = null;
+    pinned = false;
+    if (helping === close) helping = null;
+    button.classList.remove("on");
+    button.removeAttribute("aria-describedby");
+    removeEventListener("pointerdown", outside, true);
+    removeEventListener("keydown", escape, true);
+    removeEventListener("blur", close);
+  };
+  const outside = (e) => !bubble.contains(e.target) && !button.contains(e.target) && close();
+  // Esc closes the bubble alone: the page's own Esc would close the settings too.
+  const escape = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    close();
+  };
+  // Beside the button, inside the window, for as long as the button is there to be seen: the page
+  // under it scrolls and is drawn again.
+  const follow = () => {
+    if (!bubble) return;
+    const box = button.getBoundingClientRect();
+    const page = button.closest("#page")?.getBoundingClientRect();
+    if (!button.isConnected || !button.offsetParent || (page && (box.bottom < page.top || box.top > page.bottom))) return close();
+    const below = innerHeight - box.bottom - 14;
+    const above = box.top - 14;
+    const under = bubble.scrollHeight <= below || below >= above;
+    bubble.style.maxHeight = `${under ? below : above}px`;
+    bubble.style.left = `${Math.max(8, Math.min(box.left - 12, innerWidth - bubble.offsetWidth - 8))}px`;
+    bubble.style.top = `${under ? box.bottom + 6 : box.top - 6 - bubble.offsetHeight}px`;
+    requestAnimationFrame(follow);
+  };
+  const open = () => {
+    clearTimeout(timer);
+    if (bubble) return;
+    helping?.();
+    helping = close;
+    bubble = el("div", { className: "help-bubble", id: "help-bubble", role: "tooltip" }, ...texts.map((text) => el("p", {}, text)));
+    bubble.onpointerenter = () => clearTimeout(timer);
+    bubble.onpointerleave = leave;
+    document.body.append(bubble);
+    button.classList.add("on");
+    button.setAttribute("aria-describedby", "help-bubble");
+    addEventListener("pointerdown", outside, true);
+    addEventListener("keydown", escape, true);
+    addEventListener("blur", close);
+    follow();
+  };
+  const soon = (what, ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(what, ms);
+  };
+  // Time to cross the gap to the bubble.
+  const leave = () => (pinned ? null : soon(() => button.matches(":focus-visible") || close(), 150));
+  button.onpointerenter = () => soon(() => button.isConnected && open(), 150);
+  button.onpointerleave = leave;
+  button.onfocus = () => button.matches(":focus-visible") && open();
+  button.onblur = () => pinned || bubble?.matches(":hover") || close();
+  // In a summary a click would fold its box too.
+  button.onclick = (e) => {
+    e.preventDefault();
+    if (pinned) return close();
+    open();
+    pinned = true;
+  };
+  return button;
+}
+let helping = null; // closes the bubble on show
+
 /// Add a seat: a button that opens a list of what can be added, each with its agent's icon.
 /// A native select draws no pictures. Options are [value, text, icon, colour?, words?]; one
 /// with the value null is a heading. With `find`, a search box on top keeps the options whose

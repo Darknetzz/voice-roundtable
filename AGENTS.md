@@ -70,7 +70,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
-| `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
+| `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`), the ? that explains a setting (`help`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
@@ -393,6 +393,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   list. The conversation's lists People, Instructions, Connectors and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved with a button or on close, never while typed.
+- What a setting does is said behind its ? (`help` in `dom.js`): the third item of a `grid` row, `headed` for a
+  page or a section, never a grey paragraph. What stays in sight is state: an empty list, progress, an error, a
+  result. The search reads the text off the button (`about`).
 - The settings search (`settingsIndex` in `settings.js`) draws each page of `APP_PAGES` unseen to read its
   rows, so a page function must have no side effects: no `invoke`, no focus. One that has them goes in
   `UNDRAWN` by hand, as do the rows of the pages about one item.
