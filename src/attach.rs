@@ -108,8 +108,9 @@ pub fn upload(name: &str, bytes: Vec<u8>) -> Result<Upload> {
     Ok(Upload { name, kind, bytes })
 }
 
-static FILE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<file\s+name\s*=\s*["']([^"'>]*)["']\s*>(.*?)(?:</file>|$)"#).unwrap());
+static FILE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)<file\s+name\s*=\s*["']([^"'>]*)["']\s*>(.*?)(?:</file(?:\s[^<>]*)?>|$)"#).unwrap()
+});
 
 /// Take the `<file name="...">` blocks a seat wrote out of its reply. Returns the rest, the
 /// files as if uploaded (text only, checked as `upload` checks), and why any was left out.
@@ -317,6 +318,9 @@ mod tests {
         let (_, files, refused) = take_files(&many);
         assert_eq!((files.len(), refused.len()), (MAX_FILES, 1));
         assert_eq!(take_files("No files.").0, "No files.");
+        // The closing tag may repeat the name; a longer tag in the text does not close it.
+        let (rest, files, _) = take_files("<file name=\"a.xml\"><file-list></file-list></file name=\"a.xml\"> Done.");
+        assert_eq!((rest.trim(), &files[0].bytes[..]), ("Done.", &b"<file-list></file-list>\n"[..]));
     }
 
     #[test]

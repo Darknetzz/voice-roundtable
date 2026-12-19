@@ -1624,8 +1624,9 @@ fn addressed(text: &str, seats: &[Who]) -> Addressed {
     }
 }
 
-static TASK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<task\s+project\s*=\s*["']([^"'>]*)["']\s*>(.*?)(?:</task>|$)"#).unwrap());
+static TASK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)<task\s+project\s*=\s*["']([^"'>]*)["']\s*>(.*?)(?:</task(?:\s[^<>]*)?>|$)"#).unwrap()
+});
 
 /// Take the `<task project="...">` blocks out of a raw reply. Returns the rest, and each task's
 /// project and what is to be done.
@@ -1638,7 +1639,7 @@ fn take_tasks(raw: &str) -> (String, Vec<(String, String)>) {
     (TASK.replace_all(raw, " ").into_owned(), tasks)
 }
 
-static CHAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<chat\s*>(.*?)(?:</chat\s*>|$)").unwrap());
+static CHAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<chat\s*>(.*?)(?:</chat(?:\s[^<>]*)?>|$)").unwrap());
 
 /// Take the `<chat>` blocks out of a private answer: what it says to the table, run together.
 /// One left open runs to the end. None if there is none, or it is empty.
@@ -1648,12 +1649,13 @@ fn take_chat(raw: &str) -> (String, Option<String>) {
     (CHAT.replace_all(raw, " ").into_owned(), (!chat.trim().is_empty()).then_some(chat))
 }
 
-static ASIDE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</(?:note)?>|$)"#).unwrap());
+static ASIDE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</(?:note(?:\s[^<>]*)?)?>|$)"#).unwrap()
+});
 
 /// Take the `<note>` blocks out of a raw reply. Returns the rest, and each note with who it is
 /// for: the model named in `to="..."`, the user for their name or `moderator`, otherwise the writer.
-/// A small model may close one with `</>`.
+/// A model may close one with `</>`, or say again who it is for: `</note to="gpt">`.
 /// A note left open runs to the end, so a forgotten closing tag cannot get a secret read aloud.
 /// One with no letters or digits (an example copied as `...`) is dropped.
 fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(Who, String)>) {
@@ -2528,6 +2530,22 @@ mod tests {
         let (rest, notes) = take_asides("Fine. <note to=\"gpt\">psst</> @gpt", Claude, &ALL, "Me");
         assert_eq!(notes, [(Gpt, "psst".to_string())]);
         assert_eq!(squash(&rest), "Fine. @gpt");
+    }
+
+    #[test]
+    fn a_closing_tag_may_repeat_what_the_opening_one_says() {
+        let raw = "Fine. <note to=\"gpt\">psst</note to=\"gpt\"> Go on. <note to=\"grok\">hush</note to=\"grok\"> @gpt";
+        let (rest, notes) = take_asides(raw, Claude, &ALL, "Me");
+        assert_eq!(notes, [(Gpt, "psst".to_string()), (Grok, "hush".to_string())]);
+        assert_eq!(squash(&rest), "Fine. Go on. @gpt");
+
+        let (rest, tasks) = take_tasks("On it. <task project=\"app\">Fix it.</task project=\"app\"> Wait a bit.");
+        assert_eq!(tasks, [("app".to_string(), "Fix it.".to_string())]);
+        assert_eq!(squash(&rest), "On it. Wait a bit.");
+
+        let (rest, chat) = take_chat("Yes. <chat>Enough.</chat to=\"all\"> Sure.");
+        assert_eq!(chat.as_deref(), Some("Enough."));
+        assert_eq!(squash(&rest), "Yes. Sure.");
     }
 
     #[test]

@@ -42,7 +42,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
-- A note that a small model closes with `</>` ends there: the rest of its reply, and its tag, no longer go into the note
+- A note that a model closes with `</>` or `</note to="name">` ends there: the rest of its reply, and its tag, no longer go into the note
 - A GPT seat can no longer open pictures on this computer, start agents of its own or use other tools newer versions of Codex come with
 - The microphone and sound buttons show their icon, tooltip and muted state again
 - Esc in a menu of the settings window closes that menu, not the settings
