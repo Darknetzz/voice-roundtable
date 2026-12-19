@@ -87,9 +87,10 @@ The window is a webview (Tauri).
   button beside a voice speaks a sample of it at the chosen speed, and **Random** beside an
   agent's colour picks one for you.
 - **Presets** are instructions kept under a name, picked beside any instructions box. Tags
-  group them there, and the list narrows by tag or by what you type. In Settings, **Sort** and
-  **Group** above the list put the presets by name or under their tags, as they do for snippets,
-  scenarios and agents; only the view changes, not the order they are kept in.
+  group them there, and the list narrows by tag or by what you type. In Settings, **Sort** above
+  the list puts the presets by name or newest first, in the menu beside an instructions box too,
+  and **Group** puts them under their tags. Snippets do the same; scenarios are always by name,
+  and agents by name or as listed. Only the view changes, not the order they are kept in.
 - **Agents** have tags too, and each one the name of the server its replies come from (`CLI`
   for the three CLIs), added by itself. The Agents list narrows by them and
   groups by your tags or by server, and Add a seat and Add an agent list the agents under them,

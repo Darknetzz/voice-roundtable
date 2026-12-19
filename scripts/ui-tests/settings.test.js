@@ -36,6 +36,9 @@ class Element {
   addEventListener(on, act) {
     if (on === "focusout") this.left = act;
   }
+  contains() {
+    return false;
+  }
   focus() {}
   select() {}
   setAttribute() {}
@@ -93,7 +96,7 @@ function start() {
     window,
   });
   for (const file of [SHARED, LISTS, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
-  return { asked, document, elements, held, notes, said, stored, view, window };
+  return { asked, context, document, elements, held, notes, said, stored, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -386,7 +389,6 @@ test("a seat's page is left alone while its name is typed, and drawn again once 
 
 test("the conversation's instructions are saved when their box is left, not while typed", async () => {
   const ui = start();
-  ui.elements.page.contains = () => false;
   await opened(ui, "conversation:brief");
   const box = pick(ui.elements.page, (node) => node.tagName === "TEXTAREA");
   const sent = () => ui.said.filter(([command]) => command === "set_brief").map(([, { text }]) => text);
@@ -422,6 +424,28 @@ test("every tick under Messages shows more, and notes unfolded is fold_notes off
   await settled();
   const [, { config }] = ui.said.find(([command]) => command === "apply_settings");
   assert.equal(config.fold_notes, false);
+});
+
+test("Add a preset… is sorted by name within each tag, or newest first, and adds the one picked", async () => {
+  const preset = [["Zeal", "z"], ["sly", "s", "style"], ["Brief", "b", "style"], ["Calm", "c", "style"], ["Able", "a"]].map(([name, text, tag]) => ({ name, text, tags: tag ? [tag] : [] }));
+  for (const [sort, loose, styled] of [
+    [null, ["Able", "Zeal"], ["Brief", "Calm", "sly"]],
+    // As stored by picking a group, when there was no other order.
+    ["listed", ["Able", "Zeal"], ["Brief", "Calm", "sly"]],
+    ["newest", ["Able", "Zeal"], ["Calm", "Brief", "sly"]],
+  ]) {
+    const ui = start();
+    if (sort) ui.stored["arrange-preset"] = JSON.stringify({ sort, group: "none" });
+    let menu = null;
+    ui.context.adder = (options, picked) => ((menu = { options, picked }), new Element("button"));
+    const open = ui.window.settingsOpen("conversation:brief");
+    await settled();
+    ui.asked.splice(0)[0].answer({ config: { ...answer().config, preset } });
+    await open;
+    assert.deepEqual(Array.from(menu.options, ([, label]) => label), [...loose, "style", ...styled]);
+    menu.picked(menu.options.at(-1)[0]);
+    assert.equal(pick(ui.elements.page, (node) => node.tagName === "TEXTAREA").value, "s");
+  }
 });
 
 test("a preset is duplicated under a name of its own, last, and its copy opens", async () => {

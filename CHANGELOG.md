@@ -37,6 +37,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Instructions of a conversation save by themselves when you leave their box; the Save button is gone. Changed again before anything is said, they leave one line in the conversation, not several
 - Settings: the buttons that add a preset, a snippet or a scenario are at the top of their lists
 - Settings, Appearance: "Fold the seats' notes" is now "Show the seats' notes unfolded", so that a tick always shows more. What you had set stays as it was
+- Presets and snippets are sorted by name, in "Add a preset…" and the snippets menu too, within each tag. Sort in Settings, Presets or Snippets can put the newest first instead
 
 ### Fixed
 

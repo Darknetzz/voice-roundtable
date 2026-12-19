@@ -47,7 +47,7 @@ const KEPT = {
   preset: {
     list: "presets",
     title: "Presets",
-    about: "Instructions kept under a name. Pick one under any instructions box to add its text there. Click one to edit it.",
+    about: "Instructions kept under a name. Pick one under any instructions box to add its text there, from a menu sorted as this list is. Click one to edit it.",
     field: "Instructions",
     placeholder: "What the models are told",
     hint: "Added where the preset is picked.",
@@ -55,7 +55,7 @@ const KEPT = {
   snippet: {
     list: "snippets",
     title: "Snippets",
-    about: "Messages kept under a name, such as experiments to run. Pick one with the button beside the message box to put it there. Click one to edit it.",
+    about: "Messages kept under a name, such as experiments to run. Pick one with the button beside the message box to put it there, from a menu sorted as this list is. Click one to edit it.",
     field: "Message",
     placeholder: "What you would type",
     hint: "Put in the message box, to change and send.",
@@ -385,9 +385,9 @@ function area(get, set, placeholder) {
 /// The presets as a menu: picking one adds its text to what `get` gives, on a line of its own,
 /// and `done` is told. Beside it, a link to the page where presets are made.
 function presetPicker(get, set, done) {
-  // Those with no tag first, then each tag over its presets.
+  // Those with no tag first, then each tag over its presets, sorted as the Presets page is.
   const option = (preset) => [draft.preset.indexOf(preset), keptName(preset), null, null, [preset.text, ...(preset.tags ?? [])].join("\n")];
-  const { loose, groups } = tagged(draft.preset);
+  const { loose, groups } = tagged(sorted("preset", draft.preset, keptName));
   const options = [...loose.map(option), ...groups.flatMap(([tag, presets]) => [[null, tag], ...presets.map(option)])];
   const pick = adder(options, (i) => {
     const text = draft.preset[i].text.trim();

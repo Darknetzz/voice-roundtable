@@ -19,18 +19,37 @@ function tagged(items) {
   return { loose, groups };
 }
 
+/// How each list can be sorted, the first unless another is picked. Agents are kept in an order of
+/// their own; a new preset or snippet is kept last, so the newest first is that order backwards; a
+/// scenario is a folder, with no order or date to go by but its title.
+const BY_NAME = ["name", "Name"];
+const SORTS = {
+  agent: [["listed", "As listed"], BY_NAME],
+  preset: [BY_NAME, ["newest", "Newest first"]],
+  snippet: [BY_NAME, ["newest", "Newest first"]],
+  scenario: [BY_NAME],
+};
+
+/// Items, given as they are kept, in the order `sort` says.
+function inOrder(items, sort, nameOf) {
+  if (sort === "newest") return [...items].reverse();
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base", numeric: true });
+  return sort === "name" ? [...items].sort(byName) : items;
+}
+/// The same in the order picked for their list, for the menus that always group by tag.
+const sorted = (kind, items, nameOf) => inOrder(items, arrangement(kind).sort, nameOf);
+
 /// Items as their list is arranged: [heading, items] for each group, or one with no heading.
 /// By tag, an item is under each of its tags, and those with none come last.
 function arranged(items, { sort, group }, nameOf) {
-  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base", numeric: true });
-  const sorted = sort === "name" ? [...items].sort(byName) : items;
-  const { loose, groups } = tagged(group === "tag" ? sorted : []);
-  if (!groups.length) return [[null, sorted]];
+  const ordered = inOrder(items, sort, nameOf);
+  const { loose, groups } = tagged(group === "tag" ? ordered : []);
+  if (!groups.length) return [[null, ordered]];
   return loose.length ? [...groups, ["No tag", loose]] : groups;
 }
 
-/// How a list ("preset", "snippet", "scenario", "agent") is arranged: `sort` is "listed" or
-/// "name", `group` is "none", "tag" or, for agents, "server". Kept in `localStorage`, which the
+/// How a list ("preset", "snippet", "scenario", "agent") is arranged: `sort` is one
+/// of its `SORTS`, `group` is "none", "tag" or, for agents, "server". Kept in `localStorage`, which the
 /// windows share; the items keep their places in the settings.
 function arrangement(kind) {
   let kept = null;
@@ -40,7 +59,8 @@ function arrangement(kind) {
   // As kept before there was more than servers to group by.
   kept ??= kind === "agent" && localStorage.getItem("agents-grouped") === "1" ? { group: "server" } : {};
   const groups = kind === "agent" ? ["tag", "server"] : ["tag"];
-  return { sort: kept.sort === "name" ? "name" : "listed", group: groups.includes(kept.group) ? kept.group : "none" };
+  const sorts = SORTS[kind].map(([sort]) => sort);
+  return { sort: sorts.includes(kept.sort) ? kept.sort : sorts[0], group: groups.includes(kept.group) ? kept.group : "none" };
 }
 
 /// The Sort and Group menus of a list, or "" when there is nothing to arrange. `redraw` draws
@@ -65,7 +85,8 @@ function arrangeMenus(kind, items, redraw, more = []) {
   const groups = [...(items.some((item) => item.tags?.length) ? [["tag", "Tag"]] : []), ...more];
   const menus = document.createElement("div");
   menus.className = "arrange weak";
-  menus.append(menu("sort", "Sort", [["listed", "As listed"], ["name", "Name"]]));
+  if (SORTS[kind].length < 2 && !groups.length) return "";
+  if (SORTS[kind].length > 1) menus.append(menu("sort", "Sort", SORTS[kind]));
   if (groups.length) menus.append(menu("group", "Group", [["none", "None"], ...groups]));
   return menus;
 }

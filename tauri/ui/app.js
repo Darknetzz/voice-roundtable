@@ -1869,7 +1869,7 @@ $("snippets").onclick = async (e) => {
     typed.setSelectionRange(typed.value.length, typed.value.length);
   };
   const named = (snippet) => snippet.name.trim() || snippet.text.trim().slice(0, 40) || "Unnamed";
-  const usable = kept.filter((snippet) => snippet.text.trim());
+  const usable = sorted("snippet", kept.filter((snippet) => snippet.text.trim()), named);
   const entry = (snippet) => [named(snippet), () => put(snippet.text)];
   const manage = ["Snippets…", () => window.settingsOpen("snippets"), false, "settings"];
   if (!usable.length) return popup(e, [manage]);
