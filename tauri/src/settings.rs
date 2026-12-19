@@ -38,6 +38,8 @@ pub struct Settings {
     build: &'static str,
     /// When the exe was built, in Unix seconds.
     built: &'static str,
+    /// `CHANGELOG.md` as it was when the exe was built, for the About page.
+    changelog: &'static str,
     max_reply_cap: u32,
     zoom: (u32, u32),
     /// The font families installed in Windows, to pick from.
@@ -66,6 +68,7 @@ pub fn settings(window: WebviewWindow, call: State<Call>) -> Settings {
         account: Config { name: String::new(), ..config.clone() }.me(),
         build: roundtable::BUILD,
         built: env!("BUILD_TIME"),
+        changelog: include_str!("../../CHANGELOG.md"),
         max_reply_cap: config::MAX_REPLY_CAP,
         zoom: (*config::ZOOM.start(), *config::ZOOM.end()),
         fonts: appearance::fonts(),

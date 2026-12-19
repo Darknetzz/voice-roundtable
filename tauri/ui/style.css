@@ -2699,6 +2699,31 @@ details pre {
   margin-top: 12px;
 }
 
+/* What each version brought, under it. */
+#page .news {
+  margin-top: 28px;
+}
+
+#page .news summary .weak {
+  margin-left: 8px;
+}
+
+#page .news .text {
+  margin: 8px 0 0 16px;
+  user-select: text;
+  cursor: auto;
+}
+
+#page .news .text h3 {
+  margin: 12px 0 4px;
+  padding: 0;
+  border: 0;
+}
+
+#page .news .text ul {
+  padding-left: 18px;
+}
+
 /* The saved conversations down the left side. */
 
 #middle {

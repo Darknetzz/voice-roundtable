@@ -48,6 +48,7 @@ const answer = () => ({
   plugins: [],
   build: "Voice Roundtable 0.0.0",
   built: "0",
+  changelog: "## [0.0.0] - 2026-01-01\n\n- A thing\n",
 });
 
 /// Let everything that can go on do so.
@@ -74,6 +75,7 @@ function start() {
     console,
     document: { addEventListener() {}, createElement: (tag) => new Element(tag), getElementById: (id) => elements[id] ?? null },
     invoke,
+    markdown: String,
     rgb: String,
     setTimeout,
     structuredClone,
@@ -427,4 +429,55 @@ test("an import finished after the settings were opened again is read into them"
   assert.equal(ui.asked.length, 1, "or the next edit would undo the import");
   await answered(ui);
   shows(ui, "app", "about");
+});
+
+/// The versions the About page lists when the changelog is `changelog`.
+async function versions(changelog) {
+  const ui = start();
+  const open = ui.window.settingsOpen("about");
+  await settled();
+  for (const each of ui.asked.splice(0)) each.answer({ changelog });
+  await open;
+  const news = ui.elements.page.children.find((node) => node.className === "news");
+  return news.children.slice(1).map(({ open, children: [summary, body] }) => {
+    const [name, date] = summary.children;
+    return { name, date: date.children[0], text: body.innerHTML, open };
+  });
+}
+
+test("the changelog is read as versions, without its first lines, its links and what is empty", async () => {
+  const log = `# Changelog
+
+About it.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-01-02
+
+### Added
+
+- One [link](https://example.org)
+
+## [0.1.0] - 2026-01-01
+
+- Two
+
+[Unreleased]: https://example.org/a
+[0.2.0]: https://example.org/b
+`;
+  const expected = [
+    { name: "0.2.0", date: "2026-01-02", text: "### Added\n\n- One [link](https://example.org)", open: true },
+    { name: "0.1.0", date: "2026-01-01", text: "- Two", open: false },
+  ];
+  assert.deepEqual(await versions(log), expected);
+  assert.deepEqual(await versions(log.replaceAll("\n", "\r\n")), expected);
+  const [first] = await versions(log.replace("## [Unreleased]\n", "## [Unreleased]\n\n- Three\n"));
+  assert.deepEqual(first, { name: "Unreleased", date: "", text: "- Three", open: true });
+});
+
+test("every version of the app's own changelog is read", async () => {
+  const log = fs.readFileSync(path.join(__dirname, "../../CHANGELOG.md"), "utf8");
+  const read = (await versions(log)).filter(({ name }) => name !== "Unreleased");
+  assert.equal(read.length, log.match(/^## \[\d/gm).length);
+  for (const { name, date } of read) assert.match(`${name} ${date}`, /^\d+\.\d+\.\d+ \d{4}-\d\d-\d\d$/);
 });

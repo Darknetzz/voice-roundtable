@@ -1307,6 +1307,19 @@ const pages = {
           link("brands/github", "GitHub", "https://github.com/Darknetzz/voice-roundtable"),
         ),
       ),
+      el(
+        "div",
+        { className: "news" },
+        el("h3", {}, "What's new"),
+        ...versions(meta.changelog).map(({ name, date, text }, i) =>
+          el(
+            "details",
+            { open: i === 0 },
+            el("summary", {}, name, el("span", { className: "weak" }, date)),
+            el("div", { className: "text", innerHTML: markdown(text) }),
+          ),
+        ),
+      ),
     ];
   },
 
@@ -3197,6 +3210,18 @@ function scenarioPage(id) {
     el("p", { className: "weak", id: "scene-state" }, ""),
     el("div", { className: "buttons ender" }, start, copy, remove),
   ];
+}
+
+/// The versions in `CHANGELOG.md`, newest first, each with its text in markdown: less the lines
+/// above the first one, the link addresses at the end, and a version with nothing in it yet.
+function versions(changelog) {
+  const [, ...parts] = changelog.replace(/\r\n/g, "\n").replace(/^\[[^\]\n]+\]: .*$/gm, "").split(/^## /m);
+  return parts
+    .map((part) => {
+      const [, name, date = ""] = part.match(/^\[?([^\]\n]+?)\]?(?: - (.*))?$/m);
+      return { name, date, text: part.slice(part.indexOf("\n") + 1).trim() };
+    })
+    .filter(({ text }) => /^- /m.test(text));
 }
 
 /// The pages of the app's settings as the sidebar lists them: each heading with its pages, by
