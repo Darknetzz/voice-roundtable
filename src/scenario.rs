@@ -148,6 +148,25 @@ impl Scenario {
             ..self.clone()
         })
     }
+
+    /// The scenario with characters `added` after its own: each a name, its private instructions and
+    /// its gender. To be done after `renamed`, so their texts stay as they were written.
+    pub fn with(&self, added: &[(String, String, Gender)]) -> Result<Scenario> {
+        let mut all = self.clone();
+        all.genders.resize(self.characters.len(), Gender::Unset);
+        for (name, text, gender) in added {
+            let name = plain_name(name);
+            if name.is_empty() {
+                bail!("An added character has no name");
+            }
+            if all.characters.iter().any(|(other, _)| crate::turns::tag(other) == crate::turns::tag(&name)) {
+                bail!("Two characters are called {name}");
+            }
+            all.characters.push((name, text.trim().to_string()));
+            all.genders.push(*gender);
+        }
+        Ok(all)
+    }
 }
 
 /// Read the scenario in `folder`. `System.md` and `Modifiers/` may also sit in the folder above,
@@ -742,6 +761,24 @@ mod tests {
         // Not said, the first word; names are changed after.
         let unset = scenario.gendered(&[]).unwrap().renamed(&["Bea".into()]).unwrap();
         assert_eq!((unset.shared.split('.').next(), unset.opening.as_str()), (Some("She rules"), "Lady Bea?"));
+    }
+
+    #[test]
+    fn an_added_character_comes_last_with_its_text_as_written() {
+        let scenario = Scenario {
+            characters: vec![("Ada".into(), "You are Ada.".into()), ("Bo".into(), "Trust Ada.".into())],
+            ..Scenario::default()
+        };
+        let renamed = scenario.renamed(&["Bea".into()]).unwrap();
+        let new = renamed.with(&[("Ada!".into(), "You are Ada, not Bea.\n".into(), Gender::Woman)]).unwrap();
+        assert_eq!(new.characters[..2], renamed.characters);
+        assert_eq!(new.characters[2], ("Ada".to_string(), "You are Ada, not Bea.".to_string()));
+        assert_eq!(new.genders, [Gender::Unset, Gender::Unset, Gender::Woman]);
+        for bad in [" ", "b-o"] {
+            assert!(renamed.with(&[(bad.into(), String::new(), Gender::Unset)]).is_err(), "{bad}");
+        }
+        let twins = ["Cy", "cy"].map(|name| (name.to_string(), String::new(), Gender::Unset));
+        assert!(renamed.with(&twins).is_err());
     }
 
     #[test]

@@ -1528,22 +1528,30 @@ impl Engine {
 
     /// Start afresh with a scenario's characters as its seats: each a copy of the seat in the
     /// settings named in `agents`, at the same place, with the character's name and text as its
-    /// instructions. The user takes the place of the one at `plays`. The shared rules and the `modifiers` ticked become the conversation's.
+    /// instructions. The user takes the place of the one at `plays`. Those at the places
+    /// in `gone` are left out: they get no seat, and the others are told so. The shared rules and
+    /// the `modifiers` ticked become the conversation's.
     pub fn scenario(
         &mut self,
         scenario: &crate::scenario::Scenario,
         agents: &[String],
         modifiers: &[usize],
         plays: Option<usize>,
+        gone: &[usize],
     ) {
+        let plays = plays.filter(|i| !gone.contains(i));
         let me = self.here.turns.me().to_owned();
         let reserved = crate::turns::reserved(&me);
         // The user's own character takes no seat, and may have the user's name.
-        let others = || scenario.characters.iter().enumerate().filter(|(i, _)| Some(*i) != plays).map(|(_, c)| c);
-        if let Some((name, _)) = others().find(|(name, _)| reserved.contains(&crate::turns::tag(name))) {
+        let seated = |i: usize| Some(i) != plays && !gone.contains(&i);
+        let others = || scenario.characters.iter().enumerate().filter(|(i, _)| seated(*i));
+        if let Some((_, (name, _))) = others().find(|(_, (name, _))| reserved.contains(&crate::turns::tag(name))) {
             return self.here.turns.note(&format!("Not imported: no seat may be called {name}"));
         }
         let seats = others().count();
+        if seats == 0 {
+            return self.here.turns.note("Not started: there is nobody left to play");
+        }
         if seats > self.config.max_seats {
             return self.here.turns.note(&format!(
                 "Not imported: {} characters, and a conversation holds {} seats (see Settings)",
@@ -1552,7 +1560,7 @@ impl Engine {
         }
         let mut cast: Vec<Seat> = Vec::new();
         let voices = self.config.voices();
-        for (i, (name, text)) in scenario.characters.iter().enumerate().filter(|(i, _)| Some(*i) != plays) {
+        for (i, (name, text)) in others() {
             let agent = agents.get(i).map(String::as_str).unwrap_or_default();
             let Some(seat) = self.config.seat(Who::new(agent)).filter(|seat| self.providers.offered(seat)).cloned()
             else {
@@ -1577,12 +1585,19 @@ impl Engine {
                  them {name}. Never speak, act or decide for {name}."
             )
         });
-        let said = scenario.characters.iter().zip(&scenario.genders).filter(|(_, gender)| **gender != Gender::Unset);
-        let said = said.map(|((name, _), gender)| format!("{name} is a {}.", gender.word()));
+        let said = scenario.characters.iter().zip(&scenario.genders).enumerate();
+        let said = said.filter(|(i, (_, gender))| **gender != Gender::Unset && !gone.contains(i));
+        let said = said.map(|(_, ((name, _), gender))| format!("{name} is a {}.", gender.word()));
         let genders = said.collect::<Vec<_>>().join(" ");
+        // The texts may still name those left out.
+        let absent = scenario.characters.iter().enumerate().filter(|(i, _)| gone.contains(i));
+        let absent = absent.map(|(_, (name, _))| {
+            format!("{name} is not in this scene: nobody plays them, and they cannot be spoken to.")
+        });
+        let absent = absent.collect::<Vec<_>>().join(" ");
         let brief: Vec<&str> = std::iter::once(scenario.shared.as_str())
             .chain(modifiers.iter().filter_map(|i| scenario.modifiers.get(*i)).map(|(_, text)| text.as_str()))
-            .chain([genders.as_str(), playing.as_str()])
+            .chain([genders.as_str(), absent.as_str(), playing.as_str()])
             .filter(|text| !text.trim().is_empty())
             .collect();
         self.keep();
@@ -2436,25 +2451,56 @@ mod tests {
             characters: vec![("Cy".into(), "CYSECRET".into()), ("Bo".into(), "You are Bo.".into())],
             ..Default::default()
         };
-        rig.scenario(&scene, &["".into(), "Claude".into()], &[], Some(0));
+        rig.scenario(&scene, &["".into(), "Claude".into()], &[], Some(0), &[]);
         assert_eq!(rig.here.turns.seats(), [Who::new("Bo")]);
         let me = rig.here.turns.me().to_owned();
         assert!(rig.here.turns.brief().contains(&format!("{me} plays Cy in this scene")));
         let note = rig.here.turns.lines.last().unwrap();
         assert!(note.speaker == Speaker::Note && note.text.contains("CYSECRET"), "{note:?}");
         assert!(!rig.here.turns.prompt(Who::new("Bo")).contains("CYSECRET"));
-        rig.scenario(&scene, &["Claude".into(), "Claude".into()], &[], None);
+        rig.scenario(&scene, &["Claude".into(), "Claude".into()], &[], None, &[]);
         assert_eq!(rig.here.turns.seats().len(), 2);
         assert_eq!(rig.here.turns.brief(), "Cy guards Bo.");
         assert!(!rig.here.turns.actions);
         let acted = crate::scenario::Scenario { actions: true, ..scene.clone() };
-        rig.scenario(&acted, &["Claude".into(), "Claude".into()], &[], None);
+        rig.scenario(&acted, &["Claude".into(), "Claude".into()], &[], None, &[]);
         let id = rig.here.current.unwrap();
         assert!(rig.here.turns.actions && history::load(&rig.folder(), id).unwrap().actions);
         // Its name may be the user's own, which no seat may have.
         let named = scene.renamed(&[me]).unwrap();
-        rig.scenario(&named, &["".into(), "Claude".into()], &[], Some(0));
+        rig.scenario(&named, &["".into(), "Claude".into()], &[], Some(0), &[]);
         assert_eq!(rig.here.turns.seats(), [Who::new("Bo")]);
+    }
+
+    #[test]
+    fn a_scenario_starts_with_characters_left_out_and_added() {
+        let mut rig = rig();
+        let scene = crate::scenario::Scenario {
+            title: "Keep".into(),
+            shared: "Cy guards Bo and Di.".into(),
+            characters: ["Cy", "Bo", "Di"].map(|name| (name.into(), format!("{name} SECRET"))).into(),
+            genders: vec![Gender::Man; 3],
+            ..Default::default()
+        };
+        let scene = scene.with(&[("Eve".into(), "You are new.".into(), Gender::Woman)]).unwrap();
+        let agents = ["Claude", "", "GPT", "Grok"].map(String::from);
+        // Two seats are enough: neither the one left out nor the user's own takes one.
+        rig.config.max_seats = 2;
+        rig.scenario(&scene, &agents, &[], Some(0), &[1]);
+        assert_eq!(rig.seats(), ["Di", "Eve"]);
+        let cast: Vec<_> = rig.here.cast.iter().map(|seat| (seat.agent, seat.instructions.as_str())).collect();
+        assert_eq!(cast, [(config::Agent::Gpt, "Di SECRET"), (config::Agent::Grok, "You are new.")]);
+        let brief = rig.here.turns.brief();
+        assert!(brief.contains("Bo is not in this scene") && !brief.contains("Bo is a man"), "{brief}");
+        assert!(brief.contains("Di is a man. Eve is a woman.") && brief.contains("plays Cy in this scene"), "{brief}");
+        assert!(!rig.here.turns.prompt(Who::new("Di")).contains("Bo SECRET"));
+        // One left out is nobody's, the user's neither; with nobody left nothing starts.
+        rig.scenario(&scene, &agents, &[], Some(1), &[0, 1]);
+        assert!(!rig.here.turns.brief().contains(" plays Bo in"));
+        let before = rig.here.current;
+        rig.scenario(&scene, &agents, &[], Some(0), &[1, 2, 3]);
+        assert_eq!((rig.here.current, rig.seats().len()), (before, 2));
+        assert!(rig.here.turns.lines.last().unwrap().text.contains("nobody left"));
     }
 
     #[test]
@@ -2501,14 +2547,14 @@ mod tests {
             ..Default::default()
         };
         let agents = vec!["Claude".to_string(); 3];
-        rig.scenario(&scene, &agents, &[], None);
+        rig.scenario(&scene, &agents, &[], None, &[]);
         let voices: Vec<String> = rig.here.cast.iter().map(|seat| seat.voice.clone()).collect();
         assert!(Gender::Man.fits(&voices[0]) && Gender::Man.fits(&voices[2]) && voices[0] != voices[2], "{voices:?}");
         assert_eq!(voices[1], "af_heart", "the agent's own voice fits");
         assert!(rig.here.turns.brief().contains("Cy is a man. Bo is a woman. Di is a man."));
         // Not said, it is the agent's own, and the seats are told nothing.
         scene.genders.clear();
-        rig.scenario(&scene, &agents, &[], None);
+        rig.scenario(&scene, &agents, &[], None, &[]);
         assert_eq!(rig.here.cast[0].voice, "af_heart");
         assert!(!rig.here.turns.brief().contains("is a "));
     }

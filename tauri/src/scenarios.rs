@@ -23,6 +23,8 @@ pub struct Peek {
     genders: Vec<Gender>,
     /// The app's names to pick one at random from: a woman's, then a man's.
     names: [&'static [&'static str]; 2],
+    /// Most seats a conversation holds.
+    seats: usize,
 }
 
 /// The folder of the app's own scenarios, beside the conversations.
@@ -98,6 +100,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
         players: read.players.clone(),
         genders: read.genders.clone(),
         names: [FEMALE_NAMES, MALE_NAMES],
+        seats: locked(&call.engine).config.max_seats,
     };
     *locked(&call.scenario) = Some(read);
     Ok(peek)
@@ -105,22 +108,32 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 
 /// Start a conversation from the scenario picked last. `cast` is what each character, by its
 /// place, is called and is, and the agent that plays it; the one at `plays`, if any, is the user's.
-/// With `actions` the characters show what they do. Gives back its opening, for the message box.
+/// Those at `gone` are left out, and the instructions in `added` are those of characters of this
+/// conversation alone, the last in `cast`: the scenario kept is not changed. With `actions` the
+/// characters show what they do. Gives back its opening, for the message box.
 #[tauri::command]
 pub fn scenario_take(
     window: WebviewWindow,
-    call: State<Call>,
     cast: Vec<(String, Gender, String)>,
     plays: Option<usize>,
+    gone: Vec<usize>,
+    added: Vec<String>,
     modifiers: Vec<usize>,
     actions: bool,
 ) -> Result<String, String> {
-    let taken = locked(&call.scenario).take();
+    let call = window.state::<Call>();
+    let read = said(locked(&call.scenario).take().ok_or("no scenario picked"))?;
+    let own = read.characters.len();
+    if cast.len() != own + added.len() {
+        return Err("the characters are not the scenario's".into());
+    }
     let genders: Vec<Gender> = cast.iter().map(|(_, gender, _)| *gender).collect();
     let (names, agents): (Vec<String>, Vec<String>) = cast.into_iter().map(|(name, _, agent)| (name, agent)).unzip();
-    let read = said(taken.ok_or("no scenario picked")?.gendered(&genders))?;
-    let mut read = said(read.renamed(&names))?;
+    let added: Vec<_> =
+        added.into_iter().enumerate().map(|(i, text)| (names[own + i].clone(), text, genders[own + i])).collect();
+    let read = said(read.gendered(&genders[..own]))?;
+    let mut read = said(read.renamed(&names[..own]).and_then(|read| read.with(&added)))?;
     read.actions = actions;
-    call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers, plays));
+    call.with(&window, |engine| engine.scenario(&read, &agents, &modifiers, plays, &gone));
     Ok(read.opening)
 }

@@ -254,7 +254,10 @@ A scenario, such as a roleplay, is a set of characters that becomes a new conver
 masks button beside New conversation lists yours: pick one, then which agent plays each
 character and which modifiers to add. A character can be given another name there, which the
 scenario's texts then use too, and **Me** plays it yourself: nobody is seated for it, the others are
-told it is you, and its own instructions are shown to you alone. The dice pick names at random. Each
+told it is you, and its own instructions are shown to you alone. The X beside a character leaves it out:
+it gets no seat, and the conversation's instructions say it is not in the scene. **Add a character**
+makes one more, with instructions you write there. Both are for that conversation alone; the scenario
+stays as it is. The dice pick names at random. Each
 character can be made a woman or a man there too, by hand or with **Random genders**: the name the dice
 give, the voice and the words of the texts follow. A character whose
 text starts with a line such as `Role: Guard` has that shown beside its name, and beside its messages

@@ -1466,33 +1466,71 @@ function scenarioBox(peek, failed) {
     if (peek.summary) panel.append(el("p", { className: "summary weak" }, peek.summary));
     panel.classList.add("casting");
     const roles = peek.characters.some(([, , both]) => both.some(Boolean));
-    const picks = peek.characters.map(([name, about, both], i) => {
+    const rows = el("div", { className: "cast" });
+    panel.append(rows);
+    // The scenario's characters by place, then those added here, which are this conversation's alone.
+    const picks = [];
+    const present = () => picks.filter((one) => !one.gone);
+    const addRow = ([name, about, both], i, added = false) => {
+      const who = name || "the new character";
       const row = el("div", { className: "row" });
-      row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${name} is called, and who plays them.`;
-      const called = el("input", { type: "text", value: name, placeholder: name, maxLength: 24, spellcheck: false, ariaLabel: `Name of ${name}` });
+      row.title = about ? `${about}\n\nWhat ${name} is called, and who plays them.` : `What ${who} is called, and who plays them.`;
+      const called = el("input", { type: "text", value: name, placeholder: name || "Name", maxLength: 24, spellcheck: false, ariaLabel: `Name of ${who}` });
       // A name typed is kept when the gender changes; one the dice or the scenario gave is not.
-      const one = { name, typed: false };
+      const one = { name, typed: false, added, gone: false };
       called.oninput = () => ((one.typed = !!called.value.trim()), ready());
       // The scenario's own pick while there is such an agent, else the next in order.
       const own = peek.players[i];
       const agent = (agents.includes(own) ? own : agents[i % agents.length]) ?? ME;
       // The user plays one character at most: picking another gives the first back to its agent.
-      const pick = picker(players, agent, `Who plays ${name}`, () => {
-        if (pick.value === ME) for (const other of picks) if (other.pick !== pick && other.pick.value === ME) other.pick.value = other.agent;
+      const pick = picker(players, agent, `Who plays ${who}`, () => {
+        if (pick.value === ME) for (const other of present()) if (other.pick !== pick && other.pick.value === ME) other.pick.value = other.agent;
         ready();
       });
-      const roll = squareButton("dices", `Another name for ${name}, at random`, () => {
+      const roll = squareButton("dices", added ? "A name at random" : `Another name for ${name}, at random`, () => {
         rename(one);
         ready();
       });
       const was = peek.genders[i] ?? "";
-      const gender = picker(GENDERS, was, `Whether ${name} is a woman or a man: the name, the voice and the scenario's words follow`, () => regender(one));
+      const gender = picker(GENDERS, was, `Whether ${who} is a woman or a man: ${added ? "the name and the voice follow" : "the name, the voice and the scenario's words follow"}`, () => regender(one));
       gender.button.classList.add("gender");
       const role = el("span", { className: "role weak" });
-      row.append(called, roll, gender.button, ...(roles ? [role] : []), pick.button);
-      panel.append(row);
-      return Object.assign(one, { called, pick, agent, gender, was, role, both });
-    });
+      const controls = [called, roll, gender.button, pick.button];
+      const out = squareButton("x", added ? "Remove this character" : `Leave ${name} out of this conversation`, () => {
+        if (added) {
+          picks.splice(picks.indexOf(one), 1);
+          row.remove();
+          one.text.remove();
+          more.focus();
+          return ready();
+        }
+        one.gone = !one.gone;
+        // One left out is nobody's: the user may play another.
+        if (one.gone && pick.value === ME) pick.value = agent;
+        row.classList.toggle("gone", one.gone);
+        for (const control of controls) control.disabled = one.gone;
+        out.replaceChildren(symbol(one.gone ? "plus" : "x"));
+        out.title = one.gone ? `Put ${name} back` : `Leave ${name} out of this conversation`;
+        ready();
+      });
+      row.append(called, roll, gender.button, ...(roles ? [role] : []), pick.button, out);
+      rows.append(row);
+      if (added) {
+        one.text = el("textarea", { rows: 3, maxLength: 4000, placeholder: "Who they are and what they want. Only this character is told this.", ariaLabel: "Instructions of the new character" });
+        rows.append(one.text);
+      }
+      picks.push(Object.assign(one, { called, pick, agent, gender, was, role, both }));
+      return one;
+    };
+    const more = el("button", { className: "shuffle", title: "Add a character to this conversation. The scenario is not changed." }, symbol("plus"), "Add a character");
+    more.onclick = () => {
+      const one = addRow(["", "", ["", ""]], picks.length, true);
+      regender(one);
+      ready();
+      one.text.scrollIntoView({ block: "nearest" });
+      one.called.focus();
+    };
+    panel.append(more);
     // Another name for a character, by the dice.
     const rename = (one) => {
       one.called.value = anyName(one.name, one.gender.value);
@@ -1531,11 +1569,22 @@ function scenarioBox(peek, failed) {
     // Two names are the same to the app when their letters and digits are.
     const ready = () => {
       const tags = picks.map((p) => plainOf(nameOf(p)));
-      const twice = tags.findIndex((tag, i) => tags.indexOf(tag) !== i);
-      const alone = picks.every(({ pick }) => pick.value === ME);
-      clash.textContent = twice >= 0 ? `Two characters are called ${nameOf(picks[twice])}.` : alone && agents.length ? "Somebody else has to play too." : "";
+      const twice = tags.findIndex((tag, i) => tag && tags.indexOf(tag) !== i);
+      const seats = present().filter(({ pick }) => pick.value !== ME).length;
+      const wrong = () => {
+        if (picks.some((one, i) => one.added && !tags[i])) return "The character you added needs a name.";
+        if (twice >= 0) {
+          const name = nameOf(picks[twice]);
+          const out = picks.some((one, i) => one.gone && tags[i] === tags[twice]);
+          return out ? `${name} is left out, but the scenario's texts still use the name: pick another.` : `Two characters are called ${name}.`;
+        }
+        if (!seats) return "Somebody else has to play too.";
+        if (seats > peek.seats) return `A conversation holds ${plural(peek.seats, "seat")} and this takes ${seats}: leave somebody out, or allow more in Settings.`;
+        return "";
+      };
+      clash.textContent = agents.length ? wrong() : "";
       clash.hidden = !clash.textContent;
-      go.disabled = !agents.length || twice >= 0 || alone;
+      go.disabled = !agents.length || !!clash.textContent;
     };
     const actions = el("input", { type: "checkbox", checked: peek.actions });
     const acts = el("label", { className: "tick" }, actions, el("span", {}, "Actions"));
@@ -1557,6 +1606,7 @@ function scenarioBox(peek, failed) {
     }
     if (!agents.length) panel.append(el("p", { className: "weak" }, "No agents to play them: turn one on in Settings, Agents."));
     const go = el("button", {}, "Start");
+    peek.characters.forEach((character, i) => addRow(character, i));
     picks.forEach(regender);
     ready();
     go.onclick = () =>
@@ -1567,6 +1617,8 @@ function scenarioBox(peek, failed) {
         const opening = await invoke("scenario_take", {
           cast: picks.map((one) => [nameOf(one), one.gender.value, one.pick.value]),
           plays: mine < 0 ? null : mine,
+          gone: picks.flatMap((one, i) => (one.gone ? [i] : [])),
+          added: picks.filter((one) => one.added).map((one) => one.text.value),
           modifiers,
           actions: actions.checked,
         });
@@ -1579,12 +1631,12 @@ function scenarioBox(peek, failed) {
       });
     const shuffle = el("button", { className: "shuffle", title: "Give every character another name, at random" }, symbol("dices"), "Random names");
     shuffle.onclick = () => {
-      picks.forEach(rename);
+      present().forEach(rename);
       ready();
     };
     const mix = el("button", { className: "shuffle", title: "Make every character a woman or a man, at random" }, symbol("dices"), "Random genders");
     mix.onclick = () => {
-      for (const one of picks) {
+      for (const one of present()) {
         one.gender.value = Math.random() < 0.5 ? "woman" : "man";
         regender(one);
       }

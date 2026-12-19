@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - Fair rotation, in Settings and for one conversation under Instructions: two seats can no longer tag each other back and forth while another waits for a turn. Your own tags always count. On by default, in saved conversations too. A seat such as a judge can be left out of it with "Outside the rotation" on its page
+- Start a scenario: a character can be left out, or another added with instructions of its own, for that conversation alone. The scenario itself is not changed
 
 ### Changed
 

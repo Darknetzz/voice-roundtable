@@ -1356,7 +1356,7 @@ body.dropping #field {
 
 /* Who plays whom: a name, its dice, what they are, and who plays them. */
 #ask .scenario.casting {
-  width: 660px;
+  width: 740px;
   max-width: calc(100vw - 24px);
 }
 
@@ -1378,6 +1378,10 @@ body.dropping #field {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+#ask .casting > .shuffle {
+  margin-bottom: 12px;
 }
 
 #ask .scenario h3 {
@@ -1420,6 +1424,36 @@ body.dropping #field {
   outline: none;
 }
 
+/* The characters scroll before the box is taller than the window. */
+#ask .casting .cast {
+  max-height: 45vh;
+  overflow-y: auto;
+  margin-bottom: 4px;
+}
+
+#ask .casting .row.gone > :not(:last-child) {
+  opacity: 0.45;
+}
+
+#ask .casting .row.gone input {
+  text-decoration: line-through;
+}
+
+#ask .casting textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+#ask .casting textarea:focus,
 #ask .scenario .row input:focus {
   border-color: var(--accent);
 }
