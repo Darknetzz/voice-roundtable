@@ -3,7 +3,7 @@
 use crate::{Call, dialog, locked, said};
 use roundtable::config::{FEMALE_NAMES, MALE_NAMES};
 use roundtable::engine::Key;
-use roundtable::scenario::{self, Gender, Scenario};
+use roundtable::scenario::{self, Added, Gender, Scenario};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{Manager, State, WebviewWindow};
@@ -24,6 +24,8 @@ pub struct Peek {
     genders: Vec<Gender>,
     /// The real name of each character that has one beside its name here; none when no one has.
     real: Vec<String>,
+    /// The groups its characters are in, each once, for one added here.
+    groups: Vec<String>,
     /// The app's names to pick one at random from: a woman's, then a man's.
     names: [&'static [&'static str]; 2],
     /// Most seats a conversation holds.
@@ -113,6 +115,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
         players: read.players.clone(),
         genders: read.genders.clone(),
         real: read.real.clone(),
+        groups: roundtable::config::tags(&read.groups.concat()),
         names: [FEMALE_NAMES, MALE_NAMES],
         seats: locked(&call.engine).config.max_seats,
     };
@@ -122,8 +125,8 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
 
 /// Start a conversation from the scenario picked last. `cast` is what each character, by its
 /// place, is called and is, the agent that plays it and its real name, if it has one; the one at `plays`, if any, is the user's.
-/// Those at `gone` are left out, and the instructions in `added` are those of characters of this
-/// conversation alone, the last in `cast`: the scenario kept is not changed. With `actions` the
+/// Those at `gone` are left out, and `added` has the instructions, what everyone knows and the groups of
+/// characters of this conversation alone, the last in `cast`: the scenario kept is not changed. With `actions` the
 /// characters show what they do. Gives back the opening for the message box, and the conversation
 /// it is for; none when it did not start.
 #[tauri::command]
@@ -132,7 +135,7 @@ pub fn scenario_take(
     cast: Vec<(String, Gender, String, String)>,
     plays: Option<usize>,
     gone: Vec<usize>,
-    added: Vec<String>,
+    added: Vec<Added>,
     modifiers: Vec<usize>,
     actions: bool,
 ) -> Result<Option<Started>, String> {
@@ -146,8 +149,9 @@ pub fn scenario_take(
     let genders: Vec<Gender> = cast.iter().map(|(_, gender, ..)| *gender).collect();
     let real: Vec<String> = cast.iter().map(|(.., real)| real.clone()).collect();
     let (names, agents): (Vec<String>, Vec<String>) = cast.into_iter().map(|(name, _, agent, _)| (name, agent)).unzip();
+    let called = names[own..].iter().cloned().zip(genders[own..].iter().copied());
     let added: Vec<_> =
-        added.into_iter().enumerate().map(|(i, text)| (names[own + i].clone(), text, genders[own + i])).collect();
+        added.into_iter().zip(called).map(|(one, (name, gender))| Added { name, gender, ..one }).collect();
     let read = said(read.gendered(&genders[..own]))?;
     let mut read = said(read.renamed(&names[..own], &real[..own]).and_then(|read| read.with(&added)))?;
     read.actions = actions;

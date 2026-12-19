@@ -1484,7 +1484,7 @@ function scenarioBox(peek, failed, back) {
         if (added) {
           picks.splice(picks.indexOf(one), 1);
           row.remove();
-          one.text.remove();
+          one.more.remove();
           more.focus();
           return ready();
         }
@@ -1501,7 +1501,16 @@ function scenarioBox(peek, failed, back) {
       rows.append(row);
       if (added) {
         one.text = el("textarea", { rows: 3, maxLength: 4000, placeholder: "Who they are and what they want. Only this character is told this.", ariaLabel: "Instructions of the new character" });
-        rows.append(one.text);
+        one.known = el("input", { type: "text", maxLength: 200, placeholder: "What everyone knows about them, such as: the station's cook", ariaLabel: "What everyone knows about the new character", title: "Everyone is told that this character is there, and this about them" });
+        one.more = el("div", { className: "newcomer" });
+        const told = el("div", { className: "row" });
+        told.append(one.known);
+        if (peek.groups.length) {
+          one.group = picker([["", "No group"], ...peek.groups.map((name) => [name, name])], "", "Which group the new character is in", () => {});
+          told.append(one.group.button);
+        }
+        one.more.append(told, one.text);
+        rows.append(one.more);
       }
       picks.push(Object.assign(one, { called, person, numbered, pick, agent, gender, was, role, both }));
       return one;
@@ -1608,7 +1617,7 @@ function scenarioBox(peek, failed, back) {
           cast: picks.map((one) => [nameOf(one), one.gender.value, one.pick.value, one.real ? personOf(one) : ""]),
           plays: mine < 0 ? null : mine,
           gone: picks.flatMap((one, i) => (one.gone ? [i] : [])),
-          added: picks.filter((one) => one.added).map((one) => one.text.value),
+          added: picks.filter((one) => one.added).map((one) => ({ text: one.text.value, known: one.known.value, groups: one.group?.value ? [one.group.value] : [] })),
           modifiers,
           actions: actions.checked,
         });

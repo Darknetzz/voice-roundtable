@@ -93,6 +93,39 @@ pub struct Scenario {
     pub opening: String,
 }
 
+/// Longest public description of an added character, in characters.
+const MAX_KNOWN_CHARS: usize = 200;
+
+/// A character of one conversation alone, added as a scenario starts.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default)]
+pub struct Added {
+    pub name: String,
+    pub gender: Gender,
+    /// Its private instructions.
+    pub text: String,
+    /// What everyone is told of it.
+    pub known: String,
+    pub groups: Vec<String>,
+}
+
+impl Added {
+    /// What the shared rules say of it: the scenario's texts were written without it.
+    fn told(&self) -> String {
+        let name = &self.name;
+        let known: String = self.known.split_whitespace().collect::<Vec<_>>().join(" ");
+        let known: String = known.chars().take(MAX_KNOWN_CHARS).collect();
+        let stop = if known.ends_with(['.', '!', '?']) { "" } else { "." };
+        let known = if known.is_empty() { known } else { format!(" What everyone knows about {name}: {known}{stop}") };
+        let groups = self.groups.join(", ");
+        let groups = if groups.is_empty() { groups } else { format!(" {name} belongs to: {groups}.") };
+        format!(
+            "{name} is in this scene too, though these instructions, the characters' own and the opening may not \
+             name them.{known}{groups} Wherever the cast is listed or counted, count {name} in."
+        )
+    }
+}
+
 impl Scenario {
     /// The scenario with its characters of these `genders`, by place. A text says what depends on
     /// one as `{Ada: widow|widower}`, the woman's word first, or in Ada's own file `{widow|widower}`;
@@ -164,23 +197,25 @@ impl Scenario {
         })
     }
 
-    /// The scenario with characters `added` after its own: each a name, its private instructions and
-    /// its gender. To be done after `renamed`, so their texts stay as they were written.
-    pub fn with(&self, added: &[(String, String, Gender)]) -> Result<Scenario> {
+    /// The scenario with characters `added` after its own, and the shared rules saying that they are
+    /// there. To be done after `renamed`, so their texts stay as they were written.
+    pub fn with(&self, added: &[Added]) -> Result<Scenario> {
         let mut all = self.clone();
         all.genders.resize(self.characters.len(), Gender::Unset);
         all.groups.resize(self.characters.len(), Vec::new());
-        for (name, text, gender) in added {
-            let name = plain_name(name);
+        for one in added {
+            let one = Added { name: plain_name(&one.name), groups: crate::config::tags(&one.groups), ..one.clone() };
+            let name = &one.name;
             if name.is_empty() {
                 bail!("An added character has no name");
             }
-            if twice(all.characters.iter().map(|(other, _)| other).chain(&all.real).chain([&name])).is_some() {
+            if twice(all.characters.iter().map(|(other, _)| other).chain(&all.real).chain([name])).is_some() {
                 bail!("Two characters are called {name}");
             }
-            all.characters.push((name, text.trim().to_string()));
-            all.genders.push(*gender);
-            all.groups.push(Vec::new());
+            all.shared = format!("{}\n\n{}", all.shared, one.told()).trim().to_string();
+            all.characters.push((one.name, one.text.trim().to_string()));
+            all.genders.push(one.gender);
+            all.groups.push(one.groups);
         }
         Ok(all)
     }
@@ -732,6 +767,10 @@ mod tests {
         dir
     }
 
+    fn newcomer(name: &str, text: &str) -> Added {
+        Added { name: name.into(), text: text.into(), ..Added::default() }
+    }
+
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
@@ -887,7 +926,7 @@ mod tests {
         assert_eq!((new.characters[1].1.as_str(), &new.real), ("Watch 583.", &vec!["Bea".to_string(), String::new()]));
         assert_eq!(scenario.renamed(&[], &[]).unwrap(), scenario);
         assert!(scenario.renamed(&[], &["pike".into()]).is_err());
-        assert!(new.with(&[("Bea".into(), String::new(), Gender::Unset)]).is_err());
+        assert!(new.with(&[newcomer("Bea", "")]).is_err());
         scenario.real[1] = "Ada".into();
         assert!(files(&scenario).is_err());
         fs::remove_dir_all(dir).unwrap();
@@ -901,15 +940,46 @@ mod tests {
             ..Scenario::default()
         };
         let renamed = scenario.renamed(&["Bea".into()], &[]).unwrap();
-        let new = renamed.with(&[("Ada!".into(), "You are Ada, not Bea.\n".into(), Gender::Woman)]).unwrap();
+        let ada = Added { gender: Gender::Woman, ..newcomer("Ada!", "You are Ada, not Bea.\n") };
+        let new = renamed.with(&[ada]).unwrap();
         assert_eq!(new.characters[..2], renamed.characters);
         assert_eq!(new.characters[2], ("Ada".to_string(), "You are Ada, not Bea.".to_string()));
         assert_eq!(new.genders, [Gender::Unset, Gender::Unset, Gender::Woman]);
         for bad in [" ", "b-o"] {
-            assert!(renamed.with(&[(bad.into(), String::new(), Gender::Unset)]).is_err(), "{bad}");
+            assert!(renamed.with(&[newcomer(bad, "")]).is_err(), "{bad}");
         }
-        let twins = ["Cy", "cy"].map(|name| (name.to_string(), String::new(), Gender::Unset));
+        let twins = ["Cy", "cy"].map(|name| newcomer(name, ""));
         assert!(renamed.with(&twins).is_err());
+    }
+
+    #[test]
+    fn everyone_is_told_of_an_added_character_but_not_its_secret() {
+        let scenario = Scenario {
+            shared: "A crew of one: Ada.".into(),
+            characters: vec![("Ada".into(), "You are Ada.".into())],
+            ..Scenario::default()
+        };
+        let cook = Added {
+            known: " the station's\n cook ".into(),
+            groups: vec!["Crew, Night shift".into()],
+            ..newcomer("Eve", "SECRET")
+        };
+        let new = scenario.with(&[cook, newcomer("Bo", "SECRET")]).unwrap();
+        let told: Vec<&str> = new.shared.split("\n\n").collect();
+        assert_eq!((told.len(), told[0]), (3, "A crew of one: Ada."));
+        assert!(told[1].starts_with("Eve is in this scene too"), "{}", told[1]);
+        let said = "What everyone knows about Eve: the station's cook. Eve belongs to: Crew, Night shift. Wherever";
+        assert!(told[1].contains(said) && told[1].ends_with("count Eve in."), "{}", told[1]);
+        assert!(told[2].contains("may not name them. Wherever the cast"), "{}", told[2]);
+        assert!(!new.shared.contains("SECRET"));
+        assert_eq!(new.groups, [vec![], vec!["Crew".to_string(), "Night shift".into()], vec![]]);
+        // Cut when long, not stopped twice, and alone when nothing is shared.
+        let bare = Scenario { shared: String::new(), ..scenario.clone() };
+        let long = Added { known: "x".repeat(MAX_KNOWN_CHARS + 50), ..newcomer("Eve", "") };
+        let new = bare.with(&[long, Added { known: "A spy!".into(), ..newcomer("Bo", "") }]).unwrap();
+        assert!(new.shared.starts_with("Eve is") && new.shared.contains("Bo: A spy! Wherever"), "{}", new.shared);
+        assert_eq!(new.shared.matches('x').count(), MAX_KNOWN_CHARS);
+        assert_eq!(scenario.with(&[]).unwrap().shared, scenario.shared);
     }
 
     #[test]
@@ -944,11 +1014,12 @@ mod tests {
         let to = folder("groups-backup");
         assert_eq!(adopt(&to, files), (1, 0));
         assert_eq!(load(&to, &id).unwrap().groups, scenario.groups);
-        // A new name leaves them at their places, and one added is in none.
+        // A new name leaves them at their places, and one added is in none unless it says so.
         let new = scenario.renamed(&["Ada".into()], &[]).unwrap();
         assert_eq!(new.groups, scenario.groups);
-        let new = new.with(&[("Cy".into(), String::new(), Gender::Unset)]).unwrap();
+        let new = new.with(&[newcomer("Cy", "")]).unwrap();
         assert_eq!((new.groups.len(), &new.groups[..3]), (4, &scenario.groups[..]));
+        assert!(new.groups[3].is_empty());
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(to).unwrap();
     }

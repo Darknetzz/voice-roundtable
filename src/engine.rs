@@ -2632,7 +2632,14 @@ mod tests {
             genders: vec![Gender::Man; 3],
             ..Default::default()
         };
-        let scene = scene.with(&[("Eve".into(), "You are new.".into(), Gender::Woman)]).unwrap();
+        let eve = crate::scenario::Added {
+            name: "Eve".into(),
+            gender: Gender::Woman,
+            text: "You are new.".into(),
+            known: "the cook".into(),
+            groups: vec!["Staff".into()],
+        };
+        let scene = scene.with(&[eve]).unwrap();
         let agents = ["Claude", "", "GPT", "Grok"].map(String::from);
         // Two seats are enough: neither the one left out nor the user's own takes one.
         rig.config.max_seats = 2;
@@ -2644,6 +2651,16 @@ mod tests {
         assert!(brief.contains("Bo is not in this scene") && !brief.contains("Bo is a man"), "{brief}");
         assert!(brief.contains("Di is a man. Eve is a woman.") && brief.contains("plays Cy in this scene"), "{brief}");
         assert!(!rig.here.turns.prompt(Who::new("Di")).contains("Bo SECRET"));
+        assert!(
+            brief.contains("What everyone knows about Eve: the cook.") && !brief.contains("You are new"),
+            "{brief}"
+        );
+        assert_eq!(rig.here.cast[1].groups, ["Staff"]);
+        // Everyone is told of her when the user plays her too.
+        rig.scenario(&scene, &agents, &[], Some(3), &[1]);
+        let brief = rig.here.turns.brief();
+        assert!(brief.contains("Eve is in this scene too") && brief.contains("plays Eve in this scene"), "{brief}");
+        assert!(!rig.here.turns.prompt(Who::new("Di")).contains("You are new"));
         // One left out is nobody's, the user's neither; with nobody left nothing starts.
         rig.scenario(&scene, &agents, &[], Some(1), &[0, 1]);
         assert!(!rig.here.turns.brief().contains(" plays Bo in"));

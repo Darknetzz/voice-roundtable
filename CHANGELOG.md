@@ -14,6 +14,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Changed
 
 - A conversation's settings: a notice at the top of every page says that they apply to this conversation only, with a button to the app settings
+- Start a scenario: a character you add is now made known to everyone in the conversation's instructions, with what you write under "What everyone knows about them". In a scenario with groups, such as Guards, it can join one
 
 ## [0.11.0] - 2026-12-19
 

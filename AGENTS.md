@@ -236,7 +236,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Who is left out (`Engine::scenario`'s `gone`) or added (`Scenario::with`) as a scenario starts is the
   conversation's alone: nothing is written to `scenarios/`. `gone` holds places, so the characters keep
   theirs for `agents` and `plays`, and the brief says who is absent. `with` goes after `renamed`, which
-  would rewrite the added texts.
+  would rewrite the added texts. It adds to the shared rules that each is there (`Added::told`: what everyone
+  knows, its groups), since the scenario's texts do not know them; their private text never goes in there.
 - What you do (`/me`), what happens (`/it`, `/roll`) and what you say outside the scene (`/ooc`) are lines of yours, aloud or private, with
   `Line::deed` set, not speakers of their own: who answers, titles and files treat them as messages, and
   only what shows a line's text (`shown`, `private` and `cue` in `turns.rs`, the export, the page) looks

@@ -263,7 +263,8 @@ character and which modifiers to add. A character can be given another name ther
 scenario's texts then use too, and **Me** plays it yourself: nobody is seated for it, the others are
 told it is you, and its own instructions are shown to you alone. The X beside a character leaves it out:
 it gets no seat, and the conversation's instructions say it is not in the scene. **Add a character**
-makes one more, with instructions you write there. Both are for that conversation alone; the scenario
+makes one more, with instructions you write there that it alone is told. The others are told that it is there,
+with what you write under what everyone knows about them, and it can join one of the scenario's groups. Both are for that conversation alone; the scenario
 stays as it is. The dice pick names at random. Each
 character can be made a woman or a man there too, by hand or with **Random genders**: the name the dice
 give, the voice and the words of the texts follow. A character whose
