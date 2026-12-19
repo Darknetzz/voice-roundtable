@@ -442,14 +442,17 @@ button.danger:hover:not(:disabled) {
   font-weight: 400;
 }
 
-/* A seat's role, or its agent and model: cut short before anything else is. */
+/* A seat's role, or its agent and model, as a pill in its colour: cut short before anything else is. */
 .name .plays {
   flex: 0 1 auto;
   min-width: 0;
+  padding: 1px 8px;
   overflow: hidden;
-  color: var(--weak);
-  font-weight: 400;
-  font-size: 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tint) 22%, transparent);
+  /* Nearer the text's colour than the name is, so that a dark seat colour can be read this small. */
+  color: color-mix(in srgb, currentColor 60%, var(--text));
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -459,7 +462,43 @@ button.danger:hover:not(:disabled) {
   flex-shrink: 0;
 }
 
-/* The tokens it took, beside that. */
+/* At the right edge of a line's header: its reasoning, its time and its tokens. */
+.name .meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Opens what the seat thought. */
+.name .thinks {
+  gap: 3px;
+  padding: 0 4px 0 2px;
+  background: none;
+  color: var(--weak);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.name .thinks:hover,
+.name .thinks[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.name .thinks:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.name .thinks .icon {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.12s;
+}
+
+.name .thinks[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+/* The tokens it took, beside its time. */
 .name .took {
   color: var(--weak);
   font-weight: 400;
@@ -494,6 +533,30 @@ button.danger:hover:not(:disabled) {
   height: 13px;
 }
 
+/* Where there is little room they lie over the corner, or they would keep an empty row for themselves. */
+#transcript {
+  container: transcript / inline-size;
+}
+
+@container transcript (max-width: 600px) {
+  .line:not(.happened) {
+    position: relative;
+  }
+
+  .line:not(.happened) .acts {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    padding: 1px 2px;
+    border-radius: 5px;
+    background: var(--button);
+  }
+
+  .name .meta {
+    margin-left: auto;
+  }
+}
+
 .line.aside {
   border-style: dashed;
   background: none;
@@ -506,22 +569,17 @@ button.danger:hover:not(:disabled) {
   font-size: 0.9em;
 }
 
-/* What a seat thought before its reply: folded, small and grey. */
-.line details.thought {
-  margin: 2px 0 6px;
-  font-size: 0.9em;
-  color: var(--weak);
-}
-
-.line details.thought summary {
-  font-size: 1em;
-}
-
-.line details.thought .text {
-  margin-top: 4px;
+/* What a seat thought before its reply: small and grey, opened from the line's header. */
+.line .thought {
+  margin: 4px 0 6px;
   padding-left: 9px;
   border-left: 2px solid var(--edge);
   color: var(--weak);
+  font-size: calc(var(--message-size) * 0.9);
+}
+
+.line .thought[hidden] {
+  display: none;
 }
 
 /* A private message between you and one model: where it would be if said aloud, but dashed
@@ -670,8 +728,9 @@ button.danger:hover:not(:disabled) {
 
 .name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
   margin-bottom: 2px;
   font-weight: 600;
   font-size: 13px;
@@ -4333,6 +4392,14 @@ details.colours .grid {
 
 :root[data-density="compact"] .line {
   padding: 4px 10px 6px;
+}
+
+:root[data-density="compact"] .name .thinks {
+  padding: 0 4px 0 2px;
+}
+
+:root[data-density="compact"] .acts button.bin {
+  padding: 2px 4px;
 }
 
 :root[data-density="compact"] .text p,

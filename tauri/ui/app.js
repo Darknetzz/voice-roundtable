@@ -302,15 +302,20 @@ function line(shown, tags, whole, picture) {
     name.append(pill);
   }
   if (shown.deed === "ooc") name.append(make("span", "private", "Out of character"));
+  // At the right edge: its reasoning, when it was said and the tokens it took. The buttons shown when
+  // it is pointed at go before them, where the room kept for those is no hole at the edge.
+  const meta = make("span", "meta");
+  const reasoning = shown.thought ? thought(shown) : null;
+  if (reasoning) meta.append(reasoning.button);
   if (shown.at) {
     const time = document.createElement("time");
     time.dataset.at = shown.at;
     time.textContent = ago(shown.at);
     time.title = new Date(shown.at).toLocaleString();
-    name.append(time);
+    meta.append(time);
   }
-  if (shown.usage) name.append(took(shown.usage));
-  name.append(actions(shown));
+  if (shown.usage) meta.append(took(shown.usage));
+  name.append(actions(shown), meta);
   if (shown.colour) {
     name.style.color = rgb(shown.colour);
     // The bubble is tinted with the speaker's colour.
@@ -329,7 +334,7 @@ function line(shown, tags, whole, picture) {
     last.append(" ", tag(shown.to[0], shown.to[1]));
   }
   el.append(name);
-  if (shown.thought) el.append(thought(shown));
+  if (reasoning) el.append(reasoning.body);
   el.append(shown.kind === "aside" && view.fold_notes ? folded(shown, "Note", text) : text);
   if (shown.files?.length) el.append(files(shown.files));
   return el;
@@ -338,8 +343,9 @@ function line(shown, tags, whole, picture) {
 /// Folded text under a line's name. Which are open is kept by the line's time, speaker and
 /// label, so a redraw leaves them so.
 const unfolded = new Set();
+const foldKey = (shown, label) => `${shown.at}:${shown.name}:${shown.other?.[0] ?? ""}:${label}`;
 function folded(shown, label, body) {
-  const key = `${shown.at}:${shown.name}:${shown.other?.[0] ?? ""}:${label}`;
+  const key = foldKey(shown, label);
   const fold = document.createElement("details");
   fold.className = "fold";
   fold.open = unfolded.has(key);
@@ -350,15 +356,26 @@ function folded(shown, label, body) {
   return fold;
 }
 
-/// The reasoning a seat showed before its reply, folded.
+/// The reasoning a seat showed before its reply, folded: the button that opens it, for the line's
+/// header, and the text.
 function thought(shown) {
+  const key = foldKey(shown, "Thinking");
   // A model's text: through markdown(), as its reply is.
-  const body = document.createElement("div");
-  body.className = "text";
+  const body = make("div", "text thought");
   body.innerHTML = markdown(shown.thought);
-  const fold = folded(shown, "Thinking", body);
-  fold.classList.add("thought");
-  return fold;
+  const button = make("button", "thinks", symbol("chevron-right"), "Thinking");
+  const open = (on) => {
+    body.hidden = !on;
+    button.setAttribute("aria-expanded", on);
+    button.title = on ? "Hide what it thought" : "Show what it thought before this reply";
+  };
+  button.onclick = () => {
+    open(body.hidden);
+    if (body.hidden) unfolded.delete(key);
+    else unfolded.add(key);
+  };
+  open(unfolded.has(key));
+  return { button, body };
 }
 
 /// A count of tokens, short: 950, 12.4k, 1.2M.

@@ -1145,7 +1145,7 @@ const pages = {
       [
         "Reasoning",
         check(...bind(draft, "show_thinking"), "Show what a seat thought"),
-        "Folded above its reply. Never spoken or sent to other seats.",
+        "Opened with Thinking at the top of its reply. Never spoken or sent to other seats.",
       ],
       [
         "Token usage",
