@@ -809,6 +809,23 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_scenario_follows_names_and_genders() {
+        let shipped =
+            load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios"), "Murder-at-Kolvik-Station").unwrap();
+        let count = shipped.characters.len();
+        let names: Vec<String> = (1..=count).map(|i| format!("Newcomer {i}")).collect();
+        for gender in [Gender::Woman, Gender::Man] {
+            let new = shipped.gendered(&vec![gender; count]).unwrap().renamed(&names).unwrap();
+            let texts = new.characters.iter().chain(&new.modifiers).map(|(_, text)| text);
+            let all = texts.chain([&new.shared, &new.opening]).cloned().collect::<Vec<_>>().join("\n\n");
+            assert!(!all.contains(['{', '}']), "{all}");
+            for (old, _) in &shipped.characters {
+                assert!(!all.contains(old.as_str()), "{old} is still named: {all}");
+            }
+        }
+    }
+
+    #[test]
     fn an_added_character_comes_last_with_its_text_as_written() {
         let scenario = Scenario {
             characters: vec![("Ada".into(), "You are Ada.".into()), ("Bo".into(), "Trust Ada.".into())],

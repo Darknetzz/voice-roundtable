@@ -3,7 +3,9 @@ models/
 bin/
 obj/
 conversations/
-scenarios/
+# Scenarios are one's own, but for the one that comes with the app.
+scenarios/*
+!scenarios/Murder-at-Kolvik-Station/
 connectors.toml
 providers.toml
 tauri/gen/

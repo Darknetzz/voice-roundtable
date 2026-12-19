@@ -1,0 +1,1 @@
+An Arctic research outpost, polar night, no way out and the director dead in the cold lab. Four crew, each with something to hide. You moderate: reveal the evidence and call the vote.

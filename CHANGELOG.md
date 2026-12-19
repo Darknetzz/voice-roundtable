@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- A scenario in the repository, `scenarios/Murder-at-Kolvik-Station`: a murder mystery for four characters, each with a secret, and you as the moderator. With the app alone, download that folder and use Import a folder
+
 ### Changed
 
 - A conversation's settings: a notice at the top of every page says that they apply to this conversation only, with a button to the app settings

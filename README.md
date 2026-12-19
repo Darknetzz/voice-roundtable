@@ -281,7 +281,8 @@ and by the other characters. One may be in several, with a comma between.
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
 with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
 copied whole, the shared rules and modifiers from the folder above it included. Scenarios are a
-part of Import/Export of their own.
+part of Import/Export of their own. One comes with the repository, `scenarios/Murder-at-Kolvik-Station`:
+a murder mystery for four characters, with you as the moderator. The others there are ignored by git.
 
 A folder to import looks like this:
 
