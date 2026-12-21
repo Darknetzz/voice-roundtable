@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
 ### Added
 
 - Presets have a type: Group ones are offered for a conversation's instructions, Personality ones for an agent's, Any for both. Presets tagged `group` or `personality` get that type in place of the tag, and the Presets list can be grouped by it
@@ -394,7 +396,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.16.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.17.0...tauri
+[0.17.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.0
 [0.16.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.16.0
 [0.15.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.15.0
 [0.14.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.14.0
