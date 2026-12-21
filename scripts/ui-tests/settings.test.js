@@ -287,7 +287,7 @@ test("a plugin's page opens from Plugins and goes back to it", async () => {
   await press(ui, "Details");
   shows(ui, "app", "plugin-git");
   assert.ok(has(ui.elements.page, "core"), "its tag is on its page");
-  await press(ui, "‹ Plugins");
+  await press(ui, "Plugins");
   shows(ui, "app", "plugins");
 });
 

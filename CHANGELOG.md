@@ -13,6 +13,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Changed
 
 - The Plugins page lists enabled and disabled plugins apart, the disabled ones in grey
+- The back buttons in the settings look like buttons
 
 ## [0.15.0] - 2026-12-21
 

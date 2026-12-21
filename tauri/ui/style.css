@@ -2380,15 +2380,24 @@ button.plain {
 }
 
 /* From an agent's page back to the list of them. */
+/* Back to the page before, and up to an item's list. The edge is for themes whose buttons are close to the panel. */
+#back,
 #page .back {
-  margin-bottom: 8px;
-  padding: 2px 6px;
-  background: none;
-  color: var(--weak);
+  padding: 4px 11px 4px 8px;
+  border: 1px solid var(--edge);
 }
 
-#page .back:hover {
-  color: var(--text);
+#back {
+  background: var(--button);
+  font-size: 14px;
+}
+
+#back:hover {
+  background: var(--button-over);
+}
+
+#page .back {
+  margin-bottom: 8px;
 }
 
 .named {

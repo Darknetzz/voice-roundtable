@@ -824,6 +824,13 @@ function up(list) {
   show();
 }
 
+/// The button at the top of an item's page, up to the list called `label`.
+function backTo(label, onclick) {
+  const button = el("button", { className: "back", title: `Back to ${label}` }, symbol("lucide/chevron-left"), label);
+  button.onclick = onclick;
+  return button;
+}
+
 /// A page that is no more is not gone back to.
 function forget(key) {
   trail = trail.filter((place) => place.page !== key);
@@ -1784,8 +1791,7 @@ const pluginTags = (plugin) => plugin.tags.map((tag) => el("span", { className: 
 
 /// A plugin's own page, opened from Plugins: what it is, its switch, its settings and the facts.
 function pluginPage(plugin) {
-  const back = el("button", { className: "back" }, "‹ Plugins");
-  back.onclick = () => up("plugins");
+  const back = backTo("Plugins", () => up("plugins"));
   const own = PLUGIN_PAGES[plugin.id];
   const art = PLUGIN_ART[plugin.id];
   const fact = (text) => el("span", {}, text);
@@ -2726,8 +2732,7 @@ function serverPage(i) {
     up("servers");
   };
   const leave = () => ((editing = null), up("servers"));
-  const back = el("button", { className: "back" }, "‹ Servers");
-  back.onclick = leave;
+  const back = backTo("Servers", leave);
   const cancel = el("button", {}, symbol("x"), "Cancel");
   cancel.onclick = leave;
 
@@ -2983,8 +2988,7 @@ function connectorPage(i) {
     up("connectors");
   };
   const leave = () => ((linking = null), up("connectors"));
-  const back = el("button", { className: "back" }, "‹ Connectors");
-  back.onclick = leave;
+  const back = backTo("Connectors", leave);
   const cancel = el("button", {}, symbol("x"), "Cancel");
   cancel.onclick = leave;
 
@@ -3646,8 +3650,7 @@ function seatPage(i, own = -1) {
 
   if (mine) {
     const note = "Only in this conversation. What a new seat starts as is set under Agents.";
-    const people = el("button", { className: "back" }, "‹ People");
-    people.onclick = () => up("people");
+    const people = backTo("People", () => up("people"));
     // Taking a seat out leaves a line and keeps it under People, where it can be brought back.
     const present = view.cast.some(([who]) => who === seat.name);
     const out = present
@@ -3663,8 +3666,7 @@ function seatPage(i, own = -1) {
     return [people, el("h2", {}, heading, help(seat.name, note)), ...rows, box, sent, notesBox(own), out];
   }
 
-  const back = el("button", { className: "back" }, "‹ Agents");
-  back.onclick = () => up("agents");
+  const back = backTo("Agents", () => up("agents"));
 
   return [
     back,
@@ -3755,8 +3757,7 @@ function keptPage(kind, i) {
   const words = area(...bind(item, "text"), placeholder);
   words.rows = 10;
   const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
-  const back = el("button", { className: "back" }, `‹ ${title}`);
-  back.onclick = () => up(list);
+  const back = backTo(title, () => up(list));
   const remove = el("button", { className: "danger" }, symbol("trash"), `Remove ${kind}`);
   remove.onclick = () =>
     askRemove(dropKept(kind, item), () => {
@@ -3970,8 +3971,7 @@ function scenariosPage() {
 
 /// One scenario: its title, shared rules, opening, characters and modifiers. Saved as typed.
 function scenarioPage(id) {
-  const back = el("button", { className: "back" }, "‹ Scenarios");
-  back.onclick = () => ((scenes = null), up("scenarios"));
+  const back = backTo("Scenarios", () => ((scenes = null), up("scenarios")));
   if (!scene || scene.id !== id) {
     scene = { id, data: null, error: "", timer: null };
     const asked = scene;
