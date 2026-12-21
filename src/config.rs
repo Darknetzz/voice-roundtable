@@ -1276,7 +1276,7 @@ impl Providers {
 
     /// The agent and model a seat's replies come from, such as `Claude · opus`. An agent with a
     /// server of one's own goes by that server's name. No model where none is set: a CLI's own
-    /// default is not known here.
+    /// default is put in by `Engine::played_by`.
     pub fn played_by(&self, seat: &Seat) -> String {
         let (server, agent) = (self.server_of(seat), self.sent_to(seat));
         let own = seat.model.trim();

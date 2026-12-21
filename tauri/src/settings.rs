@@ -2,6 +2,7 @@
 
 use crate::workspace::Unsaved;
 use crate::{Call, locked, phone, said, zoom};
+use roundtable::backend::Offered;
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::Engine;
 use roundtable::mcp::{self, Probed};
@@ -220,6 +221,14 @@ pub fn save_servers(window: WebviewWindow, call: State<Call>, servers: Vec<confi
 pub fn list_models(call: State<'_, Call>, seat: Seat) -> Result<Vec<String>, String> {
     let provider = locked(&call.engine).server_of(&seat).ok_or("no server for this seat in providers.toml")?;
     models_of(provider)
+}
+
+/// The models an agent's CLI has and which is its default, asked `again` or as it said before.
+/// The lock is not held while it is asked.
+#[tauri::command(async)]
+pub fn cli_models(call: State<'_, Call>, agent: Agent, again: bool) -> Result<Offered, String> {
+    let cli = locked(&call.engine).cli(agent)?;
+    said(cli.offered(again))
 }
 
 /// What the model of an Ollama seat (as drafted on the page) can do, where its server says so.

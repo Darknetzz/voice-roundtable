@@ -6,6 +6,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- The Model box of a Claude, GPT or Grok seat, and of a project's code agent, lists the models its CLI has. Another… takes a name it does not list
+- A seat's Model box says which model its CLI's default is, and so do replies where models are shown beside names
+
 ### Changed
 
 - Tags of presets, snippets, scenarios and agents are coloured badges, each tag in the same colour everywhere

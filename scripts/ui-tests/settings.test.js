@@ -76,6 +76,7 @@ function start() {
   elements.settings.hidden = elements.back.hidden = true;
   const asked = [];
   const notes = { now: [] }; // what `notes_here` answers
+  const clis = { now: Promise.resolve({ default: null, models: [] }) }; // what `cli_models` answers
   const held = { default_settings: null, import_pick: null, import_take: null };
   const row = (entry, depth, open, colours) => Object.assign(new Element("div"), { children: [entry.name, `${entry.name} ${open} ${colours}`] });
   const window = { appearance() {}, work: { row } }; // the tree's own row, as workspace.js gives it
@@ -85,6 +86,8 @@ function start() {
       ? new Promise((resolve) => (held[command] = resolve))
       : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
+      : command === "cli_models"
+      ? clis.now
       : Promise.resolve(command === "notes_here" ? notes.now : null);
   const stored = {}; // `localStorage`
   const said = []; // every command with what it was sent
@@ -104,7 +107,7 @@ function start() {
     window,
   });
   for (const file of [SHARED, LISTS, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
-  return { asked, context, document, elements, held, notes, said, stored, view, window };
+  return { asked, clis, context, document, elements, held, notes, said, stored, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -478,6 +481,65 @@ test("a seat's page is left alone while its name is typed, and drawn again once 
   await new Promise((done) => setTimeout(done, 5));
   assert.equal(page.drawn, drawn + 1);
   assert.equal(pick(page, (node) => node.id === "seat-name").value, "Adaline");
+});
+
+/// The page of a seat of this conversation, at Claude's CLI, which offers these models.
+async function claudeSeat(model, offered) {
+  const ui = start();
+  ui.clis.now = offered;
+  offered.catch(() => {});
+  const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model, colour: [1, 2, 3], instructions: "" };
+  ui.view.cast = [["Ada"]];
+  const open = ui.window.settingsOpen("seat:Ada");
+  await settled();
+  ui.asked.splice(0)[0].answer({ cast: [seat], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
+  await open;
+  await settled();
+  const { page } = ui.elements;
+  const list = () => pick(page, (node) => node.tagName === "SELECT" && holds(node, "Another…"));
+  const typed = () => pick(page, (node) => node.placeholder === "The CLI's own default");
+  return { ui, page, list, typed };
+}
+const OFFERED = { default: "claude-big-2", models: [{ id: "big", label: "Big · claude-big-2" }, { id: "small", label: "Small" }] };
+
+test("a CLI's models are a list with its default named, and any other can still be typed", async () => {
+  const { ui, list, typed } = await claudeSeat("", Promise.resolve(OFFERED));
+  const options = list().children;
+  assert.deepEqual(options.map((each) => each.children[0]), ["The CLI's own default · claude-big-2", "Big · claude-big-2", "Small", "Another…"]);
+  assert.equal(options[0].selected, true);
+  assert.equal(typed(), undefined);
+  assert.deepEqual({ ...ui.said.find(([command]) => command === "cli_models")[1] }, { agent: "claude", again: false });
+  list().value = "small";
+  list().onchange();
+  options.at(-1).selected = true;
+  list().onchange();
+  assert.equal(typed().value, "small", "the box starts from the one picked");
+  assert.equal(list(), undefined);
+});
+
+test("a model its CLI does not list is kept, and without a list there is the box", async () => {
+  const { list } = await claudeSeat("older", Promise.resolve(OFFERED));
+  const own = list().children.find((each) => each.value === "older");
+  assert.equal(own.selected, true);
+  assert.equal(own.children[0], "older · not listed");
+  const { page, list: none, typed } = await claudeSeat("older", Promise.reject("not signed in"));
+  assert.equal(none(), undefined);
+  assert.equal(typed().value, "older");
+  assert.ok(holds(page, "No list of models: not signed in"));
+});
+
+test("a project's code agent has the same list, its default not named", async () => {
+  const ui = start();
+  ui.clis.now = Promise.resolve(OFFERED);
+  ui.view.projects = [{ name: "app", path: "C:/app", coder: "codex", model: "", thinking: "high", session: null, fork: false }];
+  await opened(ui, "conversation:projects");
+  await settled();
+  assert.equal(ui.said.find(([command]) => command === "cli_models")[1].agent, "gpt");
+  const list = pick(ui.elements.page, (node) => node.tagName === "SELECT" && holds(node, "Another…"));
+  assert.equal(list.children[0].children[0], "Its own default");
+  list.value = "small";
+  list.onchange();
+  assert.equal(ui.said.find(([command]) => command === "tune_coder")[1].model, "small");
 });
 
 test("a seat's connector that is off in the conversation is unticked and cannot be ticked", async () => {

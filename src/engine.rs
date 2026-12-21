@@ -3,7 +3,7 @@
 
 use crate::api;
 use crate::attach::{self, Upload};
-use crate::backend::{self, Answer, Backend, Prompt, Source, Uses};
+use crate::backend::{self, Answer, Backend, Cli, Prompt, Source, Uses};
 use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
@@ -522,6 +522,13 @@ impl Engine {
         let ears = wires.ears(&wake);
         let voicing = wires.speak(&silenced(config.clone()), &wake);
         let sources = Agent::ALL.map(|agent| Source::of(agent).map_err(|e| format!("{e:#}")));
+        // Asked beside the start, so that a reply can name the model behind a CLI's default.
+        for source in &sources {
+            if let Ok(Source::Cli(cli)) = source {
+                let (cli, wake) = (cli.clone(), wake.clone());
+                std::thread::spawn(move || cli.offered(false).is_ok().then(|| wake()));
+            }
+        }
         Engine::wired(config, wake, wires, ears, voicing, sources)
     }
 
@@ -2369,6 +2376,24 @@ impl Engine {
         matches!(self.sources[agent as usize], Ok(Source::Cli(_)))
     }
 
+    /// An agent's CLI, to ask it which models it has. An error says why there is none.
+    pub fn cli(&self, agent: Agent) -> Result<Cli, String> {
+        match &self.sources[agent as usize] {
+            Ok(Source::Cli(cli)) => Ok((**cli).clone()),
+            Ok(_) => Err(format!("{} has no CLI", agent.name())),
+            Err(problem) => Err(problem.clone()),
+        }
+    }
+
+    /// The model a seat names, else the default of its CLI once that is known.
+    fn model_of(&self, seat: &Seat) -> String {
+        let default = match &self.sources[seat.agent as usize] {
+            Ok(Source::Cli(cli)) if seat.model.trim().is_empty() => cli.default_model(),
+            _ => None,
+        };
+        default.unwrap_or_else(|| seat.model.clone())
+    }
+
     /// A new seat of each agent, then of each server in `providers.toml` not named after one.
     pub fn fresh_seats(&self) -> Vec<Seat> {
         let mut seats = Agent::ALL.map(Seat::of).to_vec();
@@ -2382,9 +2407,10 @@ impl Engine {
         self.providers.offered(seat)
     }
 
-    /// The agent and model a seat's replies come from, as `Line::by` keeps it.
+    /// The agent and model a seat's replies come from, as `Line::by` keeps it. A CLI's default is
+    /// named once the CLI has said which it is.
     pub fn played_by(&self, seat: &Seat) -> String {
-        self.providers.played_by(seat)
+        self.providers.played_by(&Seat { model: self.model_of(seat), ..seat.clone() })
     }
 
     /// How full each seat's context was at its last reply, and the most its model takes: as said
@@ -2401,14 +2427,15 @@ impl Engine {
     /// The most the model of a seat takes, as far as is known without asking: from Codex's list, its
     /// server's, or the last reply of the same agent and model in a conversation that is open.
     pub fn capacity(&self, seat: &Seat) -> Option<u64> {
-        let by = self.played_by(seat);
+        // A line from before the CLI had said its default names the agent alone.
+        let by = [self.played_by(seat), self.providers.played_by(seat)];
         let said = || {
             let open = std::iter::once(&self.here).chain(&self.parked);
             let mut lines = open.flat_map(|c| c.turns.lines.iter().rev());
-            lines.find_map(|line| line.held.filter(|_| line.by == by)?.window)
+            lines.find_map(|line| line.held.filter(|_| by.contains(&line.by))?.window)
         };
         let listed = match seat.agent {
-            Agent::Gpt => backend::codex_window(&seat.model),
+            Agent::Gpt => backend::codex_window(&self.model_of(seat)),
             agent if Agent::SEATED.contains(&agent) => None,
             _ => self.server_of(seat).and_then(|server| {
                 let model = if seat.model.trim().is_empty() { &server.model } else { &seat.model };
@@ -2891,6 +2918,26 @@ mod tests {
         // Another model is not known by it.
         let other = Seat { model: "haiku".into(), ..rig.here.cast[0].clone() };
         assert_eq!(rig.capacity(&other), None);
+    }
+
+    #[test]
+    fn a_cli_s_default_is_named_once_it_is_known() {
+        use crate::turns::Held;
+        let mut rig = rig();
+        rig.add("GPT");
+        let seat = rig.here.cast[0].clone();
+        rig.say("hello");
+        rig.settle();
+        // From before the CLI had said which it is.
+        let line = rig.here.turns.lines.iter_mut().rev().find(|l| matches!(l.speaker, Speaker::Model(_))).unwrap();
+        assert_eq!(line.by, "GPT");
+        line.held = Some(Held { tokens: 100, window: Some(900) });
+        rig.sources[Agent::Gpt as usize] = Ok(Source::Cli(Box::new(Cli::defaulting("gpt-of-tests"))));
+        assert_eq!(rig.played_by(&seat), "GPT · gpt-of-tests");
+        assert_eq!(rig.capacity(&seat), Some(900), "what an older line said still counts");
+        let picked = Seat { model: "gpt-picked".into(), ..seat };
+        assert_eq!(rig.played_by(&picked), "GPT · gpt-picked");
+        assert_eq!(rig.capacity(&picked), None);
     }
 
     #[test]

@@ -2321,9 +2321,14 @@ const listed = new Map();
 /// The Model box of a seat. For a seat with a server, a list of the models the server has, with
 /// a button to ask again; while that list cannot be had, a box to type one in.
 function modelPick(seat, api, changed) {
-  const found = api ? serverOf(seat) : { missing: true };
+  if (!api) {
+    const typed = text(...bind(seat, "model"), CLI_DEFAULT);
+    const { box, hint } = cliModels(seat.agent, typed, CLI_DEFAULT, true, () => seat.model ?? "", (id) => ((seat.model = id), edited(), changed?.()));
+    return el("div", { className: "stack" }, box, hint);
+  }
+  const found = serverOf(seat);
   const fallback = found.table ? meta.servers.find((server) => server.table === found.table)?.model.trim() : "";
-  const standard = !api ? "The CLI's own default" : fallback ? `The default · ${fallback}` : "No default: pick one";
+  const standard = fallback ? `The default · ${fallback}` : "No default: pick one";
   const typed = text(...bind(seat, "model"), standard);
   if (found.missing) return typed;
   const key = found.table ?? "";
@@ -2359,6 +2364,50 @@ function modelPick(seat, api, changed) {
   };
   fill();
   return el("div", { className: "stack" }, box, hint);
+}
+
+const CLI_DEFAULT = "The CLI's own default";
+
+/// A list of the models an agent's CLI has, with a button to ask again, and under it a line that
+/// says how that goes. `typed` is the box to write one in: there until the CLI has answered, when it
+/// cannot, and for Another…, since a CLI takes names it does not list. `named` adds which model the
+/// default is. The app keeps what a CLI said, so asking is quick but for the first time.
+function cliModels(agent, typed, standard, named, current, picked) {
+  const again = el("button", { title: "Ask the CLI again for its models" }, symbol("refresh-cw"));
+  const box = el("div", { className: "pick" }, typed, again);
+  const hint = el("div", { className: "hint" });
+  const fill = (anew) => {
+    hint.replaceChildren(el("span", { className: "weak" }, "Asking the CLI for its models…"));
+    invoke("cli_models", { agent, again: anew }).then(
+      (offered) => {
+        hint.replaceChildren();
+        // Not taken away while it is written in.
+        if (document.activeElement === typed) return;
+        const model = current();
+        const ids = offered.models.map(({ id }) => id);
+        const pick = el("select");
+        pick.append(el("option", { value: "", selected: !model }, named && offered.default ? `${standard} · ${offered.default}` : standard));
+        for (const { id, label } of offered.models) pick.append(el("option", { value: id, selected: id === model }, label));
+        if (model && !ids.includes(model)) pick.append(el("option", { value: model, selected: true }, `${model} · not listed`));
+        const another = el("option", {}, "Another…");
+        pick.append(another);
+        pick.onchange = () => {
+          if (!another.selected) return picked(pick.value);
+          typed.value = current();
+          box.replaceChildren(typed, again);
+          typed.focus();
+        };
+        box.replaceChildren(pick, again);
+      },
+      (error) => {
+        box.replaceChildren(typed, again);
+        hint.replaceChildren(el("span", { className: "bad" }, `No list of models: ${error}`));
+      },
+    );
+  };
+  again.onclick = () => fill(true);
+  fill(false);
+  return { box, hint };
 }
 
 /// What Ollama says a model can do, by server table and model: asked once each. Nothing for a
@@ -3019,7 +3068,13 @@ function projectsPage() {
     tuned.value = model;
     const levels = levelsOf(coder).map(([value, label]) => el("option", { value, selected: value === thinking }, value ? label : "Its own default"));
     const think = el("select", { title: "How long it thinks" }, ...levels);
-    tuned.onchange = think.onchange = () => invoke("tune_coder", { project: name, model: tuned.value, thinking: think.value });
+    let chosen = model;
+    const tune = () => invoke("tune_coder", { project: name, model: chosen, thinking: think.value });
+    const chose = (id) => ((chosen = id), tune());
+    tuned.onchange = () => chose(tuned.value);
+    think.onchange = tune;
+    // Its default goes by the user's own settings for it, which the list does not tell.
+    const models = hands && cliModels(coder === "codex" ? "gpt" : "claude", tuned, "Its own default", false, () => chosen, chose);
     const task = el("textarea", { rows: 2, placeholder: "Work to hand to it now, such as: add a test for the parser" });
     const hand = el("button", {}, symbol("send-horizontal"), "Hand off");
     hand.onclick = () => {
@@ -3036,7 +3091,8 @@ function projectsPage() {
         ...(hands
           ? [
               el("div", { className: "pick" }, el("span", {}, "Work handed off goes to"), who),
-              el("div", { className: "pick" }, el("span", {}, "Model"), tuned, el("span", {}, "Thinking"), think),
+              el("div", { className: "pick" }, el("span", {}, "Model"), models.box, el("span", {}, "Thinking"), think),
+              models.hint,
               ...(coder === "claude" || session ? sessionPicker(name, coder, session, fork) : []),
               task,
               el("div", { className: "pick" }, hand),

@@ -156,6 +156,80 @@ fn codex_says(exe: &Path, args: &[&str]) -> String {
     }
 }
 
+/// What a CLI says of its models. Asking takes no reply of any of them.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Offered {
+    /// The one a seat that names none is answered by.
+    pub default: Option<String>,
+    pub models: Vec<Model>,
+}
+
+/// A model as its CLI is told it, and as the page shows it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Model {
+    pub id: String,
+    pub label: String,
+}
+
+/// What Claude is asked for its models with, on stdin: it answers and ends, with nothing sent to one.
+const CLAUDE_ASKED: &str = r#"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"#;
+
+/// The models in Claude's answer to `CLAUDE_ASKED`. Its names stand for the latest of a kind, so
+/// each is shown with the model it is now.
+fn claude_offers(out: &str) -> Offered {
+    let events = out.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
+    let answer = events.map(|event| event["response"]["response"]["models"].clone()).find(|models| models.is_array());
+    let mut offered = Offered::default();
+    for model in answer.iter().flat_map(|models| models.as_array()).flatten() {
+        let Some(id) = model["value"].as_str() else { continue };
+        let now = model["resolvedModel"].as_str().unwrap_or(id);
+        if id == "default" {
+            offered.default = model["resolvedModel"].as_str().map(String::from);
+            continue;
+        }
+        let name = model["displayName"].as_str().unwrap_or(id);
+        let label = if now == name { name.to_string() } else { format!("{name} · {now}") };
+        offered.models.push(Model { id: id.to_string(), label });
+    }
+    offered
+}
+
+/// The models in what `codex debug models` prints, less those it hides. It marks no default: that is
+/// the first of them by `priority`, as Codex itself picks it.
+fn codex_offers(out: &str) -> Offered {
+    let list: serde_json::Value = serde_json::from_str(out).unwrap_or_default();
+    let models = list["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut shown: Vec<_> = models.iter().filter(|model| model["visibility"] == "list").collect();
+    shown.sort_by_key(|model| model["priority"].as_i64().unwrap_or(i64::MAX));
+    let ids = shown.iter().filter_map(|model| model["slug"].as_str());
+    let models: Vec<Model> = ids.map(|id| Model { id: id.to_string(), label: id.to_string() }).collect();
+    Offered { default: models.first().map(|model| model.id.clone()), models }
+}
+
+/// The models in what `grok models` prints: a line for the default, then one for each.
+fn grok_offers(out: &str) -> Offered {
+    let mut offered = Offered::default();
+    for line in out.lines().map(str::trim) {
+        if let Some(default) = line.strip_prefix("Default model:") {
+            offered.default = Some(default.trim().to_string()).filter(|id| !id.is_empty());
+        } else if let Some(id) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            let id = id.trim().trim_end_matches("(default)").trim_end();
+            if !id.is_empty() && id != "default" {
+                offered.models.push(Model { id: id.to_string(), label: id.to_string() });
+            }
+        }
+    }
+    offered
+}
+
+/// What a CLI has said of its models, shared by all that is set up from it.
+#[derive(Default)]
+struct Told {
+    offered: Mutex<Option<Offered>>,
+    /// Held while it is asked, so that it is asked once.
+    asking: Mutex<()>,
+}
+
 /// A model reached by starting its CLI once per reply.
 #[derive(Clone)]
 pub struct Cli {
@@ -163,6 +237,8 @@ pub struct Cli {
     args: Vec<String>,
     /// What turns Codex's own tools off (`codex_shut`), once it is known. Empty for the others.
     shut: Arc<OnceLock<Vec<String>>>,
+    /// Its models, once it has been asked for them.
+    told: Arc<Told>,
     /// Flag that selects the model, and the model. Empty leaves the CLI's default.
     model: (&'static str, String),
     /// How much it thinks before it answers (`effort`). Empty leaves the CLI's default.
@@ -280,6 +356,7 @@ impl Cli {
             exe,
             args: args.map(String::from).to_vec(),
             shut: Arc::default(),
+            told: Arc::default(),
             model: ("--model", String::new()),
             thinking: String::new(),
             kind: Kind::Claude,
@@ -314,6 +391,7 @@ impl Cli {
             exe,
             args: args.map(String::from).to_vec(),
             shut,
+            told: Arc::default(),
             model: ("-m", String::new()),
             thinking: String::new(),
             kind: Kind::Codex,
@@ -331,6 +409,7 @@ impl Cli {
             exe,
             args: args.map(String::from).to_vec(),
             shut: Arc::default(),
+            told: Arc::default(),
             model: ("-m", String::new()),
             thinking: String::new(),
             kind: Kind::Grok,
@@ -346,6 +425,68 @@ impl Cli {
             model: (self.model.0, model.trim().to_string()),
             timeout: Duration::from_secs(timeout_secs.max(5)),
             ..self.clone()
+        }
+    }
+}
+
+impl Cli {
+    /// The models this CLI has and which one is its default, asked for the first time or `again`.
+    /// Blocks for a second or two then.
+    pub fn offered(&self, again: bool) -> Result<Offered> {
+        let known = || self.told.offered.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let _asking = self.told.asking.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(offered) = known().filter(|_| !again) {
+            return Ok(offered);
+        }
+        let mut command = quiet(&self.exe());
+        command.current_dir(std::env::temp_dir());
+        let mut input = None;
+        match self.kind {
+            // Started as for a reply: the settings it is run with say what its default is.
+            Kind::Claude => {
+                command.args(&self.args).args(["--input-format", "stream-json"]);
+                command.args(["--output-format", "stream-json", "--verbose"]);
+                input = Some(format!("{CLAUDE_ASKED}\n"));
+            }
+            Kind::Codex => drop(command.args(["debug", "models"])),
+            Kind::Grok => drop(command.arg("models")),
+        }
+        let Ok(ran) = run_child(&mut command, input, Duration::from_secs(15), None)? else { bail!("timed out") };
+        if !ran.status.success() {
+            bail!("{}", ran.tail());
+        }
+        let offered = match self.kind {
+            Kind::Claude => claude_offers(&ran.out),
+            Kind::Codex => codex_offers(&ran.out),
+            Kind::Grok => grok_offers(&ran.out),
+        };
+        if offered.models.is_empty() {
+            bail!("it lists none");
+        }
+        *self.told.offered.lock().unwrap_or_else(|e| e.into_inner()) = Some(offered.clone());
+        Ok(offered)
+    }
+
+    /// The model it answers with when a seat names none, if it has said so yet. Never waits.
+    pub fn default_model(&self) -> Option<String> {
+        self.told.offered.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.default.clone()
+    }
+
+    /// One that has said its default, for tests: there is no program behind it.
+    #[cfg(test)]
+    pub(crate) fn defaulting(default: &str) -> Cli {
+        let offered = Offered { default: Some(default.into()), models: Vec::new() };
+        Cli {
+            exe: PathBuf::new(),
+            args: Vec::new(),
+            shut: Arc::default(),
+            told: Arc::new(Told { offered: Mutex::new(Some(offered)), asking: Mutex::default() }),
+            model: ("-m", String::new()),
+            thinking: String::new(),
+            kind: Kind::Codex,
+            timeout: Duration::ZERO,
+            connectors: Vec::new(),
+            reach: Reach::default(),
         }
     }
 }
@@ -496,7 +637,8 @@ impl Cli {
         reply.map(|mut answer| {
             // Codex does not say it with a reply.
             if let Some(held) = answer.held.as_mut().filter(|_| self.kind == Kind::Codex) {
-                held.window = codex_window(&self.model.1);
+                let default = if self.model.1.is_empty() { self.default_model() } else { None };
+                held.window = codex_window(default.as_ref().unwrap_or(&self.model.1));
             }
             answer
         })
@@ -676,7 +818,7 @@ fn grok_usage(result: &serde_json::Value) -> Option<Usage> {
 }
 
 /// The most a model of Codex takes, from the list of models it keeps on disk. `None` for a model not
-/// in it, and for a seat that names none: Codex does not say which its default is. Read once a run.
+/// in it. Read once a run.
 pub fn codex_window(model: &str) -> Option<u64> {
     static SIZES: OnceLock<std::collections::HashMap<String, u64>> = OnceLock::new();
     let sizes = SIZES.get_or_init(|| {
@@ -1053,6 +1195,39 @@ mod tests {
     }
 
     #[test]
+    fn each_cli_says_which_models_it_has() {
+        let model = |id: &str, label: &str| Model { id: id.into(), label: label.into() };
+        let claude = r#"{"type":"system"}
+{"type":"control_response","response":{"subtype":"success","response":{"models":[
+{"value":"default","resolvedModel":"claude-big-2","displayName":"Default (recommended)"},
+{"value":"big","resolvedModel":"claude-big-2","displayName":"Big"},
+{"value":"claude-old-1","displayName":"claude-old-1"}]}}}"#;
+        // One event is one line.
+        let offered = claude_offers(&claude.replace(",\n", ",").replace("[\n", "["));
+        assert_eq!(offered.default.as_deref(), Some("claude-big-2"));
+        assert_eq!(offered.models, [model("big", "Big · claude-big-2"), model("claude-old-1", "claude-old-1")]);
+
+        let codex = r#"{"models":[
+            {"slug":"second","visibility":"list","priority":3},
+            {"slug":"hidden","visibility":"hide","priority":1},
+            {"slug":"first","visibility":"list","priority":2}]}"#;
+        let offered = codex_offers(codex);
+        assert_eq!(offered.default.as_deref(), Some("first"));
+        assert_eq!(offered.models, [model("first", "first"), model("second", "second")]);
+
+        let grok = "You are logged in.\r\n\r\nDefault model: grok-b\r\n\r\nAvailable models:\r\n  - default\r\n  * grok-b (default)\r\n  - grok-a\r\n";
+        let offered = grok_offers(grok);
+        assert_eq!(offered.default.as_deref(), Some("grok-b"));
+        assert_eq!(offered.models, [model("grok-b", "grok-b"), model("grok-a", "grok-a")]);
+
+        for read in [claude_offers, codex_offers, grok_offers] {
+            for broken in ["", "{", "[]", "Not signed in", r#"{"models":3}"#] {
+                assert_eq!(read(broken), Offered::default(), "{broken}");
+            }
+        }
+    }
+
+    #[test]
     fn codex_is_told_to_turn_off_the_tools_it_knows() {
         let all = codex_shut("", "");
         assert_eq!(all.len(), CODEX_TOOLS.len() * 2 + 1);
@@ -1090,6 +1265,7 @@ mod tests {
             exe: PathBuf::from("x.exe"),
             args: Vec::new(),
             shut: Arc::default(),
+            told: Arc::default(),
             model: ("-m", String::new()),
             thinking: String::new(),
             kind,

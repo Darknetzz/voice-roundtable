@@ -407,6 +407,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A model's name is never guessed in code: an API seat without a model in its seat or its
   provider table is refused (`Api::new`). Check the provider's docs before naming one in
   `providers.example.toml`.
+- A CLI's models and its default come from the CLI (`Cli::offered`, the `cli_models` command), kept in its `Cli` and asked
+  beside the start: Claude by an `initialize` request on stdin, with a seat's own arguments, Codex by `codex debug models`,
+  Grok by `grok models`. None sends a model anything. Codex marks no default: it is the first listed by `priority`.
+  `Engine::played_by` puts the default in where a seat names no model, never waiting for it. A hand-off runs with the
+  user's own settings for the CLI, so its default may be another and is not named on the page.
 - What a model takes is asked of its server after a reply (`Api::learn`) or from an agent's page
   (`api::capacity`): an Ollama seat's `api/ps`, any other server's `models` list, once a run for replies.
   `asks_ollama` is the one test of whether Ollama's own addresses may be asked.
