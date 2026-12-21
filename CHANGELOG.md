@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-21
+
 ### Added
 
 - What a seat is told is shown in parts on its page, each marked with the setting it is there for: point at one to find its sentences, click it to go there. Sent with each reply, below it in a conversation, shows what comes after that: the conversation so far, its notes and what it is to answer
@@ -351,7 +353,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.13.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.14.0...tauri
+[0.14.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.14.0
 [0.13.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.13.0
 [0.12.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.12.0
 [0.11.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.11.0
