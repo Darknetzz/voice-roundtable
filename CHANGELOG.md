@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
 ### Added
 
 - The instructions above the transcript fold away with a click on their heading, and stay so in every conversation
@@ -382,7 +384,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.15.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.16.0...tauri
+[0.16.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.16.0
 [0.15.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.15.0
 [0.14.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.14.0
 [0.13.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.13.0
