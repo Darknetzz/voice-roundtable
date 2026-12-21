@@ -6,9 +6,13 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- The instructions above the transcript fold away with a click on their heading, and stay so in every conversation
+
 ### Changed
 
-- The Plugins page lists enabled and disabled plugins apart
+- The Plugins page lists enabled and disabled plugins apart, the disabled ones in grey
 
 ## [0.15.0] - 2026-12-21
 

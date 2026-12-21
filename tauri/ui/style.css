@@ -3077,6 +3077,15 @@ label.switch {
   height: 20px;
 }
 
+.plugin-tile.off {
+  background: var(--button);
+  color: var(--weak);
+}
+
+.plugin-name.off .switch {
+  color: var(--weak);
+}
+
 #scenario[hidden],
 #call[hidden] {
   display: none;
@@ -4190,20 +4199,32 @@ details pre {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 16px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--edge);
-  cursor: pointer;
 }
 
 #brief[hidden] {
   display: none;
 }
 
-#brief small {
+#brief .fold {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--weak);
+  font-size: smaller;
+}
+
+#brief .fold:hover {
+  color: var(--text);
 }
 
 #brief .said {
+  cursor: pointer;
   max-height: 30vh;
   overflow: auto;
   color: var(--weak);

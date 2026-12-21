@@ -1460,7 +1460,8 @@ function projects() {
 }
 
 /// The instructions for the conversation on screen, under who is in it while they are set.
-/// A click opens them in the conversation's settings.
+/// Their heading folds them away, in every conversation until it is clicked again; a click on the
+/// text opens them in the conversation's settings.
 let briefed = null;
 function brief() {
   if (briefed === view.brief) return;
@@ -1468,14 +1469,23 @@ function brief() {
   const box = $("brief");
   box.hidden = !view.brief;
   if (!view.brief) return box.replaceChildren();
-  const label = document.createElement("small");
-  label.textContent = "Instructions for everyone";
-  const text = document.createElement("div");
-  text.className = "said";
-  text.textContent = view.brief;
-  box.replaceChildren(label, text);
-  box.title = "Click to change";
-  box.onclick = () => window.settingsOpen("conversation:brief");
+  const text = el("div", { className: "said", title: "Click to change" }, view.brief);
+  text.onclick = () => window.settingsOpen("conversation:brief");
+  const mark = symbol("chevron-down");
+  const fold = el("button", { className: "fold" }, mark, "Instructions for everyone");
+  const shape = () => {
+    const folded = localStorage.getItem("brief-folded") === "1";
+    text.hidden = folded;
+    icon(mark, folded ? "chevron-right" : "chevron-down");
+    fold.title = folded ? "Show the instructions" : "Hide the instructions";
+    fold.ariaExpanded = String(!folded);
+  };
+  fold.onclick = () => {
+    localStorage.setItem("brief-folded", text.hidden ? "0" : "1");
+    shape();
+  };
+  shape();
+  box.replaceChildren(fold, text);
 }
 
 document.addEventListener("click", unmenu);

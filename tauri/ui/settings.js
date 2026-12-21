@@ -1184,7 +1184,7 @@ const pages = {
     const row = (plugin) => {
       const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
       open.onclick = () => ((page = pluginKey(plugin.id)), show());
-      const name = el("div", { className: "plugin-name" }, el("div", { className: "pick" }, pluginSwitch(plugin), help(plugin.name, plugin.about)), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
+      const name = el("div", { className: `plugin-name ${pluginSet(plugin.id) ? "" : "off"}` }, el("div", { className: "pick" }, pluginSwitch(plugin), help(plugin.name, plugin.about)), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
       return [pluginTile(plugin), name, open];
     };
     const group = (heading, plugins) => (plugins.length ? [...groupHeading(heading, plugins, false), ...plugins.flatMap(row)] : []);
@@ -1776,8 +1776,8 @@ function allOff() {
   return el("div", { className: "buttons" }, button);
 }
 
-/// A plugin's icon on a tile.
-const pluginTile = (plugin) => el("span", { className: "plugin-tile" }, symbol(plugin.icon));
+/// A plugin's icon on a tile, grey while it is off.
+const pluginTile = (plugin) => el("span", { className: `plugin-tile ${pluginSet(plugin.id) ? "" : "off"}` }, symbol(plugin.icon));
 
 /// A plugin's tags, which are its own and not typed.
 const pluginTags = (plugin) => plugin.tags.map((tag) => el("span", { className: "tag fixed" }, tag));
