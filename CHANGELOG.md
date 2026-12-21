@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Added
 
 - The app can update itself. It looks for a new version on GitHub at start and once a day, and marks Settings and its About page when there is one: Update there downloads it, checks it and puts it in place, and Restart now starts it. **Updates** under Settings, General turns the looking off, and About has a button for it. Nothing is downloaded before you press Update
@@ -421,7 +423,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.18.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.19.0...tauri
+[0.19.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.19.0
 [0.18.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.18.0
 [0.17.1]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.1
 [0.17.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.0
