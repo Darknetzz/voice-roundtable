@@ -1144,18 +1144,69 @@ const pages = {
     allOff(),
   ],
   workspace: () => [
-    headed("h2", "Workspace", "The files and terminals of a conversation's projects. The editor is always right of the conversation."),
+    headed("h2", "Workspace", "The files, editor and terminals of a conversation's projects: where they sit, and how they behave."),
     grid(
+      [
+        "Editor",
+        layoutCards("editor", [
+          ["right", "Right of the conversation"],
+          ["left", "Left of the conversation"],
+        ]),
+        "Which side of the conversation the editor sits on.",
+      ],
       [
         "Files",
         layoutCards("tree", [
-          ["right", "Right, beside the editor"],
-          ["left", "Left, under the conversations"],
+          ["right", "Beside the conversation"],
+          ["edge", "At the editor's far side"],
+          ["left", "Under the conversation list"],
         ]),
         "Where the file tree sits.",
       ],
-      ...(pluginSet("terminal") ? terminalRows() : []),
+      ...(pluginSet("terminal")
+        ? [
+            [
+              "Terminals",
+              layoutCards("terminal", [
+                ["right", "Under the editor"],
+                ["bottom", "Under the conversation"],
+                ["wide", "Under both"],
+              ]),
+              "Where terminals sit.",
+            ],
+          ]
+        : []),
     ),
+    el("h3", {}, "Files"),
+    grid(
+      ["", check(...bind(draft.files, "ignored"), "Show files ignored by git"), "They are dimmed. The seats never read them, shown or not."],
+      ["", check(...bind(draft.files, "colours"), "Coloured icons"), "Icons are tinted by the kind of file."],
+      ["", check(...bind(draft.files, "open_projects"), "Open the projects' folders at start"), "Off, each project starts folded when a conversation opens."],
+      [
+        "Row spacing",
+        choice(...bind(draft.files, "rows"), [
+          ["compact", "Compact"],
+          ["normal", "Normal"],
+          ["roomy", "Roomy"],
+        ]),
+      ],
+    ),
+    el("h3", {}, "Editor"),
+    grid(
+      ["", check(...bind(draft.editor, "wrap"), "Wrap long lines"), "Diffs shown side by side are never wrapped: their rows would stop lining up."],
+      ["", check(...bind(draft.editor, "line_numbers"), "Line numbers")],
+      ["", check(...bind(draft.editor, "detect_indent"), "Take the indent from the file"), "A file that is already indented keeps its own way. The two settings below are for the others."],
+      [
+        "Indent with",
+        choice(() => (draft.editor.tabs ? "tabs" : "spaces"), (v) => (draft.editor.tabs = v === "tabs"), [
+          ["spaces", "Spaces"],
+          ["tabs", "Tabs"],
+        ]),
+      ],
+      ["Indent width", slider(...bind(draft.editor, "indent"), { min: 1, max: 8 }), "Columns of an indent. A tab is drawn this wide in every file."],
+      ["Font", pageLink("appearance", "Code font and size…"), "The editor and the terminals share the code font."],
+    ),
+    ...(pluginSet("terminal") ? [el("h3", {}, "Terminals"), grid(...terminalRows())] : []),
   ],
 
   appearance: () => {
@@ -1598,24 +1649,40 @@ function listening() {
 
 /// The Workspace page's settings of the terminals, there while they are on.
 function terminalRows() {
+  const args = area(() => draft.terminal.args.join("\n"), (v) => (draft.terminal.args = v.split("\n").filter((arg) => arg.trim())), "--login");
+  // They belong to a shell of one's own.
+  const own = () => (args.disabled = !draft.terminal.shell.trim());
+  own();
   return [
     [
-      "Terminals",
-      layoutCards("terminal", [
-        ["right", "Right, under the editor"],
-        ["bottom", "Under the conversation"],
-      ]),
-      "Where terminals sit.",
+      "Shell",
+      text(() => draft.terminal.shell, (v) => ((draft.terminal.shell = v), own()), "PowerShell"),
+      "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell.",
     ],
     [
-      "Shell",
-      text(...bind(draft.terminal, "shell"), "PowerShell"),
-      "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell. What it is started with is args under [terminal] in roundtable.toml.",
+      "Shell arguments",
+      args,
+      "What a shell of your own is started with, one argument to a line. Not used while Shell is empty.",
     ],
     [
       "",
       check(...bind(draft.terminal, "close_on_switch"), "Close terminals with the conversation"),
       "Off, terminals stay open when another conversation opens.",
+    ],
+    ["", check(...bind(draft.terminal, "copy_on_select"), "Copy what is selected"), "Selecting text in a terminal copies it at once. Ctrl+C copies it either way."],
+    ["", check(...bind(draft.terminal, "blink"), "Blinking cursor")],
+    [
+      "Cursor",
+      choice(...bind(draft.terminal, "cursor"), [
+        ["block", "Block"],
+        ["bar", "Bar"],
+        ["underline", "Underline"],
+      ]),
+    ],
+    [
+      "Scrollback",
+      slider(...bind(draft.terminal, "scrollback"), { min: 500, max: 50000, step: 500, show: (v) => `${v} lines` }),
+      "Lines a terminal keeps to scroll back to. More take more memory.",
     ],
   ];
 }
@@ -1826,18 +1893,38 @@ function themeCards() {
   );
 }
 
-/// Where a part of the workspace (`tree` or `terminal`) sits, as small drawings of the window, one
-/// for each [value, text]. The other part is drawn where it is set to sit now.
+/// The grid of a small drawing of the window with the workspace's parts at these places, as
+/// `place()` in workspace.js puts them: columns of three rows, with a fourth for wide terminals.
+function layoutAreas({ editor, tree, terminal }) {
+  const files = tree === "left" ? [] : [["26px", ["files", "files", "files"]]];
+  const under = terminal === "right" ? "terms" : "editor";
+  const code = ["56px", ["editor", under, under]];
+  const pane = tree === "edge" ? [code, ...files] : [...files, code];
+  const talk = ["1fr", ["talk", terminal === "bottom" ? "terms" : "talk", "entry"]];
+  const list = ["34px", tree === "left" ? ["list", "files", "files"] : ["list", "list", "list"]];
+  const main = editor === "left" ? [...pane.reverse(), talk] : [talk, ...pane];
+  const rows = [0, 1, 2].map((row) => [list, ...main].map(([, parts]) => parts[row]).join(" "));
+  const wide = terminal === "wide";
+  if (wide) rows.push([list[1][2], ...main.map(() => "terms")].join(" "));
+  return {
+    gridTemplateColumns: [list, ...main].map(([width]) => width).join(" "),
+    gridTemplateRows: `1fr 22px 12px${wide ? " 20px" : ""}`,
+    gridTemplateAreas: rows.map((row) => `"${row}"`).join(" "),
+  };
+}
+
+/// Where a part of the workspace (`editor`, `tree` or `terminal`) sits, as small drawings of the
+/// window, one for each [value, text]. The other parts are drawn where they are set to sit now.
 function layoutCards(key, options) {
   return el(
     "div",
     { className: "layouts tall" },
     ...options.map(([value, label]) => {
       const on = draft.workspace[key] === value;
-      const lit = key === "tree" ? "files" : "terms";
+      const lit = { editor: "editor", tree: "files", terminal: "terms" }[key];
       const parts = ["list", "talk", "entry", "files", "editor", "terms"];
       const sample = el("span", { className: "sample" }, ...parts.map((part) => el("i", { className: part === lit ? `${part} lit` : part })));
-      Object.assign(sample.dataset, draft.workspace, { [key]: value });
+      Object.assign(sample.style, layoutAreas({ ...draft.workspace, [key]: value }));
       const card = el("button", { className: `layout${on ? " on" : ""}`, title: label }, sample, el("span", {}, label));
       card.setAttribute("aria-pressed", on);
       card.onclick = () => ((draft.workspace[key] = value), edited(), show());

@@ -88,13 +88,15 @@
   let note = "";
   // What the tree was last drawn for: the conversation and its projects.
   let shownFor = null;
+  // The settings of the tree it was last drawn with.
+  let lookedLike = "";
 
   const work = (window.work = {
     /// Each is told when the conversation or its projects change: what was open is gone.
     resets: [],
     /// Each is told the folders something changed in on disk: `[project, folder]` pairs.
     changes: [],
-    /// Each says whether it has something to show in the pane right of the transcript.
+    /// Each says whether it has something to show in the pane beside the transcript.
     parts: [],
     /// Open a file in the editor, or a terminal in a folder: set by `editor.js`, `terminal.js`.
     openFile: null,
@@ -163,6 +165,10 @@
       if (side.parentElement !== slot) slot.replaceChildren(side);
       $("tree-left").hidden = !(shown && left);
       $("tree-right").hidden = left || !shown;
+      // The pane's side, and the tree's within it: beside the transcript or at the far side.
+      const pane = $("work").classList;
+      pane.toggle("left", view.layout.editor === "left");
+      pane.toggle("turned", (view.layout.editor === "left") !== (view.layout.tree === "edge"));
       treeButton.classList.toggle("on", shown);
       const busy = work.parts.some((part) => part());
       const right = shown && !left;
@@ -196,9 +202,12 @@
         note = "";
         for (const reset of work.resets) reset();
       }
-      if (!kept || was.projects.length !== now.projects.length) {
-        // A project's own folder starts open.
-        if (work.isOpen()) now.projects.forEach((_, i) => !opened.has(key(i, "")) && toggle(i, ""));
+      const look = JSON.stringify(view.files);
+      if (!kept || was.projects.length !== now.projects.length || look !== lookedLike) {
+        lookedLike = look;
+        tree.dataset.rows = view.files.rows;
+        // A project's own folder starts open, if the settings say so.
+        if (work.isOpen() && view.files.open_projects && (!kept || was.projects.length !== now.projects.length)) now.projects.forEach((_, i) => !opened.has(key(i, "")) && toggle(i, ""));
         paint();
       }
       for (const told of work.states) told();
@@ -362,7 +371,7 @@
     const [kind, tint] = dir ? [null, null] : kindOf(entry.name);
     const face = path ? (dir ? (open ? "lucide/folder-open" : "lucide/folder") : `lucide/${kind}`) : "folder-code";
     const mark = symbol(face);
-    if (tint) {
+    if (tint && view.files.colours) {
       mark.style.color = tint;
       mark.classList.add("typed");
     }
@@ -413,6 +422,7 @@
     const making = naming && naming.project === project && naming.dir === dir ? naming : null;
     if (making && making.kind !== "rename") out.push(nameBox(depth));
     for (const entry of kids.get(key(project, dir)) ?? []) {
+      if (entry.ignored && !view.files.ignored) continue;
       const path = join(dir, entry.name);
       if (making?.kind === "rename" && making.was === entry.name) out.push(nameBox(depth));
       else out.push(node(project, path, entry, depth));
@@ -450,10 +460,10 @@
   const keep = (name, value, [least, most]) =>
     localStorage.setItem(name, Math.round(Math.min(Math.max(value, least), most)));
 
-  // The pane's left edge: the editor's part of it, or the tree while it is there alone.
+  // The pane's edge by the transcript: the editor's part of it, or the tree while it is alone.
   drag($("work-grip"), {
     start: () => ($("work").classList.contains("wide") ? ["work-width", width("work-main")] : ["tree-width", width("tree-right")]),
-    to: ([name, was], by) => keep(name, was - by, name === "tree-width" ? TREE : [240, Infinity]),
+    to: ([name, was], by) => keep(name, $("work").classList.contains("left") ? was + by : was - by, name === "tree-width" ? TREE : [240, Infinity]),
   });
   $("work-grip").ondblclick = () => {
     localStorage.removeItem($("work").classList.contains("wide") ? "work-width" : "tree-width");
@@ -462,7 +472,8 @@
   // Between the tree and the editor: one gets what the other gives.
   drag($("tree-grip"), {
     start: () => [width("tree-right"), width("work-main")],
-    to: ([tree, main], by) => {
+    to: ([tree, main], right) => {
+      const by = $("work").classList.contains("turned") ? -right : right;
       const most = Math.min(TREE[1], tree + main - MAIN_MIN);
       keep("tree-width", tree + by, [TREE[0], most]);
       keep("work-width", tree + main - Number(localStorage.getItem("tree-width")), [MAIN_MIN, Infinity]);
@@ -492,7 +503,7 @@
 
   // Opened after the tree was last drawn: the projects' folders are listed now.
   work.placed.push((open) => {
-    if (!open) return;
+    if (!open || !view.files.open_projects) return;
     view.projects.forEach((_, i) => !kids.has(key(i, "")) && !opened.has(key(i, "")) && toggle(i, ""));
   });
 })();

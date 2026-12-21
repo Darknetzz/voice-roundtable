@@ -538,14 +538,95 @@ test("what a page is about is behind its ?, not on the page", async () => {
   assert.ok(holds(ui.elements.page, "No projects yet."), "what there is stays in sight");
 });
 
+/// The settings the Workspace page shows, as shipped.
+const WORKSPACE = () => ({
+  workspace: { editor: "right", tree: "right", terminal: "right" },
+  files: { ignored: true, colours: true, rows: "normal", open_projects: true },
+  editor: { wrap: false, line_numbers: true, tabs: false, indent: 4, detect_indent: true },
+  terminal: { shell: "", args: [], close_on_switch: true, scrollback: 5000, cursor: "block", blink: true, copy_on_select: false },
+});
+
+test("every setting of the Workspace page is there, and saved as it is set", async () => {
+  const ui = start();
+  const open = ui.window.settingsOpen("workspace");
+  await settled();
+  ui.asked.splice(0)[0].answer({ config: { ...answer().config, ...WORKSPACE() } });
+  await open;
+  const all = (node) => (node.children ?? []).flatMap((child) => [child, ...all(child)]);
+  const page = () => all(ui.elements.page);
+  // Drawn again after each: what is ticked, picked or clicked is found anew.
+  for (const label of ["Under both", "At the editor's far side", "Left of the conversation"]) page().find((e) => e.title === label).onclick();
+  const ticks = () => page().filter((e) => e.type === "checkbox");
+  for (let i = 0; i < 9; i++) {
+    const box = ticks()[i];
+    box.checked = !box.checked;
+    box.onchange();
+  }
+  assert.equal(ticks().length, 9);
+  ["roomy", "tabs", "bar"].forEach((value, i) => {
+    const select = page().filter((e) => e.tagName === "SELECT")[i];
+    select.value = value;
+    select.onchange();
+  });
+  [2, 900].forEach((value, i) => {
+    const slider = page().filter((e) => e.type === "range")[i];
+    slider.value = value;
+    slider.oninput();
+  });
+  const shell = page().find((e) => e.type === "text");
+  const args = page().find((e) => e.tagName === "TEXTAREA");
+  assert.equal(args.disabled, true, "arguments belong to a shell of one's own");
+  shell.value = "bash.exe";
+  shell.oninput();
+  assert.equal(args.disabled, false);
+  args.value = "--login\n\n-i";
+  args.oninput();
+  await new Promise((done) => setTimeout(done, 1200));
+  const { config } = ui.said.filter(([command]) => command === "apply_settings").at(-1)[1];
+  const { workspace, files, editor, terminal } = JSON.parse(JSON.stringify(config));
+  assert.deepEqual(
+    { workspace, files, editor, terminal },
+    {
+      workspace: { editor: "left", tree: "edge", terminal: "wide" },
+      files: { ignored: false, colours: false, rows: "roomy", open_projects: false },
+      editor: { wrap: true, line_numbers: false, tabs: true, indent: 2, detect_indent: false },
+      terminal: { shell: "bash.exe", args: ["--login", "-i"], close_on_switch: false, scrollback: 900, cursor: "bar", blink: false, copy_on_select: true },
+    },
+  );
+});
+
+test("the drawings of the layouts hold every part once, in whole blocks", async () => {
+  const all = (node) => (node.children ?? []).flatMap((child) => [child, ...all(child)]);
+  for (const editor of ["right", "left"])
+    for (const tree of ["right", "edge", "left"])
+      for (const terminal of ["right", "bottom", "wide"]) {
+        const ui = start();
+        const open = ui.window.settingsOpen("workspace");
+        await settled();
+        ui.asked.splice(0)[0].answer({ config: { ...answer().config, ...WORKSPACE(), workspace: { editor, tree, terminal } } });
+        await open;
+        // The Editor's card that is on: the layout as it is set.
+        const card = all(ui.elements.page).find((e) => e.className === "layout on");
+        const { gridTemplateAreas } = card.children[0].style;
+        const rows = [...gridTemplateAreas.matchAll(/"([^"]+)"/g)].map(([, row]) => row.split(" "));
+        for (const part of ["list", "talk", "entry", "files", "editor", "terms"]) {
+          const cells = rows.flatMap((row, y) => row.flatMap((name, x) => (name === part ? [[x, y]] : [])));
+          const span = (i) => Math.max(...cells.map((c) => c[i])) - Math.min(...cells.map((c) => c[i])) + 1;
+          assert.equal(cells.length, span(0) * span(1), `${part} in ${editor} ${tree} ${terminal}`);
+        }
+        const columns = rows[0];
+        assert.equal(columns.indexOf("editor") < columns.indexOf("talk"), editor === "left");
+      }
+});
+
 test("a row's hint is behind a ? after its label, or after its tick box without one", async () => {
   const ui = start();
   const open = ui.window.settingsOpen("workspace");
   await settled();
-  ui.asked.splice(0)[0].answer({ config: { ...answer().config, terminal: { shell: "", close_on_switch: true }, workspace: { tree: "right", terminal: "right" } } });
+  ui.asked.splice(0)[0].answer({ config: { ...answer().config, ...WORKSPACE() } });
   await open;
-  const [, grid] = ui.elements.page.children;
-  const [shell, , bare, ticked] = grid.children.slice(4);
+  const grid = ui.elements.page.children.at(-1);
+  const [shell, , , , bare, ticked] = grid.children;
   assert.deepEqual(helps(shell).map((mark) => mark.ariaLabel), ["Help: Shell"]);
   assert.equal(helps(bare).length, 0);
   assert.match(helps(ticked)[0].about, /^Off, terminals stay open/);

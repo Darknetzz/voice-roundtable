@@ -2337,7 +2337,7 @@ document.addEventListener("keydown", (e) => {
     return $("me-settings").click();
   }
   // In the editor and the terminals Esc is theirs.
-  if (e.key !== "Escape" || e.target.closest?.("#work-main, #term-bottom")) return;
+  if (e.key !== "Escape" || e.target.closest?.("#work-main, #term-bottom, #term-wide")) return;
   // Esc closes the question, the menu or the settings if one is open, and cuts a model off otherwise.
   if (!unask() && !unmenu() && !window.settingsClose?.()) invoke("cut");
 });

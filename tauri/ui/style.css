@@ -3369,7 +3369,22 @@ details pre {
   min-height: 0;
 }
 
-/* The transcript and the bar under it, beside the list. */
+/* Beside the list: the conversation and the workspace's pane, over the terminals when these are
+   as wide as both. */
+#stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#desk {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* The transcript and the bar under it. */
 #talk {
   flex: 1;
   min-width: 340px;
@@ -4223,14 +4238,26 @@ details pre {
   display: none;
 }
 
-/* The workspace: the files of the conversation's projects, right of the transcript or in the
-   list on the left, with the editor and the terminals. */
+/* The workspace: the files of the conversation's projects, in the pane beside the transcript or
+   in the list on the left, with the editor and the terminals. */
 #work {
   flex: none;
   position: relative;
   display: flex;
   border-left: 1px solid var(--edge);
   background: var(--panel);
+}
+
+/* Left of the transcript. */
+#work.left {
+  order: -1;
+  border-left: 0;
+  border-right: 1px solid var(--edge);
+}
+
+/* The tree right of the editor: at the window's edge, or beside a transcript on its right. */
+#work.turned {
+  flex-direction: row-reverse;
 }
 
 #work[hidden],
@@ -4248,6 +4275,11 @@ details pre {
   z-index: 2;
   width: 6px;
   cursor: col-resize;
+}
+
+#work.left #work-grip {
+  left: auto;
+  right: -3px;
 }
 
 #work-grip:hover {
@@ -4290,6 +4322,11 @@ details pre {
   border-right: 1px solid var(--edge);
 }
 
+#work.wide.turned #tree-right {
+  border-right: 0;
+  border-left: 1px solid var(--edge);
+}
+
 #work-main {
   flex: none;
   width: 520px;
@@ -4329,6 +4366,14 @@ details pre {
   white-space: nowrap;
   cursor: default;
   outline: none;
+}
+
+#tree[data-rows="compact"] .node {
+  padding-block: 0;
+}
+
+#tree[data-rows="roomy"] .node {
+  padding-block: 5px;
 }
 
 #tree .node:hover {
@@ -4814,7 +4859,8 @@ details pre {
 }
 
 #terms[hidden],
-#term-bottom[hidden] {
+#term-bottom[hidden],
+#term-wide[hidden] {
   display: none;
 }
 
@@ -4824,10 +4870,18 @@ details pre {
   border-top: 0;
 }
 
-#term-bottom {
+/* However high it was dragged, a smaller window keeps room for the conversation. */
+#term-bottom,
+#term-wide {
   flex: none;
+  max-height: 65%;
   display: flex;
   flex-direction: column;
+}
+
+#term-bottom #terms,
+#term-wide #terms {
+  flex-shrink: 1;
 }
 
 #terms-grip {
@@ -5002,38 +5056,17 @@ button.layout.on {
   background: var(--own-accent, var(--accent));
 }
 
-/* Where the files and the terminals sit, on the Workspace page: the window drawn small, its parts
-   laid out as `place()` in workspace.js does, the one being placed in the accent. */
+/* Where the parts of the workspace sit, on the Workspace page: the window drawn small, its parts
+   laid out by `layoutAreas` in settings.js as `place()` in workspace.js does, the one being placed
+   in the accent. */
 button.layout {
   width: 210px;
 }
 
 .layout .sample {
   display: grid;
-  grid-template-columns: 34px 1fr 26px 56px;
-  grid-template-rows: 1fr 22px 12px;
   gap: 3px;
   height: 92px;
-}
-
-.layout .sample[data-tree="right"][data-terminal="right"] {
-  grid-template-areas: "list talk files editor" "list talk files terms" "list entry files terms";
-}
-
-.layout .sample[data-tree="right"][data-terminal="bottom"] {
-  grid-template-areas: "list talk files editor" "list terms files editor" "list entry files editor";
-}
-
-.layout .sample[data-tree="left"] {
-  grid-template-columns: 34px 1fr 56px;
-}
-
-.layout .sample[data-tree="left"][data-terminal="right"] {
-  grid-template-areas: "list talk editor" "files talk terms" "files entry terms";
-}
-
-.layout .sample[data-tree="left"][data-terminal="bottom"] {
-  grid-template-areas: "list talk editor" "files terms editor" "files entry editor";
 }
 
 .layout .sample i {

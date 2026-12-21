@@ -33,61 +33,66 @@
         </div>
         <div id="grip" title="Drag to resize the list"></div>
       </aside>
-      <div id="talk">
-        <main id="transcript">
-          <div id="cast"><button id="call" class="square"><i class="icon"></i></button></div>
-          <div id="brief" hidden></div>
-          <div id="lines"></div>
-          <div id="queued"></div>
-          <div id="empty" hidden>
-            <section id="setup" aria-label="What the app needs" hidden></section>
-            <button id="empty-settings"><i class="icon" data-icon="settings"></i><span>Conversation settings</span></button>
-          </div>
-        </main>
-        <div id="term-bottom" hidden></div>
-        <footer id="entry">
-          <div id="now">
-            <div id="who"><i id="floor" class="icon" hidden></i><strong id="status" role="status" aria-live="polite"></strong></div>
-            <div id="bars"></div>
-          </div>
-          <div id="attached" hidden></div>
-          <div id="typing">
-            <div id="field">
-              <div id="typed-grip" title="Drag to resize the message box"></div>
-              <button id="to" title="Who this message is for">
-                <i class="icon"></i><span></span><i class="icon" data-icon="chevron-down"></i>
-              </button>
-              <div id="write">
-                <div id="shade" aria-hidden="true"></div>
-                <textarea
-                  id="typed"
-                  rows="2"
-                  placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line, / for commands"
-                ></textarea>
+      <div id="stage">
+        <div id="desk">
+          <div id="talk">
+            <main id="transcript">
+              <div id="cast"><button id="call" class="square"><i class="icon"></i></button></div>
+              <div id="brief" hidden></div>
+              <div id="lines"></div>
+              <div id="queued"></div>
+              <div id="empty" hidden>
+                <section id="setup" aria-label="What the app needs" hidden></section>
+                <button id="empty-settings"><i class="icon" data-icon="settings"></i><span>Conversation settings</span></button>
               </div>
-              <button id="attach" class="square" title="Attach images, text files or PDFs · or paste or drop them" aria-label="Attach">
-                <i class="icon" data-icon="lucide/paperclip"></i>
-              </button>
-              <button id="snippets" class="square" title="Snippets: put a kept message here" aria-label="Snippets">
-                <i class="icon" data-icon="text-quote"></i>
-              </button>
-              <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
-              <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
-            </div>
-            <div id="controls">
-              <button id="cut" class="square" title="Cut off whoever is speaking · Esc" aria-label="Cut off" hidden>
-                <i class="icon" data-icon="octagon-x"></i>
-              </button>
-            </div>
+            </main>
+            <div id="term-bottom" hidden></div>
+            <footer id="entry">
+              <div id="now">
+                <div id="who"><i id="floor" class="icon" hidden></i><strong id="status" role="status" aria-live="polite"></strong></div>
+                <div id="bars"></div>
+              </div>
+              <div id="attached" hidden></div>
+              <div id="typing">
+                <div id="field">
+                  <div id="typed-grip" title="Drag to resize the message box"></div>
+                  <button id="to" title="Who this message is for">
+                    <i class="icon"></i><span></span><i class="icon" data-icon="chevron-down"></i>
+                  </button>
+                  <div id="write">
+                    <div id="shade" aria-hidden="true"></div>
+                    <textarea
+                      id="typed"
+                      rows="2"
+                      placeholder="Type instead of talking · Enter to send, Shift+Enter for a new line, / for commands"
+                    ></textarea>
+                  </div>
+                  <button id="attach" class="square" title="Attach images, text files or PDFs · or paste or drop them" aria-label="Attach">
+                    <i class="icon" data-icon="lucide/paperclip"></i>
+                  </button>
+                  <button id="snippets" class="square" title="Snippets: put a kept message here" aria-label="Snippets">
+                    <i class="icon" data-icon="text-quote"></i>
+                  </button>
+                  <button id="tell" title="Ctrl+Enter" hidden><span>Tell</span></button>
+                  <button id="send" class="square" disabled><i class="icon" data-icon="send-horizontal"></i></button>
+                </div>
+                <div id="controls">
+                  <button id="cut" class="square" title="Cut off whoever is speaking · Esc" aria-label="Cut off" hidden>
+                    <i class="icon" data-icon="octagon-x"></i>
+                  </button>
+                </div>
+              </div>
+            </footer>
           </div>
-        </footer>
+          <aside id="work" hidden>
+            <div id="work-grip" title="Drag to resize"></div>
+            <div id="tree-right" class="tree-slot"></div>
+            <div id="tree-grip" title="Drag to resize" hidden></div>
+            <div id="work-main" hidden></div>
+          </aside>
+        </div>
+        <div id="term-wide" hidden></div>
       </div>
-      <aside id="work" hidden>
-        <div id="work-grip" title="Drag to resize"></div>
-        <div id="tree-right" class="tree-slot"></div>
-        <div id="tree-grip" title="Drag to resize" hidden></div>
-        <div id="work-main" hidden></div>
-      </aside>
     </div>
 
     <div id="settings" hidden>

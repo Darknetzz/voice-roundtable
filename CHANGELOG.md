@@ -10,6 +10,16 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Search the conversation list: what you type is looked for in titles, seats' names and every message, and the list shows where it was found (Ctrl+Shift+F). The filter button beside it narrows the list by seat, agent, scenarios or projects, and can include archived ones
 - About: a Dependencies button lists the libraries, models and programs the app is built from and runs, with versions and licences
+- Settings, Workspace: more places for the parts. The editor can sit left of the conversation, the files at the editor's far side, and the terminals under both, as wide as the window beside the list
+- Settings, Workspace: options for the files (ignored files, coloured icons, row spacing, whether projects start open), the editor (word wrap, line numbers, indent with spaces or tabs and how wide) and the terminals (shell arguments, scrollback, cursor, copy on select)
+
+### Changed
+
+- The editor indents a file as the file already does, with tabs or as many spaces, where it always used four spaces. Turn off "Take the indent from the file" in Settings, Workspace to use your own everywhere
+
+### Fixed
+
+- Terminals under the conversation can be dragged higher, not only lower
 
 ## [0.12.0] - 2026-12-19
 

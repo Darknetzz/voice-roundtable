@@ -80,6 +80,20 @@
     fit();
   });
 
+  // The Terminals settings, as xterm calls them.
+  const chosen = () => ({
+    scrollback: view.terminal.scrollback,
+    cursorStyle: view.terminal.cursor,
+    cursorBlink: view.terminal.blink,
+  });
+  let chosenAs = "";
+  work.states.push(() => {
+    const now = JSON.stringify(chosen());
+    if (now === chosenAs) return;
+    chosenAs = now;
+    for (const term of terms) Object.assign(term.xterm.options, chosen());
+  });
+
   function show(next) {
     at = next;
     terms.forEach((term, i) => (term.host.hidden = i !== at));
@@ -110,8 +124,7 @@
     const xterm = new Terminal({
       fontFamily: css("--code-font"),
       fontSize: parseFloat(css("--code-size")) || 13,
-      cursorBlink: true,
-      scrollback: 5000,
+      ...chosen(),
       theme: theme(),
     });
     const fitter = new FitAddon.FitAddon();
@@ -135,6 +148,13 @@
       }
       // The paste itself arrives as a paste in xterm's own box.
       return key !== "v";
+    });
+    // Copied once the selection has settled, not at each step of a drag.
+    let settling;
+    xterm.onSelectionChange(() => {
+      clearTimeout(settling);
+      if (!view.terminal.copy_on_select || !xterm.hasSelection()) return;
+      settling = setTimeout(() => xterm.hasSelection() && navigator.clipboard.writeText(xterm.getSelection()).catch(() => {}), 150);
     });
     xterm.onData((data) => {
       if (term.ended) return;
@@ -190,7 +210,7 @@
   const hidden = () => localStorage.getItem("terms-hidden") === "1";
   const shown = () => terms.length > 0 && !hidden();
 
-  // In the pane right of the transcript only while the settings put it there.
+  // In the editor's pane only while the settings put it there.
   work.parts.push(() => shown() && view.layout.terminal === "right");
 
   /// Open one in the project's folder, asking which project when there are several.
@@ -211,14 +231,16 @@
   };
 
   work.placed.push((open) => {
-    const bottom = view.layout.terminal === "bottom";
-    const slot = $(bottom ? "term-bottom" : "work-main");
+    // Under the editor, under the transcript, or under both.
+    const at = view.layout.terminal;
+    const slot = $({ right: "work-main", bottom: "term-bottom", wide: "term-wide" }[at]);
     if (pane.parentElement !== slot) slot.append(pane);
     pane.hidden = !shown();
     work.termButton.classList.toggle("on", open && shown());
-    $("term-bottom").hidden = !(open && bottom && shown());
+    $("term-bottom").hidden = !(open && at === "bottom" && shown());
+    $("term-wide").hidden = !(open && at === "wide" && shown());
     // Under the editor it has the height it was dragged to; alone it has the pane.
-    const alone = !bottom && $("editor").hidden;
+    const alone = at === "right" && $("editor").hidden;
     pane.classList.toggle("alone", alone);
     pane.style.height = alone ? "" : `${Number(localStorage.getItem("terms-height")) || 260}px`;
     requestAnimationFrame(fit);
@@ -227,7 +249,8 @@
   dragged(grip, (e) => {
     const [from, was] = [e.clientY, pane.getBoundingClientRect().height];
     return (m) => {
-      const most = pane.parentElement.clientHeight - 80;
+      // Its slot under the transcript is only as high as it is itself: the room is the stage's.
+      const most = view.layout.terminal === "right" ? pane.parentElement.clientHeight - 80 : $("stage").clientHeight * 0.65;
       localStorage.setItem("terms-height", Math.round(Math.min(Math.max(was + from - m.clientY, 80), Math.max(most, 80))));
       work.place();
     };
@@ -236,7 +259,7 @@
   // Another conversation: its terminals are closed, if the settings say so. Kept ones stay
   // in their tabs, and show again with the workspace.
   work.resets.push(() => {
-    if (view.close_terminals) while (terms.length) close(terms.length - 1);
+    if (view.terminal.close_on_switch) while (terms.length) close(terms.length - 1);
   });
 
   // Turned off: they end.

@@ -79,8 +79,13 @@ pub struct Config {
     pub export_zip: bool,
     pub stt: Stt,
     pub kokoro: Kokoro,
-    /// Where the file tree and the terminal of a conversation's projects sit in the window.
+    /// Where the editor, the file tree and the terminals of a conversation's projects sit in
+    /// the window.
     pub workspace: Workspace,
+    /// How the file tree is drawn.
+    pub files: Files,
+    /// How the editor shows and indents files.
+    pub editor: Editor,
     /// The shell a terminal in a project's folder runs.
     pub terminal: Terminal,
     /// The name and voice a seat gets when it is added to a conversation.
@@ -129,14 +134,59 @@ pub struct Kokoro {
     pub espeak: PathBuf,
 }
 
-/// Where the parts of the workspace sit. The editor is always in the pane right of the
-/// transcript.
+/// Where the parts of the workspace sit.
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Workspace {
+    pub editor: Side,
     pub tree: Tree,
     pub terminal: Dock,
 }
+
+/// The file tree of a conversation's projects.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Files {
+    /// Show what git ignores, dimmed.
+    pub ignored: bool,
+    /// Files' icons are tinted by their kind.
+    pub colours: bool,
+    pub rows: Rows,
+    /// The projects' own folders start open.
+    pub open_projects: bool,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Files { ignored: true, colours: true, rows: Rows::Normal, open_projects: true }
+    }
+}
+
+/// The editor.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Editor {
+    /// Long lines go on in the next row. Never in a diff side by side, whose rows line up.
+    pub wrap: bool,
+    pub line_numbers: bool,
+    /// Tab indents with a tab, not spaces.
+    pub tabs: bool,
+    /// Columns of an indent, and of a tab.
+    pub indent: u32,
+    /// Take the indent from the file, where it has one.
+    pub detect_indent: bool,
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Editor { wrap: false, line_numbers: true, tabs: false, indent: 4, detect_indent: true }
+    }
+}
+
+/// The least and most columns of an indent.
+pub const INDENT: (u32, u32) = (1, 8);
+/// The fewest and most lines a terminal keeps to scroll back to.
+pub const SCROLLBACK: (u32, u32) = (500, 50_000);
 
 /// The terminals of a conversation's projects.
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
@@ -149,11 +199,25 @@ pub struct Terminal {
     pub args: Vec<String>,
     /// Terminals are closed, and what runs in them stopped, when another conversation opens.
     pub close_on_switch: bool,
+    /// Lines kept to scroll back to.
+    pub scrollback: u32,
+    pub cursor: Cursor,
+    pub blink: bool,
+    /// What is selected is copied at once.
+    pub copy_on_select: bool,
 }
 
 impl Default for Terminal {
     fn default() -> Self {
-        Terminal { shell: String::new(), args: Vec::new(), close_on_switch: true }
+        Terminal {
+            shell: String::new(),
+            args: Vec::new(),
+            close_on_switch: true,
+            scrollback: 5000,
+            cursor: Cursor::Block,
+            blink: true,
+            copy_on_select: false,
+        }
     }
 }
 
@@ -226,13 +290,44 @@ pub enum DiffStyle {
     Split,
 }
 
-/// Where the file tree sits.
+/// Which side of the transcript the editor's pane is.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
+}
+
+/// How far apart the rows of the file tree are.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Rows {
+    Compact,
+    #[default]
+    Normal,
+    Roomy,
+}
+
+/// The shape of a terminal's cursor.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Cursor {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+/// Where the file tree sits. The names are from when the editor was always on the right.
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Tree {
-    /// In the pane right of the transcript, beside the editor.
+    /// In the editor's pane, between it and the transcript.
     #[default]
     Right,
+    /// In the editor's pane, at the window's edge.
+    Edge,
     /// In the list on the left, under the conversations.
     Left,
 }
@@ -241,11 +336,13 @@ pub enum Tree {
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Dock {
-    /// In the pane right of the transcript, under the editor.
+    /// In the editor's pane, under it.
     #[default]
     Right,
     /// Under the transcript, above the message box.
     Bottom,
+    /// Under the transcript and the editor's pane, as wide as both.
+    Wide,
 }
 
 /// Instructions kept under a name, to be picked for the app, a conversation or a seat.
@@ -1605,6 +1702,8 @@ impl Default for Config {
             stt: Stt::default(),
             kokoro: Kokoro::default(),
             workspace: Workspace::default(),
+            files: Files::default(),
+            editor: Editor::default(),
             terminal: Terminal::default(),
             auto: Auto::default(),
             plugins: BTreeMap::from([
@@ -1790,6 +1889,9 @@ impl Config {
         self.volume = self.volume.min(100);
         self.appearance.tidy();
         self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);
+        self.editor.indent = self.editor.indent.clamp(INDENT.0, INDENT.1);
+        self.terminal.scrollback = self.terminal.scrollback.clamp(SCROLLBACK.0, SCROLLBACK.1);
+        self.terminal.args.retain(|arg| !arg.trim().is_empty());
         self.phone.port = self.phone.port.max(1024);
         self.phone.address = self.phone.address.trim().to_string();
         self.name = plain_name(&self.name);
@@ -2053,6 +2155,18 @@ mod tests {
         config.appearance.density = crate::appearance::Density::Compact;
         config.appearance.message_width = 0;
         config.git = Git { diff: DiffStyle::Split, fetch_mins: 15 };
+        config.workspace = Workspace { editor: Side::Left, tree: Tree::Edge, terminal: Dock::Wide };
+        config.files = Files { ignored: false, colours: false, rows: Rows::Roomy, open_projects: false };
+        config.editor = Editor { wrap: true, line_numbers: false, tabs: true, indent: 2, detect_indent: false };
+        config.terminal = Terminal {
+            shell: "bash.exe".into(),
+            args: vec!["--login".into()],
+            close_on_switch: false,
+            scrollback: 900,
+            cursor: Cursor::Bar,
+            blink: false,
+            copy_on_select: true,
+        };
         config.colour = [1, 2, 3];
         config.seats[1].colour = [4, 5, 6];
         config.colour_messages = true;
@@ -2631,6 +2745,25 @@ mod tests {
         let before = Config::parse("[plugins]\ngit = false\ndiagnostics = true").unwrap();
         assert_eq!((before.plugins["git"], before.plugins["diagnostics"]), (false, true));
         assert!(before.plugins["scenarios"] && before.plugins["workspace"] && before.plugins["terminal"]);
+    }
+
+    #[test]
+    fn a_workspace_from_before_the_editor_could_move_still_loads() {
+        let config =
+            Config::parse("[workspace]\ntree = \"left\"\nterminal = \"bottom\"\n[terminal]\nshell = \"cmd.exe\"")
+                .unwrap();
+        assert_eq!(config.workspace, Workspace { editor: Side::Right, tree: Tree::Left, terminal: Dock::Bottom });
+        assert_eq!(config.terminal, Terminal { shell: "cmd.exe".into(), ..Terminal::default() });
+    }
+
+    #[test]
+    fn the_editors_and_terminals_numbers_are_kept_in_range() {
+        let mut config = Config::default();
+        (config.editor.indent, config.terminal.scrollback) = (0, 9_000_000);
+        config.terminal.args = vec!["--login".into(), " ".into()];
+        config.tidy();
+        assert_eq!((config.editor.indent, config.terminal.scrollback), (1, 50_000));
+        assert_eq!(config.terminal.args, ["--login"]);
     }
 
     #[test]

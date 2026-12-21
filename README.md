@@ -485,7 +485,7 @@ time, as you open them.
 
 ### The editor
 
-A click on a file opens it in a tab right of the conversation, with syntax colours for Rust,
+A click on a file opens it in a tab beside the conversation, with syntax colours for Rust,
 JavaScript and TypeScript, Python, TOML, JSON, YAML, Markdown, HTML, CSS, PowerShell, shell and
 a dozen more, by the file's ending. There are no language servers, so no go to definition; errors
 are underlined while the [Diagnostics](#diagnostics) plugin is on.
@@ -529,10 +529,19 @@ your profile, colours, programs that draw the whole screen, and a size that foll
 Only you change files and run things this way. The seats still only read, through their tools,
 and change nothing but through a hand-off.
 
-**Settings → Workspace** says where things sit: the files right of the conversation, beside the
-editor, or in the list on the left, under the conversations; the terminals under the editor or
-under the conversation. The shell is set there too (`cmd.exe`, or the full path of another),
-and under `[terminal]` in `roundtable.toml`, where `args` says what it is started with.
+### Your own layout
+
+**Settings → Workspace** says where things sit and how they behave:
+
+- The editor right or left of the conversation; the files between the two, at the editor's far
+  side, or in the list on the left, under the conversations; the terminals under the editor, under
+  the conversation, or under both.
+- Files: whether what git ignores is shown, coloured icons, row spacing, and whether the projects
+  start open.
+- Editor: wrapping of long lines, line numbers, and what Tab indents with. A file that is already
+  indented keeps its own way, unless that is turned off. The font is under Appearance.
+- Terminals: the shell (`cmd.exe`, or the full path of another) and what it is started with, the
+  scrollback, the cursor, and copying what is selected at once.
 
 ## Plugins
 

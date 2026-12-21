@@ -122,6 +122,49 @@
     { tag: [t.strong], fontWeight: "bold" },
     { tag: [t.deleted, t.invalid], color: "var(--syn-invalid)" },
   ]);
+  // What the Editor settings say (`view.editor`), set again in every tab when they change.
+  const prefs = new CM.Compartment();
+  const unnumbered = CM.EditorView.theme({ ".cm-gutter.cm-lineNumbers": { display: "none !important" } });
+
+  /// How a file is indented: `{ tabs, size }`, or null if it does not say. Read from its first
+  /// lines: tabs if most indented lines start with one, else the step lines most often go in by.
+  function indentOf(text) {
+    let [tabbed, spaced, last] = [0, 0, 0];
+    const steps = new Map();
+    for (const line of text.split("\n", 2000)) {
+      const [lead] = /^[ \t]*/.exec(line);
+      const rest = line.slice(lead.length).trimEnd();
+      // Blank lines say nothing, nor do a block comment's, which are one space further in.
+      if (!rest || rest.startsWith("*")) continue;
+      if (lead.startsWith("\t")) tabbed++;
+      else if (lead) spaced++;
+      const step = lead.includes("\t") ? 0 : lead.length - last;
+      if (step >= 2 && step <= 8) steps.set(step, (steps.get(step) ?? 0) + 1);
+      last = lead.includes("\t") ? 0 : lead.length;
+    }
+    if (tabbed > spaced) return { tabs: true, size: null };
+    const [size] = [...steps].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] ?? [];
+    return size ? { tabs: false, size } : null;
+  }
+
+  /// The indent a tab is typed with: its file's own (`tab.indent`), else the settings'.
+  function indentFor(own) {
+    const { tabs, indent, detect_indent } = view.editor;
+    const found = detect_indent ? own : null;
+    return { tabs: found?.tabs ?? tabs, size: found?.size ?? indent };
+  }
+
+  function preferred(own) {
+    const { wrap, line_numbers, indent } = view.editor;
+    const { tabs, size } = indentFor(own);
+    return [
+      CM.EditorState.tabSize.of(indent),
+      CM.indentUnit.of(tabs ? "\t" : " ".repeat(size)),
+      wrap ? CM.EditorView.lineWrapping : [],
+      line_numbers ? [] : unnumbered,
+    ];
+  }
+
   // A file's language is set again when the file is renamed, or picked in the status bar.
   const tongue = new CM.Compartment();
   // The languages to pick from, each with the endings it is told by. Keep in step with
@@ -181,7 +224,7 @@
         ]),
         CM.basicSetup,
         CM.lintGutter(),
-        CM.indentUnit.of("    "),
+        prefs.of(preferred(indentOf(opened.text))),
         CM.EditorState.readOnly.of(opened.read_only),
         tongue.of(CM.language(name)),
         theme,
@@ -395,6 +438,7 @@
         extensions: [
           CM.lineNumbers({ formatNumber: (n) => String(side[n - 1]?.number ?? "") }),
           CM.drawSelection(),
+          CM.EditorState.tabSize.of(view.editor.indent),
           CM.EditorState.readOnly.of(true),
           CM.language(leaf(path)),
           theme,
@@ -413,6 +457,7 @@
       stamp: opened.stamp,
       readOnly: opened.read_only,
       note: opened.note,
+      indent: indentOf(opened.text),
       eol: opened.text.includes("\r\n") ? "\r\n" : "\n",
       encoding: opened.note.startsWith("Not UTF-8") ? "Not UTF-8" : "UTF-8",
       stale: false,
@@ -682,8 +727,9 @@
   function paintStatus(tab) {
     status.hidden = !tab;
     if (!tab) return status.replaceChildren();
-    const indent = make("span", "", "Spaces: 4");
-    indent.title = "Tab indents by four spaces";
+    const { tabs, size } = indentFor(tab.indent);
+    const indent = make("span", "", tabs ? "Tabs" : `Spaces: ${size}`);
+    indent.title = tabs ? "Tab indents with a tab" : `Tab indents by ${size} space${size === 1 ? "" : "s"}`;
     const ends = make("button", "", tab.eol === "\r\n" ? "CRLF" : "LF");
     ends.title = "Line ends the file is saved with: click to switch";
     ends.disabled = tab.readOnly;
@@ -748,6 +794,22 @@
   }
 
   work.parts.push(() => tabs.length > 0);
+
+  // The Editor settings changed: every open tab takes them, its text and undo as they were.
+  let preferredAs = "";
+  work.states.push(() => {
+    const now = JSON.stringify(view.editor);
+    if (now === preferredAs) return;
+    preferredAs = now;
+    for (const tab of tabs) {
+      const effects = prefs.reconfigure(preferred(tab.indent));
+      if (tab === current()) {
+        cm.dispatch({ effects });
+        tab.state = cm.state;
+      } else tab.state = tab.state.update({ effects }).state;
+    }
+    paint();
+  });
 
   // Another conversation, or other projects: its files are closed. Unsaved changes were asked
   // about before it came to this (`work.unsaved`).

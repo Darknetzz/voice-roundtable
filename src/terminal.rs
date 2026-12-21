@@ -172,7 +172,7 @@ mod tests {
     fn a_shell_runs_in_its_folder() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
         let folder = crate::workspace::plain(&folder);
-        let settings = config::Terminal { shell: "cmd.exe".into(), args: vec!["/Q".into()], close_on_switch: true };
+        let settings = config::Terminal { shell: "cmd.exe".into(), args: vec!["/Q".into()], ..Default::default() };
         let (send, heard) = std::sync::mpsc::channel();
         let terminals = Terminals::default();
         let id = terminals

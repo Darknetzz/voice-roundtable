@@ -89,8 +89,10 @@ pub struct View {
     projects: Vec<Shelf>,
     /// Where the file tree and the terminals of those sit in the window.
     layout: config::Workspace,
-    /// Terminals are closed when another conversation opens.
-    close_terminals: bool,
+    /// How the file tree, the editor and the terminals look and behave.
+    files: config::Files,
+    editor: config::Editor,
+    terminal: config::Terminal,
     /// The ids of the plugins that are on.
     plugins: Vec<String>,
     /// How Git draws diffs and how often it fetches.
@@ -461,7 +463,9 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             })
             .collect(),
         layout: config.workspace,
-        close_terminals: config.terminal.close_on_switch,
+        files: config.files,
+        editor: config.editor,
+        terminal: config.terminal.clone(),
         plugins: plugin::on(config),
         git: config.git,
         diagnostics: config.diagnostics,

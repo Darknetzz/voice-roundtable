@@ -147,13 +147,29 @@ tokenizer = "models/tokenizer.json"
 voices = "models/voices"
 espeak = "espeak-ng"
 
-# Where the files and terminals of a conversation's projects sit in the window. The editor is
-# always in the pane right of the transcript.
+# Where the editor, files and terminals of a conversation's projects sit in the window.
 [workspace]
-tree = "right"               # the file tree: "right", beside the editor, or "left", under the
+editor = "right"             # the editor's pane: "right" or "left" of the transcript
+tree = "right"               # the file tree: "right", between the transcript and the editor,
+                             # "edge", at the editor's far side, or "left", under the
                              # conversation list
-terminal = "right"           # terminals: "right", under the editor, or "bottom", under the
-                             # transcript
+terminal = "right"           # terminals: "right", under the editor, "bottom", under the
+                             # transcript, or "wide", under both
+
+# The file tree.
+[files]
+ignored = true               # show what git ignores, dimmed
+colours = true               # icons tinted by the kind of file
+rows = "normal"              # "compact", "normal" or "roomy"
+open_projects = true         # the projects' own folders start open
+
+# The editor. Its font is code_font under [appearance].
+[editor]
+wrap = false                 # wrap long lines
+line_numbers = true
+tabs = false                 # true: Tab indents with a tab, not spaces
+indent = 4                   # columns of an indent, and of a tab (1-8)
+detect_indent = true         # take the indent from the file, where it has one
 
 # The terminal opened in a project's folder.
 [terminal]
@@ -161,6 +177,10 @@ shell = ""                   # the program it runs; empty is PowerShell (pwsh if
                              # else Windows' own). "cmd.exe", or a full path
 args = []                    # what a shell of your own is started with, such as ["--login"]
 close_on_switch = true       # terminals are closed when another conversation opens
+scrollback = 5000            # lines kept to scroll back to (500-50000)
+cursor = "block"             # "block", "bar" or "underline"
+blink = true                 # the cursor blinks
+copy_on_select = false       # what is selected is copied at once
 
 # How the window looks. Everything here is on the Appearance page of the settings.
 [appearance]

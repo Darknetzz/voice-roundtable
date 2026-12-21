@@ -436,6 +436,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - Windows are `main` and `conv-<key>` (`open_window`, `make_window`), and the capability names
   both. What is for one window (`state`, `level`, `files`, `term`) goes with `emit_to` its
   label; a terminal ends with its window (`Owners`).
+- The workspace's pane (`#work`) goes left of the transcript by CSS `order`, and `row-reverse` (`turned`) puts the
+  tree right of the editor: the grips in `workspace.js` count the other way then. The drawings on the Workspace
+  page (`layoutAreas` in `settings.js`) repeat what `place()` does, so a new place goes in both.
+- What the Editor settings set sits in one CodeMirror compartment (`prefs` in `editor.js`), set again in every open
+  tab when they change. Diffs side by side never wrap, or their rows would not line up.
 - `workspace.js` keeps the tree's state by project index: `work.seen` drops it when the
   conversation changes or a project other than the last is removed.
 - The settings window opens for the app or for the conversation on screen (`scope` in
