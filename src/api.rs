@@ -292,10 +292,13 @@ impl Turn {
         }
     }
 
-    /// What it says, less any `<think>` block at its start.
+    /// What it says, less any `<think>` block at its start. A model that stops after its reasoning
+    /// has some servers send that as the answer too: it said nothing then.
     fn said(&self) -> Result<String> {
-        let text = split_think(&self.text).1.trim();
+        let copied = !self.thought.is_empty() && self.text.trim() == self.thought;
+        let text = if copied { "" } else { split_think(&self.text).1.trim() };
         anyhow::ensure!(!text.is_empty() || !self.cut, "the model ran out of room before it answered");
+        anyhow::ensure!(!copied, "the model thought, but gave no answer");
         anyhow::ensure!(!text.is_empty(), "the model said nothing");
         Ok(text.to_string())
     }
@@ -978,6 +981,8 @@ mod tests {
         let unopened = json!({ "content": "Count them.</think>Twelve." });
         assert_eq!((said(&unopened).unwrap().as_str(), thought(&unopened).as_str()), ("Twelve.", "Count them."));
         assert!(said(&json!({ "content": "<think>Still counting" })).is_err());
+        let copied = json!({ "content": "Count them.\n", "reasoning_content": "\nCount them." });
+        assert_eq!(said(&copied).unwrap_err().to_string(), "the model thought, but gave no answer");
         let plain = json!({ "content": "I think 2 < 3." });
         assert_eq!((said(&plain).unwrap().as_str(), thought(&plain).as_str()), ("I think 2 < 3.", ""));
     }

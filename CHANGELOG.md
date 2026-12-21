@@ -11,6 +11,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Tags of presets, snippets, scenarios and agents are coloured badges, each tag in the same colour everywhere
 - Lists are narrowed by tag from a Tags menu, any number at once, with only the picked ones beside it
 
+### Fixed
+
+- A model that stops after its thinking no longer has that thinking shown and spoken as its reply, as some servers send it: the reply fails, and can be tried again
+
 ## [0.14.0] - 2026-12-21
 
 ### Added
