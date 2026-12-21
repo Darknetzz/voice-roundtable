@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#161B26</color>
+    <color name="back">#FFFFFF</color>
+    <style name="Theme.Roundtable" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/back</item>
+    </style>
+</resources>

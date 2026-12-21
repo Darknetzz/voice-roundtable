@@ -1,0 +1,164 @@
+package org.roste.roundtable
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A name and its colour, 0xRRGGBB: none where it is drawn as the rest of the text. */
+data class Named(val name: String, val colour: Int?)
+
+/** One thing in the transcript: `Shown` in `tauri/src/view.rs` says what each field is. */
+data class Line(
+    val kind: String,
+    val locked: Boolean,
+    val name: String,
+    val plays: String?,
+    val link: String,
+    val other: Named?,
+    val colour: Int?,
+    val text: String,
+    val deed: String,
+    val to: Named?,
+    val at: Long?,
+    /** The seat a reply goes to, and its tag. */
+    val who: Pair<String, String>?,
+    val job: String?,
+    val project: String?,
+    val files: List<String>,
+    val retry: Boolean,
+    val thought: String?,
+    val tokens: Long?,
+)
+
+/** A conversation in the list. */
+data class Listed(
+    val id: Long,
+    val title: String,
+    val archived: Boolean,
+    val cast: List<Named>,
+    val ago: String,
+    val last: Pair<Named, String>?,
+    val changed: Long,
+    val fromSeat: Boolean,
+    val working: Boolean,
+    val calling: Boolean,
+)
+
+data class Attached(val name: String, val size: String)
+
+/** What the computer sent: the list, and the conversation the phone shows if it shows one. */
+data class Table(
+    val history: List<Listed> = emptyList(),
+    val me: Named = Named("You", null),
+    val lines: List<Line> = emptyList(),
+    val status: String = "",
+    val busy: Boolean = false,
+    val holder: String? = null,
+    val live: Boolean = false,
+    val micOn: Boolean = false,
+    val soundOn: Boolean = false,
+    val micBroken: Boolean = false,
+    val micLoading: Boolean = false,
+    /** Who an `@tag` names, lower case. */
+    val tags: Map<String, Int?> = emptyMap(),
+    val groups: List<String> = emptyList(),
+    val queued: List<String> = emptyList(),
+    val attached: List<Attached> = emptyList(),
+    val cast: List<Named> = emptyList(),
+    val absent: List<Named> = emptyList(),
+    val templates: List<Named> = emptyList(),
+    val full: Boolean = false,
+    val current: Long? = null,
+    val key: Long? = null,
+    val brief: String = "",
+    val character: Boolean = false,
+    val spaced: Boolean = true,
+) {
+    /** The state after `changed`: fields that are new, null for those that went. */
+    fun after(changed: JSONObject): Table {
+        var now = this
+        for (name in changed.keys()) {
+            now = if (changed.isNull(name)) now.without(name) else now.with(name, changed)
+        }
+        return now
+    }
+
+    private fun without(name: String): Table = when (name) {
+        // Known to be missing at times, or gone once no conversation is shown.
+        "lines" -> copy(lines = emptyList())
+        "holder" -> copy(holder = null)
+        "current" -> copy(current = null)
+        "key" -> copy(key = null)
+        else -> with(name, JSONObject())
+    }
+
+    private fun with(name: String, all: JSONObject): Table = when (name) {
+        "history" -> copy(history = all.optJSONArray(name).objects().map(::listed))
+        "me" -> copy(me = all.optJSONArray(name)?.let(::named) ?: Named("You", null))
+        "lines" -> all.getJSONObject(name).let {
+            copy(lines = lines.take(it.getInt("from")) + it.getJSONArray("lines").objects().map(::line))
+        }
+        "status" -> copy(status = all.optString(name))
+        "busy" -> copy(busy = all.optBoolean(name))
+        "holder" -> copy(holder = all.text(name))
+        "live" -> copy(live = all.optBoolean(name))
+        "mic_on" -> copy(micOn = all.optBoolean(name))
+        "sound_on" -> copy(soundOn = all.optBoolean(name))
+        "mic_broken" -> copy(micBroken = all.optBoolean(name))
+        "mic_loading" -> copy(micLoading = all.optBoolean(name))
+        "tags" -> copy(tags = all.optJSONArray(name).arrays().map(::named).associate { it.name to it.colour })
+        "groups" -> copy(groups = all.optJSONArray(name).arrays().map { it.getString(0) })
+        "queued" -> copy(queued = all.optJSONArray(name).strings())
+        "attached" -> copy(attached = all.optJSONArray(name).arrays().map { Attached(it.getString(0), it.getString(2)) })
+        "cast" -> copy(cast = all.optJSONArray(name).arrays().map(::named))
+        "absent" -> copy(absent = all.optJSONArray(name).arrays().map(::named))
+        "templates" -> copy(templates = all.optJSONArray(name).arrays().map(::named))
+        "full" -> copy(full = all.optBoolean(name))
+        "current" -> copy(current = all.getLong(name))
+        "key" -> copy(key = all.getLong(name))
+        "brief" -> copy(brief = all.optString(name))
+        "character" -> copy(character = all.optBoolean(name))
+        "spaced" -> copy(spaced = all.optBoolean(name, true))
+        else -> this
+    }
+}
+
+/** A colour as `[r, g, b]`. */
+private fun colour(rgb: JSONArray?): Int? =
+    rgb?.takeIf { it.length() == 3 }?.let { (it.getInt(0) shl 16) or (it.getInt(1) shl 8) or it.getInt(2) }
+
+/** `[name, colour, ...]`. */
+private fun named(pair: JSONArray) = Named(pair.getString(0), colour(pair.optJSONArray(1)))
+
+private fun listed(it: JSONObject) = Listed(
+    id = it.getLong("id"),
+    title = it.getString("title"),
+    archived = it.optBoolean("archived"),
+    cast = it.optJSONArray("cast").arrays().map(::named),
+    ago = it.optString("ago"),
+    last = it.optJSONArray("last")?.let { last -> named(last.getJSONArray(0)) to last.getString(1) },
+    changed = it.optLong("changed"),
+    fromSeat = it.optBoolean("from_seat"),
+    working = it.optBoolean("working"),
+    calling = it.optBoolean("calling"),
+)
+
+private fun line(it: JSONObject) = Line(
+    kind = it.getString("kind"),
+    locked = it.optBoolean("locked"),
+    name = it.optString("name"),
+    plays = it.optJSONArray("title")?.getString(0),
+    link = it.optString("link"),
+    other = it.optJSONArray("other")?.let(::named),
+    colour = colour(it.optJSONArray("colour")),
+    text = it.optString("text"),
+    deed = it.optString("deed", "said"),
+    to = it.optJSONArray("to")?.let(::named),
+    at = if (it.isNull("at")) null else it.getLong("at"),
+    who = it.optJSONArray("who")?.let { who -> who.getString(0) to who.getString(1) },
+    job = it.text("job"),
+    project = it.text("project"),
+    files = it.optJSONArray("files").strings(),
+    retry = it.optBoolean("retry"),
+    thought = it.text("thought"),
+    tokens = it.optJSONObject("usage")?.let { usage -> usage.getLong("input") + usage.getLong("output") },
+)

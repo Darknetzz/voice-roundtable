@@ -1,0 +1,52 @@
+package org.roste.roundtable
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ModelTest {
+    private fun Table.after(json: String) = after(JSONObject(json))
+    private fun line(text: String) =
+        """{"kind":"model","locked":false,"name":"Ada","title":null,"link":"","other":null,"icon":null,
+            "colour":[1,2,3],"text":"$text","deed":"said","to":["everyone",null],"at":5,"who":["Ada","Ada"],
+            "seat":"Ada","job":null,"project":null,"files":[],"retry":false,"thought":null,"usage":null}"""
+
+    @Test
+    fun onlyWhatChangedIsSent() {
+        val first = Table().after(
+            """{"status":"Ready","busy":true,"holder":"Ada","current":7,"key":1,
+                "lines":{"from":0,"lines":[${line("a")},${line("b")},${line("c")}]}}""",
+        )
+        assertEquals(listOf("a", "b", "c"), first.lines.map { it.text })
+        assertEquals(0x010203, first.lines[0].colour)
+        assertEquals(Named("everyone", null), first.lines[0].to)
+        assertNull(first.lines[0].job)
+
+        val second = first.after("""{"holder":null,"lines":{"from":1,"lines":[${line("x")}]}}""")
+        assertEquals(listOf("a", "x"), second.lines.map { it.text })
+        assertNull(second.holder)
+        assertEquals("Ready", second.status)
+        assertEquals(7L, second.current)
+    }
+
+    @Test
+    fun whatIsGoneIsTakenAway() {
+        val shown = Table().after("""{"key":1,"current":7,"busy":true,"cast":[["Ada",[1,2,3],null]],"lines":{"from":0,"lines":[${line("a")}]}}""")
+        val left = shown.after("""{"key":null,"current":null,"busy":null,"cast":null,"lines":null,"unknown":null}""")
+        assertEquals(Table(), left)
+    }
+
+    @Test
+    fun theListIsRead() {
+        val table = Table().after(
+            """{"me":["Kim",[0,0,255]],"new field":3,"history":[{"id":9,"title":"T","age":"","archived":false,
+                "cast":[["Ada",[1,2,3],"lucide/x"]],"named":true,"ago":"2m","last":[["Ada",[1,2,3],null],"Hi"],
+                "changed":5,"from_seat":true,"working":false,"calling":false}]}""",
+        )
+        assertEquals(Named("Kim", 0xff), table.me)
+        val only = table.history.single()
+        assertEquals("Ada" to "Hi", only.last?.let { it.first.name to it.second })
+        assertEquals(9L, only.id)
+    }
+}

@@ -1,0 +1,219 @@
+package org.roste.roundtable
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
+    val table by app.connection.table.collectAsStateWithLifecycle()
+    var renaming by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var brief by remember { mutableStateOf(false) }
+    val listed = table.history.find { it.id == table.current }
+    val title = listed?.title ?: if (opened.ready) "New conversation" else ""
+    LaunchedEffect(listed?.changed, opened.ready) { if (opened.ready) listed?.let(app::saw) }
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        TopAppBar(
+            navigationIcon = { BackButton { app.connection.leave() } },
+            title = {
+                Column {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.tight)
+                    Text(
+                        if (table.busy) table.status else table.cast.joinToString { it.name },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.tight,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            actions = {
+                if (table.busy) IconButton(onClick = { doing { ask("cut") } }) {
+                    Icon(painterResource(R.drawable.ic_octagon_x), "Cut off", tint = MaterialTheme.colorScheme.error)
+                }
+                if (opened.ready) More { close ->
+                    DropdownMenuItem({ Text("Add a seat") }, {
+                        close()
+                        adding = true
+                    })
+                    if (table.brief.isNotBlank()) DropdownMenuItem({ Text("Instructions") }, {
+                        close()
+                        brief = true
+                    })
+                    if (listed != null) DropdownMenuItem({ Text("Rename") }, {
+                        close()
+                        renaming = true
+                    })
+                }
+            },
+        )
+        Connected(app, status)
+        if (opened.ready) Talk(app, opened, table, status, doing) { adding = true }
+        else Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+    }
+
+    if (renaming && listed != null) Rename(listed.title, { renaming = false }) { name ->
+        doing { ask("rename", JSONObject().put("id", listed.id).put("title", name)) }
+    }
+    if (brief) AlertDialog(
+        onDismissRequest = { brief = false },
+        title = { Text("Instructions") },
+        text = { Text(table.brief, Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton(onClick = { brief = false }) { Text("Close") } },
+    )
+    if (adding) AddSeat(table, { adding = false }) { doing { ask("add_seat", JSONObject().put("name", it)) } }
+}
+
+@Composable
+private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: Doing, add: () -> Unit) {
+    // What is typed stays with its conversation, whichever screen is on.
+    val place = table.current ?: -opened.number.toLong()
+    var draft by remember(opened.number) { mutableStateOf(app.drafts[place] ?: Draft()) }
+    val write = { new: Draft ->
+        draft = new
+        app.drafts[place] = new
+    }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val colours = table.tags.mapValues { (_, colour) ->
+        if (colour == null) MaterialTheme.colorScheme.onSurface else seatColour(colour)
+    }
+    // Times are written anew now and then without the lines changing.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    // The list is upside down, so its start is the end of the talk: it is followed while in view.
+    val atEnd by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
+    var had by remember(opened.number) { mutableIntStateOf(table.lines.size) }
+    LaunchedEffect(table.lines.size) {
+        val new = table.lines.size - had
+        had = table.lines.size
+        if (new > 0 && (list.firstVisibleItemIndex <= new || table.lines.last().kind == "me")) list.animateScrollToItem(0)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = list,
+                reverseLayout = true,
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
+            ) {
+                items(table.lines.indices.reversed().toList(), key = { it }) { index ->
+                    val line = table.lines[index]
+                    LineView(app, table.current, line, colours, now, (status as? Status.On)?.tasks == true) { act ->
+                        when (act) {
+                            is Act.Ask -> doing { ask(act.what, JSONObject().put("index", index)) }
+                            is Act.Reply -> line.who?.let { (name, tag) ->
+                                val text = (if (act.alone) "" else "@$tag ") + draft.text.text
+                                val to = if (act.alone) setOf(name) else emptySet()
+                                write(Draft(TextFieldValue(text, TextRange(text.length)), to))
+                            }
+                        }
+                    }
+                }
+                if (table.lines.isEmpty()) item { Empty(table, status, add) }
+            }
+            if (!atEnd) SmallFloatingActionButton(
+                onClick = { scope.launch { list.animateScrollToItem(0) } },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+            ) { Icon(painterResource(R.drawable.ic_chevron_down), "To the end") }
+        }
+        Composer(table, draft, write, status is Status.On, doing, Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun Empty(table: Table, status: Status, add: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            if (table.cast.isEmpty()) "Nobody is here yet." else "Say something to start.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (table.cast.isEmpty() && status is Status.On) TextButton(onClick = add) { Text("Add a seat") }
+    }
+}
+
+@Composable
+private fun AddSeat(table: Table, close: () -> Unit, add: (String) -> Unit) {
+    // Those who left come back as they were.
+    val offers = table.absent + table.templates.filter { t -> table.absent.none { it.name == t.name } }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Add a seat") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when {
+                    table.full -> Text("This conversation has as many seats as it may.")
+                    offers.isEmpty() -> Text("There are no agents to add. Make one on the computer, under Settings, Agents.")
+                    else -> for (seat in offers) TextButton(onClick = {
+                        close()
+                        add(seat.name)
+                    }) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Badge(seat, 32)
+                            Text(seat.name, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Close") } },
+    )
+}
