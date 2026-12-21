@@ -19,6 +19,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- Settings: agents and servers you have unticked are hidden from their lists too, until you tick Show hidden above them. One just unticked stays in place until you leave the page. A connector can be hidden from its list on its page, and is used as before. The settings search finds agents, servers and connectors by name, hidden ones too
 - An agent's page, in a conversation and in the settings, is in sections: who it is, model, voice, what it may do and instructions. Agent and Model are next to each other. A connector that is off in the conversation is shown unticked there, and can be ticked once it is turned on under Connectors
 - The editor indents a file as the file already does, with tabs or as many spaces, where it always used four spaces. Turn off "Take the indent from the file" in Settings, Workspace to use your own everywhere
 

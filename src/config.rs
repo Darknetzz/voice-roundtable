@@ -774,6 +774,9 @@ struct Connector {
     /// Whether it is on in a new conversation. Left out, it is.
     #[serde(default = "yes")]
     default: bool,
+    /// Left out of the settings' list of connectors until it shows hidden ones. Nothing else goes by it.
+    #[serde(default)]
+    hidden: bool,
     /// Headers every model sends.
     #[serde(default)]
     headers: BTreeMap<String, String>,
@@ -809,6 +812,9 @@ pub struct Link {
     pub tools: Vec<String>,
     /// On in new conversations.
     pub default: bool,
+    /// Left out of the settings' list until it shows hidden ones.
+    #[serde(default)]
+    pub hidden: bool,
     /// Sent by every seat.
     #[serde(default)]
     pub headers: Vec<Header>,
@@ -932,6 +938,7 @@ impl Connectors {
             url: connector.url.clone(),
             tools: connector.tools.clone(),
             default: connector.default,
+            hidden: connector.hidden,
             headers: shown(&connector.headers),
             seats: connector.seats.iter().map(access).collect(),
         };
@@ -1037,7 +1044,7 @@ impl Connectors {
 }
 
 /// What a connector's own table holds besides the tables of its seats.
-const RESERVED: [&str; 4] = ["url", "tools", "default", "headers"];
+const RESERVED: [&str; 5] = ["url", "tools", "default", "hidden", "headers"];
 
 /// Set one connector's table to what the settings window sent. Values left out stay as they are.
 fn write_link(entry: &mut toml_edit::Table, link: &Link, before: Option<&Connector>) -> Result<()> {
@@ -1053,6 +1060,11 @@ fn write_link(entry: &mut toml_edit::Table, link: &Link, before: Option<&Connect
         entry.remove("default");
     } else {
         entry["default"] = value(false);
+    }
+    if link.hidden {
+        entry["hidden"] = value(true);
+    } else {
+        entry.remove("hidden");
     }
     // A table of headers: values the page left out stay, headers it no longer lists go.
     let fill = |table: &mut Table, headers: &[Header], whose: &str| -> Result<()> {
@@ -2712,6 +2724,7 @@ mod tests {
         links[chess].name = "board".into();
         links[chess].tools.retain(|tool| tool != "abort");
         links[chess].default = false;
+        links[chess].hidden = true;
         links[chess].seats.retain(|access| access.table != "claude");
         links[chess].seats[0].table = "mini".into();
         let key = Header {
@@ -2734,6 +2747,7 @@ mod tests {
             url: "https://dice.example/mcp".into(),
             tools: vec!["roll".into()],
             default: true,
+            hidden: false,
             headers: vec![],
             seats: vec![Access { table: "claude".into(), was: String::new(), headers: vec![] }],
         });
@@ -2756,6 +2770,10 @@ mod tests {
         // The links of what was written say the same, and an unsaved one with no table is
         // asked as nobody.
         let again = back.links();
+        assert_eq!((again[0].hidden, again[1].hidden), (true, false));
+        // Shown again, nothing of it stays in the file; hidden or not, seats use it.
+        let shown: Vec<Link> = again.iter().map(|link| Link { hidden: false, ..link.clone() }).collect();
+        assert!(!Connectors::rewrite(&written, &shown).unwrap().contains("hidden"));
         assert!(!again[0].default && again[0].seats.iter().map(|a| a.table.as_str()).eq(["grok", "mini"]));
         let bare = Link { seats: vec![], ..again[1].clone() };
         assert_eq!(back.draft(&bare).iter().map(|(table, _)| table.as_str()).collect::<Vec<_>>(), [""]);

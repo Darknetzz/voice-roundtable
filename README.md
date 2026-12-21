@@ -183,7 +183,8 @@ Each conversation chooses its connectors, under Connectors in its own settings: 
 each, and under it a tick for every seat it lets in, to leave one seat out (only Claude and GPT
 play chess, say). A new conversation starts with every connector that is not `default = false`
 (New conversations, on the connector's page), and one added later is off in the conversations
-there already were. The ones in use are named beside the seats, above the conversation.
+there already were. One you no longer use can be hidden from the settings' list on its page (`hidden = true`), as
+agents and servers are by unticking them; **Show hidden** above each list brings them back. The ones in use are named beside the seats, above the conversation.
 
 Claude, GPT and Grok reach the servers through their own CLIs; for the other seats
 the app is the MCP client, and lets a model go to its tools at most eight times in one reply.

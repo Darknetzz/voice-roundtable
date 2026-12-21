@@ -491,6 +491,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - What a setting does is said behind its ? (`help` in `dom.js`): the third item of a `grid` row, `headed` for a
   page or a section, never a grey paragraph. What stays in sight is state: an empty list, progress, an error, a
   result. The search reads the text off the button (`about`).
+- What is hidden in the lists of agents, servers and connectors goes through `unhidden` in `settings.js`: `enabled` off for the
+  first two, a connector's own `hidden`, which changes that list alone, never who may use it (`default` is another thing).
+  One just hidden stays in place (`justHidden`) until `show()` sees that the page changed.
 - The settings search (`settingsIndex` in `settings.js`) draws each page of `APP_PAGES` unseen to read its
   rows, so a page function must have no side effects: no `invoke`, no focus. One that has them goes in
   `UNDRAWN` by hand, as do the rows of the pages about one item.

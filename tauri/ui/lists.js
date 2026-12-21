@@ -67,6 +67,11 @@ function arrangement(kind) {
   return { sort: sorts.includes(kept.sort) ? kept.sort : sorts[0], group: groups.includes(kept.group) ? kept.group : "none" };
 }
 
+/// Whether a settings list ("agent", "server", "connector") shows what is hidden in it too. Kept as
+/// `arrangement` is; not shown until asked for.
+const showsHidden = (kind) => localStorage.getItem(`show-hidden-${kind}`) === "1";
+const showHidden = (kind, on) => localStorage.setItem(`show-hidden-${kind}`, on ? "1" : "0");
+
 /// The Sort and Group menus of a list, or "" when there is nothing to arrange. `redraw` draws
 /// the list again; `more` is what else it can be grouped by.
 function arrangeMenus(kind, items, redraw, more = []) {

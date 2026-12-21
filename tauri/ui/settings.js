@@ -585,6 +585,24 @@ const PAST_WHO =
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
+/// What was hidden in a list since its page was opened, as "kind name": it stays in its place until
+/// the page is left (`show`), so that a slip can be put right.
+const justHidden = new Set();
+
+/// What a list ("agent", "server", "connector") shows of its items: those not hidden, or all with
+/// Show hidden ticked. With them that tick, there only when something is hidden, and what is said
+/// when nothing is left to show.
+function unhidden(kind, items, hidden, nameOf) {
+  const count = items.filter(hidden).length;
+  const shown = items.filter((item) => !hidden(item) || showsHidden(kind) || justHidden.has(`${kind} ${nameOf(item)}`));
+  if (!count) return { shown, above: [] };
+  const tick = el("input", { type: "checkbox", checked: showsHidden(kind) });
+  tick.onchange = () => (showHidden(kind, tick.checked), show());
+  const above = [el("label", { className: "check weak" }, tick, `Show hidden (${count})`)];
+  if (!shown.length) above.push(el("p", { className: "weak" }, count === 1 ? "The only one is hidden." : `All ${count} are hidden.`));
+  return { shown, above };
+}
+
 /// A row's tick in a list that saves at once (Servers, Connectors), around the row's label.
 function listSwitch(on, label, title, save) {
   const input = el("input", { type: "checkbox", checked: on, title });
@@ -1458,16 +1476,17 @@ const pages = {
   agents: () => {
     const on = draft.seat.filter((seat) => seat.enabled).length;
     const rows = el("div", { className: "grid agents" });
+    const { shown: seen, above } = unhidden("agent", draft.seat, (seat) => !seat.enabled, (seat) => seat.name);
     const tags = tagRow(
       "agent",
-      draft.seat.map((seat) => ({ tags: agentTags(seat) })),
+      seen.map((seat) => ({ tags: agentTags(seat) })),
       show,
-      arrangeMenus("agent", draft.seat, show, [["server", "Server"]]),
+      arrangeMenus("agent", seen, show, [["server", "Server"]]),
     );
     // Grouped by tag, only those typed count: the server's is what grouping by server is for.
     const shown = draft.seat
       .map((seat, i) => ({ seat, i, tags: seat.tags }))
-      .filter(({ seat }) => shownFor("agent", { tags: agentTags(seat) }));
+      .filter(({ seat }) => seen.includes(seat) && shownFor("agent", { tags: agentTags(seat) }));
     let groups = laidOut("agent", shown, ({ seat }) => seat.name);
     if (arrangement("agent").group === "server") {
       const placed = groups[0][1].map((item) => [item, groupOf(item.seat)]).sort((a, b) => a[1].at - b[1].at);
@@ -1486,12 +1505,15 @@ const pages = {
         edited();
         show();
       });
-      const voice = el("span", {}, !seat.enabled ? "Hidden" : pluginSet("voice") ? voiceLabel(seat.voice) : "");
+      const voice = el("span", {}, seat.enabled && pluginSet("voice") ? voiceLabel(seat.voice) : "");
       if (seat.enabled) voice.style.color = voiceColour(seat.voice);
-      else voice.classList.add("weak");
+      const offered = (on) => {
+        seat.enabled = on;
+        if (!on) justHidden.add(`agent ${seat.name}`);
+      };
       rows.append(
-        check(...bind(seat, "enabled"), label),
-        seat.enabled && serverOff(seat) ? el("span", { className: "state bad", title: "Its server is off under Servers" }, "Server off") : state(seat.enabled),
+        check(() => seat.enabled, offered, label),
+        seat.enabled && serverOff(seat) ? el("span", { className: "state bad", title: "Its server is off under Servers" }, "Server off") : state(seat.enabled, "Hidden"),
         voice,
         more,
         drop,
@@ -1530,8 +1552,9 @@ const pages = {
       headed(
         "h2",
         "Agents",
-        `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it. A new conversation starts with nobody.`,
+        `${on} of ${draft.seat.length} can be added to a conversation, with the button in the bar above it: an unticked one is hidden there, and from this list. A new conversation starts with nobody.`,
       ),
+      ...above,
       tags,
       rows,
       el(
@@ -2360,12 +2383,15 @@ const serverIcon = (server) => makerIcon(server) || (["gemini", "deepseek", "oll
 function serversPage() {
   const rows = el("div", { className: "grid servers" });
   const failed = el("p", { className: "bad" });
+  const { shown, above } = unhidden("server", meta.servers, (server) => !server.enabled, (server) => server.table);
   meta.servers.forEach((server, i) => {
+    if (!shown.includes(server)) return;
     const label = el("span", { className: "named" }, symbol(serverIcon(server)), `[${server.table}]`);
     if (!server.enabled) label.classList.add("weak");
     const on = listSwitch(server.enabled, label, `Offered under Add a seat: [${server.table}]`, async (v) => {
       const problem = await saveServers(meta.servers.map((each, at) => (at === i ? { ...each, enabled: v } : each)));
       if (problem) failed.textContent = problem;
+      else if (!v) justHidden.add(`server ${server.table}`);
       show();
     });
     const named = el("span", {}, server.name || "");
@@ -2412,8 +2438,9 @@ function serversPage() {
       "h2",
       "Servers",
       "Where Gemini, DeepSeek, Ollama and Custom seats send their replies' requests: Claude, GPT and Grok through their makers' APIs, paid for by a key, or any server that speaks OpenAI's chat completions. " +
-        "Kept in providers.toml. Keys are written there and never shown again. An unticked one's seats are hidden from Add a seat, but keep replying where they sit.",
+        "Kept in providers.toml. Keys are written there and never shown again. An unticked one is hidden from this list and its seats from Add a seat, but they keep replying where they sit.",
     ),
+    ...above,
     meta.servers.length ? rows : el("p", { className: "weak" }, "No servers yet. An Ollama seat talks to Ollama on this computer without one."),
     el("div", { className: "pick add" }, el("span", { className: "weak" }, "Add a server"), add),
     failed,
@@ -2622,6 +2649,7 @@ const sendableLink = (link) => ({
   url: link.url,
   tools: link.tools,
   default: link.default,
+  hidden: !!link.hidden,
   headers: link.headers.map(sendableHeader),
   seats: link.seats.map(({ table, was, headers }) => ({ table, was, headers: headers.map(sendableHeader) })),
 });
@@ -2668,9 +2696,11 @@ function tableLabel(table) {
 function connectorsPage() {
   const rows = el("div", { className: "grid servers" });
   const failed = el("p", { className: "bad" });
+  const { shown, above } = unhidden("connector", meta.connectors, (link) => link.hidden, (link) => link.name);
   meta.connectors.forEach((link, i) => {
+    if (!shown.includes(link)) return;
     const label = el("span", { className: "named" }, symbol("plug"), `[${link.name}]`);
-    if (!link.default) label.classList.add("weak");
+    if (!link.default || link.hidden) label.classList.add("weak");
     const on = listSwitch(link.default, label, `On in new conversations: [${link.name}]`, async (v) => {
       const problem = await saveConnectors(meta.connectors.map((each, at) => (at === i ? { ...each, default: v } : each)));
       if (problem) failed.textContent = problem;
@@ -2696,17 +2726,18 @@ function connectorsPage() {
       show();
     });
     const test = testButton(link.name, `See whether [${link.name}] answers, with each seat's headers`, failed, async () => (await probe(link)).said);
-    rows.append(on, state(link.default, "Off by default"), tools, url, open, test, more, drop);
+    rows.append(on, state(link.default && !link.hidden, link.hidden ? "Hidden" : "Off by default"), tools, url, open, test, more, drop);
   });
   const add = el("button", {}, symbol("plus"), "Add a connector");
-  add.onclick = () => editConnector(-1, { name: "", was: "", url: "", tools: [], default: true, headers: [], seats: [] });
+  add.onclick = () => editConnector(-1, { name: "", was: "", url: "", tools: [], default: true, hidden: false, headers: [], seats: [] });
   return [
     headed(
       "h2",
       "Connectors",
       "MCP servers whose tools the seats may use, such as a chess board: only the tools ticked here, and only by the seats let in. " +
-        "Kept in connectors.toml. Header values are written there and never shown again. Ticked ones start on in a new conversation; each conversation chooses which are on.",
+        "Kept in connectors.toml. Header values are written there and never shown again. Ticked ones start on in a new conversation; each conversation chooses which are on. One you do not use can be hidden from this list on its page.",
     ),
+    ...above,
     meta.connectors.length ? rows : el("p", { className: "weak" }, "No connectors yet."),
     el("div", { className: "buttons ender" }, add),
     failed,
@@ -2804,6 +2835,8 @@ function connectorPage(i) {
 
   const byDefault = el("input", { type: "checkbox", checked: link.default });
   byDefault.onchange = () => (link.default = byDefault.checked);
+  const unlisted = el("input", { type: "checkbox", checked: !!link.hidden });
+  unlisted.onchange = () => (link.hidden = unlisted.checked);
 
   const save = el("button", { className: "accent" }, symbol("check"), "Save");
   save.onclick = async () => {
@@ -2829,6 +2862,7 @@ function connectorPage(i) {
       ["Name", field(...bind(link, "name"), "such as chess"), "Its [name] in connectors.toml, and what the models call it. Letters, digits and _."],
       ["Address", field(...bind(link, "url"), "https://example.com/mcp"), "The MCP server, over HTTP."],
       ["New conversations", el("label", { className: "check" }, byDefault, "On from the start"), "Each conversation can turn it on or off for itself."],
+      ["Settings list", el("label", { className: "check" }, unlisted, "Hidden"), "Leaves it out of the list under Connectors until Show hidden is ticked there. Conversations use it as before."],
       ["Headers", headerRows(link.headers, "Add a header"), "Sent by every seat, such as the server's own token."],
       ["Seats", seats, "Who may use it. Each needs a table: an agent's (claude, gpt, grok…) for all its seats, a server's (as named under Servers) for the seats that use it, or one seat's, its name in lower case without spaces (\"Claude 2\" is claude2). A seat's own comes first, then its server's, then its agent's. Headers in it are sent by those seats alone, such as a key of their own."],
       ["Tools", toolBox, "The only tools of this server a model may call."],
@@ -3298,7 +3332,7 @@ function seatPage(i, own = -1) {
       "h2",
       {},
       check(...bind(seat, "enabled"), heading),
-      state(seat.enabled, "Off · hidden from Add a seat"),
+      state(seat.enabled, "Hidden"),
     ),
     ...rows,
     box,
@@ -3826,6 +3860,10 @@ function settingsIndex() {
     if (!UNDRAWN.some(([undrawn, name]) => undrawn === key && !name)) read(key, title, pages[key]());
     const there = ([, name]) => pluginSet("voice") || !["Voice", "Speed"].includes(name);
     for (const [undrawn, name, about] of UNDRAWN.filter(there)) if (undrawn === key) add(key, title, name, about);
+    // Each agent, server and connector by its name, hidden in its list or not.
+    if (key === "agents") draft.seat.forEach((seat, i) => add(seatKey(i), title, seat.name, "An agent's page."));
+    if (key === "servers") meta.servers.forEach((server, i) => add(serverKey(i), title, `[${server.table}]`, `${server.name} ${server.url}`));
+    if (key === "connectors") meta.connectors.forEach((link, i) => add(connectorKey(i), title, `[${link.name}]`, link.url));
     if (key === "plugins") for (const plugin of meta.plugins) read(pluginKey(plugin.id), plugin.name, pluginPage(plugin));
   }
   return found;
@@ -3879,6 +3917,9 @@ function unseek() {
 /// Open the page of a setting found, and go to its row.
 function goTo({ page: key, name, nth }) {
   unseek();
+  // The page of a server or connector starts from what is saved, not from another one's edits.
+  if (key !== page && serverAt(key) >= 0) editing = null;
+  if (key !== page && connectorAt(key) >= 0) linking = null;
   page = key;
   if (key === "scenarios") scenes = null;
   show();
@@ -4021,6 +4062,7 @@ function show() {
   if (moved) {
     remember(left());
     noted = null;
+    justHidden.clear();
     if (page !== "brief") saveBrief();
   }
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };

@@ -29,6 +29,8 @@ url = "https://casino.example.com/mcp"
 tools = ["list_tables", "create_table", "take_seat", "get_table", "act", "get_rules", "sit", "leave", "say", "rebuy", "get_bankroll", "set_name"]
 # Not on in a new conversation until it is turned on there:
 # default = false
+# Not in the settings' list until Show hidden is ticked there. Seats use it all the same:
+# hidden = true
 
 [casino.headers]
 Authorization = "Bearer THE_SERVERS_MCP_TOKEN"

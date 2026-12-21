@@ -326,6 +326,55 @@ test("Servers and Connectors are drawn with something in their lists", async () 
   assert.ok(holds(ui.elements.page, "[chess]"));
 });
 
+/// The first node under `node` that `is`.
+const seekNode = (node, is) => (node.children ?? []).map((child) => (is(child) ? child : seekNode(child, is))).find(Boolean);
+
+test("what is hidden is left out of its list until asked for, and stays in place when just hidden", async () => {
+  const server = (table, enabled) => ({ table, was: table, name: "", url: "http://localhost/v1", model: "", tools: "sent", has_key: false, headers: [], enabled, alternate: false, api: "chat" });
+  const link = (name, hidden) => ({ name, was: name, url: "https://example.com/mcp", tools: [], headers: [], seats: [], default: false, hidden });
+  const seat = (name, enabled, tags) => ({ name, agent: "claude", provider: "", enabled, tags, colour: [1, 2, 3], voice: "af_heart", icon: "", model: "" });
+  const more = {
+    agents: [],
+    servers: [server("used", true), server("unused", false)],
+    connectors: [link("chess", false), link("old", true)],
+    config: { ...answer().config, seat: [seat("Ada", true, ["work"]), seat("Bram", false, ["spare"])] },
+  };
+  const ui = start();
+  const page = ui.elements.page;
+  const open = async (to) => {
+    const opening = ui.window.settingsOpen(to);
+    await settled();
+    for (const each of ui.asked.splice(0)) each.answer(structuredClone(more));
+    await opening;
+  };
+  const tick = (label) => {
+    const found = seekNode(page, (node) => node.className?.startsWith?.("check") && holds({ children: [node] }, label));
+    assert.ok(found, `a tick "${label}"`);
+    const input = found.children[0];
+    input.checked = !input.checked;
+    return input.onchange();
+  };
+  for (const [to, used, unused] of [["servers", "[used]", "[unused]"], ["connectors", "[chess]", "[old]"], ["agents", "Ada", "Bram"]]) {
+    await open(to);
+    assert.ok(holds(page, used) && !holds(page, unused), `${to}: hidden at first`);
+    if (to === "agents") assert.ok(holds(page, "work") && !holds(page, "spare"), "nor its tag");
+    tick("Show hidden (1)");
+    assert.ok(holds(page, unused) && holds(page, "Hidden"), `${to}: shown when asked for`);
+    tick("Show hidden (1)");
+    assert.ok(!holds(page, unused));
+  }
+  // Off by default is not hidden.
+  await open("connectors");
+  assert.ok(holds(page, "Off by default"));
+  // One just unticked stays until the page is left.
+  await open("agents");
+  tick("Ada");
+  assert.ok(holds(page, "Ada") && holds(page, "Show hidden (2)"));
+  await press({ elements: { page: ui.elements.nav } }, "General");
+  await press({ elements: { page: ui.elements.nav } }, "Agents");
+  assert.ok(!holds(page, "Ada") && holds(page, "All 2 are hidden."));
+});
+
 test("a seat's page lists its notes as text and follows new ones", async () => {
   const ui = start();
   const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "" };
