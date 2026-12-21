@@ -2692,6 +2692,10 @@ input.missing::placeholder {
   white-space: nowrap;
 }
 
+.grid.presets .kind {
+  margin-left: 10px;
+}
+
 .grid.presets button.plain:hover {
   color: var(--accent);
 }

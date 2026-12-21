@@ -50,7 +50,7 @@ const KEPT = {
   preset: {
     list: "presets",
     title: "Presets",
-    about: "Instructions kept under a name. Pick one under any instructions box to add its text there, from a menu sorted as this list is. Click one to edit it.",
+    about: "Instructions kept under a name. Pick one under an instructions box to add its text there, from a menu sorted as this list is. Its type says which boxes offer it. Click one to edit it.",
     field: "Instructions",
     placeholder: "What the models are told",
     hint: "Added where the preset is picked.",
@@ -379,29 +379,31 @@ function area(get, set, placeholder) {
   return input;
 }
 
-/// The presets as a menu: picking one adds its text to what `get` gives, on a line of its own,
-/// and `done` is told. Beside it, a link to the page where presets are made.
-function presetPicker(get, set, done) {
+/// The presets for `kind` of instructions ("group" or "personality") and those for any, as a menu:
+/// picking one adds its text to what `get` gives, on a line of its own, and `done` is told.
+/// Beside it, a link to the page where presets are made.
+function presetPicker(kind, get, set, done) {
+  const fits = draft.preset.filter((preset) => ["any", kind].includes(presetKind(preset)));
   // Those with no tag first, then each tag over its presets, sorted as the Presets page is.
   const option = (preset) => [draft.preset.indexOf(preset), keptName(preset), null, null, [preset.text, ...(preset.tags ?? [])].join("\n")];
-  const { loose, groups } = tagged(sorted("preset", draft.preset, keptName));
+  const { loose, groups } = tagged(sorted("preset", fits, keptName));
   const options = [...loose.map(option), ...groups.flatMap(([tag, presets]) => [[null, tag], ...presets.map(option)])];
   const pick = adder(options, (i) => {
     const text = draft.preset[i].text.trim();
     const now = get().trimEnd();
     set(now ? `${now}\n${text}` : text);
     done();
-  }, false, "Add a preset's text to these instructions", draft.preset.length > 1);
+  }, false, "Add a preset's text to these instructions", fits.length > 1);
   if (options.length) pick.querySelector("span").textContent = "Add a preset…";
   const manage = el("button", { className: "plain link" }, "Presets…");
   manage.onclick = () => (scope === "app" ? ((page = "presets"), show()) : window.settingsOpen("presets"));
   return el("div", { className: "pick presets" }, pick, manage);
 }
 
-/// An instructions box with the presets under it.
-function instructions(get, set, placeholder) {
+/// An instructions box with the presets for `kind` of it under it.
+function instructions(kind, get, set, placeholder) {
   const box = area(get, set, placeholder);
-  const picker = presetPicker(get, set, () => ((box.value = get()), edited()));
+  const picker = presetPicker(kind, get, set, () => ((box.value = get()), edited()));
   return el("div", { className: "stack instructions" }, box, picker);
 }
 
@@ -932,7 +934,7 @@ const pages = {
     box.onkeydown = (e) => {
       if (e.key === "Enter" && e.ctrlKey) saveBrief();
     };
-    const picker = presetPicker(() => brief, (v) => (brief = v), () => {
+    const picker = presetPicker("group", () => brief, (v) => (brief = v), () => {
       box.value = brief;
       briefEdited = true;
       saveBrief();
@@ -1040,7 +1042,7 @@ const pages = {
       ],
       [
         "Instructions",
-        instructions(...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
+        instructions("group", ...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
         "Added to what every model is told.",
       ],
       [
@@ -3613,7 +3615,7 @@ function seatPage(i, own = -1) {
     grid(
       [
         "Instructions",
-        instructions(...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
+        instructions("personality", ...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
         "For this seat alone, after the ones under General.",
       ],
     ),
@@ -3717,11 +3719,13 @@ function openNew(kind) {
 function keptList(kind) {
   const { list: key, title } = KEPT[kind];
   const items = draft[kind];
-  const tags = tagRow(kind, items, show);
+  const typed = kind === "preset";
+  const tags = tagRow(kind, items, show, arrangeMenus(kind, items, show, typed ? [["kind", "Type"]] : []));
   const list = el("div", { className: "grid presets" });
   const row = ({ item, i }) => {
     const open = el("button", { className: "plain", ariaLabel: `Edit ${keptName(item)}` }, keptName(item));
     peek(open, item.text);
+    if (typed && presetKind(item) !== "any") open.append(el("small", { className: "kind weak" }, PRESET_KINDS.find(([key]) => key === presetKind(item))[1]));
     if (item.tags?.length) open.append(tagBadges(item.tags));
     open.onclick = () => ((page = keptKey(kind, i)), show());
     const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => dropKept(kind, item), () => {
@@ -3732,9 +3736,9 @@ function keptList(kind) {
     list.append(open, duplicating(kind, item), drop);
   };
   // Each with its place in the settings, which its page and its removal go by.
-  const shown = items.map((item, i) => ({ item, i, tags: item.tags })).filter(({ item }) => shownFor(kind, item));
+  const shown = items.map((item, i) => ({ item, i, tags: item.tags, kind: item.kind })).filter(({ item }) => shownFor(kind, item));
   for (const [heading, group] of laidOut(kind, shown, ({ item }) => keptName(item))) {
-    list.append(...groupHeading(heading, group));
+    list.append(...groupHeading(heading, group, arrangement(kind).group === "tag"));
     group.forEach(row);
   }
   const add = el("button", {}, symbol("plus"), `Add a ${kind}`);
@@ -3758,6 +3762,7 @@ function keptPage(kind, i) {
   const words = area(...bind(item, "text"), placeholder);
   words.rows = 10;
   const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
+  const type = kind === "preset" ? [["Type", choice(() => presetKind(item), (v) => (item.kind = v), PRESET_KINDS), "Where it is offered: Group for a conversation's instructions and those every model gets, Personality for an agent's own, Any for both."]] : [];
   const back = backTo(title, () => up(list));
   const remove = el("button", { className: "danger" }, symbol("trash"), `Remove ${kind}`);
   remove.onclick = () =>
@@ -3766,7 +3771,7 @@ function keptPage(kind, i) {
       edited();
       up(list);
     });
-  return [back, el("h2", {}, heading), grid(["Name", name], [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), el("div", { className: "buttons ender" }, duplicating(kind, item, "Duplicate"), remove)];
+  return [back, el("h2", {}, heading), grid(["Name", name], ...type, [field, words, hint], ["Tags", tags, "Comma between tags. Pickers group by them."]), el("div", { className: "buttons ender" }, duplicating(kind, item, "Duplicate"), remove)];
 }
 
 // Scenarios: the app's own, kept as folders of Markdown and saved through their own commands,

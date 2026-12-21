@@ -350,15 +350,49 @@ pub enum Dock {
     Wide,
 }
 
+/// Whose instructions a preset is for: only the boxes it fits offer it.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PresetKind {
+    /// Offered everywhere.
+    #[default]
+    Any,
+    /// What everyone in a conversation is told.
+    Group,
+    /// What one seat is told.
+    Personality,
+}
+
 /// Instructions kept under a name, to be picked for the app, a conversation or a seat.
 #[derive(Deserialize, Serialize, Clone, PartialEq, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preset {
     pub name: String,
     pub text: String,
+    /// Always written: a preset without one is from before there were kinds (`kind_from_tags`).
+    pub kind: PresetKind,
     /// Words it is found by and grouped under in the pickers.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+}
+
+/// Gives a preset written before there were kinds the one its tags say, `group` or `personality`,
+/// in place of that tag. With both it is left as it is.
+fn kind_from_tags(preset: &mut toml::Table) {
+    if preset.contains_key("kind") {
+        return;
+    }
+    let Some(toml::Value::Array(tags)) = preset.get_mut("tags") else { return };
+    let kind_of = |tag: &toml::Value| {
+        let tag = tag.as_str()?.trim().to_lowercase();
+        ["group", "personality"].into_iter().find(|kind| *kind == tag)
+    };
+    let mut kinds: Vec<&str> = tags.iter().filter_map(kind_of).collect();
+    kinds.dedup();
+    if let [kind] = kinds[..] {
+        tags.retain(|tag| kind_of(tag).is_none());
+        preset.insert("kind".into(), kind.into());
+    }
 }
 
 /// The presets the settings start with.
@@ -1834,7 +1868,7 @@ impl Default for Config {
             phone: Phone::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS
-                .map(|(name, text)| Preset { name: name.into(), text: text.into(), tags: Vec::new() })
+                .map(|(name, text)| Preset { name: name.into(), text: text.into(), ..Default::default() })
                 .to_vec(),
             snippets: SNIPPETS
                 .map(|(name, text)| Snippet { name: name.into(), text: text.into(), tags: Vec::new() })
@@ -1987,6 +2021,9 @@ impl Config {
                 overlay(&mut whole, given);
                 *seat = toml::Value::Table(whole);
             }
+        }
+        if let Some(toml::Value::Array(presets)) = file.get_mut("preset") {
+            presets.iter_mut().filter_map(toml::Value::as_table_mut).for_each(kind_from_tags);
         }
         // As written while phones had a switch of their own.
         if let Some(toml::Value::Table(phone)) = file.get_mut("phone")
@@ -2848,6 +2885,28 @@ mod tests {
         let own =
             Config::parse("[[preset]]\nname = \"Mine\"\ntext = \"Be kind.\"\n\n[[preset]]\nname = \" \"").unwrap();
         assert_eq!(own.presets, vec![Preset { name: "Mine".into(), text: "Be kind.".into(), ..Default::default() }]);
+    }
+
+    #[test]
+    fn a_preset_from_before_kinds_gets_the_one_it_was_tagged_with() {
+        let read = |given: &str| Config::parse(&format!("[[preset]]\nname = \"Mine\"\n{given}")).unwrap();
+        for (given, kind, tags) in [
+            ("tags = [\"group\"]", PresetKind::Group, Vec::<&str>::new()),
+            ("tags = [\"dark\", \" Personality\"]", PresetKind::Personality, vec!["dark"]),
+            ("tags = [\"style\"]", PresetKind::Any, vec!["style"]),
+            ("", PresetKind::Any, vec![]),
+            // Which one is not to be told.
+            ("tags = [\"group\", \"personality\"]", PresetKind::Any, vec!["group", "personality"]),
+            // Tagged since: a tag like any other.
+            ("kind = \"any\"\ntags = [\"group\"]", PresetKind::Any, vec!["group"]),
+            ("kind = \"personality\"\ntags = [\"group\"]", PresetKind::Personality, vec!["group"]),
+        ] {
+            let config = read(given);
+            assert_eq!(config.presets[0].kind, kind, "{given}");
+            assert_eq!(config.presets[0].tags, tags, "{given}");
+            let again = Config::parse(&toml::to_string(&config).unwrap()).unwrap();
+            assert_eq!(again.presets, config.presets, "{given}");
+        }
     }
 
     #[test]

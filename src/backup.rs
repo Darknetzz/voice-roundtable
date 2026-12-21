@@ -600,6 +600,16 @@ mod tests {
     }
 
     #[test]
+    fn presets_of_an_older_backup_come_in_with_their_kind() {
+        let old = "[[preset]]\nname = \"Snake\"\ntext = \"Lie.\"\ntags = [\"personality\"]\n";
+        let parts = Parts { presets: true, ..Parts::default() };
+        let new = merged(&Config::default(), old, parts, &mut Taken::default()).unwrap();
+        let snake = new.presets.last().unwrap();
+        assert_eq!((snake.name.as_str(), snake.kind), ("Snake", config::PresetKind::Personality));
+        assert!(snake.tags.is_empty());
+    }
+
+    #[test]
     fn scenarios_go_into_a_backup_and_come_back_once() {
         let from = folder("scenes-from");
         let kept = scenario::Scenario {

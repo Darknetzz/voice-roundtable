@@ -29,6 +29,14 @@ test("common tags are told apart", () => {
   hues.forEach((hue, i) => assert.ok((hues[(i + 1) % hues.length] - hue + 360) % 360 >= 15, hues.join(" ")));
 });
 
+test("presets are grouped by type in a fixed order, and only they can be", () => {
+  const items = [{ name: "c" }, { name: "b", kind: "personality" }, { name: "d", kind: "any" }, { name: "a", kind: "group" }];
+  const groups = page.arranged(items, { sort: "name", group: "kind" }, (item) => item.name);
+  assert.equal(JSON.stringify(groups.map(([label, held]) => [label, held.map(({ name }) => name).join("")])), '[["Group","a"],["Personality","b"],["Any","cd"]]');
+  page.localStorage = { getItem: () => '{"group":"kind"}' };
+  assert.deepEqual(["preset", "snippet", "agent"].map((kind) => page.arrangement(kind).group), ["kind", "none", "none"]);
+});
+
 test("a heading is a badge only when it is a tag", () => {
   const items = [{ tags: ["Debate", "group"] }];
   assert.equal(page.groupHeading(null, items).length, 0);

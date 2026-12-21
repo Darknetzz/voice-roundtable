@@ -86,7 +86,8 @@ colour = [155, 135, 245]
 
 # Instructions kept under a name, picked beside any instructions box. Add, change or remove them
 # freely; with no [[preset]] at all, these are the ones. `tags = ["debate", "short"]` groups one
-# in the pickers.
+# in the pickers. `kind = "group"` offers it for a conversation's instructions alone, `"personality"`
+# for an agent's; without one, or with `"any"`, for both.
 
 [[preset]]
 name = "Brief"

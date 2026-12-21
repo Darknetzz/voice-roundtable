@@ -706,6 +706,51 @@ test("Add a preset… is sorted by name within each tag, or newest first, and ad
   }
 });
 
+test("Add a preset… offers those of the box's type and of any, and adds the one picked", async () => {
+  const preset = [["Snake", "personality"], ["Council", "group"], ["Brief", "any"], ["Old"]].map(([name, kind]) => ({ name, text: `${name}!`, ...(kind && { kind }) }));
+  const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "" };
+  for (const [to, offered] of [
+    ["conversation:brief", ["Brief", "Council", "Old"]],
+    ["general", ["Brief", "Council", "Old"]],
+    ["cast-0", ["Brief", "Old", "Snake"]],
+    ["seat-0", ["Brief", "Old", "Snake"]],
+  ]) {
+    const ui = start();
+    const menus = [];
+    ui.context.adder = (options, picked, full, title) => (menus.push({ options, picked, title }), new Element("button"));
+    const open = ui.window.settingsOpen(to);
+    await settled();
+    ui.asked.splice(0)[0].answer({ config: { ...answer().config, instructions: "", preset, seat: [{ ...seat }] }, cast: [{ ...seat }], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
+    await open;
+    const menu = menus.findLast(({ title }) => title.startsWith("Add a preset"));
+    assert.ok(menu, to);
+    assert.deepEqual(Array.from(menu.options, ([, label]) => label), offered, to);
+    menu.picked(menu.options.at(-1)[0]);
+    assert.ok(pick(ui.elements.page, (node) => node.tagName === "TEXTAREA" && node.value === `${offered.at(-1)}!`), to);
+  }
+});
+
+test("a preset's type is picked on its page and shown in the list, and a snippet has none", async () => {
+  const kept = () => [{ name: "Snake", text: "x" }];
+  const page = async (to) => {
+    const ui = start();
+    const open = ui.window.settingsOpen(to);
+    await settled();
+    ui.asked.splice(0)[0].answer({ config: { ...answer().config, preset: kept(), snippet: kept() } });
+    await open;
+    return ui;
+  };
+  const select = (ui) => pick(ui.elements.page, (node) => node.tagName === "SELECT");
+  assert.equal(select(await page("snippet-0")), undefined);
+  const ui = await page("preset-0");
+  select(ui).value = "personality";
+  select(ui).onchange();
+  ui.window.settingsClose();
+  await settled();
+  const [, { config }] = ui.said.findLast(([command]) => command === "apply_settings");
+  assert.equal(config.preset[0].kind, "personality");
+});
+
 test("a list is narrowed by any number of tags, and shows only those picked over it", async () => {
   const ui = start();
   let menu = null;

@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Presets have a type: Group ones are offered for a conversation's instructions, Personality ones for an agent's, Any for both. Presets tagged `group` or `personality` get that type in place of the tag, and the Presets list can be grouped by it
 - Pointing at a snippet shows its text, in the menu beside the message box and in the settings, where presets do the same
 
 ### Fixed

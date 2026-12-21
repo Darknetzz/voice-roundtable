@@ -98,17 +98,22 @@ function inOrder(items, sort, nameOf) {
 /// The same in the order picked for their list, for the menus that always group by tag.
 const sorted = (kind, items, nameOf) => inOrder(items, arrangement(kind).sort, nameOf);
 
+/// Whose instructions a preset is for, as listed; one kept without a kind is for any.
+const PRESET_KINDS = [["group", "Group"], ["personality", "Personality"], ["any", "Any"]];
+const presetKind = (preset) => preset.kind ?? "any";
+
 /// Items as their list is arranged: [heading, items] for each group, or one with no heading.
 /// By tag, an item is under each of its tags, and those with none come last.
 function arranged(items, { sort, group }, nameOf) {
   const ordered = inOrder(items, sort, nameOf);
+  if (group === "kind") return PRESET_KINDS.map(([kind, label]) => [label, ordered.filter((item) => presetKind(item) === kind)]).filter(([, held]) => held.length);
   const { loose, groups } = tagged(group === "tag" ? ordered : []);
   if (!groups.length) return [[null, ordered]];
   return loose.length ? [...groups, ["No tag", loose]] : groups;
 }
 
 /// How a list ("preset", "snippet", "scenario", "agent") is arranged: `sort` is one
-/// of its `SORTS`, `group` is "none", "tag" or, for agents, "server". Kept in `localStorage`, which the
+/// of its `SORTS`, `group` is "none", "tag" or, for agents, "server" and, for presets, "kind". Kept in `localStorage`, which the
 /// windows share; the items keep their places in the settings.
 function arrangement(kind) {
   let kept = null;
@@ -117,7 +122,7 @@ function arrangement(kind) {
   } catch {}
   // As kept before there was more than servers to group by.
   kept ??= kind === "agent" && localStorage.getItem("agents-grouped") === "1" ? { group: "server" } : {};
-  const groups = kind === "agent" ? ["tag", "server"] : ["tag"];
+  const groups = ["tag", ...({ agent: ["server"], preset: ["kind"] }[kind] ?? [])];
   const sorts = SORTS[kind].map(([sort]) => sort);
   return { sort: sorts.includes(kept.sort) ? kept.sort : sorts[0], group: groups.includes(kept.group) ? kept.group : "none" };
 }
