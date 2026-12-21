@@ -78,6 +78,7 @@ const PLUGIN_PAGES = {
   scenarios: () => pageLink("scenarios", "Scenarios…"),
   workspace: () => pageLink("workspace", "Where the files sit…"),
   terminal: () => pageLink("workspace", "Where terminals sit, and the shell…"),
+  phone: () => pageLink("phone", "Pair a phone, and the port…"),
   git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
 const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt() };
@@ -87,7 +88,7 @@ const pluginSet = (id) => {
   return !!draft.plugins[id] && (!whole || pluginSet(whole));
 };
 /// The app's pages that are a plugin's, there only while it is on: page, then plugin.
-const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace" };
+const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace", phone: "phone" };
 const pageOff = (key) => {
   const owner = PLUGIN_OWNS[sceneOf(key) !== null ? "scenarios" : key];
   // Closed while something was still on its way, there are no settings to go by.
@@ -1359,21 +1360,16 @@ const pages = {
   phone: () => [
     headed("h2", "Phone", "The Android app shows your conversations on a phone and writes in them, through this computer: it has to be on, with this app open."),
     grid(
-      ["", check(...bind(draft.phone, "enabled"), "Let phones connect"), "Opens a port on this computer that answers paired phones only, from this network or a VPN into it. Windows may ask to let the app through its firewall: allow private networks."],
-      ...(draft.phone.enabled
-        ? [
-            [
-              "Port",
-              text(
-                () => draft.phone.port,
-                // One that is no port is left out until it is typed in full.
-                (v) => Number(v) >= 1024 && Number(v) <= 65535 && Number.isInteger(Number(v)) && (draft.phone.port = Number(v)),
-              ),
-              "From 1024 to 65535. A phone paired already has to be paired again after a change.",
-            ],
-            ["Another address", text(...bind(draft.phone, "address"), "None"), "A name or address the phone tries besides this computer's own, such as one a VPN gives it. Counts for phones paired after."],
-          ]
-        : []),
+      [
+        "Port",
+        text(
+          () => draft.phone.port,
+          // One that is no port is left out until it is typed in full.
+          (v) => Number(v) >= 1024 && Number(v) <= 65535 && Number.isInteger(Number(v)) && (draft.phone.port = Number(v)),
+        ),
+        "From 1024 to 65535. Windows may ask to let the app through its firewall: allow private networks. A phone paired already has to be paired again after a change.",
+      ],
+      ["Another address", text(...bind(draft.phone, "address"), "None"), "A name or address the phone tries besides this computer's own, such as one a VPN gives it. Counts for phones paired after."],
     ),
     el("div", { id: "phones" }, ...phonesBox()),
   ],
@@ -1543,7 +1539,7 @@ let codeEnds = null; // the timer of the pairing code on show
 
 /// The Phone page's pairing code and phones: drawn from `phones` alone, which `askPhones` gets.
 function phonesBox() {
-  if (!draft?.phone.enabled || !phones) return [];
+  if (!draft || !phones) return [];
   if (phones.problem) return [el("p", { className: "bad", role: "alert" }, `Phones cannot connect: ${phones.problem}`)];
   if (!phones.on) return [];
   const pair = (on) => invoke("phone_pair", { on }).then(askPhones, toast);

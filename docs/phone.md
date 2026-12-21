@@ -13,7 +13,7 @@ passed over, or refused by name.
 ## Connecting
 
 One WebSocket over TLS 1.3 for each phone: `wss://<address>:<port>/`, port 47110 unless set otherwise.
-No port is open while phones are off, and only near addresses are answered: private ones, link-local,
+No port is open while the Phone plugin is off, and only near addresses are answered: private ones, link-local,
 and 100.64.0.0/10, which some VPNs use.
 
 The certificate is the app's own. The phone knows it by the SHA-256 of its DER form, in unpadded

@@ -314,7 +314,7 @@ fn main() -> anyhow::Result<()> {
     let ringing = phones.clone();
     let (base, may_ring) = {
         let engine = locked(&engine);
-        (engine.config.base.clone(), engine.config.phone.enabled)
+        (engine.config.base.clone(), plugin::is_on(&engine.config, "phone"))
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())

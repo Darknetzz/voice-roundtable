@@ -250,7 +250,8 @@ Rules for the page part:
 
 Something the app always had can be made one to turn off without moving its code:
 
-1. A unit struct in `src/plugin/parts.rs` with its name and what it does, in `all()`, on by default.
+1. A unit struct in `src/plugin/parts.rs` with its name and what it does, in `all()`, on by default. Phone is off, since it opens a port: such a
+   part also keeps this computer's own choice when a backup is imported (`merged` in `src/backup.rs`).
 2. Where the part is entered, ask whether it is on: `plugin::is_on(&config, id)` in Rust, `pluginOn(id)`
    in the page (what the window was last told) and `pluginSet(id)` in `settings.js` (the settings
    being edited). Its Tauri commands start with `call.needs(id)?`, so a page that is behind gets an

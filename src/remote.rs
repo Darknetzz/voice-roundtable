@@ -351,18 +351,18 @@ impl Remote {
         Remote { shared: Arc::new(shared), runtime: Mutex::new(None) }
     }
 
-    /// Follow the settings: start, stop or move to another port. Off, no port is open. Not to be
+    /// Follow the settings: start, stop or move to another port. With None no port is open. Not to be
     /// called with anything locked that the host needs: connections that end tell it so.
-    pub fn serve(&self, config: &config::Phone) {
+    pub fn serve(&self, config: Option<&config::Phone>) {
         let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         {
             let mut state = self.shared.state();
-            if state.serving.as_ref() == Some(config) && state.problem.is_none() {
+            if state.serving.as_ref() == config && state.problem.is_none() {
                 return;
             }
-            let was = state.serving.replace(config.clone());
+            let was = std::mem::replace(&mut state.serving, config.cloned());
             // Another address is only for the next link that is shown.
-            let stays = was.is_some_and(|was| was.enabled && config.enabled && was.port == config.port);
+            let stays = was.zip(config).is_some_and(|(was, now)| was.port == now.port);
             if stays && state.problem.is_none() {
                 state.code = None;
                 return;
@@ -371,7 +371,7 @@ impl Remote {
         if let Some(old) = runtime.take() {
             old.shutdown_timeout(Duration::from_secs(1));
         }
-        let started = if config.enabled { self.start(config.port).map(Some) } else { Ok(None) };
+        let started = config.map(|config| self.start(config.port)).transpose();
         {
             let mut state = self.shared.state();
             (state.code, state.knock) = (None, None);
@@ -398,7 +398,7 @@ impl Remote {
     /// Show a new code to pair a phone with.
     pub fn pair(&self) -> Result<()> {
         let mut state = self.shared.state();
-        let config = state.serving.clone().filter(|config| config.enabled).context("phones are off")?;
+        let config = state.serving.clone().context("phones are off")?;
         let fingerprint = state.book.as_ref().context("phones are off")?.fingerprint()?;
         let text = secret()?;
         let link = pair_link(&reach(&config.address), config.port, &fingerprint, &text, &computer());
@@ -453,7 +453,7 @@ impl Remote {
             connected: state.links.contains_key(&phone.id),
         });
         Shown {
-            on: state.serving.as_ref().is_some_and(|config| config.enabled) && state.problem.is_none(),
+            on: state.serving.is_some() && state.problem.is_none(),
             problem: state.problem.clone(),
             link: code.map(|code| code.link.clone()),
             picture: code.and_then(|code| picture(&code.link)),
@@ -983,8 +983,8 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
         let host = Arc::new(Quiet::default());
         let remote = Remote::new(&base, host.clone());
-        let config = config::Phone { enabled: true, port: free_port(), address: String::new() };
-        remote.serve(&config);
+        let config = config::Phone { port: free_port(), address: String::new() };
+        remote.serve(Some(&config));
         assert_eq!(remote.shown().problem, None);
         remote.pair().unwrap();
         let link = client::Paired::read(&remote.shown().link.unwrap()).unwrap();
@@ -1022,7 +1022,7 @@ mod tests {
             assert!(connect(&[("authorization", &bearer)]).await.is_err());
         });
         // Off, nothing answers.
-        remote.serve(&config::Phone { enabled: false, ..config });
+        remote.serve(None);
         assert!(std::net::TcpStream::connect(("127.0.0.1", link.port)).is_err());
         assert_eq!(host.0.lock().unwrap().len(), 2, "each connection is seen to end");
         std::fs::remove_dir_all(&base).unwrap();

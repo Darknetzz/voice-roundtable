@@ -211,6 +211,7 @@ scenarios = true             # the masks button and Settings, Scenarios
 workspace = true             # the projects' files as a tree, and the editor
 terminal = true              # terminals in the projects' folders; needs workspace
 handoff = true               # code work handed to Claude Code or Codex
+phone = false                # phones with the Android app: true opens the port under [phone]
 git = true                   # changed files in the tree, a Changes panel to stage, commit and
                              # push; seats may read the status, log and diffs
 diagnostics = false          # runs the projects' compiler and linters on save, marks what they
@@ -234,10 +235,9 @@ tsc = true                   # by tsconfig.json, with tsc in node_modules
 eslint = true                # by an eslint config, with eslint in node_modules
 ruff = true                  # by ruff.toml or [tool.ruff] in pyproject.toml, with ruff on PATH
 
-# Phones with the Android app, on this network or a VPN into it. They are paired on the Phone
+# The Phone plugin: phones with the Android app, on this network or a VPN into it. They are paired on the Phone
 # page of the settings. phones.toml keeps which ones: never share it.
 [phone]
-enabled = false              # true opens the port below to phones
 port = 47110
 address = ""                 # a name or address the phone tries besides this computer's own,
                              # such as one through a VPN

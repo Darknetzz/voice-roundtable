@@ -196,3 +196,44 @@ impl Plugin for Voice {
         ]
     }
 }
+
+pub struct Phone;
+
+impl Plugin for Phone {
+    fn id(&self) -> &'static str {
+        "phone"
+    }
+
+    fn name(&self) -> &'static str {
+        "Phone"
+    }
+
+    fn about(&self) -> &'static str {
+        "Your conversations and calls on a phone, over your own network or a VPN into it."
+    }
+
+    fn icon(&self) -> &'static str {
+        "lucide/smartphone"
+    }
+
+    fn tags(&self) -> &'static [&'static str] {
+        &["network"]
+    }
+
+    fn since(&self) -> &'static str {
+        "0.13.0"
+    }
+
+    fn needs(&self) -> &'static str {
+        "The Android app on the phone"
+    }
+
+    fn features(&self) -> &'static [&'static str] {
+        &[
+            "Read and write in your conversations, attach files, and hold a call with the phone as microphone and loudspeaker.",
+            "Settings, Phone is where phones are paired and removed. This computer has to be on, with this app open.",
+            "It opens a port that answers paired phones only. Windows may ask to let the app through its firewall: allow private networks.",
+            "Turned off, the port is closed and phones are cut off. Those that are paired are kept for when it is on again.",
+        ]
+    }
+}

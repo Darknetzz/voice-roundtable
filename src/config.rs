@@ -96,7 +96,7 @@ pub struct Config {
     pub git: Git,
     /// The Diagnostics plugin's own settings.
     pub diagnostics: Diagnostics,
-    /// Whether phones may connect, and where.
+    /// Where phones connect.
     pub phone: Phone,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
@@ -256,11 +256,10 @@ impl Default for Diagnostics {
     }
 }
 
-/// How phones with the Android app reach this computer (`remote.rs`).
+/// How phones with the Android app reach this computer (`remote.rs`), while the Phone plugin is on.
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Phone {
-    pub enabled: bool,
     pub port: u16,
     /// A name or address the phone tries besides this computer's own, such as one through a VPN.
     pub address: String,
@@ -268,7 +267,7 @@ pub struct Phone {
 
 impl Default for Phone {
     fn default() -> Self {
-        Phone { enabled: false, port: 47110, address: String::new() }
+        Phone { port: 47110, address: String::new() }
     }
 }
 
@@ -1712,6 +1711,7 @@ impl Default for Config {
                 ("workspace".into(), true),
                 ("terminal".into(), true),
                 ("handoff".into(), true),
+                ("phone".into(), false),
                 ("git".into(), true),
                 ("diagnostics".into(), false),
                 ("todos".into(), false),
@@ -1873,6 +1873,13 @@ impl Config {
                 overlay(&mut whole, given);
                 *seat = toml::Value::Table(whole);
             }
+        }
+        // As written while phones had a switch of their own.
+        if let Some(toml::Value::Table(phone)) = file.get_mut("phone")
+            && let Some(on) = phone.remove("enabled")
+            && let toml::Value::Table(plugins) = file.entry("plugins").or_insert_with(|| toml::Table::new().into())
+        {
+            plugins.entry("phone").or_insert(on);
         }
         let mut whole = toml::Table::try_from(Config::default())?;
         overlay(&mut whole, file);
@@ -2745,6 +2752,14 @@ mod tests {
         let before = Config::parse("[plugins]\ngit = false\ndiagnostics = true").unwrap();
         assert_eq!((before.plugins["git"], before.plugins["diagnostics"]), (false, true));
         assert!(before.plugins["scenarios"] && before.plugins["workspace"] && before.plugins["terminal"]);
+    }
+
+    #[test]
+    fn phones_let_in_by_a_switch_of_their_own_still_are() {
+        let on = |text: &str| Config::parse(text).unwrap().plugins["phone"];
+        assert!(!on("") && !on("[phone]\nport = 5000"));
+        assert!(on("[phone]\nenabled = true\nport = 5000"));
+        assert!(!on("[phone]\nenabled = true\n[plugins]\nphone = false"));
     }
 
     #[test]

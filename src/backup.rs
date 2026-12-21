@@ -359,6 +359,8 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
             base: current.base.clone(),
             ..read.clone()
         };
+        // Whether phones may connect is for this computer to say.
+        new.plugins.insert("phone".into(), current.plugins.get("phone").copied().unwrap_or(false));
         taken.settings = true;
     }
     if parts.presets && raw.contains_key("preset") {
@@ -489,6 +491,20 @@ mod tests {
         // A file that would not load is refused and nothing is written.
         assert!(Providers::add(&base, "[bad]\nnope = 1\n").is_err());
         assert!(!std::fs::read_to_string(base.join(SERVERS)).unwrap().contains("bad"));
+    }
+
+    #[test]
+    fn a_backup_does_not_say_whether_phones_may_connect() {
+        let parts = Parts { settings: true, ..Parts::default() };
+        for on in [true, false] {
+            let mut current = Config::default();
+            current.plugins.insert("phone".into(), on);
+            for text in [format!("[plugins]\nphone = {}\ntodos = true", !on), "[phone]\nenabled = true".into()] {
+                let new = merged(&current, &text, parts, &mut Taken::default()).unwrap();
+                assert_eq!(new.plugins["phone"], on, "{text}");
+                assert_eq!(new.plugins["todos"], text.contains("todos"));
+            }
+        }
     }
 
     #[test]

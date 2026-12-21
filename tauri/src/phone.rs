@@ -11,6 +11,7 @@ use roundtable::attach;
 use roundtable::engine::{Activity, Engine, Key, Mic};
 use roundtable::history;
 use roundtable::place::{Far, Site};
+use roundtable::plugin;
 use roundtable::remote::{self, Answer, Host, Link, Phone, Remote, Shown, Sound};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -358,8 +359,12 @@ impl Host for Door {
 pub fn follow(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let phone = locked(&app.state::<Call>().engine).config.phone.clone();
-        app.state::<Remote>().serve(&phone);
+        let phone = {
+            let call = app.state::<Call>();
+            let engine = locked(&call.engine);
+            plugin::is_on(&engine.config, "phone").then(|| engine.config.phone.clone())
+        };
+        app.state::<Remote>().serve(phone.as_ref());
     });
 }
 
@@ -371,7 +376,8 @@ pub fn phones(remote: State<Remote>) -> Shown {
 
 /// Show a code to pair a phone with, or put it away.
 #[tauri::command(async)]
-pub fn phone_pair(remote: State<Remote>, on: bool) -> Result<(), String> {
+pub fn phone_pair(call: State<Call>, remote: State<Remote>, on: bool) -> Result<(), String> {
+    call.needs("phone")?;
     if on {
         return said(remote.pair());
     }
@@ -381,13 +387,16 @@ pub fn phone_pair(remote: State<Remote>, on: bool) -> Result<(), String> {
 
 /// Let the phone that waits in, or not.
 #[tauri::command]
-pub fn phone_allow(remote: State<Remote>, yes: bool) {
-    remote.allow(yes)
+pub fn phone_allow(call: State<Call>, remote: State<Remote>, yes: bool) -> Result<(), String> {
+    call.needs("phone")?;
+    remote.allow(yes);
+    Ok(())
 }
 
 /// Whether a phone may start work handed to a code agent.
 #[tauri::command(async)]
-pub fn phone_tasks(remote: State<Remote>, id: u64, on: bool) -> Result<(), String> {
+pub fn phone_tasks(call: State<Call>, remote: State<Remote>, id: u64, on: bool) -> Result<(), String> {
+    call.needs("phone")?;
     said(remote.let_run(id, on))
 }
 

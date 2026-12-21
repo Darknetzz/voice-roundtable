@@ -550,8 +550,8 @@ Some parts of the app can be turned off: **Settings → Plugins** has a switch f
 it needs and the tools it gives seats. They are built into the app; nothing is loaded from
 elsewhere. How one is made is in [docs/plugins.md](docs/plugins.md).
 
-Parts of the app you may not need are there too, on until you turn them off, so it can be as small as
-you like. **Turn all off** leaves conversations alone. What you made with a part is kept for when it
+Parts of the app you may not need are there too, so it can be as small as you like. They are on until
+you turn them off, but Phone, which opens a port, is off until you turn it on. **Turn all off** leaves conversations alone. What you made with a part is kept for when it
 is on again.
 
 | Part | Turned off |
@@ -561,6 +561,7 @@ is on again.
 | Files & editor | No file tree or editor, and with them no terminals, Changes or Problems tabs. The seats still read the projects. It stays on while a file has unsaved changes |
 | Code hand-off | Seats are not told they can hand work over, and nothing is run. Projects lists only what they may read |
 | Terminal | No terminals; those open are closed, with what runs in them |
+| Phone | No port is open and no phone can connect. Paired phones are kept |
 
 ### Git
 
@@ -666,9 +667,9 @@ has to be on with the app open. Settings, project files, terminals and Git are n
 It works on your home network and over your own VPN. Nothing is reachable from the internet, and no
 port is open until you turn it on.
 
-1. In the app on the computer, open Settings, Phone and turn it on. The first time, Windows asks whether to let
+1. In the app on the computer, turn on Phone under Settings, Plugins. The first time, Windows asks whether to let
    the app through its firewall: allow it on private networks.
-2. For a VPN, type the computer's VPN address under Another address.
+2. The Phone page is now in the settings. For a VPN, type the computer's VPN address there, under Another address.
 3. Press Pair a phone, open the code with the phone's camera, and press Allow on the computer.
 
 **May run code tasks**, off for each phone at first, lets it press Run on work a seat hands to a code agent. A phone

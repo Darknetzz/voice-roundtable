@@ -54,13 +54,14 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 8] {
+pub fn all() -> [&'static dyn Plugin; 9] {
     [
         &parts::Voice,
         &parts::Scenarios,
         &parts::Workspace,
         &parts::Terminal,
         &parts::Handoff,
+        &parts::Phone,
         &git::Git,
         &diagnostics::Diagnostics,
         &todos::Todos,
