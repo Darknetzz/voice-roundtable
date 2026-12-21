@@ -77,7 +77,8 @@ function start() {
   const asked = [];
   const notes = { now: [] }; // what `notes_here` answers
   const held = { default_settings: null, import_pick: null, import_take: null };
-  const window = { appearance() {} };
+  const row = (entry, depth, open, colours) => Object.assign(new Element("div"), { children: [entry.name, `${entry.name} ${open} ${colours}`] });
+  const window = { appearance() {}, work: { row } }; // the tree's own row, as workspace.js gives it
   const view = { current: 1, cast: [], absent: [], templates: [], connectors: [], projects: [], plugins: ["voice", "scenarios", "workspace", "terminal", "handoff"], brief: "" };
   const invoke = (command, sent) =>
     said.push([command, sent]) && command in held
@@ -310,6 +311,39 @@ test("what new seats get has a page of its own, with the voices to pick from", a
 
 /// Whether `text` is somewhere under `node`.
 const holds = (node, text) => (node.children ?? []).some((child) => child === text || holds(child, text));
+
+test("the Workspace page's samples are drawn as the settings being edited say", async () => {
+  const drawn = async (more = {}) => {
+    const ui = start();
+    const open = ui.window.settingsOpen("workspace");
+    await settled();
+    const { config } = answer();
+    const [read] = ui.asked.splice(0);
+    read.answer({
+      plugins: ["workspace", "terminal"].map((id) => ({ id, name: id, tags: [], requires: null })),
+      config: {
+        ...config,
+        plugins: { workspace: true, terminal: more.on ?? true },
+        workspace: { editor: "right", tree: "right", terminal: "right" },
+        files: { ignored: true, colours: true, open_projects: true, rows: "normal", ...more.files },
+        editor: { wrap: false, line_numbers: true, detect_indent: true, tabs: false, indent: 4, ...more.editor },
+        terminal: { shell: "", args: [], close_on_switch: true, copy_on_select: false, blink: true, cursor: "block", scrollback: 5000 },
+      },
+    });
+    await open;
+    shows(ui, "app", "workspace");
+    return ui.elements.page;
+  };
+  const cursor = (page) => seekNode(page, (node) => node.className === "cursor cursor-block blink");
+  let page = await drawn();
+  assert.ok(holds(page, "target") && holds(page, "ideas.md") && holds(page, "main.rs false true"));
+  assert.ok(holds(page, "Spaces: 4") && holds(page, "6"));
+  assert.ok(cursor(page));
+  page = await drawn({ on: false, files: { ignored: false, colours: false, open_projects: false }, editor: { tabs: true, line_numbers: false } });
+  assert.ok(!holds(page, "target") && !holds(page, "ideas.md") && holds(page, "main.rs false false"));
+  assert.ok(holds(page, "\t\t") && !holds(page, "Spaces: 4") && !holds(page, "6"));
+  assert.ok(!cursor(page), "no terminal while they are off");
+});
 
 test("Servers and Connectors are drawn with something in their lists", async () => {
   const ui = start();

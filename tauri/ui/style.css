@@ -4520,7 +4520,7 @@ details pre {
   user-select: none;
 }
 
-#tree .node {
+:is(#tree, .tree-sample) .node {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -4530,11 +4530,11 @@ details pre {
   outline: none;
 }
 
-#tree[data-rows="compact"] .node {
+:is(#tree, .tree-sample)[data-rows="compact"] .node {
   padding-block: 0;
 }
 
-#tree[data-rows="roomy"] .node {
+:is(#tree, .tree-sample)[data-rows="roomy"] .node {
   padding-block: 5px;
 }
 
@@ -4550,29 +4550,29 @@ details pre {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-#tree .node .icon {
+:is(#tree, .tree-sample) .node .icon {
   width: 14px;
   height: 14px;
   opacity: 0.75;
 }
 
 /* A file of a known kind is tinted by it (`kindOf` in workspace.js). */
-#tree .node .icon.typed {
+:is(#tree, .tree-sample) .node .icon.typed {
   opacity: 0.9;
 }
 
-#tree .node .twist {
+:is(#tree, .tree-sample) .node .twist {
   width: 12px;
   height: 12px;
   opacity: 0.6;
 }
 
 /* A file has nothing to open out. */
-#tree .node .twist.none {
+:is(#tree, .tree-sample) .node .twist.none {
   visibility: hidden;
 }
 
-#tree .node .entry {
+:is(#tree, .tree-sample) .node .entry {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -4580,11 +4580,11 @@ details pre {
 }
 
 /* What git ignores: there for you, not read by the seats. */
-#tree .node.ignored {
+:is(#tree, .tree-sample) .node.ignored {
   color: var(--weak);
 }
 
-#tree .node.project {
+:is(#tree, .tree-sample) .node.project {
   padding-top: 4px;
   padding-bottom: 4px;
   font-weight: 600;
@@ -5265,6 +5265,130 @@ button.layout {
 .layout .sample .lit {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+/* The samples on the Workspace page (`filesSample` and the others in settings.js). The rows of the
+   tree's are styled with the real ones, under #tree. */
+.plugin-art:is(.tree-sample, .editor-sample, .term-sample) {
+  gap: 0;
+  overflow: hidden;
+  background: var(--back);
+}
+
+.plugin-art.tree-sample {
+  max-width: 260px;
+  padding: 4px 0;
+  background: var(--panel);
+  font-size: 13.5px;
+}
+
+.plugin-art.editor-sample {
+  padding: 0;
+}
+
+.editor-sample .code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 10px;
+  font-family: var(--code-font);
+  font-size: var(--code-size);
+  line-height: var(--leading);
+}
+
+.editor-sample .code.numbered {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+}
+
+.editor-sample .number {
+  color: var(--weak);
+  text-align: right;
+}
+
+.editor-sample .text-line {
+  overflow: hidden;
+  white-space: pre;
+}
+
+.editor-sample .wrap .text-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.editor-sample .facts {
+  padding: 3px 13px;
+  border-top: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--weak);
+  font-size: 12px;
+  text-align: right;
+}
+
+.editor-sample .syn-keyword {
+  color: var(--syn-keyword);
+}
+
+.editor-sample .syn-string {
+  color: var(--syn-string);
+}
+
+.editor-sample .syn-comment {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+
+.editor-sample .syn-type {
+  color: var(--syn-type);
+}
+
+.editor-sample .syn-function {
+  color: var(--syn-function);
+}
+
+.editor-sample .syn-punct {
+  color: var(--syn-punct);
+}
+
+.term-sample .text-line {
+  overflow: hidden;
+  font-family: var(--code-font);
+  font-size: var(--code-size);
+  line-height: 1.2;
+  white-space: pre;
+}
+
+.term-sample .ansi-red {
+  color: var(--ansi-red);
+}
+
+.term-sample .ansi-green {
+  color: var(--ansi-green);
+}
+
+.term-sample .ansi-yellow {
+  color: var(--ansi-yellow);
+}
+
+.term-sample .cursor-block {
+  background: var(--text);
+}
+
+.term-sample .cursor-bar {
+  box-shadow: inset 1px 0 var(--text);
+}
+
+.term-sample .cursor-underline {
+  box-shadow: inset 0 -1px var(--text);
+}
+
+.term-sample .cursor.blink {
+  animation: cursor-blink 1.2s step-end infinite;
+}
+
+@keyframes cursor-blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 /* The colours of the Custom theme. */

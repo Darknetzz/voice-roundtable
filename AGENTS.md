@@ -504,6 +504,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The workspace's pane (`#work`) goes left of the transcript by CSS `order`, and `row-reverse` (`turned`) puts the
   tree right of the editor: the grips in `workspace.js` count the other way then. The drawings on the Workspace
   page (`layoutAreas` in `settings.js`) repeat what `place()` does, so a new place goes in both.
+- The samples on that page (`filesSample`, `editorSample`, `terminalSample`) are plain elements drawn from `draft`, never a
+  real CodeMirror or xterm: the page is drawn again at each change, and unseen by the search. A new setting there that can
+  be seen goes in its sample. The tree's rows are the real ones (`work.row`).
 - What the Editor settings set sits in one CodeMirror compartment (`prefs` in `editor.js`), set again in every open
   tab when they change. Diffs side by side never wrap, or their rows would not line up.
 - `workspace.js` keeps the tree's state by project index: `work.seen` drops it when the

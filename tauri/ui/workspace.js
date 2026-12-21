@@ -119,6 +119,8 @@
     lints: [],
     /// Put the `lints` in the open files again: set by `editor.js`.
     relint: null,
+    /// A row of the tree as drawn, which does nothing: for the sample in the settings.
+    row: drawRow,
     /// Draw the tree again, as when a plugin's marks changed.
     repaint: () => paint(),
     /// Show the tree (`files`) or a plugin's panel by its id.
@@ -357,27 +359,33 @@
     popup(at, list);
   }
 
-  function node(project, path, entry, depth) {
+  /// What a file, a folder or a project (at depth 0) looks like in the tree.
+  function drawRow(entry, depth, open, colours) {
     const dir = entry.dir;
-    const open = dir && opened.has(key(project, path));
     const row = make("div", "node");
     row.classList.toggle("ignored", !!entry.ignored);
-    row.classList.toggle("on", picked === key(project, path));
-    row.classList.toggle("project", !path);
+    row.classList.toggle("project", !depth);
     row.style.paddingLeft = `${6 + depth * 14}px`;
-    row.tabIndex = 0;
     const twist = make("i", dir ? "icon twist" : "icon twist none");
     if (dir) icon(twist, open ? "chevron-down" : "chevron-right");
     const [kind, tint] = dir ? [null, null] : kindOf(entry.name);
-    const face = path ? (dir ? (open ? "lucide/folder-open" : "lucide/folder") : `lucide/${kind}`) : "folder-code";
+    const face = depth ? (dir ? (open ? "lucide/folder-open" : "lucide/folder") : `lucide/${kind}`) : "folder-code";
     const mark = symbol(face);
-    if (tint && view.files.colours) {
+    if (tint && colours) {
       mark.style.color = tint;
       mark.classList.add("typed");
     }
     const name = make("span", "entry");
     name.textContent = entry.name;
     row.append(twist, mark, name);
+    return row;
+  }
+
+  function node(project, path, entry, depth) {
+    const dir = entry.dir;
+    const row = drawRow(entry, depth, dir && opened.has(key(project, path)), view.files.colours);
+    row.classList.toggle("on", picked === key(project, path));
+    row.tabIndex = 0;
     if (entry.ignored) row.title = "Ignored by git: the seats do not read it";
     for (const mark of work.marks) {
       const marked = mark(project, path, dir);

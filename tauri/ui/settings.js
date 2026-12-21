@@ -1234,6 +1234,7 @@ const pages = {
         : []),
     ),
     el("h3", {}, "Files"),
+    filesSample(),
     grid(
       ["", check(...bind(draft.files, "ignored"), "Show files ignored by git"), "They are dimmed. The seats never read them, shown or not."],
       ["", check(...bind(draft.files, "colours"), "Coloured icons"), "Icons are tinted by the kind of file."],
@@ -1248,6 +1249,7 @@ const pages = {
       ],
     ),
     el("h3", {}, "Editor"),
+    editorSample(),
     grid(
       ["", check(...bind(draft.editor, "wrap"), "Wrap long lines"), "Diffs shown side by side are never wrapped: their rows would stop lining up."],
       ["", check(...bind(draft.editor, "line_numbers"), "Line numbers")],
@@ -1259,10 +1261,10 @@ const pages = {
           ["tabs", "Tabs"],
         ]),
       ],
-      ["Indent width", slider(...bind(draft.editor, "indent"), { min: 1, max: 8 }), "Columns of an indent. A tab is drawn this wide in every file."],
+      ["Indent width", slider(...bind(draft.editor, "indent"), { min: 1, max: 8, onInput: () => $("editor-sample")?.replaceWith(editorSample()) }), "Columns of an indent. A tab is drawn this wide in every file."],
       ["Font", pageLink("appearance", "Code font and size…"), "The editor and the terminals share the code font."],
     ),
-    ...(pluginSet("terminal") ? [el("h3", {}, "Terminals"), grid(...terminalRows())] : []),
+    ...(pluginSet("terminal") ? [el("h3", {}, "Terminals"), terminalSample(), grid(...terminalRows())] : []),
   ],
 
   appearance: () => {
@@ -1855,6 +1857,67 @@ function diagnosticsArt() {
     "diagnostics",
     part("pane", line(40), line(58, "error"), line(74), line(46, "warning"), line(30)),
     part("pane", problem("error", 64), problem("warning", 48)),
+  );
+}
+
+// The samples on the Workspace page: made-up files, code and a terminal, drawn as the settings
+// being edited say. Plain elements, since the page is drawn again at each change and once more
+// for the search: an editor or a terminal of its own would be left behind each time.
+
+/// Two projects in the file tree: one opened by hand, the other as it is at the start.
+function filesSample() {
+  const { ignored, colours, open_projects, rows } = draft.files;
+  const row = (depth, name, more = {}) => window.work.row({ name, ...more }, depth, !!more.open, colours);
+  const folder = (depth, name, open, more) => row(depth, name, { dir: true, open, ...more });
+  const sample = artwork(
+    "tree-sample",
+    folder(0, "my-app", true),
+    folder(1, "src", true),
+    row(2, "main.rs"),
+    row(2, "page.ts"),
+    ...(ignored ? [folder(1, "target", false, { ignored: true })] : []),
+    row(1, "Cargo.toml"),
+    row(1, "README.md"),
+    folder(0, "notes", open_projects),
+    ...(open_projects ? [row(1, "ideas.md"), row(1, "table.csv")] : []),
+  );
+  sample.dataset.rows = rows;
+  return sample;
+}
+
+/// A new file in the editor, with its line of facts below. One line is too long to fit.
+function editorSample() {
+  const { wrap, line_numbers, tabs, indent } = draft.editor;
+  const step = tabs ? "\t" : " ".repeat(indent);
+  const lines = [
+    [0, ["comment", "// Greets everybody at the table, one after the other, in the order in which they sat down."]],
+    [0, ["keyword", "fn "], ["function", "greet"], ["punct", "("], ["", "names"], ["punct", ": &["], ["type", "String"], ["punct", "]) {"]],
+    [1, ["keyword", "for "], ["", "name "], ["keyword", "in "], ["", "names "], ["punct", "{"]],
+    [2, ["function", "println!"], ["punct", "("], ["string", '"Hello, {name}!"'], ["punct", ");"]],
+    [1, ["punct", "}"]],
+    [0, ["punct", "}"]],
+  ].map(([depth, ...words], i) => [
+    ...(line_numbers ? [part("number", String(i + 1))] : []),
+    part("text-line", step.repeat(depth), ...words.map(([kind, text]) => part(kind && `syn-${kind}`, text))),
+  ]);
+  const code = part(`code${wrap ? " wrap" : ""}${line_numbers ? " numbered" : ""}`, ...lines.flat());
+  code.style.tabSize = indent;
+  const sample = artwork("editor-sample", code, part("facts", tabs ? "Tabs" : `Spaces: ${indent}`));
+  sample.id = "editor-sample";
+  return sample;
+}
+
+/// A terminal after a command, its cursor waiting for the next one.
+function terminalSample() {
+  const { cursor, blink } = draft.terminal;
+  const prompt = () => part("", "PS D:\\my-app> ");
+  return artwork(
+    "term-sample",
+    part("text-line", prompt(), part("ansi-yellow", "cargo"), " test"),
+    part("text-line", part("ansi-green", "   Compiling"), " my-app v0.1.0"),
+    part("text-line", "test greets_all ... ", part("ansi-green", "ok")),
+    part("text-line", "test greets_nobody ... ", part("ansi-red", "FAILED")),
+    part("text-line", prompt(), part(`cursor cursor-${cursor}${blink ? " blink" : ""}`, " ")),
   );
 }
 
