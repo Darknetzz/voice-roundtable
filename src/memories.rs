@@ -16,6 +16,9 @@ pub const MAX_PINNED_CHARS: usize = 4_000;
 /// The most that are kept.
 const MOST: usize = 2_000;
 
+/// What one that is here already is refused with.
+const THERE: &str = "that is remembered already";
+
 /// One change at a time: each reads the file, changes it and writes it back.
 static CHANGING: Mutex<()> = Mutex::new(());
 
@@ -111,7 +114,7 @@ fn check(memories: &[Memory], at: usize) -> Result<()> {
     ensure!(one.text.chars().count() <= MAX_CHARS, "a memory may be {MAX_CHARS} characters long at most");
     let owner = one.owner.as_ref().map(|owner| owner.id.as_str());
     let there = memories.iter().enumerate().any(|(i, old)| i != at && given(old, owner) && key(&old.text) == same);
-    ensure!(!there, "that is remembered already");
+    ensure!(!there, THERE);
     ensure!(!one.pinned || fits(memories), "the pinned memories are full: unpin one, or do not pin this one");
     Ok(())
 }
@@ -196,16 +199,27 @@ pub fn adopt(config: &mut Config, text: &str) -> Result<(usize, usize)> {
                 conversation: one.conversation,
             };
             // One there is no room for among the pinned comes unpinned.
-            let tried = [new.pinned, false].into_iter().any(|pinned| {
-                let mut with = memories.clone();
-                let put = put(&mut with, New { pinned, ..new.clone() }).is_ok();
-                if put {
-                    with.last_mut().unwrap().at = one.at;
-                    *memories = with;
+            let mut refused = None;
+            for pinned in [new.pinned, false] {
+                let was = memories.len();
+                match put(memories, New { pinned, ..new.clone() }) {
+                    Ok(_) => {
+                        memories[was].at = one.at;
+                        refused = None;
+                        break;
+                    }
+                    Err(why) => {
+                        memories.truncate(was);
+                        refused = Some(why.to_string());
+                    }
                 }
-                put
-            });
-            *if tried { &mut added } else { &mut there } += 1;
+            }
+            // One that cannot be kept at all, too long or past the most, is neither.
+            match refused {
+                None => added += 1,
+                Some(why) if why == THERE => there += 1,
+                Some(_) => {}
+            }
         }
         Ok((added, there))
     })?;
@@ -385,6 +399,12 @@ mod tests {
         assert!(!knows("other", "ada"));
         assert_eq!(config.seats[2].id, "cy", "one without an id is given it");
         assert_eq!(adopt(&mut config, &text).unwrap(), (0, 5));
+        // One that cannot be kept is neither added nor here.
+        let mut long = all(&from).unwrap();
+        long.truncate(1);
+        long[0].text = "x".repeat(MAX_CHARS + 1);
+        assert_eq!(adopt(&mut config, &serde_json::to_string(&long).unwrap()).unwrap(), (0, 0));
+        assert_eq!(all(&to).unwrap().len(), 5);
         [from, to].iter().for_each(|base| std::fs::remove_dir_all(base).unwrap());
     }
 }

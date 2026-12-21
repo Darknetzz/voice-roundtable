@@ -526,9 +526,12 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
     let (mut blocks, mut room) = (Vec::new(), MAX_WORDINGS_CHARS.saturating_sub(pinned.chars().count()));
     for text in TEXTS.iter().filter(|text| there(text.key)) {
         let gap = if text.joined { " " } else { "\n\n" };
-        let counted = if text.key == "memories" { pinned.chars().count() } else { 0 };
+        let own = told.wording(text.key);
+        // Counted already, where the wording holds them.
+        let holds = text.key == "memories" && own.is_some_and(|(own, _)| own.contains("{memories}"));
+        let counted = if holds { pinned.chars().count() } else { 0 };
         let long = |own: &str| own.chars().count().saturating_sub(counted);
-        let own = told.wording(text.key).map(|(own, from)| (words.fill(own.trim()), from));
+        let own = own.map(|(own, from)| (words.fill(own.trim()), from));
         let (text_of, from) = match own {
             Some((own, from)) if long(&own) <= room => {
                 room -= long(&own);
@@ -664,6 +667,18 @@ mod tests {
         let settings: Wordings = TEXTS.iter().map(|text| (text.key.to_string(), long.clone())).collect();
         let told = Told { human: "Kim", memories: Some(&full), wordings: Some(&settings), ..Told::default() };
         assert!(system_prompt(Who::new("Ada"), &told).chars().count() < 16_000);
+        // A wording that leaves the memories out is counted whole.
+        let wordings = |memories: &str| -> Wordings {
+            [("memories", memories), ("links", &long), ("tools", &long)]
+                .map(|(key, own)| (key.to_string(), own.to_string()))
+                .into()
+        };
+        let from = |memories: &str| {
+            let settings = wordings(memories);
+            let told = Told { human: "Kim", memories: Some(&full), wordings: Some(&settings), ..Told::default() };
+            blocks(Who::new("Ada"), &told).into_iter().find(|block| block.key == "tools").unwrap().from
+        };
+        assert_eq!((from("{memories}"), from(&long)), (From::Settings, From::Full));
     }
 
     #[test]

@@ -34,4 +34,5 @@ test("a heading is a badge only when it is a tag", () => {
   assert.equal(page.groupHeading(null, items).length, 0);
   assert.ok(page.groupHeading("debate", items)[0].children[0].classes.has("badge"));
   assert.equal(page.groupHeading("No tag", [{}])[0].children[0], "No tag");
+  assert.equal(page.groupHeading("debate", items, false)[0].children[0], "debate");
 });

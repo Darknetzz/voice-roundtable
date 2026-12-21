@@ -1427,15 +1427,16 @@ impl Engine {
     }
 
     /// Where a memory for everyone goes: whoever answers for the agents that may be added and for the
-    /// seats here. And each seat here, with those that know its agent's own memories (it and others of
-    /// that agent, or nobody if it can have none) and where they go.
+    /// seats here. And each seat of the cast, since one that left may still have proposed one, with
+    /// those that know its agent's own memories (it and others of that agent, or nobody if it can
+    /// have none) and where they go.
     pub fn reached(&self) -> (Vec<String>, Vec<Reached>) {
         let here: Vec<&Seat> = self.here.turns.seats().iter().filter_map(|who| self.seat_of(*who)).collect();
         let offered = self.config.seats.iter().filter(|seat| self.offered(seat));
         let everyone = self.providers.reached(offered.chain(here.iter().copied()));
-        let seats = here.iter().map(|seat| {
-            let same: Vec<&Seat> =
-                here.iter().copied().filter(|other| !seat.id.is_empty() && other.id == seat.id).collect();
+        let cast = &self.here.cast;
+        let seats = cast.iter().map(|seat| {
+            let same: Vec<&Seat> = cast.iter().filter(|other| !seat.id.is_empty() && other.id == seat.id).collect();
             let names = same.iter().map(|other| other.who().name()).collect();
             (seat.who().name(), names, self.providers.reached(same.into_iter()))
         });
@@ -3226,6 +3227,10 @@ mod tests {
         let at = propose(&mut rig, "Ada skis");
         rig.drop_memory(at);
         assert_eq!(memories::all(&rig.dir).unwrap().len(), 1);
+        // One who left may still have a proposal waiting, to keep as its own.
+        rig.leave("GPT");
+        let seats = rig.reached().1;
+        assert!(seats.iter().any(|(name, same, _)| *name == "GPT" && same == &["GPT"]), "{seats:?}");
     }
 
     /// The conversation a seat's look at the others leaves out, or None where it may not look.

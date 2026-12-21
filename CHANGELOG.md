@@ -13,6 +13,9 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- A conversation's own wording of the prompt is saved when its settings are closed with the box still being typed in
+- A memory proposed by a seat that has since left can be kept for its agent alone, not only for everyone
+- Importing memories no longer counts one that cannot be kept, such as one too long, as being here already
 - A model that stops after its thinking no longer has that thinking shown and spoken as its reply, as some servers send it: the reply fails, and can be tried again
 
 ## [0.14.0] - 2026-12-21

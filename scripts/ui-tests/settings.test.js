@@ -1036,3 +1036,21 @@ test("a conversation's wording is sent when its box is left, and can be the app'
     { key: "notes", whose: "settings", text: "" },
   ]);
 });
+
+test("a conversation's wording that is still being typed is sent when its settings are closed", async () => {
+  const ui = start();
+  await opened(ui, "conversation:prompt");
+  const [links] = all(ui.elements.page, (node) => node.tagName === "SELECT");
+  links.value = "own";
+  links.onchange();
+  const [box] = all(ui.elements.page, (node) => node.tagName === "TEXTAREA");
+  box.value = "No links.";
+  box.oninput();
+  const sent = () => ui.said.filter(([command, args]) => command === "set_wording" && args.text === "No links.").length;
+  assert.equal(sent(), 0);
+  ui.window.settingsClose();
+  assert.equal(sent(), 1);
+  // Once: leaving the box after that sends nothing more.
+  box.onblur();
+  assert.equal(sent(), 1);
+});

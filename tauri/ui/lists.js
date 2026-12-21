@@ -67,9 +67,10 @@ function tagFilter(items, picked, changed) {
 }
 
 /// A group's heading in a list, if it has one: a badge when it is a tag of the items under it.
-function groupHeading(heading, items) {
+/// `byTag` is off where the list is grouped by something else, whose name may be a tag's too.
+function groupHeading(heading, items, byTag = true) {
   if (heading === null) return [];
-  const isTag = items.length > 0 && hasTags(items[0], [heading.toLowerCase()]);
+  const isTag = byTag && items.length > 0 && hasTags(items[0], [heading.toLowerCase()]);
   return [make("div", "group weak", isTag ? tagBadge(heading) : heading)];
 }
 

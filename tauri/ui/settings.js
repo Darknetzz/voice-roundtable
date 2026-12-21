@@ -23,6 +23,7 @@ let brief = ""; // its instructions, as typed
 let briefEdited = false;
 let wordings = {}; // the conversation's own wordings of what its seats are told: null for the app's
 let wordingOpen = null; // the block whose wording the Prompt page opens on
+let wordingTyped = null; // sends a conversation's wording that was typed and not yet saved
 let trail = []; // the pages left, newest last, for the Back button: see `left`
 let here = null; // the page on show, as the trail would hold it
 let loads = 0; // how many times the settings were read to open them: only the newest counts
@@ -1535,7 +1536,7 @@ const pages = {
       );
     };
     for (const [heading, items] of groups) {
-      rows.append(...groupHeading(heading, items));
+      rows.append(...groupHeading(heading, items, arrangement("agent").group === "tag"));
       items.forEach(row);
     }
     // The same agent can sit more than once: each seat has its own name, voice and model.
@@ -3224,7 +3225,7 @@ function toldBlocks(blocks) {
 
 /// The words that are filled in in a wording, and with what.
 const FILLED =
-  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations.";
+  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest.";
 
 /// The blocks the app words, each with the app's text and one's own. In the app's settings they are
 /// for every conversation; in a conversation's, for that one.
@@ -3243,6 +3244,14 @@ function promptPage() {
   }
   if (open) setTimeout(() => $("page").querySelector(".wording[data-open]")?.scrollIntoView({ block: "center" }));
   return out;
+}
+
+/// Send the conversation's wording that was typed, if it is not saved yet: when its box is left, and
+/// when the page or the settings are, which need not take the focus from it first.
+function saveWording() {
+  const send = wordingTyped;
+  wordingTyped = null;
+  send?.();
 }
 
 /// One block on the Prompt page: when it is told, the app's text, and a box for one's own.
@@ -3280,9 +3289,8 @@ function wordingBox({ key, when, app, needs }, mine, open) {
   };
   const send = () => invoke("set_wording", { key, whose: whose(), text: wordings[key] ?? "" }).then(showSaved, (e) => showUnsaved(String(e)));
   box.value = now();
-  let typed = false;
   box.oninput = () => {
-    typed = true;
+    if (mine) wordingTyped = send;
     if (mine) wordings[key] = box.value;
     else {
       if (box.value === app) delete draft.prompt[key];
@@ -3292,10 +3300,7 @@ function wordingBox({ key, when, app, needs }, mine, open) {
     redraw();
   };
   // A conversation's is saved when the box is left, as its instructions are.
-  box.onblur = () => {
-    if (mine && typed) send();
-    typed = false;
-  };
+  box.onblur = saveWording;
   pick.onchange = () => {
     if (pick.value === "settings") delete wordings[key];
     else wordings[key] = pick.value === "app" ? null : settings() ?? app;
@@ -4338,6 +4343,7 @@ function show() {
     noted = null;
     justHidden.clear();
     if (page !== "brief") saveBrief();
+    saveWording();
   }
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
   backButton();
@@ -4485,6 +4491,7 @@ function settingsClose(back = false) {
   // A volume that was tried out but never saved goes back to what it was.
   last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
   saveBrief();
+  saveWording();
   flushScene();
   scene = scenes = null;
   invoke("hush");
