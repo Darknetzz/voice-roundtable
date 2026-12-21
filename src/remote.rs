@@ -388,9 +388,10 @@ impl Remote {
         let tls = book.tls()?;
         self.shared.state().book = Some(book);
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-        let listener = runtime
-            .block_on(TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)))
-            .with_context(|| format!("port {port} cannot be used"))?;
+        // The tests stay on this computer: each build of theirs is a new program to the firewall, which would ask.
+        let on = if cfg!(test) { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+        let listener =
+            runtime.block_on(TcpListener::bind((on, port))).with_context(|| format!("port {port} cannot be used"))?;
         runtime.spawn(listen(self.shared.clone(), listener, tls));
         Ok(runtime)
     }
