@@ -73,7 +73,8 @@ The window is a webview (Tauri).
 - The app opens with no call running and the microphone closed. **Start call** opens it;
   **End call** lets go of it again. Typing works either way.
 - Conversations are kept in the `conversations` folder and listed down the left side. Click
-  one to read it; Start call then picks it up where it left off.
+  one to read it; Start call then picks it up where it left off. **Mute** in its ⋮ menu turns off
+  the sound of its messages; a call in it is still heard.
 - Messages may hold markdown: links, bare addresses, `**bold**`, `*italic*`, `` `code` ``,
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.

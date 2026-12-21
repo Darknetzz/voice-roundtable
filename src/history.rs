@@ -45,6 +45,9 @@ struct Conversation {
     /// Kept from the seats of other conversations, which may otherwise look things up in it (`Past`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     withheld: bool,
+    /// Its messages come without a sound (`Config::message_sound`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    muted: bool,
     /// The title was typed in, so saving leaves it alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     named: bool,
@@ -90,6 +93,7 @@ impl Conversation {
             title: self.title.clone(),
             archived: self.archived,
             withheld: self.withheld,
+            muted: self.muted,
             named: self.named,
             who: self.seats.clone().unwrap_or_else(|| participants(&self.lines)),
             cast: self.cast.clone().unwrap_or_default(),
@@ -111,6 +115,8 @@ pub struct Summary {
     pub archived: bool,
     /// Kept from the seats of other conversations.
     pub withheld: bool,
+    /// Its messages come without a sound.
+    pub muted: bool,
     /// The title was typed in, not taken from what was said.
     pub named: bool,
     /// Who is in it, in seating order; for files from before it kept them, the models that
@@ -375,11 +381,12 @@ pub struct Kept<'a> {
 }
 
 /// What the list knows of a conversation that its file is written with: whether it is archived,
-/// whether it is kept from other conversations, and the title typed in for it, if one was.
+/// whether it is kept from other conversations, whether it is muted, and the title typed in for it, if one was.
 #[derive(Clone, Copy, Default)]
 pub struct Marks<'a> {
     pub archived: bool,
     pub withheld: bool,
+    pub muted: bool,
     pub name: Option<&'a str>,
 }
 
@@ -402,13 +409,14 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (withheld, character, actions, past) = (false, false, false, false);
+    let (withheld, muted, character, actions, past) = (false, false, false, false, false);
     let (own, prompt) = (Own::default(), OwnWordings::new());
     Conversation {
         id,
         title,
         archived,
         withheld,
+        muted,
         named,
         seats,
         cast,
@@ -428,7 +436,7 @@ fn blank(id: u64) -> Conversation {
 /// by the first thing the user said otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything, unless it is listed already (`create`): then it is `UNTITLED`.
 pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summary>> {
-    let Marks { archived, withheld, name } = marks;
+    let Marks { archived, withheld, muted, name } = marks;
     let lines: Vec<Line> = kept.lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
     let path = file(dir, id);
     let listed = || path.exists().then(|| UNTITLED.to_string());
@@ -449,6 +457,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
         title,
         archived,
         withheld,
+        muted,
         named,
         seats,
         cast,
@@ -491,6 +500,14 @@ pub fn withhold(dir: &Path, id: u64, withheld: bool) -> Result<()> {
     let path = file(dir, id);
     let mut conversation = read(&path)?;
     conversation.withheld = withheld;
+    write(&path, &conversation)
+}
+
+/// Let a conversation's messages come without a sound, or with one again.
+pub fn mute(dir: &Path, id: u64, muted: bool) -> Result<()> {
+    let path = file(dir, id);
+    let mut conversation = read(&path)?;
+    conversation.muted = muted;
     write(&path, &conversation)
 }
 

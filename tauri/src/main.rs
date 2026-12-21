@@ -443,6 +443,7 @@ fn main() -> anyhow::Result<()> {
             conversation::delete_conversation,
             conversation::archive_conversation,
             conversation::withhold_conversation,
+            conversation::mute_conversation,
             conversation::rename_conversation,
             export::export_conversation,
             export::export_text,

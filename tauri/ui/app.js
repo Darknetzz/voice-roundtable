@@ -1022,7 +1022,7 @@ function lastMessage(open, { title, named, ago, last, cast }) {
 }
 
 function row(conversation) {
-  const { id, title, age, archived, withheld, cast, last } = conversation;
+  const { id, title, age, archived, withheld, muted, cast, last } = conversation;
   // The one on screen may have projects it has not been saved with yet.
   const projects = id === view.current ? view.projects.map((p) => p.name) : conversation.projects;
   const character = id === view.current ? view.character : conversation.character;
@@ -1079,6 +1079,7 @@ function row(conversation) {
   else if (conversation.working) mark("lucide/loader-circle", "Working");
   if (conversation.elsewhere) mark("lucide/app-window", "Open in another window");
   if (archived && filters.archived) mark("archive", "Archived", "project-mark");
+  if (muted) mark("lucide/bell-off", "Muted: no sound when a message comes", "project-mark");
   if (withheld && !character) mark("lucide/eye-off", "Kept from other conversations", "project-mark");
   if (character) mark("lucide/drama", "A scenario: its seats play characters", "project-mark");
   if (projects.length) mark("folder-code", `Projects: ${projects.join(", ")}`, "project-mark");
@@ -1237,7 +1238,7 @@ function deleting(id, title) {
 }
 
 /// The menu a conversation's ⋮ button or a right click on it opens.
-function menu(at, { id, title, archived, withheld, character }) {
+function menu(at, { id, title, archived, withheld, muted, character }) {
   popup(at, [
     ["Rename", () => (renaming = id), false, "pencil"],
     ["Settings", () => conversationSettings(id), false, "settings"],
@@ -1252,6 +1253,12 @@ function menu(at, { id, title, archived, withheld, character }) {
     ["Export", formats((format) => invoke("export_conversation", { id, format })), false, "download"],
     ["Copy", formats((format) => copy(id, format)), false, "clipboard-copy"],
     null,
+    [
+      muted ? "Unmute" : "Mute",
+      () => invoke("mute_conversation", { id, muted: !muted }),
+      false,
+      muted ? "lucide/bell" : "lucide/bell-off",
+    ],
     [
       archived ? "Back to the list" : "Archive",
       () => invoke("archive_conversation", { id, archived: !archived }),

@@ -882,7 +882,7 @@ impl Engine {
                     matches!(line.speaker, Speaker::Model(_))
                         || matches!(line.speaker, Speaker::Aside { to, .. } if to == HUMAN)
                 });
-                if said && self.config.message_sound && !self.audible() {
+                if said && self.config.message_sound && !self.audible() && !self.muted() {
                     self.ping();
                 }
                 for why in refused {
@@ -1398,6 +1398,11 @@ impl Engine {
         self.sound_out(audio::ping());
     }
 
+    /// The conversation being worked on is muted: its messages come without a sound.
+    fn muted(&self) -> bool {
+        self.history.iter().any(|s| Some(s.id) == self.here.current && s.muted)
+    }
+
     pub fn sound(&self) -> bool {
         self.sound_on.load(Ordering::Relaxed)
     }
@@ -1482,9 +1487,9 @@ impl Engine {
         self.here.saved = now;
         let id = self.here.current.unwrap_or_else(history::now);
         let listed = self.history.iter().find(|s| s.id == id);
-        let (archived, withheld) = listed.map_or((false, false), |s| (s.archived, s.withheld));
+        let (archived, withheld, muted) = listed.map_or((false, false, false), |s| (s.archived, s.withheld, s.muted));
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
-        let marks = history::Marks { archived, withheld, name: name.as_deref() };
+        let marks = history::Marks { archived, withheld, muted, name: name.as_deref() };
         let kept = history::Kept {
             lines: &self.here.turns.lines,
             seats: self.here.turns.seats(),
@@ -2170,6 +2175,18 @@ impl Engine {
         }
         if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
             listed.withheld = withheld;
+        }
+    }
+
+    /// Let a conversation's messages come without a sound, or with one again. Its calls are heard
+    /// either way.
+    pub fn mute(&mut self, id: u64, muted: bool) {
+        if let Err(e) = history::mute(&self.folder(), id, muted) {
+            self.here.turns.note(&format!("{e:#}"));
+            return;
+        }
+        if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+            listed.muted = muted;
         }
     }
 
@@ -3478,6 +3495,33 @@ mod tests {
         assert_eq!(withheld(&rig), (true, true), "also once it is written again");
         rig.withhold(id, false);
         assert_eq!(withheld(&rig), (false, false));
+    }
+
+    #[test]
+    fn a_muted_conversation_makes_no_sound_when_a_message_comes() {
+        let mut rig = rig();
+        rig.config.message_sound = true;
+        rig.sound_on.store(true, Ordering::Relaxed);
+        rig.new_listed();
+        rig.add("Claude");
+        let pings = |rig: &mut Rig| {
+            rig.say("hello");
+            rig.settle();
+            rig.keep();
+            rig.jobs.try_iter().filter(|job| matches!(job, Voicing::Chime(..))).count()
+        };
+        assert_eq!(pings(&mut rig), 1);
+        let id = rig.here.current.unwrap();
+        rig.mute(id, true);
+        assert_eq!(pings(&mut rig), 0);
+        assert!(history::list(&rig.folder())[0].muted, "also once it is written again");
+        // Another one is still heard.
+        rig.new_listed();
+        rig.add("Claude");
+        assert_eq!(pings(&mut rig), 1);
+        rig.open(id);
+        rig.mute(id, false);
+        assert_eq!(pings(&mut rig), 1);
     }
 
     #[test]

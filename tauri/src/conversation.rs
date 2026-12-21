@@ -335,6 +335,12 @@ pub fn withhold_conversation(window: WebviewWindow, call: State<Call>, id: u64, 
     call.with(&window, |engine| engine.withhold(id, withheld))
 }
 
+/// Let a conversation's messages come without a sound, or with one again.
+#[tauri::command]
+pub fn mute_conversation(window: WebviewWindow, call: State<Call>, id: u64, muted: bool) {
+    call.with(&window, |engine| engine.mute(id, muted))
+}
+
 /// Let the seats in the conversation on screen look things up in the other ones, or not.
 #[tauri::command]
 pub fn set_past(window: WebviewWindow, call: State<Call>, on: bool) {

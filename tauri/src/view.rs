@@ -157,6 +157,8 @@ pub struct Listed {
     archived: bool,
     /// Kept from the seats of other conversations.
     withheld: bool,
+    /// Its messages come without a sound.
+    muted: bool,
     /// The models that spoke in it, and their colours.
     cast: Vec<Cast>,
     /// The title was typed in.
@@ -267,6 +269,7 @@ pub fn listed(engine: &Engine, elsewhere: &[Key]) -> Vec<Listed> {
             age: history::age(s.id, now),
             archived: s.archived,
             withheld: s.withheld,
+            muted: s.muted,
             cast: s.who.iter().map(one).collect(),
             named: s.named,
             ago: history::short_age(s.changed, now),
