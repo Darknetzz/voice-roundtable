@@ -11,6 +11,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - **Mute** in a conversation's ⋮ menu: its messages come without a sound, and a crossed-out bell marks it in the list. A call in it is still heard
 - Folders for conversations: **Folder** in a conversation's ⋮ menu puts it in one, listed under a heading that folds. The folder's own ⋮ menu renames it or takes it apart
 - Tags for conversations: **Tags…** in the same menu. They show in the list, the filter narrows it by them, and the search finds a conversation by its tags and folder. **Tags of conversations** in Settings shows them only when pointed at, or not at all. No seat is told of tags or folders
+- The Android app has both too: Folder and Tags when you hold a conversation, Filter by tag in the list's menu, and a switch in its settings for showing tags
 
 ### Changed
 

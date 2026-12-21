@@ -1,6 +1,7 @@
 package org.roste.roundtable
 
 import org.json.JSONArray
+import java.util.Locale
 import org.json.JSONObject
 
 /** A name, its colour, 0xRRGGBB: none where it is drawn as the rest of the text, and a seat's icon (`seatIcon`). */
@@ -36,6 +37,9 @@ data class Listed(
     val id: Long,
     val title: String,
     val archived: Boolean,
+    /** The folder of the list it is in. */
+    val folder: String?,
+    val tags: List<String>,
     val cast: List<Named>,
     val ago: String,
     val last: Pair<Named, String>?,
@@ -44,6 +48,44 @@ data class Listed(
     val working: Boolean,
     val calling: Boolean,
 )
+
+/** Conversations by their folder, by name with case ignored, and those in none. */
+fun foldered(all: List<Listed>): Pair<List<Pair<String, List<Listed>>>, List<Listed>> {
+    val inside = all.filter { it.folder != null }.groupBy { it.folder.orEmpty().lowercase() }.toSortedMap()
+    return inside.values.map { it.first().folder.orEmpty() to it } to all.filter { it.folder == null }
+}
+
+/** Every tag in use, each once with case ignored, sorted. */
+fun tagsOf(all: List<Listed>) = all.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+/** Whether it has every one of these tags. */
+fun Listed.hasTags(picked: Collection<String>) = picked.all { one -> tags.any { it.equals(one, ignoreCase = true) } }
+
+/** Tags as typed, comma between them. The computer makes them fit to keep. */
+fun typedTags(typed: String) = typed.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+/** The tags in use to offer under what is typed: those not in it that hold the one being typed. */
+fun offered(typed: String, used: List<String>): List<String> {
+    val part = typed.substringAfterLast(',').trim()
+    val whole = used.any { it.equals(part, ignoreCase = true) }
+    val have = typedTags(typed).let { if (whole || part.isEmpty()) it else it.dropLast(1) }
+    return used.filter { tag -> have.none { it.equals(tag, ignoreCase = true) } && (whole || tag.contains(part, ignoreCase = true)) }
+}
+
+/** What is typed with this tag put in, in place of the one being typed unless that is in use too. */
+fun putTag(typed: String, tag: String, used: List<String>): String {
+    val part = typed.substringAfterLast(',').trim()
+    val whole = part.isEmpty() || used.any { it.equals(part, ignoreCase = true) }
+    val kept = typedTags(typed).let { if (whole) it else it.dropLast(1) }
+    return (kept + tag).joinToString(", ", postfix = ", ")
+}
+
+/** The hue of a tag, as `tagHue` in the window's `lists.js` has it: the same in both. */
+fun tagHue(tag: String): Int {
+    var hash = 0
+    tag.lowercase(Locale.ROOT).codePoints().forEach { hash = hash * 131 + it }
+    return (hash.toUInt() % 360u).toInt()
+}
 
 /** A connector: whether it is on in the conversation, and who there may use it. */
 data class Plug(val name: String, val on: Boolean, val seats: List<String>)
@@ -177,6 +219,8 @@ private fun listed(it: JSONObject) = Listed(
     id = it.getLong("id"),
     title = it.getString("title"),
     archived = it.optBoolean("archived"),
+    folder = it.text("folder"),
+    tags = it.optJSONArray("tags").strings(),
     cast = it.optJSONArray("cast").arrays().map(::named),
     ago = it.optString("ago"),
     last = it.optJSONArray("last")?.let { last -> named(last.getJSONArray(0)) to last.getString(1) },

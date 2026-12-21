@@ -175,6 +175,7 @@ private fun ThisPhone(app: App) {
         activity?.recreate()
     }
     Hint("On top of the size set in Android.")
+    Toggle("Tags in the list", prefs.tags, "On each conversation that has some") { prefs.tags = it }
     Toggle("Keep the screen on", prefs.awake, "While a conversation is open") { prefs.awake = it }
 }
 

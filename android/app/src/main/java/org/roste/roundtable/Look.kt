@@ -8,7 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.cos
+import kotlin.math.sin
 
 // The window's own dark and light themes.
 private val dark = darkColorScheme(
@@ -64,6 +67,15 @@ fun Look(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDark provides isDark) {
         MaterialTheme(colorScheme = if (isDark) dark else light, content = content)
     }
+}
+
+/** A tag's colour, by its name, as the window draws it: darkened on a light background. */
+@Composable
+fun tagColour(tag: String): Color {
+    val hue = Math.toRadians(tagHue(tag).toDouble())
+    val own = Color(0.72f, (0.14 * cos(hue)).toFloat(), (0.14 * sin(hue)).toFloat(), colorSpace = ColorSpaces.Oklab)
+        .convert(ColorSpaces.Srgb)
+    return if (LocalDark.current) own else lerp(own, Color.Black, 0.4f)
 }
 
 /** A seat's colour, darkened to be read on a light background as the window does. */

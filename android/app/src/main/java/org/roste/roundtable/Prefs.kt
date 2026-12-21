@@ -22,12 +22,28 @@ class Prefs(context: Context) {
         set(value) = kept.edit { putInt("text", value) }
 
     /** The screen stays on while a conversation is shown. */
-    var awake: Boolean by object {
-        var now by mutableStateOf(kept.getBoolean("awake", false))
+    var awake: Boolean by Switched("awake", false)
+
+    /** The list of conversations shows their tags. */
+    var tags: Boolean by Switched("tags", true)
+
+    private var folds by mutableStateOf(kept.getStringSet("folded", null).orEmpty().toSet())
+
+    /** Whether a folder of the list is folded. */
+    fun isFolded(folder: String) = folder.lowercase() in folds
+
+    fun fold(folder: String, folded: Boolean) {
+        folds = if (folded) folds + folder.lowercase() else folds - folder.lowercase()
+        kept.edit { putStringSet("folded", folds) }
+    }
+
+    /** A switch the screens follow as it changes. */
+    private inner class Switched(private val key: String, first: Boolean) {
+        private var now by mutableStateOf(kept.getBoolean(key, first))
         operator fun getValue(prefs: Any?, name: Any?) = now
         operator fun setValue(prefs: Any?, name: Any?, value: Boolean) {
             now = value
-            kept.edit { putBoolean("awake", value) }
+            kept.edit { putBoolean(key, value) }
         }
     }
 

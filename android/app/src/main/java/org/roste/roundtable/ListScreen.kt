@@ -3,23 +3,30 @@ package org.roste.roundtable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,8 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,10 +89,21 @@ fun ListScreen(
         val hits = runCatching { app.connection.ask("search", JSONObject().put("typed", sought)) }.getOrNull()
         found = (hits as? JSONArray).objects().associate { it.getLong("id") to it.text("snippet") }
     }
-    val shown = remember(table.history, archived, sought, found) {
+    val tags = remember(table.history) { tagsOf(table.history) }
+    val folders = remember(table.history) { foldered(table.history).first.map { it.first } }
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    // One no conversation has any more is let go.
+    val narrowed = picked.filter { one -> tags.any { it.equals(one, ignoreCase = true) } }
+    val shown = remember(table.history, archived, sought, found, narrowed) {
         table.history.filter {
-            if (sought.isEmpty()) it.archived == archived else it.title.contains(sought, ignoreCase = true) || it.id in found
+            it.hasTags(narrowed) &&
+                if (sought.isEmpty()) it.archived == archived else it.title.contains(sought, ignoreCase = true) || it.id in found
         }
+    }
+    // Searched, narrowed or archived, the list is without its folders, as in the window.
+    val (filed, loose) = remember(shown, sought, archived, narrowed) {
+        if (sought.isEmpty() && !archived && narrowed.isEmpty()) foldered(shown) else emptyList<Pair<String, List<Listed>>>() to shown
     }
     val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
@@ -96,6 +118,10 @@ fun ListScreen(
                             close()
                             archived = !archived
                         }, leadingIcon = { Glyph(if (archived) R.drawable.ic_messages_square else R.drawable.ic_archive) })
+                        if (tags.isNotEmpty()) DropdownMenuItem({ Text("Filter by tag") }, {
+                            close()
+                            filtering = true
+                        }, leadingIcon = { Glyph(R.drawable.ic_tag) })
                         DropdownMenuItem({ Text("Settings") }, {
                             close()
                             settings()
@@ -105,11 +131,24 @@ fun ListScreen(
             ) else SearchBar(typed.orEmpty(), { typed = it }) { typed = null }
             Connected(app, status)
             if (!nearby) Box(Modifier.padding(16.dp, 8.dp)) { NearbyNote(askNearby) }
+            if (narrowed.isNotEmpty()) FlowRow(
+                Modifier.padding(16.dp, 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                narrowed.forEach { tag -> TagButton(tag, "Stop filtering by $tag", R.drawable.ic_x) { picked = narrowed - tag } }
+            }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = below + 88.dp)) {
-                items(shown, key = { it.id }) { Entry(app, it, found[it.id], doing) }
+                filed.forEach { (name, inside) ->
+                    val folded = app.prefs.isFolded(name)
+                    item(key = "folder ${name.lowercase()}") { FolderHeading(app, name, inside, folded) }
+                    if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, filed = true) }
+                }
+                items(loose, key = { it.id }) { Entry(app, it, found[it.id], folders, tags, doing) }
                 if (shown.isEmpty()) item {
                     val none = when {
                         sought.isNotEmpty() -> "Nothing found."
+                        narrowed.isNotEmpty() -> "Nothing here has all of these tags."
                         status !is Status.On -> ""
                         archived -> "Nothing is archived."
                         else -> "No conversations yet."
@@ -123,6 +162,82 @@ fun ListScreen(
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = below + 20.dp),
         ) { Icon(painterResource(R.drawable.ic_plus), "New conversation") }
     }
+    if (filtering) TagFilter(tags, narrowed, { filtering = false }) { picked = it }
+}
+
+/** Which tags a conversation must have to be listed: every one picked. */
+@Composable
+private fun TagFilter(tags: List<String>, picked: List<String>, close: () -> Unit, pick: (List<String>) -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text("Filter by tag") },
+    text = {
+        LazyColumn {
+            items(tags) { tag ->
+                val on = picked.any { it.equals(tag, ignoreCase = true) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Checkbox) {
+                        pick(if (it) picked + tag else picked.filterNot { one -> one.equals(tag, ignoreCase = true) })
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(on, null)
+                    Tag(tag)
+                }
+            }
+        }
+    },
+    confirmButton = { TextButton(onClick = close) { Text("Done") } },
+    dismissButton = { if (picked.isNotEmpty()) TextButton(onClick = { pick(emptyList()) }) { Text("Clear") } },
+)
+
+/** A folder's heading: a touch folds it or opens it. Folded, it says when something in it is unread or goes on. */
+@Composable
+private fun FolderHeading(app: App, name: String, inside: List<Listed>, folded: Boolean) {
+    val weak = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(onClickLabel = if (folded) "Open" else "Fold") { app.prefs.fold(name, !folded) }
+            .heightIn(min = 48.dp)
+            .padding(16.dp, 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(if (folded) R.drawable.ic_chevron_right else R.drawable.ic_chevron_down), null, Modifier.size(18.dp), weak)
+        Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(18.dp), weak)
+        Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (folded) {
+            if (inside.any { it.calling }) Icon(painterResource(R.drawable.ic_phone), "In a call", Modifier.size(14.dp))
+            if (inside.any { it.working }) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+            if (inside.any { app.isUnread(it) }) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        }
+        Text("${inside.size}", color = weak, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** A tag, in the colour the window gives it. */
+@Composable
+private fun Tag(name: String, modifier: Modifier = Modifier) {
+    val colour = tagColour(name)
+    Text(
+        name,
+        modifier.background(colour.copy(alpha = 0.2f), CircleShape).padding(8.dp, 1.dp),
+        color = lerp(colour, MaterialTheme.colorScheme.onSurface, 0.35f),
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** A tag that does something when touched, which `does` says to who cannot see it. */
+@Composable
+private fun TagButton(name: String, does: String, icon: Int, act: () -> Unit) = Row(
+    Modifier.clickable(onClickLabel = does, role = Role.Button, onClick = act).padding(vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Tag(name)
+    Glyph(icon, Modifier.size(14.dp))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -153,16 +268,26 @@ private fun SearchBar(typed: String, change: (String) -> Unit, close: () -> Unit
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Entry(app: App, it: Listed, snippet: String?, doing: Doing) {
+private fun Entry(
+    app: App,
+    it: Listed,
+    snippet: String?,
+    folders: List<String>,
+    used: List<String>,
+    doing: Doing,
+    filed: Boolean = false,
+) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var filing by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
     val weak = MaterialTheme.colorScheme.onSurfaceVariant
     val unread = app.isUnread(it)
     Box {
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(onLongClick = { menu = true }, onClick = { doing { open(it.id) } })
-                .padding(16.dp, 10.dp),
+                .padding(if (filed) 32.dp else 16.dp, 10.dp, 16.dp, 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -192,6 +317,10 @@ private fun Entry(app: App, it: Listed, snippet: String?, doing: Doing) {
                     )
                     if (unread) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
+                if (app.prefs.tags && it.tags.isNotEmpty()) FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { it.tags.forEach { tag -> Tag(tag) } }
             }
         }
         DropdownMenu(menu, { menu = false }) {
@@ -199,6 +328,14 @@ private fun Entry(app: App, it: Listed, snippet: String?, doing: Doing) {
                 menu = false
                 renaming = true
             }, leadingIcon = { Glyph(R.drawable.ic_pencil) })
+            DropdownMenuItem({ Text("Folder") }, {
+                menu = false
+                filing = true
+            }, leadingIcon = { Glyph(R.drawable.ic_folder) })
+            DropdownMenuItem({ Text("Tags") }, {
+                menu = false
+                tagging = true
+            }, leadingIcon = { Glyph(R.drawable.ic_tag) })
             DropdownMenuItem({ Text("New with the same seats") }, {
                 menu = false
                 doing { newLike(it.id) }
@@ -212,6 +349,69 @@ private fun Entry(app: App, it: Listed, snippet: String?, doing: Doing) {
     if (renaming) Rename(it.title, { renaming = false }) { title ->
         doing { ask("rename", JSONObject().put("id", it.id).put("title", title)) }
     }
+    if (filing) FolderPick(it.folder, folders, { filing = false }) { folder ->
+        // Opened, so that what is put in it is not lost from sight.
+        app.prefs.fold(folder, false)
+        doing { ask("set_folder", JSONObject().put("id", it.id).put("folder", folder)) }
+    }
+    if (tagging) TagsBox(it.tags, used, { tagging = false }) { tags ->
+        doing { ask("set_tags", JSONObject().put("id", it.id).put("tags", JSONArray(tags))) }
+    }
+}
+
+/** The folder a conversation is in: one there is, none, or a new one by the name typed. */
+@Composable
+private fun FolderPick(now: String?, folders: List<String>, close: () -> Unit, pick: (String) -> Unit) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    val put = { folder: String ->
+        close()
+        pick(folder)
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Folder") },
+        text = {
+            Column {
+                OutlinedTextField(typed, { typed = it }, label = { Text("New folder") }, singleLine = true)
+                if (folders.isNotEmpty()) Options(now.orEmpty(), listOf("" to "No folder") + folders.map { it to it }, put)
+            }
+        },
+        confirmButton = { TextButton(onClick = { put(typed.trim()) }, enabled = typed.isNotBlank()) { Text("Create") } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
+
+/** A conversation's tags, comma between them, with those in use to pick from. */
+@Composable
+private fun TagsBox(now: List<String>, used: List<String>, close: () -> Unit, save: (List<String>) -> Unit) {
+    var typed by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        val text = now.joinToString("") { "$it, " }
+        mutableStateOf(TextFieldValue(text, TextRange(text.length)))
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Tags") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(typed, { typed = it }, label = { Text("Comma between tags") })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    offered(typed.text, used).take(16).forEach { tag ->
+                        TagButton(tag, "Add the tag $tag", R.drawable.ic_plus) {
+                            val text = putTag(typed.text, tag, used)
+                            typed = TextFieldValue(text, TextRange(text.length))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                close()
+                save(typedTags(typed.text))
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
 }
 
 @Composable

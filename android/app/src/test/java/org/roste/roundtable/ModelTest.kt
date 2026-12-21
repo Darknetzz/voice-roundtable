@@ -74,5 +74,39 @@ class ModelTest {
         assertNull(only.last?.first?.icon)
         assertEquals("Ada" to "Hi", only.last?.let { it.first.name to it.second })
         assertEquals(9L, only.id)
+        assertEquals(null to emptyList<String>(), only.folder to only.tags)
+    }
+
+    private fun listed(vararg marks: Pair<String?, List<String>>) = marks.mapIndexed { id, (folder, tags) ->
+        Table().after("{\"history\":[{\"id\":$id,\"title\":\"T\"}]}").history.single().copy(folder = folder, tags = tags)
+    }
+
+    @Test
+    fun conversationsAreFiledAndTagged() {
+        val read = Table().after("""{"history":[{"id":1,"title":"T","folder":"Work","tags":["a","B"]},{"id":2,"title":"U","folder":null}]}""")
+        assertEquals(listOf("Work" to listOf("a", "B"), null to emptyList()), read.history.map { it.folder to it.tags })
+        val all = listed("work" to listOf("b"), null to listOf("A", "B"), "Art" to emptyList(), "Work" to listOf("a"))
+        val (folders, loose) = foldered(all)
+        assertEquals(listOf("Art" to listOf(2L), "work" to listOf(0L, 3L)), folders.map { (name, inside) -> name to inside.map { it.id } })
+        assertEquals(listOf(1L), loose.map { it.id })
+        assertEquals(listOf("A", "b"), tagsOf(all))
+        assertEquals(listOf(1L), all.filter { it.hasTags(listOf("a", "b")) }.map { it.id })
+    }
+
+    @Test
+    fun tagsInUseAreOfferedAndPutIn() {
+        val used = listOf("Ideas", "Idle", "Work")
+        assertEquals(used, offered("", used))
+        assertEquals(listOf("Ideas", "Idle"), offered("work, id", used))
+        assertEquals("work, Ideas, ", putTag("work, id", "Ideas", used))
+        assertEquals("a tag typed out stays", listOf("Ideas", "Idle"), offered("work", used))
+        assertEquals("work, Idle, ", putTag("work", "Idle", used))
+        assertEquals(listOf("a", "b c"), typedTags(" a,, b c , "))
+    }
+
+    /** What `tagHue` in `tauri/ui/lists.js` gives for the same. */
+    @Test
+    fun aTagHasTheHueItHasInTheWindow() {
+        assertEquals(listOf(73, 278, 122, 184), listOf("Debate", "filosofi og spr\u00e5k", "\uD83C\uDFB2", "x".repeat(500)).map(::tagHue))
     }
 }
