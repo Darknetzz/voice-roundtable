@@ -441,7 +441,7 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.20.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.20.0...dev
 [0.20.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.20.0
 [0.19.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.19.0
 [0.18.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.18.0

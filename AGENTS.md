@@ -612,7 +612,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 commit that makes it, in its Keep a Changelog section (`### Added`, `Changed`, `Fixed`, ...; add
 the heading if it is not there yet). `scripts/release.ps1 <version>` moves those lines under the version, bumps
 `Cargo.toml`, `tauri/Cargo.toml` and `tauri.conf.json`, runs fmt, clippy and the tests, commits
-and tags `v<version>`, builds (so the exe's build line names that commit), pushes, and creates the release with `roundtable.exe` on GitLab
+and tags `v<version>` on `dev`, builds (so the exe's build line names that commit), pushes, moves `main` up to it, and creates the release with `roundtable.exe` on GitLab
 (`glab`) and then on GitHub (`gh`, once the mirror has the tag), with the Android app if
 `android/keystore.properties` is there to sign it. Run with a tag that exists, it
 only publishes what is missing. A release is published: ask before running it.
@@ -620,6 +620,6 @@ only publishes what is missing. A release is published: ask before running it.
 ## Git
 
 `origin` is the self-hosted GitLab and the only remote; GitHub is a read-only mirror, never
-push there. Work lands directly on `tauri`, the default branch, with short commit messages.
-`egui` is the app as it was before the Tauri window, deprecated; there is no `main`. No
-feature branches or merge requests unless asked.
+push there. Work lands directly on `dev`, the default branch, with short commit messages. `main` is
+the latest release: only `scripts/release.ps1` moves it. `tauri` is where work landed before `dev`, and
+`egui` the app before the Tauri window: neither moves any more. No feature branches or merge requests unless asked.

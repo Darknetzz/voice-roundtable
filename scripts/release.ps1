@@ -44,7 +44,7 @@ if (git status --porcelain) { throw 'The working tree has changes: commit or sta
 $tagged = git tag -l $Tag
 
 if (-not $tagged) {
-    if ((git branch --show-current) -ne 'tauri') { throw 'Release from the tauri branch' }
+    if ((git branch --show-current) -ne 'dev') { throw 'Release from the dev branch' }
 
     # Version in the three manifests: the first `version` of each file is its package's.
     foreach ($f in 'Cargo.toml', 'tauri/Cargo.toml') {
@@ -61,7 +61,7 @@ if (-not $tagged) {
     if (-not $m.Success -or $body -notmatch '(?m)^- ') { throw 'Nothing under Unreleased in CHANGELOG.md' }
     $date = Get-Date -Format 'yyyy-MM-dd'
     $log = $log.Remove($m.Index, $m.Length).Insert($m.Index, "## [Unreleased]`n`n## [$Version] - $date`n`n$body`n`n")
-    $log = $log -replace '(?m)^\[Unreleased\]: .*$', "[Unreleased]: https://$GitLab/$Project/-/compare/$Tag...tauri`n[$Version]: https://$GitLab/$Project/-/releases/$Tag"
+    $log = $log -replace '(?m)^\[Unreleased\]: .*$', "[Unreleased]: https://$GitLab/$Project/-/compare/$Tag...dev`n[$Version]: https://$GitLab/$Project/-/releases/$Tag"
     Write-Utf8 CHANGELOG.md $log
 
     cargo fmt --all --check
@@ -87,8 +87,9 @@ if ($Signed) {
     $assets += $App
 } else { Write-Warning 'No android/keystore.properties: this release goes out without the Android app' }
 
-# Pushed once built: a failed build leaves the tag local, and running again pushes it.
-if (-not (git ls-remote origin "refs/tags/$Tag")) { git push origin tauri $Tag }
+# Pushed once built: a failed build leaves the tag local, and running again pushes it. `main` moves
+# up to the release.
+if (-not (git ls-remote origin "refs/tags/$Tag")) { git push origin dev "${Tag}^{commit}:refs/heads/main" $Tag }
 
 $notes = Join-Path $env:TEMP "roundtable-$Version-notes.md"
 # src/update.rs leaves this line out of the notes it shows, by how it begins.
