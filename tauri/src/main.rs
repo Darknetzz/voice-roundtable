@@ -1,7 +1,7 @@
 //! Voice Roundtable in a webview (Tauri).
 //!
 //! The page in `ui/` draws; this file owns the `Engine`, ticks it, makes the windows and tells
-//! their pages what changed. What a page is sent is built in `view.rs`; the commands it calls are
+//! their pages what changed. What a page is sent is built in `roundtable::view`; the commands it calls are
 //! in the other modules, by area.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -12,34 +12,26 @@ mod phone;
 mod scenarios;
 mod settings;
 mod update;
-mod view;
 mod workspace;
 
-use crate::phone::{Door, Phones, Told, is_phone};
-use crate::view::{View, view};
 use crate::workspace::{Owners, Unsaved};
 use roundtable::appearance::Appearance;
 use roundtable::config::Config;
+use roundtable::door::{self, Changed, Door, FRAME, Meter, Phones, Windows, is_phone, locked, said};
 use roundtable::engine::{Activity, Engine, Key};
 use roundtable::plugin;
 use roundtable::remote::Remote;
 use roundtable::scenario::Scenario;
 use roundtable::terminal::Terminals;
+use roundtable::view::{View, view};
 use roundtable::workspace::{Watch, watch};
 use std::collections::HashMap;
-use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-
-/// How often the activity bars are told the level, at most.
-const FRAME: Duration = Duration::from_millis(33);
-
-/// Which conversation each window shows, by the window's label, and each phone that shows one.
-type Windows = Arc<Mutex<HashMap<String, Key>>>;
 
 /// The engine, and the way to make the pump look at it again.
 struct Call {
@@ -53,7 +45,6 @@ struct Call {
     picked: Mutex<Vec<PathBuf>>,
     /// The scenario read from the folder picked last, until the page says who plays whom.
     scenario: Mutex<Option<Scenario>>,
-    phones: Arc<Phones>,
 }
 
 impl Call {
@@ -85,10 +76,6 @@ impl Call {
         let _ = self.wake.send(());
         out
     }
-}
-
-fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
-    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Text and controls at the size in the settings.
@@ -134,7 +121,7 @@ fn unwatched(engine: &Mutex<Engine>, windows: &Windows, label: &str, watch: &any
 
 /// Ticks the engine whenever something happened, and while the bars move, and sends the page
 /// what changed: `state` for the view, `level` for the activity bars (the loudness at the mic
-/// or the speaker). A phone gets the same, less what it does not draw (`phone.rs`).
+/// or the speaker). A phone gets the same, less what it does not draw (`door.rs`).
 fn pump(
     app: AppHandle,
     engine: Arc<Mutex<Engine>>,
@@ -144,8 +131,7 @@ fn pump(
     phones: Arc<Phones>,
 ) {
     let mut sent: HashMap<String, Sent> = HashMap::new();
-    let mut told: HashMap<u64, Told> = HashMap::new();
-    let (mut meter, mut metered) = (0.0, Instant::now());
+    let (mut told, mut meter) = (door::Sent::default(), Meter::default());
     let mut wait = FRAME;
     loop {
         if woken.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
@@ -155,28 +141,13 @@ fn pump(
         if fresh.swap(false, Ordering::Relaxed) {
             sent.values_mut().for_each(|s| (s.view, s.bars) = (None, None));
         }
-        let connected = phones.connected();
         let (frames, calls, quiet, mut moving) = {
             let mut engine = locked(&engine);
             let mut windows = locked(&windows);
             let shown: Vec<Key> = windows.values().copied().collect();
             let quiet = engine.tick(&shown);
-            // The meter falls a step a frame: a burst of events must not make it fall faster.
-            if metered.elapsed() >= FRAME {
-                meter = engine.meter(meter);
-                metered = Instant::now();
-            }
-            // One deleted under a phone leaves it at its list; a window gets a new one.
-            windows.retain(|label, key| !is_phone(label) || engine.conversation(*key).is_some());
-            let mut calls = Vec::new();
-            for (id, link) in connected {
-                let Some(key) = windows.get(&phone::label(id)).copied() else {
-                    calls.push((id, link, phone::home(&engine), None));
-                    continue;
-                };
-                engine.show(key);
-                calls.push((id, link, phone::shown(&engine, &view(&engine, &[]), id), Some(engine.activity(meter))));
-            }
+            let meter = meter.now(&engine);
+            let calls = door::frames(&mut engine, &mut windows, &phones, meter);
             let labels: Vec<String> = windows.keys().filter(|label| !is_phone(label)).cloned().collect();
             let mut frames = Vec::new();
             for label in labels {
@@ -191,11 +162,7 @@ fn pump(
             }
             (frames, calls, quiet, engine.mic_open())
         };
-        told.retain(|id, _| calls.iter().any(|(there, ..)| there == id));
-        for (id, link, state, bars) in calls {
-            moving |= bars.is_some_and(|bars| bars.moving);
-            told.entry(id).or_default().tell(&link, state, bars);
-        }
+        moving |= told.send(calls);
         sent.retain(|label, _| frames.iter().any(|(shown, ..)| shown == label));
         for (label, view, activity, projects) in frames {
             moving |= activity.moving;
@@ -279,9 +246,11 @@ fn dialog(window: &WebviewWindow) -> rfd::FileDialog {
     rfd::FileDialog::new().set_parent(window)
 }
 
-/// An error as the page shows it.
-fn said<T, E: Display>(done: Result<T, E>) -> Result<T, String> {
-    done.map_err(|e| format!("{e:#}"))
+#[tauri::command]
+fn state(window: WebviewWindow, call: State<Call>) -> View {
+    call.fresh.store(true, Ordering::Relaxed);
+    let engine = call.lock(&window);
+    view(&engine, &elsewhere(&locked(&call.windows), window.label()))
 }
 
 /// Close the window that asks: its page calls this once it has asked about unsaved files. The
@@ -313,13 +282,14 @@ fn main() -> anyhow::Result<()> {
     let (pumped, again, shown) = (engine.clone(), fresh.clone(), windows.clone());
     let phones = Arc::new(Phones::new(locked(&engine).site()));
     let ringing = phones.clone();
+    let door = (engine.clone(), windows.clone(), wake.clone(), phones.clone());
     let (base, may_ring) = {
         let engine = locked(&engine);
         (engine.config.base.clone(), plugin::is_on(&engine.config, "phone"))
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Call { engine, windows, wake, fresh, picked: Mutex::default(), scenario: Mutex::default(), phones })
+        .manage(Call { engine, windows, wake, fresh, picked: Mutex::default(), scenario: Mutex::default() })
         .manage(Unsaved::default())
         .manage(Terminals::default())
         .manage(Owners::default())
@@ -352,7 +322,14 @@ fn main() -> anyhow::Result<()> {
             make_window(app.handle(), "main", &appearance)?;
             let app = app.handle().clone();
             zoom(&app, size);
-            app.manage(Remote::new(&base, Arc::new(Door(app.clone()))));
+            let (engine, windows, wake, phones) = door;
+            let pages = app.clone();
+            // Every window's settings may be open; what they show of the phones they ask for (`phones`).
+            let told = Box::new(move |changed| match changed {
+                Changed::Settings => drop(pages.emit("settings-changed", ())),
+                Changed::Phones => drop(pages.emit("phones", ())),
+            });
+            app.manage(Remote::new(&base, Arc::new(Door { engine, windows, wake, phones, told })));
             if may_ring {
                 phone::follow(&app);
             }
@@ -361,7 +338,7 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            view::state,
+            state,
             conversation::start_call,
             conversation::end_call,
             conversation::set_mic,

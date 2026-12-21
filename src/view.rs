@@ -1,13 +1,10 @@
-//! What the page is sent of the conversation its window shows, and how it is built.
+//! What a window or a phone is sent of the conversation it shows, and how it is built.
 
-use crate::{Call, elsewhere, locked};
-use roundtable::config::{self, ListTags, Seat};
-use roundtable::engine::{Engine, Key, Mic, Reached};
-use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
-use roundtable::{attach, history, plugin, scenario};
+use crate::config::{self, ListTags, Seat};
+use crate::engine::{Engine, Key, Mic, Reached};
+use crate::turns::{self, HUMAN, Phase, Speaker, Who};
+use crate::{attach, history, plugin, scenario};
 use serde::Serialize;
-use std::sync::atomic::Ordering;
-use tauri::{State, WebviewWindow};
 
 /// Everything the page shows but the activity bars.
 #[derive(Serialize, Clone, PartialEq)]
@@ -85,7 +82,7 @@ pub struct View {
     /// own, and who is sent those.
     remembers: Option<Remembers>,
     /// Its own wordings of what its seats are told, by block: null for the app's.
-    wordings: roundtable::prompt::OwnWordings,
+    wordings: crate::prompt::OwnWordings,
     /// Its characters show what they do, between asterisks and not spoken.
     actions: bool,
     /// How its turns run, where it does not follow the settings.
@@ -134,7 +131,7 @@ pub struct Spent {
 pub struct Shelf {
     name: String,
     path: String,
-    coder: roundtable::project::Coder,
+    coder: crate::project::Coder,
     model: String,
     thinking: String,
     session: Option<String>,
@@ -532,13 +529,6 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             }
         }),
     }
-}
-
-#[tauri::command]
-pub fn state(window: WebviewWindow, call: State<Call>) -> View {
-    call.fresh.store(true, Ordering::Relaxed);
-    let engine = call.lock(&window);
-    view(&engine, &elsewhere(&locked(&call.windows), window.label()))
 }
 
 #[cfg(test)]

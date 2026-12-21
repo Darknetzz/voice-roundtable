@@ -4,6 +4,7 @@ use crate::workspace::Unsaved;
 use crate::{Call, locked, phone, said, zoom};
 use roundtable::backend::Offered;
 use roundtable::config::{self, Agent, Config, Seat};
+use roundtable::door::models_of;
 use roundtable::engine::Engine;
 use roundtable::mcp::{self, Probed};
 use roundtable::prompt::{self, Block, Told};
@@ -272,11 +273,6 @@ pub fn model_capacity(call: State<'_, Call>, seat: Seat) -> Result<Option<u64>, 
 pub fn server_models(call: State<'_, Call>, server: config::Server) -> Result<Vec<String>, String> {
     let provider = locked(&call.engine).server_draft(&server);
     models_of(provider)
-}
-
-pub fn models_of(provider: config::Provider) -> Result<Vec<String>, String> {
-    let provider = said(provider.expanded())?;
-    said(api::models(&provider, ANSWER))
 }
 
 /// Write the connectors to `connectors.toml`. Header values are sent only to be written, never

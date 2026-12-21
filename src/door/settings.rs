@@ -4,9 +4,9 @@
 //! A phone sends only what it changes, by name, and each name must be on a list here. So it never
 //! sees or sets where a seat's replies come from, keys, folders, plugins or the phones themselves.
 
-use roundtable::config::{self, Agent, Config, Format, Preset, Seat, Snippet};
-use roundtable::engine::Engine;
-use roundtable::plugin;
+use crate::config::{self, Agent, Config, Format, Preset, Seat, Snippet};
+use crate::engine::Engine;
+use crate::plugin;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};

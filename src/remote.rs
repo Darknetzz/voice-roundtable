@@ -2,7 +2,7 @@
 //! certificate of the app's own that the phone was shown when it was paired.
 //!
 //! This file knows who may connect and moves messages; what a phone may ask for is the
-//! `Host`'s to say (`tauri/src/phone.rs`). `docs/phone.md` describes what goes over the line.
+//! `Host`'s to say (`door.rs`). `docs/phone.md` describes what goes over the line.
 //!
 //! It runs on Tokio, unlike the rest of the app: a blocking socket cannot read and write at
 //! once under TLS, and Windows makes a short read timeout half a second long.
@@ -10,6 +10,7 @@
 pub mod client;
 
 use crate::config::{self, replace_file};
+use crate::line::{self, Asked, Carrier, Host, Link, PROTOCOL, Phone, answer, sound_in, sound_out, take};
 use crate::place::Out;
 use anyhow::{Context, Result};
 use base64::Engine as _;
@@ -21,7 +22,6 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
@@ -35,9 +35,6 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{HeaderMap, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-
-/// Raised when an app and a phone of different versions would not understand each other.
-pub const PROTOCOL: u32 = 1;
 
 /// The file with the certificate's key and the phones, beside the settings. Never in a backup.
 const FILE: &str = "phones.toml";
@@ -60,102 +57,31 @@ const WAITING: usize = 4096;
 const LARGEST: usize = 21 * 1024 * 1024;
 const MAX_NAME: usize = 40;
 
-/// What the first byte of a binary message says it holds: sound from the phone's microphone and to
-/// its speaker, a file and bytes that were asked for, and how much of the sound was played.
-const HEARD: u8 = 1;
-const SPOKEN: u8 = 2;
-const FILE_SENT: u8 = 3;
-const BYTES_ASKED: u8 = 4;
-const PLAYED: u8 = 5;
-
-/// What the app does for the phones. Called from the server's threads, never with its lock held.
-pub trait Host: Send + Sync {
-    /// A phone is connected, and is written to through `link`.
-    fn came(&self, phone: &Phone, link: Link);
-    /// That connection ended. The phone may have a newer one: `session` tells them apart.
-    fn gone(&self, phone: u64, session: u64);
-    /// A phone asks for something by name.
-    fn asked(&self, phone: &Phone, what: &str, args: Value) -> Result<Answer, String>;
-    /// Whether carrying this out may take seconds. It is then done beside what is asked next, which
-    /// may be the sound of a call.
-    fn slow(&self, _what: &str) -> bool {
-        false
-    }
-    /// A phone sent a file for the message being written.
-    fn file(&self, phone: &Phone, name: &str, bytes: Vec<u8>) -> Result<(), String>;
-    /// Something about a call on this phone. On the thread that reads: it must not wait.
-    fn sound(&self, phone: u64, sound: Sound);
-    /// What the settings page shows (`Remote::shown`) changed.
-    fn changed(&self);
-}
-
-/// What a phone sends while in a call.
-pub enum Sound<'a> {
-    /// Its microphone's 16-bit samples (`Far::heard`).
-    Heard(&'a [u8]),
-    /// How many samples it has played of a run (`Far::played`).
-    Played(u32, u32),
-}
-
-fn sound_in(bytes: &[u8]) -> Option<Sound<'_>> {
-    match bytes.split_first()? {
-        (&HEARD, pcm) => Some(Sound::Heard(pcm)),
-        (&PLAYED, rest) => {
-            let (run, samples) = rest.split_first_chunk::<4>()?;
-            Some(Sound::Played(u32::from_be_bytes(*run), u32::from_be_bytes(samples.try_into().ok()?)))
-        }
-        _ => None,
-    }
-}
-
-pub enum Answer {
-    Value(Value),
-    Bytes(Vec<u8>),
-}
-
-/// A paired phone.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Phone {
-    pub id: u64,
-    pub name: String,
-    /// It may start work handed to a code agent.
-    pub tasks: bool,
-    /// It may change the app's settings.
-    pub settings: bool,
-}
-
-/// The way to one connected phone.
-#[derive(Clone)]
-pub struct Link {
-    pub session: u64,
+/// The queues of one connection, which `serve` empties.
+struct Queues {
     out: mpsc::Sender<Message>,
     /// Sound goes after everything else, and is left out once it is not to be played any more.
     sound: mpsc::UnboundedSender<Out>,
     stop: Arc<Notify>,
 }
 
-impl Link {
-    /// Send a message. A phone that has stopped taking them is let go: it would miss this one.
-    pub fn send(&self, message: &Value) {
-        self.put(Message::text(message.to_string()));
-    }
-
-    fn put(&self, message: Message) {
+impl Carrier for Queues {
+    /// A phone that has stopped taking messages is let go: it would miss this one.
+    fn put(&self, message: line::Message) {
+        let message = match message {
+            line::Message::Text(text) => Message::text(text),
+            line::Message::Bytes(bytes) => Message::binary(bytes),
+        };
         if self.out.try_send(message).is_err() {
             self.close();
         }
     }
 
-    /// The way of a call's sound to this phone.
-    pub fn way(&self) -> crate::place::Way {
-        let link = self.clone();
-        Box::new(move |out| match out {
-            Out::Hush(run) => link.send(&json!({ "hush": run })),
-            sound => drop(link.sound.send(sound)),
-        })
+    fn sound(&self, sound: Out) {
+        let _ = self.sound.send(sound);
     }
 
-    pub fn close(&self) {
+    fn close(&self) {
         self.stop.notify_one();
     }
 }
@@ -683,7 +609,7 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
         let known = state.book.as_mut().and_then(|book| book.phones.iter_mut().find(|known| known.id == phone.id));
         known.context("no longer paired")?.seen = now();
         state.sessions += 1;
-        let link = Link { session: state.sessions, out, sound, stop: stop.clone() };
+        let link = Link::new(state.sessions, Queues { out, sound, stop: stop.clone() });
         // A phone has one connection: the old one is most likely dead and does not know it.
         if let Some(old) = state.links.insert(phone.id, link.clone()) {
             old.close();
@@ -693,9 +619,7 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
     let _session = Session { shared: shared.clone(), phone: phone.id, session: link.session };
     // Written, so it is known when it was last here. Not worth ending the connection over.
     let _ = shared.change(|_| ());
-    let (tasks, settings) = (phone.tasks, phone.settings);
-    let version = env!("CARGO_PKG_VERSION");
-    link.send(&json!({ "welcome": { "pc": computer(), "tasks": tasks, "settings": settings, "version": version } }));
+    link.send(&line::welcome(&computer(), &phone));
     let (host, who, line) = (shared.host.clone(), phone.clone(), link.clone());
     tokio::task::spawn_blocking(move || host.came(&who, line)).await?;
     shared.host.changed();
@@ -708,11 +632,9 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
                 biased;
                 _ = ping.tick() => Some(Message::Ping(Default::default())),
                 message = waiting.recv() => message,
-                Some(sound) = sounds.recv() => match sound {
-                    Out::Sound { run, now, pcm } if now.load(Ordering::Relaxed) == run => {
-                        Some(Message::binary([&[SPOKEN][..], &run.to_be_bytes(), &pcm].concat()))
-                    }
-                    _ => continue,
+                Some(sound) = sounds.recv() => match sound_out(sound) {
+                    Some(bytes) => Some(Message::binary(bytes)),
+                    None => continue,
                 },
             };
             let Some(message) = message else { return };
@@ -771,76 +693,11 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
     Ok(())
 }
 
-/// `{"id": 1, "do": "say", "args": {...}}`: answered with the same id.
-#[derive(Deserialize)]
-struct Asked {
-    id: u32,
-    #[serde(rename = "do")]
-    what: String,
-    #[serde(default)]
-    args: Value,
-}
-
-fn answer(host: &dyn Host, phone: &Phone, link: &Link, Asked { id, what, args }: Asked) {
-    match host.asked(phone, &what, args) {
-        Ok(Answer::Value(value)) => link.send(&json!({ "id": id, "ok": value })),
-        Ok(Answer::Bytes(bytes)) => {
-            let head = [&[BYTES_ASKED][..], &id.to_be_bytes()].concat();
-            link.put(Message::binary([head, bytes].concat()));
-        }
-        Err(why) => link.send(&json!({ "id": id, "error": why })),
-    }
-}
-
-fn take(host: &dyn Host, phone: &Phone, link: &Link, bytes: &[u8]) {
-    let Some((id, name, file)) = file_in(bytes) else { return };
-    match host.file(phone, name, file.to_vec()) {
-        Ok(()) => link.send(&json!({ "id": id, "ok": null })),
-        Err(why) => link.send(&json!({ "id": id, "error": why })),
-    }
-}
-
-/// A file as a phone sends it: `FILE_SENT`, the request's id, the length of its name, the name
-/// and the bytes.
-fn file_in(bytes: &[u8]) -> Option<(u32, &str, &[u8])> {
-    let rest = bytes.strip_prefix(&[FILE_SENT])?;
-    let (id, rest) = rest.split_first_chunk::<4>()?;
-    let (length, rest) = rest.split_first_chunk::<2>()?;
-    let (name, file) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)?;
-    Some((u32::from_be_bytes(*id), std::str::from_utf8(name).ok()?, file))
-}
-
-/// What changed from `was` to `now`, two objects, for a phone that has the first: the fields that
-/// are new or other, null for those that went, and of `lines` those from the first that differs.
-/// None when nothing did.
-pub fn changes(was: &Value, now: &Value) -> Option<Value> {
-    let nothing = serde_json::Map::new();
-    let (was, now) = (was.as_object().unwrap_or(&nothing), now.as_object().unwrap_or(&nothing));
-    let mut out = serde_json::Map::new();
-    for (key, value) in now {
-        let old = was.get(key);
-        if old == Some(value) {
-            continue;
-        }
-        let changed = match value.as_array().filter(|_| key == "lines") {
-            Some(new) => {
-                let old = old.and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-                let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-                json!({ "from": same, "lines": new[same..] })
-            }
-            None => value.clone(),
-        };
-        out.insert(key.clone(), changed);
-    }
-    for key in was.keys().filter(|key| !now.contains_key(*key)) {
-        out.insert(key.clone(), Value::Null);
-    }
-    (!out.is_empty()).then_some(Value::Object(out))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::line::{Answer, Sound};
+    use serde_json::Value;
 
     fn headers(list: &[(&'static str, &str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -908,59 +765,6 @@ mod tests {
         for ip in ["8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
             assert!(!near(ip.parse().unwrap()), "{ip}");
         }
-    }
-
-    #[test]
-    fn a_file_is_read_as_it_was_sent() {
-        let sent = [&[FILE_SENT, 0, 0, 1, 2, 0, 5][..], b"a.txt", b"hello"].concat();
-        assert_eq!(file_in(&sent), Some((258, "a.txt", &b"hello"[..])));
-        assert_eq!(file_in(&sent[..9]), None);
-        assert_eq!(file_in(&[1, 2]), None);
-    }
-
-    /// As the phone does it.
-    fn applied(mut has: Value, changed: Value) -> Value {
-        for (key, value) in changed.as_object().unwrap() {
-            if key == "lines" && !value.is_null() {
-                let mut lines = has["lines"].as_array().cloned().unwrap_or_default();
-                lines.truncate(value["from"].as_u64().unwrap() as usize);
-                lines.extend(value["lines"].as_array().unwrap().iter().cloned());
-                has["lines"] = lines.into();
-            } else if value.is_null() {
-                has.as_object_mut().unwrap().remove(key);
-            } else {
-                has[key] = value.clone();
-            }
-        }
-        has
-    }
-
-    #[test]
-    fn changes_make_the_old_state_the_new_one() {
-        let states = [
-            json!({}),
-            json!({ "history": [1, 2] }),
-            json!({ "history": [1, 2], "key": 3, "lines": ["a", "b", "c"] }),
-            json!({ "history": [1, 2], "key": 3, "lines": ["a", "b", "c", "d"] }),
-            json!({ "history": [2], "key": 3, "lines": ["a", "x"] }),
-            json!({ "history": [2], "key": 3, "lines": [] }),
-        ];
-        for was in &states {
-            for now in &states {
-                match changes(was, now) {
-                    Some(changed) => assert_eq!(applied(was.clone(), changed), *now),
-                    None => assert_eq!(was, now),
-                }
-            }
-        }
-        assert_eq!(changes(&states[2], &states[3]), Some(json!({ "lines": { "from": 3, "lines": ["d"] } })));
-    }
-
-    #[test]
-    fn sound_is_told_from_other_messages() {
-        assert!(matches!(sound_in(&[1, 7, 8]), Some(Sound::Heard([7, 8]))));
-        assert!(matches!(sound_in(&[5, 0, 0, 0, 2, 0, 0, 1, 0]), Some(Sound::Played(2, 256))));
-        assert!(sound_in(&[5, 0, 0]).is_none() && sound_in(&[3, 0]).is_none() && sound_in(&[]).is_none());
     }
 
     const PASSED: u64 = 999;

@@ -7,8 +7,7 @@ use roundtable::engine::Engine;
 use roundtable::project::{Coder, Session};
 use roundtable::prompt::Block;
 use roundtable::turns::{self, Note, Who};
-use roundtable::{attach, history};
-use std::path::Path;
+use roundtable::{attach, door, history};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
@@ -227,17 +226,7 @@ pub fn open_file(window: WebviewWindow, app: AppHandle, name: String) -> Result<
 #[tauri::command]
 pub fn picture(window: WebviewWindow, call: State<Call>, name: String) -> Result<tauri::ipc::Response, String> {
     let path = call.lock(&window).file_path(&name).ok_or("that file is gone")?;
-    picture_bytes(&path).map(tauri::ipc::Response::new)
-}
-
-/// The bytes of a file that is a picture, and of no other.
-pub fn picture_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    let bytes = said(std::fs::read(path))?;
-    match attach::kind_of(&bytes) {
-        Some(attach::Kind::Image(_)) => Ok(bytes),
-        Some(attach::Kind::Text) if attach::is_svg(&bytes) => Ok(bytes),
-        _ => Err("not a picture".into()),
-    }
+    door::picture(&path).map(tauri::ipc::Response::new)
 }
 
 /// Open a link from a message in the browser. Web addresses only: the text is a model's.
