@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-21
+
 ### Added
 
 - Seats can look things up in your earlier conversations: tick "Seats can read previous conversations" in a conversation's settings, under Instructions, and ask what was decided last week. They find and read what was said in the open, not private messages, notes or reasoning, and each look shows as a tool line. Off until you turn it on; Settings, General sets it for new conversations. What a seat reads goes to its provider. Keep a conversation out of it with Keep from other conversations in its menu; scenarios always are
@@ -342,7 +344,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.12.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.13.0...tauri
+[0.13.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.13.0
 [0.12.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.12.0
 [0.11.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.11.0
 [0.10.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.10.0
