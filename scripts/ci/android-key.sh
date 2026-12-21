@@ -9,5 +9,6 @@ for name in ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS AND
 done
 umask 077
 base64 -d <<<"$ANDROID_KEYSTORE_B64" >ci.jks
-printf '%s\n' "storeFile=ci.jks" "storePassword=$ANDROID_KEYSTORE_PASSWORD" "keyAlias=$ANDROID_KEY_ALIAS" \
-  "keyPassword=$ANDROID_KEY_PASSWORD" >keystore.properties
+# Java reads a backslash in the file as an escape.
+printf '%s\n' "storeFile=ci.jks" "storePassword=${ANDROID_KEYSTORE_PASSWORD//\\/\\\\}" "keyAlias=$ANDROID_KEY_ALIAS" \
+  "keyPassword=${ANDROID_KEY_PASSWORD//\\/\\\\}" >keystore.properties

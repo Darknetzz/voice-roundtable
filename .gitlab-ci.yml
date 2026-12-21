@@ -2,7 +2,8 @@
 # `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
 # hand, with scripts/release.ps1.
 #
-# CI/CD variables of the project, all protected (so `dev` must be a protected branch):
+# CI/CD variables of the project, set with scripts/ci/set-variables.ps1, all protected (so `dev` must be
+# a protected branch):
 #   GH_TOKEN                   fine-grained GitHub token for the mirror's repository, Contents: read and write
 #   ANDROID_KEYSTORE_B64       the key the app is signed with (README.md, "The Android app"), in base64
 #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
