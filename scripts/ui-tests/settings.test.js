@@ -730,6 +730,21 @@ test("Add a preset… offers those of the box's type and of any, and adds the on
   }
 });
 
+test("Add a preset… shows a preset's text while it is pointed at", async () => {
+  const ui = start();
+  const peeked = [];
+  Object.assign(ui.context, { addEventListener() {}, innerHeight: 800, peek: (item, text) => peeked.push([item.children.at(-1), text]), requestAnimationFrame() {} });
+  const open = ui.window.settingsOpen("conversation:brief");
+  await settled();
+  const preset = [["Brief", "Short."], ["Empty", ""], ["Loud", "Shout.", "style"]].map(([name, text, ...tags]) => ({ name, text, tags }));
+  ui.asked.splice(0)[0].answer({ config: { ...answer().config, preset } });
+  await open;
+  const button = pick(ui.elements.page, (node) => node.title?.startsWith("Add a preset"));
+  button.getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 20, width: 100 });
+  button.onclick();
+  assert.deepEqual(peeked, [["Brief", "Short."], ["Loud", "Shout."]], "not a heading, nor one without a text");
+});
+
 test("a preset's type is picked on its page and shown in the list, and a snippet has none", async () => {
   const kept = () => [{ name: "Snake", text: "x" }];
   const page = async (to) => {

@@ -137,7 +137,7 @@ function peek(button, text) {
     if (!bubble) return;
     if (!button.isConnected || !button.offsetParent) return close();
     const box = button.getBoundingClientRect();
-    const menu = button.closest("#menu");
+    const menu = button.closest("#menu, .adder-menu");
     let left = box.left;
     let top = box.top;
     if (menu) {
@@ -176,11 +176,12 @@ function peek(button, text) {
 let peeking = null; // closes the kept text on show
 
 /// Add a seat: a button that opens a list of what can be added, each with its agent's icon.
-/// A native select draws no pictures. Options are [value, text, icon, colour?, words?]; one
-/// with the value null is a heading. With `find`, a search box on top keeps the options whose
-/// text or words hold what is typed, and the headings over them. `now` says which value is the
-/// one picked already, for a list that has one (`picker`). With `many`, any number can be picked and
-/// the list stays open: `has` says whether a value is picked, `face` draws one from its text.
+/// A native select draws no pictures. Options are [value, text, icon, colour?, words?, kept?];
+/// one with the value null is a heading, and `kept` is a text shown while it is pointed at
+/// (`peek`). With `find`, a search box on top keeps the options whose text or words hold what is
+/// typed, and the headings over them. `now` says which value is the one picked already, for a list
+/// that has one (`picker`). With `many`, any number can be picked and the list stays open: `has`
+/// says whether a value is picked, `face` draws one from its text.
 function adder(options, pick, full, title, find = false, now = null, many = null) {
   const empty = !options.length;
   const button = el("button", { className: "adder", disabled: full || empty, title });
@@ -230,7 +231,7 @@ function adder(options, pick, full, title, find = false, now = null, many = null
       };
       menu.append(search);
     }
-    for (const [value, text, agent, colour, words = ""] of options) {
+    for (const [value, text, agent, colour, words = "", kept = ""] of options) {
       if (value === null) {
         menu.append(el("div", { className: "adder-head" }, text));
         continue;
@@ -240,6 +241,7 @@ function adder(options, pick, full, title, find = false, now = null, many = null
       if (many) item.ariaSelected = `${many.has(value)}`;
       item.dataset.hay = `${text}\n${words}`.toLowerCase();
       if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
+      if (kept) peek(item, kept);
       item.onclick = () => choose(value, item);
       item.onkeydown = (e) => {
         if (e.key !== "Enter" && !(many && e.key === " ")) return;

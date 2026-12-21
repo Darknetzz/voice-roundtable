@@ -385,7 +385,7 @@ function area(get, set, placeholder) {
 function presetPicker(kind, get, set, done) {
   const fits = draft.preset.filter((preset) => ["any", kind].includes(presetKind(preset)));
   // Those with no tag first, then each tag over its presets, sorted as the Presets page is.
-  const option = (preset) => [draft.preset.indexOf(preset), keptName(preset), null, null, [preset.text, ...(preset.tags ?? [])].join("\n")];
+  const option = (preset) => [draft.preset.indexOf(preset), keptName(preset), null, null, [preset.text, ...(preset.tags ?? [])].join("\n"), preset.text];
   const { loose, groups } = tagged(sorted("preset", fits, keptName));
   const options = [...loose.map(option), ...groups.flatMap(([tag, presets]) => [[null, tag], ...presets.map(option)])];
   const pick = adder(options, (i) => {
