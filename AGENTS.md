@@ -43,7 +43,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
-| `src/prompt.rs` | A seat's system prompt, block by block (`TEXTS`), each with the setting it is there for. Pure. |
+| `src/prompt.rs` | A seat's system prompt, block by block (`TEXTS`), each with the setting it is there for, and the user's own wordings (`Config::prompt`, a conversation's `wordings`). Pure. |
 | `src/api.rs` | Gemini, DeepSeek and other servers: one request per reply, and its tool loop. Requests in chat completions' form |
 | `src/api/messages.rs`, `responses.rs` | The same put in Anthropic's Messages format and OpenAI's and xAI's Responses format, and their answers read. Pure. |
 | `src/attach.rs` | Files on a message, yours or a seat's (`<file>`): checked by their bytes, kept in `conversations/<id>/`, written out for a reply |
@@ -253,6 +253,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   folder named after its servers, kept from reply to reply (`Cli::connect`); the file holds
   `${VARIABLE}` names, the keys are in the environment. Grok also lists the MCP servers of the
   account it is signed in with: only the `--allow` rules keep a seat from calling those.
+- A sentence of the system prompt is a `TEXTS` entry in `prompt.rs`, a template whose words (`{me}`) `blocks` fills in once; it
+  is also what the Prompt page shows and what a user's own wording starts from. A text that differs with the situation gets a
+  key for each, since a wording replaces a whole block. `needs` is the tag the app reads replies by, which the page asks for;
+  a new `source` goes in `SOURCES` in `settings.js`. Keys are kept in the user's files: do not rename one.
+- The system prompt goes on Claude's and Grok's command line, which Windows ends at about 32,000 characters: everything in it
+  has a limit, the user's wordings together `MAX_WORDINGS_CHARS`, past which a block is in the app's words.
 - Every CLI runs with JSON events (Claude and Grok `stream-json`, Codex `--json`), and `events_of`
   reads the reply, the tools used and the reasoning from them. Grok's `result` runs all its
   messages together, so its last message is taken. Each tool used becomes a `Speaker::Tool` line

@@ -50,8 +50,13 @@ class Element {
 
 /// What the app answers to `settings`, with only what the pages opened here read.
 const answer = () => ({
-  config: { volume: 100, seat: [], preset: [], snippet: [], plugins: { voice: true, scenarios: true, workspace: true, terminal: true, handoff: true } },
+  config: { volume: 100, prompt: {}, seat: [], preset: [], snippet: [], plugins: { voice: true, scenarios: true, workspace: true, terminal: true, handoff: true } },
   cast: [],
+  wordings: [
+    { key: "links", title: "Links", when: "Always", source: "app", app: "Links: as {human} sees them.", needs: "" },
+    { key: "notes", title: "Notes", when: "Always", source: "app", app: "Notes: in <note>.", needs: "<note>" },
+  ],
+  max_wording: 2000,
   servers: [],
   connectors: [],
   plugins: [],
@@ -928,4 +933,44 @@ test("every version of the app's own changelog is read", async () => {
   const read = (await versions(log)).filter(({ name }) => name !== "Unreleased");
   assert.equal(read.length, log.match(/^## \[\d/gm).length);
   for (const { name, date } of read) assert.match(`${name} ${date}`, /^\d+\.\d+\.\d+ \d{4}-\d\d-\d\d$/);
+});
+
+/// Every element of a page there is one like.
+const all = (node, is) => (node?.children ?? []).flatMap((child) => [...(is(child) ? [child] : []), ...all(child, is)]);
+
+test("a wording of one's own is kept until it is the app's again", async () => {
+  const ui = start();
+  await opened(ui, "prompt");
+  const [links, notes] = all(ui.elements.page, (node) => node.tagName === "TEXTAREA");
+  assert.equal(links.value, "Links: as {human} sees them.");
+  const warnings = () => all(ui.elements.page, (node) => node.className === "bad").map((node) => node.textContent);
+  notes.value = "Remember things.";
+  notes.oninput();
+  assert.match(warnings()[1], /<note>/);
+  assert.equal(warnings()[0], "");
+  notes.value = "Notes: in <note>.";
+  notes.oninput();
+  assert.equal(warnings()[1], "");
+});
+
+test("a conversation's wording is sent when its box is left, and can be the app's or the settings'", async () => {
+  const ui = start();
+  ui.view.wordings = { notes: null };
+  await opened(ui, "conversation:prompt");
+  const [links, notes] = all(ui.elements.page, (node) => node.tagName === "SELECT");
+  assert.deepEqual([links.value, notes.value], ["settings", "app"]);
+  links.value = "own";
+  links.onchange();
+  const [box] = all(ui.elements.page, (node) => node.tagName === "TEXTAREA");
+  box.value = "No links.";
+  box.oninput();
+  box.onblur();
+  notes.value = "settings";
+  notes.onchange();
+  const sent = ui.said.filter(([command]) => command === "set_wording").map(([, args]) => ({ ...args }));
+  assert.deepEqual(sent, [
+    { key: "links", whose: "own", text: "Links: as {human} sees them." },
+    { key: "links", whose: "own", text: "No links." },
+    { key: "notes", whose: "settings", text: "" },
+  ]);
 });

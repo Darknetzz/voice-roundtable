@@ -205,6 +205,11 @@ message_width = 860          # width of the messages' column, pixels (560-1600);
 # text, weak, button, select, voice and warn with "custom" alone. Left out, the theme's own.
 [appearance.colours]
 
+# Your own wordings of what the app tells every seat, by block, such as links = "Never write
+# links." Settings, Prompt lists the blocks and the app's words. Words such as {me} (the seat),
+# {human} (you) and {tags} are filled in; an empty text leaves the block out.
+[prompt]
+
 # The plugins built into the app, on or off: parts you do without, and more it can do.
 [plugins]
 voice = true                 # calls: the microphone, the speech model and the voices

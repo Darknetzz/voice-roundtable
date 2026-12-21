@@ -360,6 +360,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             files: config.seat(who).is_some_and(|seat| seat.files),
                             whispers: config.whispers,
                             groups: &turns.groups(),
+                            wordings: Some(&config.prompt),
                             ..prompt::Told::default()
                         },
                     );
@@ -683,6 +684,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 brief: turns.brief(),
                 character: scene.character,
                 whispers: scene.whispers,
+                wordings: Some(&config.prompt),
                 ..prompt::Told::default()
             },
         );

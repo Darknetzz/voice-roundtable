@@ -76,6 +76,9 @@ pub struct Config {
     pub about: String,
     /// Your own words, added to what every model is told.
     pub instructions: String,
+    /// Your own wordings of what the app tells every model (`prompt::TEXTS`), by block, where a
+    /// conversation has none of its own.
+    pub prompt: crate::prompt::Wordings,
     /// Exports ask where to save; off, they go in the Downloads folder.
     pub ask_where: bool,
     /// Export all writes one zip file, not a folder of files.
@@ -1773,6 +1776,7 @@ impl Default for Config {
             colour: [255, 255, 255],
             about: String::new(),
             instructions: String::new(),
+            prompt: Default::default(),
             ask_where: true,
             export_zip: false,
             stt: Stt::default(),
@@ -1979,6 +1983,10 @@ impl Config {
         self.phone.port = self.phone.port.max(1024);
         self.phone.address = self.phone.address.trim().to_string();
         self.name = plain_name(&self.name);
+        self.prompt = std::mem::take(&mut self.prompt)
+            .into_iter()
+            .filter_map(|(key, own)| crate::prompt::kept(&key, &own).map(|own| (key, own)))
+            .collect();
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());
         self.snippets.retain(|snippet| !snippet.name.trim().is_empty() || !snippet.text.trim().is_empty());

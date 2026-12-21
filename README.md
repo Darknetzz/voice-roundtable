@@ -230,6 +230,10 @@ The seats answer the first four as they do a message: name one and only it answe
 them without asking for an answer, so you can set a scene and then speak, and with a seat picked in
 the To menu only it sees them. A space in front of the `/` sends the text as you wrote it.
 
+A seat's page shows what it is told, part by part, each marked with the setting it is there for. The app's
+own words can be put differently, or left out, block by block: under Prompt in Settings for every
+conversation, and in a conversation's settings for that one.
+
 Settings has an Instructions box: what you write there is added to what every model is told.
 A conversation can have instructions of its own too (Conversation, above it, then Instructions):
 every seat in that conversation is given them, knows the others were too, and they are saved

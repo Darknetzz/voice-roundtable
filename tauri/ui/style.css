@@ -3255,6 +3255,79 @@ details pre {
   cursor: auto;
 }
 
+/* What a seat is told, on its page: a block to a part, edged in the colour of what it is there for. */
+.told {
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  user-select: text;
+  cursor: auto;
+}
+
+.told-block {
+  padding: 5px 9px 7px;
+  border-left: 3px solid var(--source, var(--edge));
+  font: 13px/1.5 var(--code-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.told-block + .told-block {
+  border-top: 1px solid var(--edge);
+}
+
+.told-block.marked {
+  background: color-mix(in srgb, var(--source) 14%, transparent);
+}
+
+.told.marking .told-block:not(.marked) {
+  opacity: 0.45;
+}
+
+.told-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--weak);
+  font: 12px/1.6 var(--ui-font);
+  user-select: none;
+}
+
+.told-head button:last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 6px 0;
+}
+
+.sources button.source {
+  padding: 1px 8px;
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--source);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+/* A block on the Prompt page. */
+.wording {
+  margin: 4px 0;
+}
+
+.wording > .stack {
+  margin: 6px 0 14px;
+}
+
+.wording select {
+  align-self: flex-start;
+}
+
 /* A seat's notes on its page: a line between them, and past some height they scroll. */
 .notes {
   max-height: 320px;

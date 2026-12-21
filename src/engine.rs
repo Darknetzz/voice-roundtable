@@ -11,7 +11,7 @@ use crate::history::{self, Own, Past, Summary};
 use crate::place::{Far, Place, Site};
 use crate::plugin;
 use crate::project::{Project, Reach};
-use crate::prompt::{self, Block, Told};
+use crate::prompt::{self, Block, OwnWordings, Told};
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
@@ -163,6 +163,8 @@ pub struct Conversation {
     pub past: bool,
     /// What it has its own say on, where it does not follow the settings.
     pub own: Own,
+    /// The user's own wordings of what its seats are told, where they are not as in the settings.
+    pub wordings: OwnWordings,
     /// The tasks running in the conversation, by line, and what stops each.
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -184,7 +186,7 @@ impl Conversation {
         turns.flow(config.flow());
         turns.fair = config.fair_rotation;
         let past = config.past_conversations;
-        let saved = written(&turns, &[], &on, &[], (false, past), Own::default());
+        let saved = written(&turns, &[], &on, &[], (false, past), Default::default());
         Conversation {
             key,
             turns,
@@ -196,6 +198,7 @@ impl Conversation {
             character: false,
             past,
             own: Own::default(),
+            wordings: OwnWordings::new(),
             running: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             feed: None,
@@ -203,6 +206,11 @@ impl Conversation {
             saved,
             stamped: 0,
         }
+    }
+
+    /// What it has its own say on.
+    fn says(&self) -> (Own, OwnWordings) {
+        (self.own, self.wordings.clone())
     }
 
     /// Nothing going on in it: nobody thinking or speaking, nothing waiting, no task running.
@@ -296,7 +304,7 @@ type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send
 
 /// Lines, the last line's text as a hash, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
-type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, bool, Own));
+type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, bool, Own, OwnWordings));
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -1361,6 +1369,7 @@ impl Engine {
             actions: self.here.turns.actions,
             past: self.here.past,
             own: self.here.own,
+            wordings: &self.here.wordings,
         };
         match history::save(&self.folder(), id, kept, marks) {
             Ok(Some(summary)) => {
@@ -1405,7 +1414,8 @@ impl Engine {
     }
 
     /// Give the conversation being worked on what it has its own say on.
-    fn owns(&mut self, own: Own) {
+    fn owns(&mut self, (own, wordings): (Own, OwnWordings)) {
+        self.here.wordings = wordings;
         self.set_flow(own.flow);
         self.set_whispers(own.whispers);
         self.set_fair(own.fair);
@@ -1414,7 +1424,7 @@ impl Engine {
 
     fn written(&self) -> Written {
         let here = &self.here;
-        written(&here.turns, &here.cast, &here.on, &here.projects, (here.character, here.past), here.own)
+        written(&here.turns, &here.cast, &here.on, &here.projects, (here.character, here.past), here.says())
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -1496,8 +1506,16 @@ impl Engine {
             files: seat.files,
             whispers: self.whispers(),
             groups: &turns.groups(),
+            wordings: Some(&self.config.prompt),
+            here: Some(&self.here.wordings),
         };
         write(seat.who(), &told)
+    }
+
+    /// What the seat at this place in the cast is sent with each reply, as things stand: a title and
+    /// the text of each part.
+    pub fn sent(&self, place: usize) -> Option<Vec<(&'static str, String)>> {
+        Some(self.here.turns.pieces(self.here.cast.get(place)?.who()))
     }
 
     /// The notes the seat at this place in the cast works from, oldest first, as its prompt has them.
@@ -1649,6 +1667,19 @@ impl Engine {
         self.here.own.tag_space = on;
     }
 
+    /// Word a block of what the seats in the conversation on screen are told: in the user's own
+    /// words, the app's (`Some(None)`), or (`None`) as in the settings. From the next reply on; it
+    /// leaves no line.
+    pub fn set_wording(&mut self, key: &str, own: Option<Option<String>>) {
+        if prompt::TEXTS.iter().all(|text| text.key != key) {
+            return;
+        }
+        match own {
+            None => self.here.wordings.remove(key),
+            Some(own) => self.here.wordings.insert(key.into(), own.and_then(|own| prompt::kept(key, &own))),
+        };
+    }
+
     /// Whether the seats in the conversation are encouraged to whisper to each other.
     fn whispers(&self) -> bool {
         self.here.own.whispers.unwrap_or(self.config.whispers)
@@ -1696,7 +1727,7 @@ impl Engine {
                 brief,
                 Some(self.here.on.clone()),
                 self.here.projects.clone(),
-                (self.here.character, self.here.turns.actions, self.here.past, self.here.own),
+                (self.here.character, self.here.turns.actions, self.here.past, self.here.says()),
             )
         } else {
             match history::load(&self.folder(), id) {
@@ -1705,7 +1736,7 @@ impl Engine {
                     let _ = turns.load(loaded.lines);
                     let brief = turns.brief().to_owned();
                     let seats = loaded.seats.unwrap_or_default();
-                    let own = (loaded.character, loaded.actions, loaded.past, loaded.own);
+                    let own = (loaded.character, loaded.actions, loaded.past, (loaded.own, loaded.wordings));
                     (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
                 }
                 Err(e) => return self.here.turns.note(&format!("{e:#}")),
@@ -1848,6 +1879,7 @@ impl Engine {
             actions: self.here.turns.actions,
             past: self.here.past,
             own: self.here.own,
+            wordings: &self.here.wordings,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
@@ -1906,7 +1938,7 @@ impl Engine {
                 self.here.character = loaded.character;
                 self.here.past = loaded.past;
                 self.set_actions(loaded.actions);
-                self.owns(loaded.own);
+                self.owns((loaded.own, loaded.wordings));
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
             }
@@ -2412,7 +2444,7 @@ fn written(
     on: &[String],
     projects: &[Project],
     (character, past): (bool, bool),
-    own: Own,
+    (own, wordings): (Own, OwnWordings),
 ) -> Written {
     let last = turns.lines.last().map_or(0, |line| {
         let mut hash = DefaultHasher::new();
@@ -2420,7 +2452,7 @@ fn written(
         hash.finish()
     });
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
-    (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, past, own))
+    (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, past, own, wordings))
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
@@ -2900,6 +2932,38 @@ mod tests {
         rig.scenario(&scene, &agents, &[], None, &[]);
         assert_eq!(rig.here.cast[0].voice, "af_heart");
         assert!(!rig.here.turns.brief().contains("is a "));
+    }
+
+    #[test]
+    fn a_conversations_wording_comes_before_the_settings_and_stays_with_it() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        let links = |rig: &Rig| {
+            let told = rig.told(0, &rig.here.cast[0]).unwrap();
+            told.into_iter().find(|block| block.key == "links").unwrap().text
+        };
+        let app = links(&rig);
+        let prompt = [("links".to_string(), "No links.".to_string()), ("nothing".into(), "x".into())].into();
+        let config = Config { prompt, ..rig.config.clone() };
+        rig.apply(config);
+        assert_eq!((links(&rig).as_str(), rig.config.prompt.len()), ("No links.", 1));
+        rig.set_wording("nothing", Some(None));
+        assert!(rig.here.wordings.is_empty());
+        rig.set_wording("links", Some(None));
+        assert_eq!(links(&rig), app);
+        rig.set_wording("links", Some(Some("Links are fine, {me}.".into())));
+        rig.say("hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+        rig.new_like(id);
+        assert_eq!(links(&rig), "Links are fine, Claude.", "a copy is worded as the first");
+        rig.open(id);
+        assert_eq!(links(&rig), "Links are fine, Claude.");
+        rig.set_wording("links", None);
+        assert_eq!(links(&rig), "No links.");
     }
 
     /// The conversation a seat's look at the others leaves out, or None where it may not look.

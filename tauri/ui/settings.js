@@ -21,6 +21,8 @@ let openedFor = null; // the conversation whose settings are open
 let seen = ""; // who was in it when its pages were drawn
 let brief = ""; // its instructions, as typed
 let briefEdited = false;
+let wordings = {}; // the conversation's own wordings of what its seats are told: null for the app's
+let wordingOpen = null; // the block whose wording the Prompt page opens on
 let trail = []; // the pages left, newest last, for the Back button: see `left`
 let here = null; // the page on show, as the trail would hold it
 let loads = 0; // how many times the settings were read to open them: only the newest counts
@@ -848,6 +850,7 @@ const pages = {
   servers: () => serversPage(),
   connectors: () => (scope === "app" ? connectorsPage() : plugsPage()),
   projects: () => projectsPage(),
+  prompt: () => promptPage(),
   people: () => {
     const rows = el("div", { className: "grid people" });
     const here = new Set(view.cast.map(([name]) => name));
@@ -3063,6 +3066,188 @@ async function fillNotes(view) {
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
+/// What each block of a prompt is there for: what that is called, its colour, and the page it is set
+/// on, in the app's settings and in a conversation's. `app` is told whatever is set.
+const SOURCES = {
+  app: ["The app", "--weak", "prompt", "prompt"],
+  character: ["Character mode", "--syn-keyword", "prompt", "brief"],
+  actions: ["Actions", "--syn-invalid", "prompt", "brief"],
+  goes_on: ["Go on until tagged", "--syn-function", "turns", "brief"],
+  groups: ["Groups", "--syn-number", "prompt", "seat"],
+  whispers: ["Whispers", "--syn-property", "turns", "brief"],
+  tools: ["Tools", "--syn-type", "connectors", "connectors"],
+  projects: ["Projects", "--git-added", "prompt", "projects"],
+  handoff: ["Code hand-off", "--git-changed", "plugin-handoff", "app:plugin-handoff"],
+  past: ["Previous conversations", "--voice", "general", "brief"],
+  files: ["Files", "--syn-string", "seat", "seat"],
+  about: ["About you", "--good", "you", "app:you"],
+  brief: ["This conversation's instructions", "--accent", "general", "brief"],
+  general: ["Your instructions for all", "--warn", "general", "app:general"],
+  own: ["Its own instructions", "--bad", "seat", "seat"],
+};
+/// Whose wording a block has, where it is not the app's.
+const WORDED = { settings: "Your wording", conversation: "This conversation's wording", full: "The app's wording: your own are too long together" };
+
+/// Go to the page a source is set on. On the seat's own page there is nowhere to go.
+function toSource(source) {
+  const [, , app, here] = SOURCES[source];
+  const to = scope === "app" ? app : here;
+  if (to === "seat") return $("page").querySelector(source === "own" ? ".instructions textarea" : ".grid")?.scrollIntoView({ block: "center" });
+  if (to.startsWith("app:")) return window.settingsOpen(to.slice(4));
+  page = to;
+  show();
+}
+
+/// Open the Prompt page on one block.
+function toWording(key) {
+  wordingOpen = key;
+  page = "prompt";
+  show();
+}
+
+/// What a seat is told, block by block, each marked with what it is there for. Pointing at one of the
+/// names above marks its blocks.
+function toldBlocks(blocks) {
+  const plain = blocks.filter((block) => block.text).map((block, i) => (i ? block.gap : "") + block.text).join("");
+  const list = el("div", { className: "told" });
+  for (const { key, source, text, from } of blocks) {
+    const [label, colour] = SOURCES[source];
+    const wording = meta.wordings.find((each) => each.key === key);
+    const name = el("button", { className: "plain link", title: "Go to where this is set" }, label);
+    name.onclick = () => toSource(source);
+    const change = el("button", { className: "plain link", title: "Change what the seats are told here" }, wording?.title ?? "", symbol("pencil"));
+    change.onclick = () => toWording(key);
+    const row = el(
+      "div",
+      { className: "told-block" },
+      el("div", { className: "told-head" }, name, ...(WORDED[from] ? [el("span", { className: "tag fixed" }, WORDED[from])] : []), ...(wording ? [change] : [])),
+      text ? el("div", {}, text) : el("div", { className: "weak" }, "Left out: your wording is empty."),
+    );
+    row.dataset.source = source;
+    row.style.setProperty("--source", `var(${colour})`);
+    list.append(row);
+  }
+  const mark = (source) => {
+    list.classList.toggle("marking", !!source);
+    for (const row of list.children) row.classList.toggle("marked", row.dataset.source === source);
+    // The first of them is in sight.
+    const first = [...list.children].find((row) => row.dataset.source === source);
+    if (first) list.scrollTop = first.offsetTop - list.offsetTop;
+  };
+  const legend = [...new Set(blocks.map((block) => block.source))].map((source) => {
+    const [label, colour] = SOURCES[source];
+    const button = el("button", { className: "plain source", title: "Go to where this is set" }, label);
+    button.style.setProperty("--source", `var(${colour})`);
+    button.onclick = () => toSource(source);
+    button.onpointerenter = button.onfocus = () => mark(source);
+    button.onpointerleave = button.onblur = () => mark(null);
+    return button;
+  });
+  const copy = el("button", {}, symbol("clipboard-copy"), "Copy");
+  copy.onclick = () => navigator.clipboard.writeText(plain).catch((e) => console.error("Not copied:", e));
+  return [el("div", { className: "sources" }, ...legend), list, el("div", { className: "pick" }, copy, el("small", { className: "weak" }, `${plain.length.toLocaleString()} characters`))];
+}
+
+/// The words that are filled in in a wording, and with what.
+const FILLED =
+  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations.";
+
+/// The blocks the app words, each with the app's text and one's own. In the app's settings they are
+/// for every conversation; in a conversation's, for that one.
+function promptPage() {
+  const mine = scope === "conversation";
+  const open = wordingOpen;
+  wordingOpen = null;
+  const about = mine
+    ? "How the app tells the seats of this conversation what to do. A block is worded as in the app settings until you choose otherwise. Counts from the next reply."
+    : "How the app tells every seat what to do, block by block. A seat is told only the blocks that apply; its page shows which. A conversation can have wordings of its own. Counts from the next reply.";
+  const out = [headed("h2", "Prompt", about, FILLED)];
+  let last = "";
+  for (const text of meta.wordings) {
+    if (text.title !== last) out.push(el("h3", {}, (last = text.title)));
+    out.push(wordingBox(text, mine, open === text.key));
+  }
+  if (open) setTimeout(() => $("page").querySelector(".wording[data-open]")?.scrollIntoView({ block: "center" }));
+  return out;
+}
+
+/// One block on the Prompt page: when it is told, the app's text, and a box for one's own.
+function wordingBox({ key, when, app, needs }, mine, open) {
+  const settings = () => draft.prompt[key];
+  const state = el("span", { className: "tag fixed" });
+  const box = el("textarea", { rows: 4, maxLength: meta.max_wording, spellcheck: false });
+  const count = el("small", { className: "weak" });
+  const warning = el("small", { className: "bad" });
+  const original = el("pre", {}, app);
+  const reset = el("button", {}, symbol("lucide/rotate-ccw"), "The app's text");
+  const pick = el("select", {}, ...[["settings", "As in Settings"], ["app", "The app's"], ["own", "Its own"]].map(([value, label]) => el("option", { value }, label)));
+  const whose = () => (!mine ? (settings() === undefined ? "app" : "own") : !(key in wordings) ? "settings" : wordings[key] === null ? "app" : "own");
+  const now = () => (mine && typeof wordings[key] === "string" ? wordings[key] : mine && wordings[key] === null ? app : settings() ?? app);
+  const redraw = () => {
+    const at = whose();
+    pick.value = at;
+    state.textContent = { own: mine ? "Its own" : "Your wording", app: mine ? "The app's" : "", settings: settings() === undefined ? "" : "Your wording" }[at];
+    state.hidden = !state.textContent;
+    box.hidden = mine && at !== "own";
+    reset.disabled = at !== "own";
+    reset.hidden = box.hidden;
+    // What is in force, where there is no box to show it.
+    original.textContent = box.hidden ? now() || "Left out." : app;
+    original.hidden = !box.hidden && at !== "own";
+    const text = box.hidden ? now() : box.value;
+    count.textContent = box.hidden ? "" : `${text.length} of ${meta.max_wording}`;
+    warning.textContent = !text.trim()
+      ? needs
+        ? "Left out: seats are not told of this, and may get it wrong."
+        : "Left out."
+      : needs && !text.includes(needs)
+        ? `The app reads replies by this: without ${needs} in it, seats may get it wrong.`
+        : "";
+  };
+  const send = () => invoke("set_wording", { key, whose: whose(), text: wordings[key] ?? "" }).then(showSaved, (e) => showUnsaved(String(e)));
+  box.value = now();
+  let typed = false;
+  box.oninput = () => {
+    typed = true;
+    if (mine) wordings[key] = box.value;
+    else {
+      if (box.value === app) delete draft.prompt[key];
+      else draft.prompt[key] = box.value;
+      edited();
+    }
+    redraw();
+  };
+  // A conversation's is saved when the box is left, as its instructions are.
+  box.onblur = () => {
+    if (mine && typed) send();
+    typed = false;
+  };
+  pick.onchange = () => {
+    if (pick.value === "settings") delete wordings[key];
+    else wordings[key] = pick.value === "app" ? null : settings() ?? app;
+    box.value = now();
+    redraw();
+    send();
+  };
+  reset.onclick = () => {
+    if (mine) wordings[key] = app;
+    else delete draft.prompt[key];
+    box.value = app;
+    redraw();
+    if (mine) send();
+    else edited();
+  };
+  redraw();
+  const details = el(
+    "details",
+    { className: "wording", open },
+    el("summary", {}, when, " ", state),
+    el("div", { className: "stack" }, ...(mine ? [pick] : []), box, warning, el("div", { className: "pick" }, reset, count), original),
+  );
+  if (open) details.dataset.open = "";
+  return details;
+}
+
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
 /// no switch and is not removed here, and its name stays once it has spoken or been spoken to.
@@ -3288,20 +3473,33 @@ function seatPage(i, own = -1) {
     ),
   ];
   // What the model is told is asked for when the box is opened: it follows the draft.
-  const told = el("pre");
+  const told = el("div");
   const about = mine
     ? "With who is in this conversation now, and its instructions at the end."
     : "As if every agent offered under Add a seat were in the call, with your instructions at the end.";
   const box = el(
     "details",
     {},
-    el("summary", {}, summary, help("What it is told", `${about} Naming one model changes the sentence about tags.`)),
+    el("summary", {}, summary, help("What it is told", `${about} Naming one model changes the sentence about tags. Each part says what it is there for; click that to go there, or the pencil to change the words.`)),
     told,
   );
   box.ontoggle = async () => {
     if (!box.open) return;
     const asked = mine ? invoke("told_here", { seat: own, draft: seat }) : invoke("told", { seat: i, config: draft });
-    told.textContent = await asked.then((blocks) => blocks.map((block, i) => (i ? block.gap : "") + block.text).join(""), String);
+    told.replaceChildren(...(await asked.then(toldBlocks, (e) => [el("p", { className: "bad" }, String(e))])));
+  };
+  // What goes with it each time, which only a conversation has.
+  const parts = el("div", { className: "told" });
+  const sent = el(
+    "details",
+    {},
+    el("summary", {}, "Sent with each reply", help("Sent with each reply", "What comes after that, as things stand now: the conversation so far, its notes and private messages, and what it is to answer. A server that takes messages in turns is sent the same in turns.")),
+    parts,
+  );
+  sent.ontoggle = async () => {
+    if (!sent.open) return;
+    const part = ([title, text]) => el("div", { className: "told-block" }, el("div", { className: "told-head" }, el("span", {}, title)), el("div", {}, text || "Nothing yet."));
+    parts.replaceChildren(...(await invoke("sent_here", { seat: own }).then((all) => all.map(part), (e) => [el("p", { className: "bad" }, String(e))])));
   };
 
   if (mine) {
@@ -3320,7 +3518,7 @@ function seatPage(i, own = -1) {
       else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
       up("people");
     };
-    return [people, el("h2", {}, heading, help(seat.name, note)), ...rows, box, notesBox(own), out];
+    return [people, el("h2", {}, heading, help(seat.name, note)), ...rows, box, sent, notesBox(own), out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
@@ -3754,7 +3952,7 @@ function dependencies(doc) {
 /// key, name and icon.
 const APP_PAGES = [
   ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"], ["phone", "Phone", "lucide/smartphone"]]],
-  ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
+  ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["prompt", "Prompt", "lucide/text-initial"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
   [
     "Models",
     [["servers", "Servers", "custom"], ["agents", "Agents", "users"], ["seats", "New seats", "lucide/user-plus"], ["connectors", "Connectors", "plug"]],
@@ -3979,6 +4177,7 @@ function conversationNav() {
     el("small", {}, "Conversation"),
     item("people", "People", "users"),
     item("brief", "Instructions", "scroll-text"),
+    item("prompt", "Prompt", "lucide/text-initial"),
     item("connectors", "Connectors", "plug"),
     item("projects", "Projects", "folder-code"),
     ...(seats.length ? [el("small", {}, "Seats"), ...seats.map(([button]) => button)] : []),
@@ -4178,6 +4377,7 @@ async function load(where) {
   seen = was;
   brief = told;
   briefEdited = false;
+  wordings = { ...view?.wordings };
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
   $("only-here").hidden = scope === "app";
   // The app settings open where they were left; the conversation's on who is in it.

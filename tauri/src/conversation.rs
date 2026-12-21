@@ -351,6 +351,24 @@ pub fn told_here(window: WebviewWindow, call: State<Call>, seat: usize, draft: S
     call.lock(&window).told(seat, &draft).ok_or_else(|| "no such seat".into())
 }
 
+/// What that seat is sent with each reply, as things stand: a title and the text of each part.
+#[tauri::command]
+pub fn sent_here(window: WebviewWindow, call: State<Call>, seat: usize) -> Result<Vec<(&'static str, String)>, String> {
+    call.lock(&window).sent(seat).ok_or_else(|| "no such seat".into())
+}
+
+/// Word a block of what the seats of the conversation on screen are told: `whose` is `own`, with
+/// the text, `app`, or anything else for as in the settings.
+#[tauri::command]
+pub fn set_wording(window: WebviewWindow, call: State<Call>, key: String, whose: String, text: String) {
+    let own = match whose.as_str() {
+        "own" => Some(Some(text)),
+        "app" => Some(None),
+        _ => None,
+    };
+    call.with(&window, |engine| engine.set_wording(&key, own))
+}
+
 /// The notes the seat at this place in the conversation on screen works from, oldest first.
 #[tauri::command]
 pub fn notes_here(window: WebviewWindow, call: State<Call>, seat: usize) -> Result<Vec<String>, String> {

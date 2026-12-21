@@ -1616,12 +1616,13 @@ impl Turns {
     /// each other privately, who it is, then the message it is to answer again. This and `parts`,
     /// which says the same in turns, are the only places a prompt is put together.
     pub fn prompt(&self, who: Who) -> String {
-        let (first, mut prompt) = self.window();
-        for piece in self.tail(who, first, true) {
-            prompt.push_str("\n\n");
-            prompt.push_str(&piece);
-        }
-        prompt
+        self.pieces(who).into_iter().map(|(_, piece)| piece).collect::<Vec<_>>().join("\n\n")
+    }
+
+    /// The same, piece by piece, each with what it is.
+    pub fn pieces(&self, who: Who) -> Vec<(&'static str, String)> {
+        let (first, transcript) = self.window();
+        [("Transcript", transcript)].into_iter().chain(self.tail(who, first, true)).collect()
     }
 
     /// The same for a server that takes turns: the transcript as stretches of what the others
@@ -1646,29 +1647,31 @@ impl Turns {
                 _ => parts.push(Part { mine, text }),
             }
         }
-        (parts, self.tail(who, first, false).join("\n\n"))
+        let tail: Vec<String> = self.tail(who, first, false).into_iter().map(|(_, piece)| piece).collect();
+        (parts, tail.join("\n\n"))
     }
 
-    /// What follows the transcript from line `first` on in `who`'s prompt, piece by piece. With
+    /// What follows the transcript from line `first` on in `who`'s prompt, piece by piece, each with what it is. With
     /// `labelled` its own lines there carry its name, and it is told so.
-    fn tail(&self, who: Who, first: usize, labelled: bool) -> Vec<String> {
+    fn tail(&self, who: Who, first: usize, labelled: bool) -> Vec<(&'static str, String)> {
         let mut tail = Vec::new();
         let asides = self.asides(who);
         if !asides.is_empty() {
-            tail.push(format!("Your notes, which nobody hears:\n{}", asides.join("\n")));
+            tail.push(("Notes", format!("Your notes, which nobody hears:\n{}", asides.join("\n"))));
         }
         let private = self.private(who);
         if !private.is_empty() {
-            tail.push(format!(
+            let told = format!(
                 "Private messages between you and {}, which no other assistant sees or hears:\n{}",
                 self.me,
                 private.join("\n")
-            ));
+            );
+            tail.push(("Private messages", told));
         }
         // Said where it is read last but for the message to answer: the rules that name it are
         // a long way up, and in a transcript its lines look like everyone else's.
         let me = who.name();
-        tail.push(if labelled {
+        let own = if labelled {
             format!(
                 "You are {me}. Lines starting \"{me}:\" are yours; the rest are other people's. Write only \
                  {me}'s next reply, without the label."
@@ -1678,10 +1681,11 @@ impl Turns {
                 "You are {me}. The others' lines begin with their names; yours carry none. Write only {me}'s \
                  next reply."
             )
-        });
+        };
+        tail.push(("Which lines are its own", own));
         let answering_privately = self.current.as_ref().is_some_and(|c| c.who == who && c.private);
         if answering_privately {
-            tail.push(format!(
+            let told = format!(
                 "{me} is waiting for your answer to the last private message. Whatever you write now \
                  goes to {me} alone and is not read aloud, so it needs no <note to=\"...\"> for {me}; \
                  something to remember for yourself still goes in a plain <note>. Only if {me} asks you to \
@@ -1690,22 +1694,25 @@ impl Turns {
                  to everyone. Your answer to {me} never goes in <chat>, and nor does anything private.",
                 me = self.me,
                 everyone = EVERYONE.tag()
-            ));
+            );
+            tail.push(("What to answer", told));
             let asked = |line: &&Line| line.speaker == Speaker::Aside { from: HUMAN, to: who };
             if self.lines.iter().rev().find(asked).is_some_and(|line| line.deed == Deed::Ooc) {
-                tail.push(format!("The last private message was said out of character. {OUT_OF_CHARACTER}"));
+                let told = format!("The last private message was said out of character. {OUT_OF_CHARACTER}");
+                tail.push(("What to answer", told));
             }
             return tail;
         }
-        tail.extend(self.cue(who, first));
-        tail.extend(self.passed_over(who, first));
+        tail.extend(self.cue(who, first).map(|cue| ("What to answer", cue)));
+        tail.extend(self.passed_over(who, first).map(|over| ("What to answer", over)));
         if !private.is_empty() {
             // Told each time: here a forgotten note is read aloud to the whole table.
-            tail.push(format!(
+            let told = format!(
                 "Those messages are private, and your reply now is read aloud to everyone. Anything you \
                  answer to them must go inside <note to=\"{}\">your answer</note>; say nothing of them outside it.",
                 tag(&self.me)
-            ));
+            );
+            tail.push(("What to answer", told));
         }
         tail
     }

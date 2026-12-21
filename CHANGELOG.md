@@ -6,6 +6,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- What a seat is told is shown in parts on its page, each marked with the setting it is there for: point at one to find its sentences, click it to go there. Sent with each reply, below it in a conversation, shows what comes after that: the conversation so far, its notes and what it is to answer
+- Settings, Prompt: put the app's own words to the seats in your words, block by block, or leave a block out. A conversation can have its own under Prompt in its settings. The app's text is always there to go back to, and a wording that leaves out a tag the app reads replies by says so
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

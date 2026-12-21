@@ -52,6 +52,9 @@ pub struct Settings {
     look: [(u32, u32); 4],
     /// Every plugin built into the app, to turn on or off.
     plugins: Vec<plugin::Listed>,
+    /// Each block the seats are told, in the app's words, and how long one's own may be.
+    wordings: &'static [prompt::Text],
+    max_wording: usize,
 }
 
 #[tauri::command]
@@ -80,6 +83,8 @@ pub fn settings(window: WebviewWindow, call: State<Call>) -> Settings {
         look: [appearance::MESSAGE_SIZE, appearance::CODE_SIZE, appearance::LINE_SPACING, appearance::MESSAGE_WIDTH]
             .map(|range| (*range.start(), *range.end())),
         plugins: plugin::listed(),
+        wordings: &prompt::TEXTS,
+        max_wording: prompt::MAX_WORDING_CHARS,
         config,
     }
 }
@@ -168,6 +173,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             own: &seat.instructions,
             files: seat.files,
             whispers: config.whispers,
+            wordings: Some(&config.prompt),
             ..Told::default()
         },
     ))

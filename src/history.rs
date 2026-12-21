@@ -2,6 +2,7 @@
 
 use crate::config::Seat;
 use crate::project::{MAX_CHARS, Project};
+use crate::prompt::OwnWordings;
 use crate::turns::{Deed, Flow, HUMAN, Line, Speaker, Who};
 use crate::{attach, markdown};
 use anyhow::{Context, Result};
@@ -68,6 +69,9 @@ struct Conversation {
     /// What it has its own say on, each beside the rest in the file.
     #[serde(flatten)]
     own: Own,
+    /// The user's own wordings of what its seats are told (`prompt::TEXTS`).
+    #[serde(default, skip_serializing_if = "OwnWordings::is_empty")]
+    prompt: OwnWordings,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -279,7 +283,8 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
     let (character, actions, past) = (conversation.character, conversation.actions, conversation.past);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, past, own: conversation.own })
+    let (own, wordings) = (conversation.own, conversation.prompt);
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, past, own, wordings })
 }
 
 /// A conversation as it is opened.
@@ -296,6 +301,7 @@ pub struct Loaded {
     pub actions: bool,
     pub past: bool,
     pub own: Own,
+    pub wordings: OwnWordings,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -359,6 +365,8 @@ pub struct Kept<'a> {
     pub past: bool,
     /// What it has its own say on.
     pub own: Own,
+    /// The user's own wordings of what its seats are told.
+    pub wordings: &'a OwnWordings,
 }
 
 /// What the list knows of a conversation that its file is written with: whether it is archived,
@@ -389,7 +397,8 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (withheld, character, actions, past, own) = (false, false, false, false, Own::default());
+    let (withheld, character, actions, past) = (false, false, false, false);
+    let (own, prompt) = (Own::default(), OwnWordings::new());
     Conversation {
         id,
         title,
@@ -404,6 +413,7 @@ fn blank(id: u64) -> Conversation {
         actions,
         past,
         own,
+        prompt,
         changed,
         lines,
     }
@@ -428,7 +438,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
     let (named, character, actions, past) = (name.is_some(), kept.character, kept.actions, kept.past);
-    let own = kept.own;
+    let (own, prompt) = (kept.own, kept.wordings.clone());
     let conversation = Conversation {
         id,
         title,
@@ -443,6 +453,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
         actions,
         past,
         own,
+        prompt,
         changed,
         lines,
     };
@@ -1043,6 +1054,7 @@ mod tests {
                 actions: false,
                 past: false,
                 own: Own::default(),
+                wordings: &OwnWordings::new(),
             },
             Marks { archived, name, ..Marks::default() },
         )
@@ -1227,6 +1239,7 @@ mod tests {
                 actions: false,
                 past: false,
                 own: Own::default(),
+                wordings: &OwnWordings::new(),
             },
         )
         .unwrap();
