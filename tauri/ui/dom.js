@@ -119,6 +119,62 @@ function help(about, ...texts) {
 }
 let helping = null; // closes the bubble on show
 
+/// The start of `text` in a bubble while the pointer or the keyboard is on `button`: beside the
+/// menu it is in, else under or over it. The pointer goes through the bubble, so it is never in the way.
+function peek(button, text) {
+  const words = text.trim();
+  if (!words) return;
+  let bubble = null;
+  let timer = 0;
+  const close = () => {
+    clearTimeout(timer);
+    bubble?.remove();
+    bubble = null;
+    if (peeking === close) peeking = null;
+  };
+  // Closed with the button, which goes as its menu closes or its page is drawn again.
+  const follow = () => {
+    if (!bubble) return;
+    if (!button.isConnected || !button.offsetParent) return close();
+    const box = button.getBoundingClientRect();
+    const menu = button.closest("#menu");
+    let left = box.left;
+    let top = box.top;
+    if (menu) {
+      const open = [menu, ...menu.querySelectorAll(".submenu")].map((part) => part.getBoundingClientRect()).filter((part) => part.width);
+      const from = Math.min(...open.map((part) => part.left)) - 6;
+      const to = Math.max(...open.map((part) => part.right)) + 6;
+      const room = innerWidth - to - 8;
+      const right = room >= 340 || room >= from - 8;
+      bubble.style.maxWidth = `${Math.max(160, Math.min(340, right ? room : from - 8))}px`;
+      left = right ? to : from - bubble.offsetWidth;
+    } else {
+      const under = box.bottom + 6 + bubble.offsetHeight <= innerHeight - 8;
+      top = under ? box.bottom + 6 : box.top - 6 - bubble.offsetHeight;
+    }
+    bubble.style.left = `${Math.max(8, Math.min(left, innerWidth - bubble.offsetWidth - 8))}px`;
+    bubble.style.top = `${Math.max(8, Math.min(top, innerHeight - bubble.offsetHeight - 8))}px`;
+    requestAnimationFrame(follow);
+  };
+  const open = () => {
+    peeking?.();
+    if (!button.isConnected) return;
+    peeking = close;
+    bubble = el("div", { className: "help-bubble peek", role: "tooltip" }, el("p", {}, words.length > 1000 ? `${words.slice(0, 1000)}…` : words));
+    document.body.append(bubble);
+    follow();
+  };
+  button.addEventListener("pointerenter", () => {
+    clearTimeout(timer);
+    timer = setTimeout(open, 250);
+  });
+  button.addEventListener("pointerleave", close);
+  button.addEventListener("pointerdown", close);
+  button.addEventListener("focus", () => button.matches(":focus-visible") && open());
+  button.addEventListener("blur", close);
+}
+let peeking = null; // closes the kept text on show
+
 /// Add a seat: a button that opens a list of what can be added, each with its agent's icon.
 /// A native select draws no pictures. Options are [value, text, icon, colour?, words?]; one
 /// with the value null is a heading. With `find`, a search box on top keeps the options whose

@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Pointing at a snippet shows its text, in the menu beside the message box and in the settings, where presets do the same
+
 ### Fixed
 
 - A submenu, such as a tag's snippets, is no longer cut off by the bottom of the window, and keeps its names on one line

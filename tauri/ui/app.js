@@ -1105,8 +1105,8 @@ function naming(id, title) {
 }
 
 /// The entries of a menu: each a label, what it does (or a list of entries, for a submenu
-/// opened from it), whether it is the dangerous one and an icon. `null` is a line between groups,
-/// a string a line of text.
+/// opened from it), whether it is the dangerous one, an icon, a colour and a text shown while it is
+/// pointed at. `null` is a line between groups, a string a line of text.
 function entries(box, list) {
   for (const entry of list) {
     if (!entry) {
@@ -1117,9 +1117,10 @@ function entries(box, list) {
       box.append(Object.assign(document.createElement("span"), { className: "note", textContent: entry }));
       continue;
     }
-    const [label, act, danger, symbol, colour] = entry;
+    const [label, act, danger, symbol, colour, text] = entry;
     const button = document.createElement("button");
     if (colour) button.style.color = colour;
+    if (text) peek(button, text);
     if (symbol) {
       const i = document.createElement("i");
       i.className = "icon";
@@ -2097,7 +2098,7 @@ $("snippets").onclick = async (e) => {
     typed.setSelectionRange(typed.value.length, typed.value.length);
   };
   const usable = sorted("snippet", kept.filter((snippet) => snippet.text.trim()), keptName);
-  const entry = (snippet) => [keptName(snippet), () => put(snippet.text)];
+  const entry = (snippet) => [keptName(snippet), () => put(snippet.text), false, null, null, snippet.text];
   const manage = ["Snippets…", () => window.settingsOpen("snippets"), false, "settings"];
   if (!usable.length) return popup(e, [manage]);
   // Those with no tag first, then a submenu per tag; typing searches them all.

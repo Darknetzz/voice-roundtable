@@ -715,7 +715,7 @@ test("a list is narrowed by any number of tags, and shows only those picked over
   const preset = [["One", "Style", "short"], ["Two", "style"], ["Three", "other"]].map(([name, ...tags]) => ({ name, text: "x", tags }));
   ui.asked.splice(0)[0].answer({ config: { ...answer().config, preset } });
   await open;
-  const names = () => preset.map(({ name }) => name).filter((name) => pick(ui.elements.page, (node) => node.title === `Edit ${name}`));
+  const names = () => preset.map(({ name }) => name).filter((name) => pick(ui.elements.page, (node) => node.ariaLabel === `Edit ${name}`));
   const over = (tag) => pick(ui.elements.page, (node) => node.title === `Stop filtering by ${tag}`);
   assert.deepEqual(Array.from(menu.options, ([key]) => key), ["other", "short", "style"]);
   assert.deepEqual(names(), ["One", "Two", "Three"]);

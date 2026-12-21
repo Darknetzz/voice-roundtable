@@ -3720,7 +3720,8 @@ function keptList(kind) {
   const tags = tagRow(kind, items, show);
   const list = el("div", { className: "grid presets" });
   const row = ({ item, i }) => {
-    const open = el("button", { className: "plain", title: `Edit ${keptName(item)}` }, keptName(item));
+    const open = el("button", { className: "plain", ariaLabel: `Edit ${keptName(item)}` }, keptName(item));
+    peek(open, item.text);
     if (item.tags?.length) open.append(tagBadges(item.tags));
     open.onclick = () => ((page = keptKey(kind, i)), show());
     const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => dropKept(kind, item), () => {

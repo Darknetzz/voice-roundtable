@@ -2488,6 +2488,20 @@ summary .help {
   margin: 0;
 }
 
+/* The start of a kept text, its lines as they were written. */
+.help-bubble.peek {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.help-bubble.peek p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  white-space: pre-wrap;
+}
+
 .help-bubble p + p {
   margin-top: 8px;
 }
