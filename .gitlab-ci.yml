@@ -1,0 +1,80 @@
+# Every push to `dev` builds the app for Windows and Android and replaces the files of the
+# `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
+# hand, with scripts/release.ps1.
+#
+# CI/CD variables of the project, all protected (so `dev` must be a protected branch):
+#   GH_TOKEN                   fine-grained GitHub token for the mirror's repository, Contents: read and write
+#   ANDROID_KEYSTORE_B64       the key the app is signed with (README.md, "The Android app"), in base64
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Settings > CI/CD > Job token permissions > "Allow Git push requests" must be on, to move the tag.
+
+workflow:
+  rules:
+    # The repository is mirrored to another GitLab, which builds nothing.
+    - if: $CI_SERVER_HOST != "gitlab.roste.org"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "dev" && $CI_PIPELINE_SOURCE =~ /^(push|web)$/
+
+stages: [build, publish]
+
+default:
+  interruptible: true
+
+# A PowerShell runner on Windows, shared with other projects, that keeps what is in C:/rust.
+build:windows:
+  stage: build
+  tags: [windows]
+  timeout: 2h
+  variables:
+    # Short: whisper.cpp's shader build passes Windows' path limit otherwise.
+    CARGO_TARGET_DIR: C:/rust/rt
+    CARGO_HOME: C:/rust/cargo
+    RUSTUP_HOME: C:/rust/rustup
+    RUSTC_WRAPPER: sccache
+    SCCACHE_DIR: C:/rust/sccache
+    SCCACHE_CACHE_SIZE: 10G
+  script:
+    - ./scripts/ci/windows-tools.ps1
+    - rustc -V
+    - git status --short
+    - cargo build --release --locked
+    - New-Item -ItemType Directory -Force dist | Out-Null
+    - Copy-Item -Force "$env:CARGO_TARGET_DIR/release/roundtable.exe" dist/roundtable-dev-windows-x64.exe
+  artifacts:
+    paths: [dist/]
+    expire_in: 3 days
+
+build:android:
+  stage: build
+  image: ghcr.io/cirruslabs/android-sdk:36
+  variables:
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+    GRADLE_OPTS: -Dorg.gradle.daemon=false
+  cache:
+    key:
+      files: [android/gradle/libs.versions.toml, android/gradle/wrapper/gradle-wrapper.properties]
+    paths: [.gradle-home/caches/, .gradle-home/wrapper/]
+  script:
+    - scripts/ci/android-key.sh
+    # There is no image with this platform yet.
+    - (yes || true) | sdkmanager "platforms;android-37.2" > /dev/null
+    - cd android && ./gradlew assembleRelease && cd ..
+    - mkdir -p dist
+    - cp android/app/build/outputs/apk/release/app-release.apk dist/roundtable-dev-android.apk
+  after_script:
+    - rm -f android/keystore.properties android/ci.jks
+  artifacts:
+    paths: [dist/]
+    expire_in: 3 days
+
+publish:
+  stage: publish
+  image: alpine:3.25
+  interruptible: false
+  resource_group: dev-rolling
+  variables:
+    GH_REPO: Darknetzz/voice-roundtable
+  before_script:
+    - apk add --no-cache bash git github-cli
+  script:
+    - scripts/ci/publish-dev.sh

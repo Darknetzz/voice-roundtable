@@ -839,6 +839,12 @@ exe beside the one that runs, checks it against the SHA-256 GitHub lists for it,
 the version before is kept as `roundtable.exe.old` until the new one has started. The app must be in a folder you may write in.
 The models are not part of an update.
 
+### Development builds
+
+[dev-rolling](https://github.com/Darknetzz/voice-roundtable/releases/tag/dev-rolling) always holds the latest build of the
+`dev` branch, for Windows and Android. It may be broken. It goes by the number of the version before it, with its
+commit on the About page, and **Update** takes it to the next version once that is out.
+
 ## Checks
 
 The checks are a program of their own, `roundtable-check`, and open no window.

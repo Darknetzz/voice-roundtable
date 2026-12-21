@@ -107,6 +107,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py`, and are in the Android app as well: its test `everyIconOfTheWindowIsDrawn` says when a new one uses more of SVG than `Icons.kt` reads |
 | `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, `Settings.kt` reads the settings and `Fields.kt` holds the rows they are made of (`Written` saves text when it is left, and keeps what could not be saved in `App.unsaved`), `Prefs.kt` is the phone's own look, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py`; seats' icons are the SVG files of `tauri/ui/icons`, taken in as assets and read by `Icons.kt` |
+| `.gitlab-ci.yml`, `scripts/ci/` | The build of every push to `dev`, published as `dev-rolling` |
 | `docs/phone.md` | What goes over the line between the app and a phone: change it with either end |
 | `docs/plugins.md` | How a plugin is made: the `Plugin` trait, seat tools, commands, settings, the page's `work` hooks, and Git as the worked example |
 | `docs/dependencies.md` | Every crate, page library, model, program and build tool, with version and licence: change it with the dependency. The About page shows its `## ` sections (`dependencies` in `settings.js`) |
@@ -617,6 +618,12 @@ and tags `v<version>` on `dev`, builds (so the exe's build line names that commi
 (`glab`) and then on GitHub (`gh`, once the mirror has the tag), with the Android app if
 `android/keystore.properties` is there to sign it. Run with a tag that exists, it
 only publishes what is missing. A release is published: ask before running it.
+
+Every push to `dev` is built by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`): the exe on the Windows runner, the
+Android app in Docker, and both replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
+`dev` there and on GitLab. The file names stay the same. The app's updater passes it over: it is a pre-release and its tag
+is no version. `windows-tools.ps1` installs what the runner lacks: keep its folders and `.cargo/config.toml`'s the same.
+The other GitLab the repository is mirrored to must build nothing (`workflow` in `.gitlab-ci.yml`).
 
 ## Git
 

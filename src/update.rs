@@ -267,7 +267,7 @@ mod tests {
         draft["draft"] = true.into();
         early["prerelease"] = true.into();
         bare["assets"] = json!([]);
-        rolling["tag_name"] = "dev-latest".into();
+        rolling["tag_name"] = "dev-rolling".into();
         let new = found(json!([draft, early, bare, rolling, release("0.5.0")]), "0.4.0").unwrap();
         assert_eq!((new.version.as_str(), new.notes.as_str()), ("0.5.0", "## 0.5.0\n\n- News of 0.5.0"));
     }

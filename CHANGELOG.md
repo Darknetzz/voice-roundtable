@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - Several conversations at once: Ctrl+click and Shift+click in the list, or **Select** in the ⋮ menu, select them, and a bar above the list puts them in a folder, tags, archives or deletes them together. Mute and Keep from other conversations are in their right-click menu
+- Development builds: [dev-rolling](https://github.com/Darknetzz/voice-roundtable/releases/tag/dev-rolling) on GitHub always has the latest exe and Android app from the `dev` branch
 
 ### Changed
 
