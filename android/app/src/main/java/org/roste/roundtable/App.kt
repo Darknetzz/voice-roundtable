@@ -1,6 +1,7 @@
 package org.roste.roundtable
 
 import android.app.Application
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
@@ -13,6 +14,8 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** A message being typed, and the seats it goes to alone: none is everyone. */
@@ -34,6 +37,16 @@ class App : Application() {
     private val seen by lazy { getSharedPreferences("seen", MODE_PRIVATE) }
     private val read = mutableStateMapOf<Long, Long>()
     private var leaving: Job? = null
+    private var visible = false
+
+    /** The call on this phone: null outside one. */
+    val call = MutableStateFlow<InCall?>(null)
+
+    /** Moves the call to another loudspeaker or headset. */
+    var route: ((Route) -> Unit)? = null
+
+    /** What went wrong where there is no screen to say it on. */
+    val trouble = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     override fun onCreate() {
         super.onCreate()
@@ -53,17 +66,40 @@ class App : Application() {
 
     /** The app is on screen: be connected. */
     fun shown() {
+        visible = true
         leaving?.cancel()
         val known = computer ?: return
         if (connection.status.value == Status.Off) connection.connect(known) else connection.hurry()
     }
 
-    /** It is not: hang up after a while, so a look at another app does not cost the connection. */
+    /**
+     * It is not: hang up after a while, so a look at another app does not cost the connection. A
+     * call keeps it.
+     */
     fun hidden() {
+        visible = false
+        leaving?.cancel()
+        if (call.value != null) return
         leaving = scope.launch {
             delay(30_000)
             connection.stop()
         }
+    }
+
+    /** End the call on this phone. The computer ends it by itself when it cannot be told. */
+    fun endCall() {
+        scope.launch {
+            try {
+                connection.ask("end_call")
+            } catch (_: Refusal) {
+                stopService(Intent(this@App, CallService::class.java))
+            }
+        }
+    }
+
+    fun callEnded() {
+        call.value = null
+        if (!visible) hidden()
     }
 
     /** The code this phone was paired with last. */

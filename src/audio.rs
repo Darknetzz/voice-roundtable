@@ -16,6 +16,29 @@ pub struct Player {
     _stream: cpal::Stream,
 }
 
+/// Something that plays sound: this computer's speaker, or a phone's.
+pub trait Speaker {
+    /// Queue audio after whatever is already playing.
+    fn play(&self, audio: &Audio);
+    /// Drop what is not played yet.
+    fn stop(&self);
+    /// Everything has been played.
+    fn idle(&self) -> bool;
+}
+
+/// The audio at another rate. Linear interpolation: plenty for speech.
+pub fn resampled(audio: &Audio, rate: u32) -> impl Iterator<Item = f32> {
+    let step = audio.rate as f64 / rate as f64;
+    let wanted = (audio.samples.len() as f64 / step) as usize;
+    (0..wanted).map(move |i| {
+        let at = i as f64 * step;
+        let (left, mix) = (at as usize, at.fract() as f32);
+        let a = audio.samples[left];
+        let b = audio.samples.get(left + 1).copied().unwrap_or(a);
+        a + (b - a) * mix
+    })
+}
+
 /// Playback gain for a volume in percent. Squared, so the slider feels even to the ear.
 pub fn gain(percent: u32) -> f32 {
     (percent.min(100) as f32 / 100.0).powi(2)
@@ -85,31 +108,18 @@ impl Player {
         stream.play()?;
         Ok(Player { queue, rate, _stream: stream })
     }
+}
 
-    /// Queue audio after whatever is already playing.
-    pub fn play(&self, audio: &Audio) {
-        if audio.samples.is_empty() {
-            return;
-        }
-        // Linear interpolation to the device rate; plenty for upsampling speech.
-        let step = audio.rate as f64 / self.rate as f64;
-        let wanted = (audio.samples.len() as f64 / step) as usize;
-        let mut queue = locked(&self.queue);
-        queue.reserve(wanted);
-        for i in 0..wanted {
-            let at = i as f64 * step;
-            let (left, mix) = (at as usize, (at.fract()) as f32);
-            let a = audio.samples[left];
-            let b = audio.samples.get(left + 1).copied().unwrap_or(a);
-            queue.push_back(a + (b - a) * mix);
-        }
+impl Speaker for Player {
+    fn play(&self, audio: &Audio) {
+        locked(&self.queue).extend(resampled(audio, self.rate));
     }
 
-    pub fn stop(&self) {
+    fn stop(&self) {
         locked(&self.queue).clear();
     }
 
-    pub fn idle(&self) -> bool {
+    fn idle(&self) -> bool {
         locked(&self.queue).is_empty()
     }
 }

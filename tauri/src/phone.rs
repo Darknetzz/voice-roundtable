@@ -8,9 +8,10 @@
 use crate::view::{self, View};
 use crate::{Call, conversation, locked, said};
 use roundtable::attach;
-use roundtable::engine::{Activity, Engine, Key};
+use roundtable::engine::{Activity, Engine, Key, Mic};
 use roundtable::history;
-use roundtable::remote::{self, Answer, Host, Link, Phone, Remote, Shown};
+use roundtable::place::{Far, Site};
+use roundtable::remote::{self, Answer, Host, Link, Phone, Remote, Shown, Sound};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -28,13 +29,19 @@ pub fn is_phone(label: &str) -> bool {
     label.starts_with(LABEL)
 }
 
-/// The phones connected now.
-#[derive(Default)]
-pub struct Phones(Mutex<HashMap<u64, Link>>);
+/// The phones connected now, and where the call is: on one of them, maybe.
+pub struct Phones {
+    links: Mutex<HashMap<u64, Link>>,
+    site: Site,
+}
 
 impl Phones {
+    pub fn new(site: Site) -> Phones {
+        Phones { links: Mutex::default(), site }
+    }
+
     pub fn connected(&self) -> Vec<(u64, Link)> {
-        locked(&self.0).iter().map(|(id, link)| (*id, link.clone())).collect()
+        locked(&self.links).iter().map(|(id, link)| (*id, link.clone())).collect()
     }
 }
 
@@ -43,6 +50,7 @@ impl Phones {
 const DRAWN: &[&str] = &[
     "status",
     "live",
+    "call_place",
     "mic_on",
     "sound_on",
     "mic_broken",
@@ -68,11 +76,17 @@ const DRAWN: &[&str] = &[
     "spaced",
 ];
 
-/// What a phone showing a conversation has.
-pub fn shown(view: &View) -> Value {
+/// What phone `id` has while it shows the conversation being worked on: `call_here` when that is in
+/// a call on this phone, and `mic_open` while it is to send what its microphone hears.
+pub fn shown(engine: &Engine, view: &View, id: u64) -> Value {
     let mut all = serde_json::to_value(view).unwrap_or_default();
     if let Some(fields) = all.as_object_mut() {
         fields.retain(|key, _| DRAWN.contains(&key.as_str()));
+        // There is no such key.
+        fields.insert("status".into(), view.status.replace(" · Esc cuts them off", "").into());
+        let here = engine.calling() && engine.call_on(id);
+        fields.insert("call_here".into(), here.into());
+        fields.insert("mic_open".into(), (here && engine.mic_open()).into());
     }
     all
 }
@@ -139,6 +153,7 @@ impl Door {
         let call = self.call();
         let mut engine = locked(&call.engine);
         let key = find(&mut engine)?;
+        engine.hang_up(phone.id, Some(key));
         // Before the engine is let go, or the next tick would close it as idle.
         locked(&call.windows).insert(label(phone.id), key);
         drop(engine);
@@ -157,17 +172,25 @@ impl Host for Door {
         let call = self.call();
         // It starts at the list, whatever an older connection of it showed.
         locked(&call.windows).remove(&label(phone.id));
-        locked(&call.phones.0).insert(phone.id, link);
+        // A call on it goes on over the new connection.
+        if let Some(far) = call.phones.site.far().filter(|far| far.phone() == phone.id) {
+            far.back(link.way());
+        }
+        locked(&call.phones.links).insert(phone.id, link);
         let _ = call.wake.send(());
     }
 
     fn gone(&self, phone: u64, session: u64) {
         let call = self.call();
-        let mut phones = locked(&call.phones.0);
+        let mut phones = locked(&call.phones.links);
         if phones.get(&phone).is_none_or(|link| link.session != session) {
             return;
         }
         phones.remove(&phone);
+        // Before another connection of it can be there: its sound would be lost.
+        if let Some(far) = call.phones.site.far().filter(|far| far.phone() == phone) {
+            far.lose();
+        }
         drop(phones);
         // Its conversation carries on until idle, as a closed window's does.
         locked(&call.windows).remove(&label(phone));
@@ -197,6 +220,7 @@ impl Host for Door {
             }
             "leave" => {
                 let call = self.call();
+                locked(&call.engine).hang_up(phone.id, None);
                 locked(&call.windows).remove(&label(phone.id));
                 let _ = call.wake.send(());
                 Ok(done(()))
@@ -243,6 +267,44 @@ impl Host for Door {
                 self.with(phone, |engine| engine.retry(index)).map(done)
             }
             "cut" => self.with(phone, Engine::cut).map(done),
+            // A call, with this phone's microphone and speaker.
+            "start_call" => {
+                let link = locked(&self.call().phones.links).get(&phone.id).cloned().ok_or("not connected")?;
+                self.with(phone, |engine| {
+                    engine.start_call_on(Far::new(phone.id, &phone.name, link.way()));
+                    if engine.calling() && engine.call_on(phone.id) {
+                        return Ok(done(()));
+                    }
+                    Err(if engine.here.turns.seats().is_empty() {
+                        "add a seat first"
+                    } else if engine.mic == Mic::Broken {
+                        "speech recognition does not work on the computer: restart the app there"
+                    } else {
+                        "Voice is off on the computer, under Settings, Plugins"
+                    }
+                    .to_string())
+                })?
+            }
+            "end_call" => {
+                locked(&self.call().engine).hang_up(phone.id, None);
+                let _ = self.call().wake.send(());
+                Ok(done(()))
+            }
+            "set_mic" | "set_sound" => {
+                let on = arg(&args, "on")?;
+                self.with(phone, |engine| {
+                    // Another call's switches are not this phone's.
+                    if !engine.call_on(phone.id) {
+                        return Err("no call is on this phone".to_string());
+                    }
+                    if what == "set_mic" {
+                        engine.set_mic(on)
+                    } else {
+                        engine.set_sound(on)
+                    }
+                    Ok(done(()))
+                })?
+            }
             "unattach" => {
                 let index = arg(&args, "index")?;
                 self.with(phone, |engine| engine.unattach(index)).map(done)
@@ -274,6 +336,15 @@ impl Host for Door {
     fn file(&self, phone: &Phone, name: &str, bytes: Vec<u8>) -> Result<(), String> {
         let upload = said(attach::upload(name, bytes))?;
         self.with(phone, |engine| engine.attach(upload))?
+    }
+
+    fn sound(&self, phone: u64, sound: Sound) {
+        // Not through the engine, which may be busy: a gap would be heard.
+        let Some(far) = self.call().phones.site.far().filter(|far| far.phone() == phone) else { return };
+        match sound {
+            Sound::Heard(pcm) => far.heard(pcm),
+            Sound::Played(run, samples) => far.played(run, samples),
+        }
     }
 
     fn changed(&self) {

@@ -1,0 +1,107 @@
+# What a phone and the app say to each other
+
+The Android app (`android/`) is a screen, a microphone and a loudspeaker for the app on the computer:
+the seats, the speech recognition and the voices stay there. This file describes the connection.
+The computer's end is `src/remote.rs` (who may connect), `tauri/src/phone.rs` (what a phone may do)
+and `src/place.rs` (the sound of a call); the phone's is `Connection.kt`, `Protocol.kt` and
+`Playout.kt`. `src/remote/client.rs` is a phone made of code, for tests and `--phone`.
+
+`remote::PROTOCOL` and `PROTOCOL` in `Protocol.kt` are the version, 1 now. Raise both when an older
+app or phone would misread the other. A field or command more is no reason to: what is not known is
+passed over, or refused by name.
+
+## Connecting
+
+One WebSocket over TLS 1.3 for each phone: `wss://<address>:<port>/`, port 47110 unless set otherwise.
+No port is open while phones are off, and only near addresses are answered: private ones, link-local,
+and 100.64.0.0/10, which some VPNs use.
+
+The certificate is the app's own. The phone knows it by the SHA-256 of its DER form, in unpadded
+base64url, from the pairing link, and trusts no other: names and authorities play no part.
+
+| Header | Value |
+|---|---|
+| `roundtable-protocol` | The version |
+| `authorization` | `Bearer <token>`, from a paired phone |
+| `roundtable-code`, `roundtable-name` | A pairing code and what the phone calls itself, from a new one |
+
+| Refused with | Because |
+|---|---|
+| 426 | The versions differ |
+| 401 | The token is not known: the phone was removed |
+| 403 | The code is wrong, used or too old |
+| 409 | Another phone is waiting to be let in |
+
+The computer pings every 5 seconds, and either end that hears nothing for 15 takes the other for gone.
+A phone that connects again takes the place of its old connection.
+
+### Pairing
+
+The Phone page shows a link, as a QR code and as text:
+
+```
+roundtable://pair?v=1&at=192.168.1.5,100.80.0.2&port=47110&key=<fingerprint>&code=<code>&pc=<name>
+```
+
+The code works once, for two minutes, and for no more than five wrong guesses. A phone with the right one
+still has to be let in at the computer within a minute. It is then sent its token, which the computer keeps
+only as a hash.
+
+## Messages
+
+Text messages are JSON. From the computer:
+
+| Message | Meaning |
+|---|---|
+| `{"paired": {"token": "..."}}` | Let in. Once, before `welcome` |
+| `{"refused": "..."}` | Not let in, and why. The connection ends |
+| `{"welcome": {"pc", "tasks", "version"}}` | The computer's name, whether this phone may run tasks, the app's version |
+| `{"tasks": true}` | That was changed |
+| `{"state": {...}}` | What changed of what is shown, see below |
+| `{"level": {"tone", "moving", "height"}}` | The activity bars, or `null` with no conversation open |
+| `{"hush": 4}` | Throw away the sound that is not played yet: what comes next is of run 4 |
+| `{"id": 7, "ok": ...}`, `{"id": 7, "error": "..."}` | The answer to request 7 |
+
+From the phone: `{"id": 7, "do": "say", "args": {...}}`. Requests are carried out one at a time, in order.
+
+`state` holds only the fields that differ from what this connection was sent before, `null` for one that is
+gone. `lines` is `{"from": 12, "lines": [...]}`: keep the first 12, then these. A new connection starts from
+nothing, so the phone asks again for the conversation it shows. The fields are those of `View`
+(`tauri/src/view.rs`) named in `DRAWN`, and two of the phone's own: `call_here`, the conversation is in a
+call on this phone, and `mic_open`, the computer listens to it now.
+
+Binary messages begin with a byte that says what they hold. Numbers are big-endian, samples little-endian.
+
+| Byte | From | Then |
+|---|---|---|
+| 1 | Phone | What the microphone heard: 16-bit samples, one channel, 16 kHz |
+| 2 | Computer | Sound to play: its run (`u32`), then 16-bit samples, one channel, 24 kHz |
+| 3 | Phone | A file for the message being written: request id (`u32`), length of its name (`u16`), name, bytes |
+| 4 | Computer | Bytes that were asked for: request id (`u32`), bytes |
+| 5 | Phone | Samples played (`u32`) of a run (`u32`): run first |
+
+## What a phone may ask for
+
+The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
+`snippets`, `say`, `send_now`, `unqueue`, `retry`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
+`end_call`, `set_mic`, `set_sound`, `drop_task`, and `run_task` where the user allowed this phone that.
+Settings, keys, project files, terminals and Git are out of its reach.
+
+## A call
+
+`start_call` puts the call in the conversation the phone shows, with the phone's microphone and loudspeaker.
+One going on elsewhere ends or moves; `start_call` at the computer moves it back. The call has mic and sound
+switches of its own, which start on and are not saved.
+
+- **The microphone is the computer's to open.** The phone sends sound only while `mic_open` is true, which it
+  is not while a seat is heard.
+- **Played, not sent.** The computer sends sound as fast as it is made, and the phone says how much it has
+  played. The microphone opens only once that is all of it. A phone that says nothing is waited for 5 seconds
+  longer than the sound lasts.
+- **Runs.** Cutting a seat off starts a new run. Sound of an older one still on its way is not sent, and not
+  played if it was.
+- **Lost connection.** The call waits 20 seconds for the phone to be back, then ends. Sound it had not played
+  is not sent again: the text is in the conversation.
+- Leaving the conversation, or opening another, ends the call.
+
+Sound is sent as it is, about 48 kB a second while a seat speaks and 32 kB while you do.

@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FROM = ROOT / "tauri/ui/icons/lucide"
 TO = ROOT / "android/app/src/main/res/drawable"
 
-ICONS = """arrow-left chevron-down copy ellipsis-vertical lock octagon-x paperclip pencil phone plus reply rotate-ccw
-search send-horizontal unplug users x""".split()
+ICONS = """arrow-left bluetooth chevron-down copy ear ellipsis-vertical headphones lock mic mic-off octagon-x
+paperclip pencil phone phone-off plus reply rotate-ccw search send-horizontal unplug users volume-2 volume-x x""".split()
 
 
 def number(node, name, default=0.0):

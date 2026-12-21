@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- An Android app: your conversations on the phone, over your home network or VPN. Read and write, attach files, and hold a call with the phone as microphone and loudspeaker, also with the screen off. A call can be moved between phone and computer. Pair it under Settings, Phone, which is off until you turn it on; each phone can be removed there, and runs tasks only if you allow it
 - Search the conversation list: what you type is looked for in titles, seats' names and every message, and the list shows where it was found (Ctrl+Shift+F). The filter button beside it narrows the list by seat, agent, scenarios or projects, and can include archived ones
 - About: a Dependencies button lists the libraries, models and programs the app is built from and runs, with versions and licences
 - Settings, Workspace: more places for the parts. The editor can sit left of the conversation, the files at the editor's far side, and the terminals under both, as wide as the window beside the list

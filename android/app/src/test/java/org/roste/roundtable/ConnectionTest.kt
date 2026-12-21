@@ -16,6 +16,7 @@ import okhttp3.WebSocketListener
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.ByteString
+import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -54,7 +55,7 @@ class ConnectionTest {
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             files.add(bytes.toByteArray())
-            line.send("{\"id\":${bytes.substring(1, 5).asByteBuffer().getInt()},\"ok\":null}")
+            if (bytes[0] == 3.toByte()) line.send("{\"id\":${bytes.substring(1, 5).asByteBuffer().getInt()},\"ok\":null}")
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -127,6 +128,28 @@ class ConnectionTest {
             sending.join()
         }
         assertArrayEquals(fileMessage(3, "a.txt", byteArrayOf(1)), after.files.single())
+    }
+
+    @Test
+    fun soundGoesBothWaysAndIsHushed() {
+        val pc = Pc()
+        server.enqueue(upgrade(pc))
+        phone.connect(computer())
+        soon { phone.status.first { it is Status.On } }
+        val got = LinkedBlockingQueue<String>()
+        phone.speaker = object : Speaker {
+            override fun play(run: Int, pcm: ByteArray) = got.put("$run ${pcm.toList()}")
+
+            override fun hush(run: Int) = got.put("hush $run")
+        }
+        pc.line.send(byteArrayOf(2, 0, 0, 0, 7, 1, 2).toByteString())
+        pc.line.send("""{"hush":8}""")
+        assertEquals("7 [1, 2]", got.poll(10, TimeUnit.SECONDS))
+        assertEquals("hush 8", got.poll(10, TimeUnit.SECONDS))
+        phone.hear(byteArrayOf(3, 4))
+        assertArrayEquals(byteArrayOf(1, 3, 4), pc.files.poll(10, TimeUnit.SECONDS))
+        phone.played(1, 256)
+        assertArrayEquals(byteArrayOf(5, 0, 0, 0, 1, 0, 0, 1, 0), pc.files.poll(10, TimeUnit.SECONDS))
     }
 
     @Test

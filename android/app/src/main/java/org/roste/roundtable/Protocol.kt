@@ -61,6 +61,18 @@ fun bytesAnswer(message: ByteArray): Pair<Int, ByteArray>? {
     return ByteBuffer.wrap(message, 1, 4).getInt() to message.copyOfRange(5, message.size)
 }
 
+/** What the microphone heard, as the computer reads it. */
+fun heardMessage(pcm: ByteArray): ByteArray = byteArrayOf(1) + pcm
+
+/** How much of a run of sound was played. */
+fun playedMessage(run: Int, samples: Int): ByteArray = ByteBuffer.allocate(9).put(5).putInt(run).putInt(samples).array()
+
+/** Sound to play: its run, and the samples. */
+fun soundIn(message: ByteArray): Pair<Int, ByteArray>? {
+    if (message.size < 5 || message[0] != 2.toByte()) return null
+    return ByteBuffer.wrap(message, 1, 4).getInt() to message.copyOfRange(5, message.size)
+}
+
 // org.json gives "null" for a null string, so what may be null is asked for through these.
 
 fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)

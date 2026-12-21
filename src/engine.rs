@@ -8,6 +8,7 @@ use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Own, Summary};
+use crate::place::{Far, Place, Site};
 use crate::plugin;
 use crate::project::Project;
 use crate::scenario::Gender;
@@ -81,13 +82,16 @@ enum Voicing {
         cancel: Arc<AtomicBool>,
         /// Set when the reply failed midway.
         broken: Arc<AtomicBool>,
+        /// The call it is said in: it stops once that ends or moves.
+        call: u64,
+        place: Place,
     },
-    /// Play a sample of a voice being tried out in Settings, even with sound muted.
+    /// Play a sample of a voice being tried out in Settings, here and even with sound muted.
     Preview { id: u64, seat: Box<Seat>, cancel: Arc<AtomicBool> },
     /// Settings changed: load the voices again.
     Reload(Box<Config>),
-    /// The chime of a call starting or ending.
-    Chime(tts::Audio),
+    /// The chime of a call starting or ending, where the call is or was.
+    Chime(tts::Audio, Place),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -230,6 +234,10 @@ pub struct Engine {
     live: Arc<AtomicBool>,
     /// The conversation in the call, the only one heard and spoken: 0 for none.
     calling: Arc<AtomicU64>,
+    /// Where the call is: here outside one.
+    site: Site,
+    /// The mic and sound switches of this computer, while a call on a phone has its own.
+    switches: Option<(bool, bool, bool)>,
     /// Within a call, the microphone thread only listens while this is true.
     mic_open: Arc<AtomicBool>,
     pub mic_on: bool,
@@ -386,6 +394,7 @@ struct Wires {
     events: Receiver<Event>,
     live: Arc<AtomicBool>,
     calling: Arc<AtomicU64>,
+    site: Site,
     mic_open: Arc<AtomicBool>,
     sound_on: Arc<AtomicBool>,
     volume: Arc<AtomicU32>,
@@ -401,6 +410,7 @@ impl Wires {
             events,
             live: Arc::new(AtomicBool::new(false)),
             calling: Arc::new(AtomicU64::new(0)),
+            site: Site::default(),
             mic_open: Arc::new(AtomicBool::new(false)),
             sound_on: Arc::new(AtomicBool::new(config.sound)),
             volume: Arc::new(AtomicU32::new(config.volume)),
@@ -413,7 +423,8 @@ impl Wires {
     fn ears(&self, wake: &Wake) -> Ears {
         // A `Sender` is cloned for each thread, from under a lock: it is shared here.
         let (notify, wake) = (std::sync::Mutex::new(self.send.clone()), wake.clone());
-        let (live, open, level) = (self.live.clone(), self.mic_open.clone(), self.mic_level.clone());
+        let (site, live) = (self.site.clone(), self.live.clone());
+        let ear = stt::Ear { site, live, open: self.mic_open.clone(), level: self.mic_level.clone() };
         Arc::new(move |config, run, before| {
             let (changes, changed) = mpsc::channel();
             let (notify, woken) = (notify.lock().unwrap().clone(), wake.clone());
@@ -421,8 +432,7 @@ impl Wires {
                 let _ = notify.send(Event::Mic { run, heard });
                 woken();
             };
-            let (live, open, level) = (live.clone(), open.clone(), level.clone());
-            Listening { changes, thread: stt::listen(config, live, open, level, changed, before, heard) }
+            Listening { changes, thread: stt::listen(config, ear.clone(), changed, before, heard) }
         })
     }
 
@@ -432,10 +442,14 @@ impl Wires {
         let (notify, woken, settings) = (self.send.clone(), wake.clone(), config.clone());
         let (loudness, played) = (self.volume.clone(), self.out_level.clone());
         let (sound, on_call, in_call) = (self.sound_on.clone(), self.live.clone(), self.calling.clone());
-        // Replies are heard only in the conversation in the call, with sound on; otherwise they
-        // are text alone.
-        let audible = move |key: Key| {
-            sound.load(Ordering::Relaxed) && on_call.load(Ordering::Relaxed) && in_call.load(Ordering::Relaxed) == key
+        let site = self.site.clone();
+        // Replies are heard only in the conversation in the call, with sound on and while the call
+        // stays where it is; otherwise they are text alone.
+        let audible = move |key: Key, call: u64| {
+            sound.load(Ordering::Relaxed)
+                && on_call.load(Ordering::Relaxed)
+                && in_call.load(Ordering::Relaxed) == key
+                && site.number() == call
         };
         std::thread::spawn(move || {
             speak(settings, jobs, &audible, loudness, played, |event| {
@@ -482,7 +496,7 @@ impl Engine {
         for problem in problems {
             here.turns.note(&problem);
         }
-        let Wires { send, events, live, calling, mic_open, sound_on, volume, mic_level, out_level } = wires;
+        let Wires { send, events, live, calling, site, mic_open, sound_on, volume, mic_level, out_level } = wires;
         Engine {
             history: history::list(&folder),
             here,
@@ -505,6 +519,8 @@ impl Engine {
             listened: 1,
             deaf: None,
             ears,
+            site,
+            switches: None,
             mic_open,
             mic_on: config.mic,
             // Both off at start: take it that muting sound muted the mic.
@@ -651,6 +667,7 @@ impl Engine {
                     self.here.cancel.store(true, Ordering::Relaxed);
                     self.here.cancel = Arc::new(AtomicBool::new(false));
                     self.here.feed = None;
+                    self.hush_phone();
                 }
                 Action::Ask { id, who, solo } => self.ask(id, who, solo),
                 // Only the conversation in the call is heard; the others' replies count as spoken.
@@ -667,12 +684,24 @@ impl Engine {
         }
     }
 
+    /// Stop what a phone in this conversation's call plays: the voice thread, which would, may be busy
+    /// with the next sentence.
+    fn hush_phone(&self) {
+        if self.calling()
+            && let Some(far) = self.site.far()
+        {
+            audio::Speaker::stop(&far);
+        }
+    }
+
     /// Give the voice thread more of this reply to say.
     fn voice(&mut self, id: u64, who: Who, text: String) {
         if self.here.feed.as_ref().is_none_or(|feed| feed.id != id) {
             let (send, said) = mpsc::channel();
             let (key, cancel, broken) = (self.here.key, self.here.cancel.clone(), Arc::new(AtomicBool::new(false)));
-            let _ = self.voicing.send(Voicing::Say { key, id, who, text: said, cancel, broken: broken.clone() });
+            let (call, place) = self.site.now();
+            let job = Voicing::Say { key, id, who, text: said, cancel, broken: broken.clone(), call, place };
+            let _ = self.voicing.send(job);
             self.here.feed = Some(Feed { id, text: send, broken });
         }
         if let Some(feed) = &self.here.feed {
@@ -921,6 +950,10 @@ impl Engine {
         }
         self.focus(back);
         self.close_idle(shown);
+        // A phone that is not back in time takes its call with it.
+        if self.site.far().is_some_and(|far| far.gone()) {
+            self.end_call();
+        }
         self.gate()
     }
 
@@ -1097,13 +1130,35 @@ impl Engine {
     }
 
     /// Start a call in the conversation being worked on, with the rising chime before the mic
-    /// opens; a call in another conversation ends first. Refused with nobody at the table, no
-    /// microphone or Voice off.
+    /// opens; a call in another conversation, or on a phone, ends first. Refused with nobody at the
+    /// table, no microphone or Voice off.
     pub fn start_call(&mut self) {
-        if self.calling() || self.here.turns.seats().is_empty() || self.mic == Mic::Broken || !self.voiced_on() {
+        self.call_from(Place::Here);
+    }
+
+    /// `start_call` on a phone, whose microphone and speaker it goes through. The call has mic and
+    /// sound switches of its own: they start on, and are not kept.
+    pub fn start_call_on(&mut self, phone: Far) {
+        self.call_from(Place::Far(phone));
+    }
+
+    fn call_from(&mut self, place: Place) {
+        let there = self.site.far().map(|far| far.phone())
+            == match &place {
+                Place::Here => None,
+                Place::Far(far) => Some(far.phone()),
+            };
+        if self.calling() && there || self.here.turns.seats().is_empty() || self.mic == Mic::Broken || !self.voiced_on()
+        {
             return;
         }
         self.end_call();
+        if let Place::Far(_) = place {
+            self.switches = Some((self.mic_on, self.sound(), self.mic_follows_sound));
+            (self.mic_on, self.mic_follows_sound) = (true, false);
+            self.sound_on.store(true, Ordering::Relaxed);
+        }
+        self.site.go(place);
         self.calling.store(self.here.key, Ordering::Relaxed);
         self.revoice();
         self.chime(true);
@@ -1139,8 +1194,39 @@ impl Engine {
         if !self.live.swap(false, Ordering::Relaxed) {
             return;
         }
+        if let Some(far) = self.site.far() {
+            audio::Speaker::stop(&far);
+        }
         self.mic_open.store(false, Ordering::Relaxed);
         self.chime(false);
+        self.site.go(Place::Here);
+        if let Some((mic, sound, follows)) = self.switches.take() {
+            (self.mic_on, self.mic_follows_sound) = (mic && self.mic != Mic::Broken, follows);
+            self.sound_on.store(sound, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the call is on this phone.
+    pub fn call_on(&self, phone: u64) -> bool {
+        self.live() && self.site.far().is_some_and(|far| far.phone() == phone)
+    }
+
+    /// The phone's name, if the conversation being worked on is in a call on one.
+    pub fn call_place(&self) -> Option<String> {
+        self.site.far().filter(|_| self.calling()).map(|far| far.name().to_string())
+    }
+
+    /// End the call if it is on this phone and in another conversation than `stays`, the one the
+    /// phone shows next.
+    pub fn hang_up(&mut self, phone: u64, stays: Option<Key>) {
+        if self.call_on(phone) && self.call_key() != stays {
+            self.end_call();
+        }
+    }
+
+    /// Where the call is, for what moves the sound of phones.
+    pub fn site(&self) -> Site {
+        self.site.clone()
     }
 
     /// End the call if it is in the conversation being worked on.
@@ -1150,9 +1236,13 @@ impl Engine {
         }
     }
 
-    /// Play a call's chime through the voices' speaker, unless sound is muted.
+    /// Play a call's chime where the call is, unless sound is muted.
     fn chime(&mut self, rising: bool) {
-        if self.sound() && self.voicing.send(Voicing::Chime(audio::chime(rising))).is_ok() {
+        self.sound_out(audio::chime(rising));
+    }
+
+    fn sound_out(&mut self, sound: tts::Audio) {
+        if self.sound() && self.voicing.send(Voicing::Chime(sound, self.site.now().1)).is_ok() {
             self.chiming += 1;
         }
     }
@@ -1160,9 +1250,7 @@ impl Engine {
     /// Play the sound of a message that is not spoken, unless sound is muted. In the call it
     /// shuts the mic while it plays, as a chime does.
     fn ping(&mut self) {
-        if self.sound() && self.voicing.send(Voicing::Chime(audio::ping())).is_ok() {
-            self.chiming += 1;
-        }
+        self.sound_out(audio::ping());
     }
 
     pub fn sound(&self) -> bool {
@@ -2173,6 +2261,10 @@ impl Engine {
 
     /// Keep the mic and sound switches in `roundtable.toml` for next time.
     fn remember_switches(&mut self) {
+        // A phone's switches are its call's.
+        if self.switches.is_some() {
+            return;
+        }
         self.config.mic = self.mic_on;
         self.config.sound = self.sound_on.load(Ordering::Relaxed);
         if let Err(e) = self.config.save() {
@@ -2235,7 +2327,8 @@ impl Engine {
             let loudness = f32::from_bits(self.mic_level.load(Ordering::Relaxed));
             audio::reach(loudness, self.config.stt.threshold * 8.0)
         } else if speaking && self.sound() {
-            audio::reach(f32::from_bits(self.out_level.load(Ordering::Relaxed)), SPEAKER_FULL)
+            let here = || f32::from_bits(self.out_level.load(Ordering::Relaxed));
+            audio::reach(self.site.far().map_or_else(here, |far| far.loudness()), SPEAKER_FULL)
         } else {
             return 0.0;
         };
@@ -2281,7 +2374,7 @@ fn written(turns: &Turns, cast: &[Seat], on: &[String], projects: &[Project], ch
 fn speak(
     mut config: Config,
     jobs: Receiver<Voicing>,
-    audible: &dyn Fn(Key) -> bool,
+    audible: &dyn Fn(Key, u64) -> bool,
     volume: Arc<AtomicU32>,
     level: Arc<AtomicU32>,
     report: impl Fn(Event),
@@ -2304,8 +2397,8 @@ fn speak(
                 config = *new;
                 voices = load(&mut engines, &config);
             }
-            Voicing::Chime(audio) => {
-                if let Ok(player) = &player {
+            Voicing::Chime(audio, place) => {
+                if let Ok(player) = speaker(&place, &player) {
                     player.play(&audio);
                     while !player.idle() {
                         std::thread::sleep(Duration::from_millis(20));
@@ -2324,13 +2417,13 @@ fn speak(
                 };
                 report(Event::Previewed { id, problem });
             }
-            Voicing::Say { key, id, who, text, cancel, broken } => {
-                let stop = || cancel.load(Ordering::Relaxed) || broken.load(Ordering::Relaxed) || !audible(key);
+            Voicing::Say { key, id, who, text, cancel, broken, call, place } => {
+                let stop = || cancel.load(Ordering::Relaxed) || broken.load(Ordering::Relaxed) || !audible(key, call);
                 let mut failure = None;
                 if !stop() {
                     let voice =
                         voices.as_mut().map(|all| all.iter_mut().find(|(seat, _)| *seat == who).map(|(_, v)| v));
-                    failure = match (voice, &player) {
+                    failure = match (voice, speaker(&place, &player)) {
                         (Ok(None), _) => Some("it has no voice loaded".to_string()),
                         (Ok(Some(voice)), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
                         (Err(e), _) => Some(format!("no voice ({e:#})")),
@@ -2351,6 +2444,17 @@ fn speak(
     }
 }
 
+/// What plays the sound of a call at this place.
+fn speaker<'a>(
+    place: &'a Place,
+    here: &'a anyhow::Result<audio::Player>,
+) -> Result<&'a dyn audio::Speaker, &'a anyhow::Error> {
+    match place {
+        Place::Here => here.as_ref().map(|player| player as &dyn audio::Speaker),
+        Place::Far(far) => Ok(far),
+    }
+}
+
 /// A text that is all there, for `play`.
 fn whole(text: String) -> Receiver<String> {
     let (send, said) = mpsc::channel();
@@ -2362,7 +2466,7 @@ fn whole(text: String) -> Receiver<String> {
 /// for `stop`. Returns why it could not.
 fn play(
     voice: &mut dyn tts::Voice,
-    player: &audio::Player,
+    player: &dyn audio::Speaker,
     text: &Receiver<String>,
     stop: &dyn Fn() -> bool,
 ) -> Option<String> {
@@ -2397,6 +2501,7 @@ fn play(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::place::Out;
     use anyhow::{Result, bail};
     use std::ops::{Deref, DerefMut};
 
@@ -2501,9 +2606,13 @@ mod tests {
 
         /// Take in events until nothing goes on in the conversation being worked on.
         fn settle(&mut self) {
+            self.settle_until(|rig| rig.here.idle());
+        }
+
+        fn settle_until(&mut self, done: impl Fn(&Rig) -> bool) {
             let until = Instant::now() + Duration::from_secs(10);
             self.drain();
-            while !self.here.idle() {
+            while !done(self) {
                 assert!(Instant::now() < until, "still going on");
                 std::thread::sleep(Duration::from_millis(2));
                 self.drain();
@@ -3192,6 +3301,115 @@ mod tests {
             rig.settle();
             assert_eq!(rig.replies(), [format!("{} here, 7 seconds", seats[0])]);
         }
+    }
+
+    /// A phone, and what it was sent.
+    fn phone(id: u64) -> (Far, Receiver<Out>) {
+        let (send, sent) = mpsc::channel();
+        (Far::new(id, "Pixel", Box::new(move |out| drop(send.send(out)))), sent)
+    }
+
+    #[test]
+    fn a_call_moves_to_a_phone_and_back() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.sound_on.store(false, Ordering::Relaxed);
+        rig.set_mic(false);
+        rig.start_call();
+        let number = rig.site.number();
+        let chimes = |rig: &Rig| {
+            let place = |job| match job {
+                Voicing::Chime(_, Place::Here) => Some("here"),
+                Voicing::Chime(_, Place::Far(_)) => Some("phone"),
+                _ => None,
+            };
+            rig.jobs.try_iter().filter_map(place).collect::<Vec<_>>()
+        };
+        assert!(chimes(&rig).is_empty(), "sound is off here");
+
+        rig.start_call_on(phone(4).0);
+        assert!(rig.calling() && rig.call_on(4) && !rig.call_on(5));
+        assert_eq!(rig.call_place().as_deref(), Some("Pixel"));
+        assert!(rig.site.number() != number, "the threads notice");
+        assert!(rig.mic_on && rig.sound(), "with switches of its own");
+        rig.set_mic(false);
+        rig.set_mic(true);
+        assert!(!rig.config.mic, "which are not kept");
+        let number = rig.site.number();
+        rig.start_call_on(phone(4).0);
+        assert_eq!(rig.site.number(), number, "it is there already");
+        assert_eq!(chimes(&rig), ["phone"]);
+
+        rig.start_call();
+        assert!(rig.calling() && !rig.call_on(4) && rig.call_place().is_none());
+        assert!(!rig.mic_on && !rig.sound(), "as they were");
+        assert_eq!(chimes(&rig), ["phone"], "its end is heard where it was");
+        rig.end_call();
+        assert!(!rig.live());
+    }
+
+    #[test]
+    fn the_mic_is_shut_until_the_phone_has_played_everything() {
+        let mut rig = rig();
+        rig.add("Claude");
+        let (far, sent) = phone(4);
+        rig.start_call_on(far.clone());
+        // The voice thread, with a voice that makes a second of sound of anything.
+        struct Hum;
+        impl tts::Voice for Hum {
+            fn say(&mut self, _: &str) -> Result<tts::Audio> {
+                Ok(tts::Audio { samples: vec![0.1; 24_000], rate: 24_000 })
+            }
+        }
+        rig.chiming = 0;
+        rig.say("hello");
+        rig.settle_until(|rig| matches!(rig.here.turns.phase(), Phase::Speaking(_)));
+        let (text, _) = fed(&rig, 1);
+        let playing = std::thread::spawn(move || play(&mut Hum, &far, &text, &|| false));
+        rig.gate();
+        assert!(!rig.mic_open());
+        let mut got = 0;
+        while got < 24_000 {
+            if let Out::Sound { pcm, .. } = sent.recv_timeout(Duration::from_secs(5)).unwrap() {
+                got += pcm.len() / 2;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!playing.is_finished(), "sent, but not played");
+        rig.site.far().unwrap().played(0, 24_000);
+        assert_eq!(playing.join().unwrap(), None);
+        let key = rig.here.key;
+        rig.handle(Event::Spoken { key, id: 1 });
+        rig.quiet_until = Instant::now();
+        rig.gate();
+        assert!(rig.mic_open());
+
+        // Cut off, it is quiet at once.
+        audio::Speaker::play(&rig.site.far().unwrap(), &tts::Audio { samples: vec![0.1; 24_000], rate: 24_000 });
+        rig.say("hello again");
+        rig.cut();
+        assert!(sent.try_iter().any(|out| matches!(out, Out::Hush(_))));
+    }
+
+    #[test]
+    fn a_call_ends_when_its_phone_stays_away_or_shows_something_else() {
+        let mut rig = rig();
+        rig.add("Claude");
+        let (far, _sent) = phone(4);
+        rig.start_call_on(far.clone());
+        let key = rig.here.key;
+        rig.hang_up(4, Some(key));
+        rig.hang_up(5, None);
+        far.lose();
+        rig.tick(&[]);
+        assert!(rig.calling(), "it may come back");
+        far.lost_since(Instant::now() - crate::place::GRACE - Duration::from_secs(1));
+        rig.tick(&[]);
+        assert!(!rig.live());
+
+        rig.start_call_on(phone(4).0);
+        rig.hang_up(4, None);
+        assert!(!rig.live());
     }
 
     #[test]

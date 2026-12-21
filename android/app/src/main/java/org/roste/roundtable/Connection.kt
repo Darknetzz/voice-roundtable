@@ -66,6 +66,14 @@ class Connection(
     private val _opened = MutableStateFlow<Opened?>(null)
     val opened: StateFlow<Opened?> = _opened.asStateFlow()
 
+    private val _level = MutableStateFlow(0f)
+
+    /** How loud whoever talks is, from 0 to 1. */
+    val level: StateFlow<Float> = _level.asStateFlow()
+
+    /** Where a call's sound goes, while there is one. */
+    @Volatile var speaker: Speaker? = null
+
     /** The computer has the conversation shown open for this phone, over the connection there is now. */
     private val here = MutableStateFlow(false)
 
@@ -233,6 +241,8 @@ class Connection(
             if (message.has("tasks")) (_status.value as? Status.On)?.let {
                 _status.value = it.copy(tasks = message.getBoolean("tasks"))
             }
+            if (message.has("level")) _level.value = message.optJSONObject("level")?.optDouble("height", 0.0)?.toFloat() ?: 0f
+            if (message.has("hush")) speaker?.hush(message.getInt("hush"))
             message.optJSONObject("state")?.let(::told)
             if (message.has("id")) {
                 val error = message.text("error")
@@ -241,7 +251,10 @@ class Connection(
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            bytesAnswer(bytes.toByteArray())?.let { (id, answer) -> answered(id, Result.success(answer)) }
+            if (ended.isCompleted) return
+            val message = bytes.toByteArray()
+            soundIn(message)?.let { (run, pcm) -> speaker?.play(run, pcm) }
+            bytesAnswer(message)?.let { (id, answer) -> answered(id, Result.success(answer)) }
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -322,6 +335,17 @@ class Connection(
         send(SEND_TIME) { id, web -> web.send(fileMessage(id, name, bytes).toByteString()) }
     }
 
+    /** Send what the microphone heard, unless the line is so slow that it would come far too late. */
+    fun hear(pcm: ByteArray) {
+        val web = synchronized(this) { socket } ?: return
+        if (web.queueSize() < BEHIND) web.send(heardMessage(pcm).toByteString())
+    }
+
+    /** Say how much of a run of sound was played. */
+    fun played(run: Int, samples: Int) {
+        synchronized(this) { socket }?.send(playedMessage(run, samples).toByteString())
+    }
+
     private suspend fun send(time: Long = ANSWER_TIME, message: (Int, WebSocket) -> Boolean): Any? {
         val id = number.incrementAndGet()
         val answer = CompletableDeferred<Any?>()
@@ -389,5 +413,8 @@ class Connection(
         const val LAST_WAIT = 15_000L
         const val ANSWER_TIME = 20_000L
         const val SEND_TIME = 120_000L
+
+        /** Two seconds of sound. */
+        const val BEHIND = 64_000L
     }
 }

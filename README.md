@@ -627,7 +627,10 @@ and `XXX`, in capitals and as whole words.
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp | `Transcriber` trait |
 | `src/tts.rs` | Kokoro voices, one per seat | `Voice` trait |
 | `src/markdown.rs` | Inline markdown: what the voice says of a message | |
-| `src/audio.rs` | Speaker and microphone devices | |
+| `src/audio.rs` | Speaker and microphone devices | `Speaker` trait |
+| `src/place.rs` | Where a call is: here, or on a phone | |
+| `src/remote.rs` | The server phones connect to | |
+| `android/` | The Android app | |
 | `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
 | `src/project.rs` | A conversation's projects: list, read and search, kept inside them; their MCP server | |
 | `src/handoff.rs` | Work handed to a project's code agent (Claude Code or Codex) | |
@@ -652,6 +655,56 @@ and `XXX`, in capitals and as whole words.
 
 Each seat has its own `Voice`, chosen by `engine` in `roundtable.toml`. Adding ElevenLabs or
 OpenAI TTS means one new `Voice` implementation and one new arm in `tts::voices`.
+
+## The Android app
+
+`android/` is an app for the phone that talks to the app on your computer: read and write in your
+conversations, attach pictures and files, and hold a call with the phone as microphone and loudspeaker,
+also with the screen off. The seats, the speech recognition and the voices stay on the computer, which
+has to be on with the app open. Settings, project files, terminals and Git are not on the phone.
+
+It works on your home network and over your own VPN. Nothing is reachable from the internet, and no
+port is open until you turn it on.
+
+1. In the app on the computer, open Settings, Phone and turn it on. The first time, Windows asks whether to let
+   the app through its firewall: allow it on private networks.
+2. For a VPN, type the computer's VPN address under Another address.
+3. Press Pair a phone, open the code with the phone's camera, and press Allow on the computer.
+
+**May run code tasks**, off for each phone at first, lets it press Run on work a seat hands to a code agent. A phone
+that is lost is removed on the same page, which disconnects it at once.
+
+A call is on one device at a time. Start it on the phone, or take one over from the computer with
+**Take it here**; the call button on the computer takes it back. A dropped connection has 20 seconds to come back
+before the call ends. An incoming phone call mutes it. Android 11 or newer.
+
+### Building it
+
+Needs a JDK (17 or newer) and the Android SDK. From `android/`:
+
+```powershell
+./gradlew check assembleDebug     # app/build/outputs/apk/debug/app-debug.apk, installs beside a release
+./gradlew assembleRelease         # app/build/outputs/apk/release/, signed if there is a key
+```
+
+A release is signed with your own key. Make it once and keep it: an app signed with another one does not
+install over it.
+
+```powershell
+keytool -genkeypair -keystore roundtable.jks -alias roundtable -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then write `android/keystore.properties` (git-ignored, like the key):
+
+```properties
+storeFile=roundtable.jks
+storePassword=...
+keyAlias=roundtable
+keyPassword=...
+```
+
+`storeFile` is found from `android/`. With this file, `scripts/release.ps1` attaches the app to the release.
+[docs/phone.md](docs/phone.md) describes what goes over the connection.
 
 ## Build
 

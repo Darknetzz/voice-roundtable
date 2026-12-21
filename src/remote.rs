@@ -10,6 +10,7 @@
 pub mod client;
 
 use crate::config::{self, replace_file};
+use crate::place::Out;
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD as BASE64;
@@ -20,6 +21,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
@@ -58,9 +60,13 @@ const WAITING: usize = 4096;
 const LARGEST: usize = 21 * 1024 * 1024;
 const MAX_NAME: usize = 40;
 
-/// What the first byte of a binary message says it holds.
+/// What the first byte of a binary message says it holds: sound from the phone's microphone and to
+/// its speaker, a file and bytes that were asked for, and how much of the sound was played.
+const HEARD: u8 = 1;
+const SPOKEN: u8 = 2;
 const FILE_SENT: u8 = 3;
 const BYTES_ASKED: u8 = 4;
+const PLAYED: u8 = 5;
 
 /// What the app does for the phones. Called from the server's threads, never with its lock held.
 pub trait Host: Send + Sync {
@@ -72,8 +78,29 @@ pub trait Host: Send + Sync {
     fn asked(&self, phone: &Phone, what: &str, args: Value) -> Result<Answer, String>;
     /// A phone sent a file for the message being written.
     fn file(&self, phone: &Phone, name: &str, bytes: Vec<u8>) -> Result<(), String>;
+    /// Something about a call on this phone. On the thread that reads: it must not wait.
+    fn sound(&self, phone: u64, sound: Sound);
     /// What the settings page shows (`Remote::shown`) changed.
     fn changed(&self);
+}
+
+/// What a phone sends while in a call.
+pub enum Sound<'a> {
+    /// Its microphone's 16-bit samples (`Far::heard`).
+    Heard(&'a [u8]),
+    /// How many samples it has played of a run (`Far::played`).
+    Played(u32, u32),
+}
+
+fn sound_in(bytes: &[u8]) -> Option<Sound<'_>> {
+    match bytes.split_first()? {
+        (&HEARD, pcm) => Some(Sound::Heard(pcm)),
+        (&PLAYED, rest) => {
+            let (run, samples) = rest.split_first_chunk::<4>()?;
+            Some(Sound::Played(u32::from_be_bytes(*run), u32::from_be_bytes(samples.try_into().ok()?)))
+        }
+        _ => None,
+    }
 }
 
 pub enum Answer {
@@ -95,6 +122,8 @@ pub struct Phone {
 pub struct Link {
     pub session: u64,
     out: mpsc::Sender<Message>,
+    /// Sound goes after everything else, and is left out once it is not to be played any more.
+    sound: mpsc::UnboundedSender<Out>,
     stop: Arc<Notify>,
 }
 
@@ -108,6 +137,15 @@ impl Link {
         if self.out.try_send(message).is_err() {
             self.close();
         }
+    }
+
+    /// The way of a call's sound to this phone.
+    pub fn way(&self) -> crate::place::Way {
+        let link = self.clone();
+        Box::new(move |out| match out {
+            Out::Hush(run) => link.send(&json!({ "hush": run })),
+            sound => drop(link.sound.send(sound)),
+        })
     }
 
     pub fn close(&self) {
@@ -617,6 +655,7 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
     };
 
     let (out, mut waiting) = mpsc::channel(WAITING);
+    let (sound, mut sounds) = mpsc::unbounded_channel();
     let stop = Arc::new(Notify::new());
     let link = {
         let mut state = shared.state();
@@ -624,7 +663,7 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
         let known = state.book.as_mut().and_then(|book| book.phones.iter_mut().find(|known| known.id == phone.id));
         known.context("no longer paired")?.seen = now();
         state.sessions += 1;
-        let link = Link { session: state.sessions, out, stop: stop.clone() };
+        let link = Link { session: state.sessions, out, sound, stop: stop.clone() };
         // A phone has one connection: the old one is most likely dead and does not know it.
         if let Some(old) = state.links.insert(phone.id, link.clone()) {
             old.close();
@@ -644,8 +683,15 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
         let mut ping = tokio::time::interval(PING);
         loop {
             let message = tokio::select! {
-                message = waiting.recv() => message,
+                biased;
                 _ = ping.tick() => Some(Message::Ping(Default::default())),
+                message = waiting.recv() => message,
+                Some(sound) = sounds.recv() => match sound {
+                    Out::Sound { run, now, pcm } if now.load(Ordering::Relaxed) == run => {
+                        Some(Message::binary([&[SPOKEN][..], &run.to_be_bytes(), &pcm].concat()))
+                    }
+                    _ => continue,
+                },
             };
             let Some(message) = message else { return };
             // A phone that takes nothing for this long is gone.
@@ -658,6 +704,12 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
         while let Ok(Some(Ok(message))) = timeout(SILENT, source.next()).await {
             // As it is now: what it may do can change while it is connected.
             let Some(phone) = shared.phone(phone.id) else { return };
+            if let Message::Binary(bytes) = &message
+                && let Some(sound) = sound_in(bytes)
+            {
+                shared.host.sound(phone.id, sound);
+                continue;
+            }
             let (host, link) = (shared.host.clone(), link.clone());
             // One at a time, in the order they were sent.
             let done = tokio::task::spawn_blocking(move || match message {
@@ -864,6 +916,13 @@ mod tests {
         assert_eq!(changes(&states[2], &states[3]), Some(json!({ "lines": { "from": 3, "lines": ["d"] } })));
     }
 
+    #[test]
+    fn sound_is_told_from_other_messages() {
+        assert!(matches!(sound_in(&[1, 7, 8]), Some(Sound::Heard([7, 8]))));
+        assert!(matches!(sound_in(&[5, 0, 0, 0, 2, 0, 0, 1, 0]), Some(Sound::Played(2, 256))));
+        assert!(sound_in(&[5, 0, 0]).is_none() && sound_in(&[3, 0]).is_none() && sound_in(&[]).is_none());
+    }
+
     /// Lets `hello` through and nothing else, and counts the phones that left.
     #[derive(Default)]
     struct Quiet(Mutex<Vec<u64>>);
@@ -882,6 +941,13 @@ mod tests {
         }
         fn file(&self, _: &Phone, _: &str, _: Vec<u8>) -> Result<(), String> {
             Ok(())
+        }
+        fn sound(&self, phone: u64, sound: Sound) {
+            let what = match sound {
+                Sound::Heard(pcm) => 100 + pcm.len() as u64,
+                Sound::Played(run, samples) => (run + samples).into(),
+            };
+            self.0.lock().unwrap().extend([phone, what]);
         }
         fn changed(&self) {}
     }

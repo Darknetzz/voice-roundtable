@@ -622,7 +622,9 @@ function draw(next) {
   // Another conversation: what is typed stays with the one it was typed in.
   const draft = drafts.show(view, { text: $("typed").value, to: dm });
   if (draft) fill(draft);
-  $("status").textContent = view.status;
+  // A call on a phone: the button takes it here, and its mute switches are the phone's.
+  const away = view.call_place;
+  $("status").textContent = away ? `${view.status} · call on ${away}` : view.status;
   // Before the status: the icon of the model that is thinking or speaking, in its colour.
   const [symbol, colour] = view.floor ?? [];
   $("floor").hidden = !symbol;
@@ -632,20 +634,21 @@ function draw(next) {
   }
 
   const call = $("call");
-  icon(call.querySelector(".icon"), view.live ? "phone-off" : "phone");
+  const ends = view.live && !away;
+  icon(call.querySelector(".icon"), ends ? "phone-off" : "phone");
   // An icon alone: the phone, red while in a call. No call with nobody at the table.
   const empty = !view.cast.length;
-  call.title = view.live ? "End call" : empty ? "Add someone first" : view.mic_broken ? "No call: the microphone cannot be used" : "Start call";
-  call.ariaLabel = view.live ? "End call" : "Start call";
-  call.classList.toggle("off", view.live);
+  call.title = away ? `Take the call here from ${away}` : ends ? "End call" : empty ? "Add someone first" : view.mic_broken ? "No call: the microphone cannot be used" : "Start call";
+  call.ariaLabel = away ? call.title : ends ? "End call" : "Start call";
+  call.classList.toggle("off", ends);
   call.disabled = !view.live && (view.mic_broken || empty);
 
   // Mic and sound belong to a call: shown beside your name only while one is on.
-  $("mic").hidden = !view.live;
+  $("mic").hidden = !ends;
   // Without calls it is there only to bring the sound of messages back.
   const voice = pluginOn("voice");
   $("call").hidden = !voice;
-  $("sound").hidden = !view.live && (voice || view.sound_on);
+  $("sound").hidden = !ends && (voice || view.sound_on);
   toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
   $("mic").disabled = view.mic_broken;
   toggle(
@@ -2181,7 +2184,7 @@ addEventListener("resize", shade);
 $("typed").addEventListener("input", emoji);
 $("typed").addEventListener("input", sendable);
 
-$("call").onclick = () => invoke(view?.live ? "end_call" : "start_call");
+$("call").onclick = () => invoke(view?.live && !view.call_place ? "end_call" : "start_call");
 $("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
 $("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
 $("cut").onclick = () => invoke("cut");

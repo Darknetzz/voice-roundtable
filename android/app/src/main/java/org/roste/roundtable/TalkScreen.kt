@@ -1,5 +1,6 @@
 package org.roste.roundtable
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,13 +56,18 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     var renaming by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var brief by remember { mutableStateOf(false) }
+    var ending by remember { mutableStateOf(false) }
+    val call = rememberCalling(doing)
+    // The call is in the conversation on screen: leaving that ends it.
+    val back = { if (table.callHere) ending = true else app.connection.leave() }
+    BackHandler(onBack = back)
     val listed = table.history.find { it.id == table.current }
     val title = listed?.title ?: if (opened.ready) "New conversation" else ""
     LaunchedEffect(listed?.changed, opened.ready) { if (opened.ready) listed?.let(app::saw) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
-            navigationIcon = { BackButton { app.connection.leave() } },
+            navigationIcon = { BackButton(back) },
             title = {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.tight)
@@ -75,6 +81,9 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
                 }
             },
             actions = {
+                if (opened.ready && !table.live && table.cast.isNotEmpty() && status is Status.On) IconButton(onClick = call) {
+                    Icon(painterResource(R.drawable.ic_phone), "Start a call")
+                }
                 if (table.busy) IconButton(onClick = { doing { ask("cut") } }) {
                     Icon(painterResource(R.drawable.ic_octagon_x), "Cut off", tint = MaterialTheme.colorScheme.error)
                 }
@@ -95,10 +104,23 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
             },
         )
         Connected(app, status)
+        CallBar(app, table, doing, call)
         if (opened.ready) Talk(app, opened, table, status, doing) { adding = true }
         else Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
     }
 
+    if (ending) AlertDialog(
+        onDismissRequest = { ending = false },
+        title = { Text("End the call?") },
+        text = { Text("Leaving this conversation ends its call. It goes on while you use other apps or the screen is off.") },
+        confirmButton = {
+            TextButton(onClick = {
+                ending = false
+                app.connection.leave()
+            }) { Text("End call") }
+        },
+        dismissButton = { TextButton(onClick = { ending = false }) { Text("Stay") } },
+    )
     if (renaming && listed != null) Rename(listed.title, { renaming = false }) { name ->
         doing { ask("rename", JSONObject().put("id", listed.id).put("title", name)) }
     }

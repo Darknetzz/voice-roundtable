@@ -215,6 +215,7 @@ fn say(config: &Config, args: &[String]) -> Result<()> {
     let line = &args.join(" ");
     let voices = tts::voices(&all)?;
     let mut whisper = stt::transcriber(config)?;
+    use crate::audio::Speaker;
     let player = crate::audio::Player::open(Arc::new(AtomicU32::new(config.volume)), Arc::default())?;
     let folder = std::env::temp_dir().join("roundtable-selftest");
     std::fs::create_dir_all(&folder)?;

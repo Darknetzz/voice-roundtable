@@ -174,7 +174,7 @@ fn pump(
                     continue;
                 };
                 engine.show(key);
-                calls.push((id, link, phone::shown(&view(&engine, &[])), Some(engine.activity(meter))));
+                calls.push((id, link, phone::shown(&engine, &view(&engine, &[]), id), Some(engine.activity(meter))));
             }
             let labels: Vec<String> = windows.keys().filter(|label| !is_phone(label)).cloned().collect();
             let mut frames = Vec::new();
@@ -310,7 +310,7 @@ fn main() -> anyhow::Result<()> {
     // The first window shows the conversation the engine starts with.
     let windows: Windows = Arc::new(Mutex::new(HashMap::from([("main".to_string(), locked(&engine).here.key)])));
     let (pumped, again, shown) = (engine.clone(), fresh.clone(), windows.clone());
-    let phones = Arc::new(Phones::default());
+    let phones = Arc::new(Phones::new(locked(&engine).site()));
     let ringing = phones.clone();
     let (base, may_ring) = {
         let engine = locked(&engine);

@@ -1,5 +1,6 @@
 # Releases a version: bumps it, moves Unreleased in CHANGELOG.md under it, checks, commits and
-# tags, builds and pushes, then publishes roundtable.exe on GitLab and on the GitHub mirror.
+# tags, builds and pushes, then publishes roundtable.exe on GitLab and on the GitHub mirror, with
+# the Android app if android/keystore.properties is there to sign it.
 # If the tag exists already (a publish that failed halfway, or an old version checked out),
 # it only builds and publishes what is missing.
 #
@@ -17,6 +18,8 @@ $Project = 'claude/voice-roundtable'
 $GitHub = 'Darknetzz/voice-roundtable'
 $Exe = 'D:/Temp/rt/release/roundtable.exe'
 $Asset = "D:/Temp/rt/dist/roundtable-$Version-windows-x64.exe"
+$App = "D:/Temp/rt/dist/roundtable-$Version-android.apk"
+$Signed = Test-Path android/keystore.properties
 
 function Write-Utf8($path, $text) { [IO.File]::WriteAllText((Resolve-Path $path), $text) }
 
@@ -62,6 +65,7 @@ if (-not $tagged) {
     cargo fmt --all --check
     cargo clippy --all-targets --workspace -- -D warnings
     cargo test --workspace
+    if ($Signed) { android/gradlew.bat -p android check }
 
     # Committed before the build, so the exe's build line names this commit, not the one before.
     git add Cargo.toml Cargo.lock tauri/Cargo.toml tauri/tauri.conf.json CHANGELOG.md
@@ -74,6 +78,12 @@ if (-not $tagged) {
 cargo build --release
 New-Item -ItemType Directory -Force (Split-Path $Asset) | Out-Null
 Copy-Item $Exe $Asset -Force
+$assets = @($Asset)
+if ($Signed) {
+    android/gradlew.bat -p android assembleRelease
+    Copy-Item android/app/build/outputs/apk/release/app-release.apk $App -Force
+    $assets += $App
+} else { Write-Warning 'No android/keystore.properties: this release goes out without the Android app' }
 
 # Pushed once built: a failed build leaves the tag local, and running again pushes it.
 if (-not (git ls-remote origin "refs/tags/$Tag")) { git push origin tauri $Tag }
@@ -86,7 +96,7 @@ Write-Utf8 (New-Item $notes -Force) "$(Get-Notes)`n`n$intro`n"
 $env:GITLAB_HOST = $GitLab
 $has = glab api "projects/$($Project -replace '/', '%2F')/releases" | ConvertFrom-Json | Where-Object tag_name -eq $Tag
 if ($has) { Write-Host "GitLab release $Tag exists" }
-else { glab release create $Tag -R $Project --name $Version --notes-file $notes $Asset }
+else { glab release create $Tag -R $Project --name $Version --notes-file $notes @assets }
 
 # GitHub: wait for the mirror to carry the tag, nudging it once.
 if (Test-Command { gh release view $Tag -R $GitHub }) { Write-Host "GitHub release $Tag exists"; exit }
@@ -98,4 +108,4 @@ while ($true) {
     if ((Get-Date) -gt $deadline) { throw "$Tag has not reached GitHub after 10 minutes: run this again later" }
     Start-Sleep 20
 }
-gh release create $Tag -R $GitHub --verify-tag --title $Version --notes-file $notes $Asset
+gh release create $Tag -R $GitHub --verify-tag --title $Version --notes-file $notes @assets

@@ -53,7 +53,12 @@ data class Table(
     val status: String = "",
     val busy: Boolean = false,
     val holder: String? = null,
+    /** In a call, on this phone or elsewhere: on `callPlace`, or the computer without one. */
     val live: Boolean = false,
+    val callHere: Boolean = false,
+    val callPlace: String? = null,
+    /** The computer listens to this phone's microphone now. */
+    val micOpen: Boolean = false,
     val micOn: Boolean = false,
     val soundOn: Boolean = false,
     val micBroken: Boolean = false,
@@ -86,6 +91,7 @@ data class Table(
         // Known to be missing at times, or gone once no conversation is shown.
         "lines" -> copy(lines = emptyList())
         "holder" -> copy(holder = null)
+        "call_place" -> copy(callPlace = null)
         "current" -> copy(current = null)
         "key" -> copy(key = null)
         else -> with(name, JSONObject())
@@ -101,6 +107,9 @@ data class Table(
         "busy" -> copy(busy = all.optBoolean(name))
         "holder" -> copy(holder = all.text(name))
         "live" -> copy(live = all.optBoolean(name))
+        "call_here" -> copy(callHere = all.optBoolean(name))
+        "call_place" -> copy(callPlace = all.text(name))
+        "mic_open" -> copy(micOpen = all.optBoolean(name))
         "mic_on" -> copy(micOn = all.optBoolean(name))
         "sound_on" -> copy(soundOn = all.optBoolean(name))
         "mic_broken" -> copy(micBroken = all.optBoolean(name))

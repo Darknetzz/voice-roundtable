@@ -112,6 +112,26 @@ Pinned in `scripts/editor/package.json`, bundled by `scripts/editor.ps1` with `e
 Their own dependencies (the `@lezer` parsers and a few small helpers) are in
 `scripts/editor/package-lock.json`.
 
+## The Android app
+
+Pinned in `android/gradle/libs.versions.toml`, and Gradle in its wrapper.
+
+| Library | Version | Licence | Used for |
+|---|---|---|---|
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 | The build |
+| Gradle | 9.9.4 | Apache-2.0 | The build |
+| Kotlin, with its Compose plugin | 2.5.0 | Apache-2.0 | The language |
+| Compose BOM (Material 3) | 2026.12.00 | Apache-2.0 | The screens |
+| `androidx.activity:activity-compose` | 1.13.1 | Apache-2.0 | The screens' activity, permissions |
+| `androidx.core:core-ktx` | 1.20.0 | Apache-2.0 | The call's notification and service |
+| `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.1 | Apache-2.0 | Following state only while on screen |
+| `kotlinx-coroutines-android` | 1.11.0 | Apache-2.0 | Waiting without blocking |
+| `okhttp` | 5.5.1 | Apache-2.0 | The connection to the computer |
+| `commonmark`, `commonmark-ext-gfm-tables` | 0.33.0 | BSD-2-Clause | Markdown in messages |
+
+Its tests also use `mockwebserver3` and `okhttp-tls` (5.5.1, Apache-2.0), JUnit (4.13.2, EPL-1.0) and
+`org.json` (20261213, public domain).
+
 ## Models
 
 In `models/`, git-ignored and downloaded by hand: the commands are in the README under Build. Those take
@@ -166,7 +186,8 @@ Only for some work:
 | Tool | Version | Needed for |
 |---|---|---|
 | Node and npm | 26.13.1 and 11.20.0 | The page's tests, `scripts/editor.ps1` |
-| Python | 3.13.17 | `scripts/icons.py`, `benchmarks/quick.py`. Standard library only |
+| JDK and Android SDK | 27.0.1.1 and platform 37.2 | The Android app |
+| Python | 3.13.17 | `scripts/icons.py`, `scripts/android-icons.py`, `benchmarks/quick.py`. Standard library only |
 | `glab` and `gh` | 1.140.0 and 2.108.0 | `scripts/release.ps1` |
 
 ## Keeping this right

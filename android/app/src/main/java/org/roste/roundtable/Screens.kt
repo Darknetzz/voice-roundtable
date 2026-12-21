@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,8 @@ fun Screens(
     val bar = remember { SnackbarHostState() }
     val doing = remember { Doing(app, bar) }
 
+    LaunchedEffect(Unit) { app.trouble.collect(doing::say) }
+
     Scaffold(
         snackbarHost = { SnackbarHost(bar) },
         // Each screen keeps clear of the bars itself.
@@ -87,10 +90,7 @@ fun Screens(
                     BackHandler { settings = false }
                     SettingsScreen(app, status) { settings = false }
                 }
-                now != null -> {
-                    BackHandler { app.connection.leave() }
-                    TalkScreen(app, now, status, doing)
-                }
+                now != null -> TalkScreen(app, now, status, doing)
                 else -> ListScreen(app, status, nearby, again, doing) { settings = true }
             }
         }

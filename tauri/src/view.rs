@@ -12,8 +12,10 @@ use tauri::{State, WebviewWindow};
 /// Everything the page shows but the activity bars.
 #[derive(Serialize, Clone, PartialEq)]
 pub struct View {
-    status: String,
+    pub status: String,
     live: bool,
+    /// The name of the phone its call is on, if it is on one.
+    call_place: Option<String>,
     mic_on: bool,
     sound_on: bool,
     mic_broken: bool,
@@ -391,6 +393,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
     View {
         status: engine.status(),
         live: engine.calling(),
+        call_place: engine.call_place(),
         mic_on: engine.mic_on,
         sound_on: engine.sound(),
         mic_broken: engine.mic == Mic::Broken,

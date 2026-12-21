@@ -840,7 +840,7 @@ test("the app's own dependencies are read, and shown in place of the changelog",
   assert.deepEqual(hidden(), [true, true]);
 
   const read = uses.children.map(({ children: [summary, body] }) => [summary.children[0], body.innerHTML]);
-  assert.deepEqual(read.map(([name]) => name), ["Rust crates", "The page", "Models", "Programs the app runs", "Build tools"]);
+  assert.deepEqual(read.map(([name]) => name), ["Rust crates", "The page", "The Android app", "Models", "Programs the app runs", "Build tools"]);
   const [crates] = read.map(([, text]) => text);
   assert.match(crates, /^\| `anyhow` \| .*\|$/m, "a table keeps its rows");
   assert.match(crates, /`option-ext` [\d.]+, `selectors` [\d.]+$/m, "a wrapped line is one again");

@@ -3,6 +3,7 @@
 
 use crate::audio::{MIC_RATE, open_mic};
 use crate::config::{Config, Stt};
+use crate::place::{Place, Site};
 use anyhow::{Context, Result, bail};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -35,22 +36,31 @@ pub enum Heard {
     Failed(String),
 }
 
-/// Runs the microphone on its own thread. The microphone itself is only opened while `live`
-/// is true, so nothing is captured outside a call. Within a call, audio is thrown away while
-/// `open` is false, which is how the assistants are kept from hearing themselves. New settings
-/// arrive on `changes`; once nothing can send any, the thread lets go of the model and ends. It loads
-/// its own only after `before`, the thread it takes over from, has ended: never two at once.
-/// `level` is kept at the loudness of the latest audio (the bits of an `f32`), for a meter.
+/// What the thread that listens shares with the engine.
+#[derive(Clone, Default)]
+pub struct Ear {
+    /// Whose microphone it is: this computer's, or a phone's.
+    pub site: Site,
+    /// The microphone itself is only opened while this is true, so nothing is captured outside a call.
+    pub live: Arc<AtomicBool>,
+    /// Within a call, audio is thrown away while this is false, which is how the assistants are kept
+    /// from hearing themselves.
+    pub open: Arc<AtomicBool>,
+    /// The loudness of the latest audio (the bits of an `f32`), for a meter.
+    pub level: Arc<AtomicU32>,
+}
+
+/// Runs the microphone on its own thread, by what `ear` says. New settings arrive on `changes`;
+/// once nothing can send any, the thread lets go of the model and ends. It loads its own only after
+/// `before`, the thread it takes over from, has ended: never two at once.
 pub fn listen(
     config: &Config,
-    live: Arc<AtomicBool>,
-    open: Arc<AtomicBool>,
-    level: Arc<AtomicU32>,
+    ear: Ear,
     changes: mpsc::Receiver<Stt>,
     before: Option<JoinHandle<()>>,
     report: impl Fn(Heard) + Send + 'static,
 ) -> JoinHandle<()> {
-    let config = config.clone();
+    let (config, Ear { site, live, open, level }) = (config.clone(), ear);
     std::thread::spawn(move || {
         let run = move |report: &dyn Fn(Heard)| -> Result<()> {
             if let Some(before) = before {
@@ -71,9 +81,14 @@ pub fn listen(
                     }
                 }
                 let (tx, rx) = mpsc::channel();
-                let _stream = open_mic(tx)?;
+                // Only kept, so that the microphone is let go of when the call ends or moves.
+                let (call, place) = site.now();
+                let _stream = match &place {
+                    Place::Here => (Some(open_mic(tx)?), None),
+                    Place::Far(far) => (None, Some(far.listen(tx))),
+                };
                 let mut detector = Detector::new(&stt);
-                while live.load(Ordering::Relaxed) {
+                while live.load(Ordering::Relaxed) && site.number() == call {
                     let was = stt.clone();
                     if !current(&changes, &mut stt, Duration::ZERO) {
                         level.store(0, Ordering::Relaxed);
@@ -374,14 +389,13 @@ mod tests {
 
         // Turned off while the one before was still going: it ends without loading a model.
         let (send, changes) = mpsc::channel();
-        let off = || Arc::new(AtomicBool::new(false));
         let before = std::thread::spawn(|| std::thread::sleep(Duration::from_millis(50)));
         let config = Config { base: "nowhere".into(), ..Config::default() };
         drop(send);
         let said = Arc::new(AtomicBool::new(false));
         let told = said.clone();
         let heard = move |_| told.store(true, Ordering::Relaxed);
-        listen(&config, off(), off(), Arc::new(AtomicU32::new(0)), changes, Some(before), heard).join().unwrap();
+        listen(&config, Ear::default(), changes, Some(before), heard).join().unwrap();
         assert!(!said.load(Ordering::Relaxed), "no model was looked for");
     }
 

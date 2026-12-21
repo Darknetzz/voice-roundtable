@@ -16,6 +16,7 @@ cargo run --release -p roundtable -- --live --project . "Claude, what does src/t
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
+cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
@@ -57,7 +58,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait); the app's own voices mixed from two (`BLENDS`) |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
-| `src/audio.rs` | Speaker and microphone devices (cpal) |
+| `src/audio.rs` | Speaker and microphone devices (cpal); `Speaker`, what plays sound, here or on a phone |
+| `src/place.rs` | Where the call is (`Site`): this computer, or a phone (`Far`), whose sound comes and goes over its connection |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/appearance.rs` | How the window looks (`[appearance]`): themes, colours of one's own, fonts, spacing, kept in range; the fonts installed in Windows |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats; `search` over all of them for the list |
@@ -90,6 +92,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py` |
+| `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py` |
+| `docs/phone.md` | What goes over the line between the app and a phone: change it with either end |
 | `docs/plugins.md` | How a plugin is made: the `Plugin` trait, seat tools, commands, settings, the page's `work` hooks, and Git as the worked example |
 | `docs/dependencies.md` | Every crate, page library, model, program and build tool, with version and licence: change it with the dependency. The About page shows its `## ` sections (`dependencies` in `settings.js`) |
 | `benchmarks/` | Local models measured for Ollama seats: speed, graphics memory, a quick quality test (`quick.py`) |
@@ -209,6 +213,16 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A phone is a label in `Windows` (`phone-<id>`) without a window: `elsewhere` and `raise` pass it over, and it
   may show the conversation a window shows. It opens one with `open_aside` / `like_aside`, never by the
   engine's own `open` or `new_like`, which leave the conversation worked on and take its call along.
+- Where the call is, `Site` alone says, with a number that changes each time: the threads that listen and speak
+  stop when it is another than they began with, not only when `live` goes, since a call can end and start between
+  two looks. A `Say` and a `Chime` carry their place, so the chime of the end reaches the phone; previews play here.
+- A phone is done speaking (`Far::idle`) when it has said that it played everything, not when all was sent:
+  the mic opens on that. `Far` never waits and never takes the engine's lock; its sound comes in on the
+  connection's thread (`Host::sound`), past the engine.
+- A call on a phone has mic and sound switches of its own: `Engine::switches` keeps this computer's meanwhile,
+  and `remember_switches` saves nothing.
+- `Playout.kt` keeps the phone's loudspeaker going with silence: Android does not start on, or say that it has
+  played, a sound shorter than its buffer.
 - `Remote::serve` waits for connections to end, which need the engine: call it through `phone::follow`, never
   with the engine locked. Raise `remote::PROTOCOL` when an older app or phone would misread the other.
 - `roundtable.toml` is local settings, git-ignored; the Settings auto-save rewrites it
@@ -503,7 +517,8 @@ commit that makes it, in its Keep a Changelog section (`### Added`, `Changed`, `
 the heading if it is not there yet). `scripts/release.ps1 <version>` moves those lines under the version, bumps
 `Cargo.toml`, `tauri/Cargo.toml` and `tauri.conf.json`, runs fmt, clippy and the tests, commits
 and tags `v<version>`, builds (so the exe's build line names that commit), pushes, and creates the release with `roundtable.exe` on GitLab
-(`glab`) and then on GitHub (`gh`, once the mirror has the tag). Run with a tag that exists, it
+(`glab`) and then on GitHub (`gh`, once the mirror has the tag), with the Android app if
+`android/keystore.properties` is there to sign it. Run with a tag that exists, it
 only publishes what is missing. A release is published: ask before running it.
 
 ## Git
