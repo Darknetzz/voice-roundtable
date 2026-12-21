@@ -1,9 +1,14 @@
-//! Replies from a server that speaks OpenAI's chat completions: Gemini, DeepSeek, or whatever
-//! `providers.toml` points a seat at. No process is started; the key travels in a header.
+//! Replies from a server: Gemini, DeepSeek, or whatever `providers.toml` points a seat at. Requests
+//! are made in the form of OpenAI's chat completions; for a server that speaks another format
+//! (`Provider::api`), `messages` and `responses` put them in it and read the answers. No process
+//! is started; the key travels in a header.
+
+mod messages;
+mod responses;
 
 use crate::attach::{self, Attachment, Kind};
 use crate::backend::{Answer, Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record};
-use crate::config::{Mcp, Provider, Tools};
+use crate::config::{Format, Mcp, Provider, Tools};
 use crate::mcp::Session;
 use crate::project::{self, Project};
 use crate::turns::{Held, Part, Usage, Used};
@@ -22,7 +27,7 @@ const ROUNDS: usize = 8;
 pub struct Api {
     provider: Provider,
     model: String,
-    /// Sent as `reasoning_effort` when set; empty leaves it to the model.
+    /// How much it thinks, sent the way its format has it; empty leaves it to the model.
     thinking: String,
     /// Its seat's agent is Ollama: only then is its model unloaded when the app closes.
     ollama: bool,
@@ -60,11 +65,16 @@ impl Api {
         Api { ollama, ..self }
     }
 
-    /// The same, thinking this much before it answers: "none", "low", "medium" or "high".
-    /// Anything else is not sent.
+    /// The same, thinking this much before it answers: "none", "low", "medium" or "high", and
+    /// "xhigh" and "max" in the makers' own formats. Claude has no "none". Anything else is not sent.
     pub fn thinking(self, thinking: &str) -> Api {
         let thinking = thinking.trim().to_lowercase();
-        let known = ["none", "low", "medium", "high"].contains(&thinking.as_str());
+        let levels: &[&str] = match self.provider.api {
+            Format::Chat => &["none", "low", "medium", "high"],
+            Format::Messages => &["low", "medium", "high", "xhigh", "max"],
+            Format::Responses => &["none", "low", "medium", "high", "xhigh", "max"],
+        };
+        let known = levels.contains(&thinking.as_str());
         Api { thinking: if known { thinking } else { String::new() }, ..self }
     }
 
@@ -87,20 +97,78 @@ impl Api {
         }
     }
 
-    /// One request to the model: what it is sent, and its message back with the tokens it took.
-    fn ask(&self, agent: &ureq::Agent, messages: &[Value], tools: &[Value]) -> Result<(Value, Option<Usage>)> {
-        let url = format!("{}/chat/completions", self.provider.url.trim_end_matches('/'));
-        let mut request = agent.post(&url);
-        if !self.provider.key.is_empty() {
-            request = request.header("Authorization", format!("Bearer {}", self.provider.key));
+    /// What a request opens with, as `opening` has it, in the server's own format.
+    fn open(&self, system: &str, prompt: &Prompt, pictures: bool) -> Vec<Value> {
+        let messages = opening(system, prompt, pictures, self.provider.alternate);
+        match self.provider.api {
+            Format::Chat => messages,
+            Format::Messages => messages::history(messages),
+            Format::Responses => responses::history(messages),
         }
-        for (name, value) in &self.provider.headers {
-            request = request.header(name, value);
+    }
+
+    /// One request to the model: what it is sent, and what it answered.
+    fn ask(&self, agent: &ureq::Agent, history: &[Value], tools: &[Value]) -> Result<Turn> {
+        let (model, thinking) = (&self.model, &self.thinking);
+        match self.provider.api {
+            Format::Chat => {
+                let (status, text) = self.post(agent, "chat/completions", &body(model, thinking, history, tools))?;
+                Ok(Turn { usage: usage(&text), ..Turn::chat(message(status, &text)?) })
+            }
+            Format::Messages => {
+                let facts = self.facts(agent);
+                let body = messages::body(model, thinking, &facts, history, tools);
+                let (status, text) = self.post(agent, "messages", &body)?;
+                messages::read(&answered(status, &text)?)
+            }
+            Format::Responses => {
+                let key = (self.provider.url.clone(), model.clone());
+                let refused = || UNSUMMED.lock().unwrap_or_else(PoisonError::into_inner);
+                let summary = !refused().contains(&key);
+                let ask =
+                    |summary| self.post(agent, "responses", &responses::body(model, thinking, summary, history, tools));
+                let (mut status, mut text) = ask(summary)?;
+                // OpenAI gives summaries only to models that reason and accounts it has verified.
+                if summary && status == 400 && text.contains("summary") {
+                    (status, text) = ask(false)?;
+                    if (200..300).contains(&status) {
+                        refused().push(key);
+                    }
+                }
+                responses::read(&answered(status, &text)?)
+            }
         }
-        let mut response = request.send_json(body(&self.model, &self.thinking, messages, tools)).map_err(plain)?;
+    }
+
+    /// Send a request to one of the server's addresses: the status and text of its answer.
+    fn post(&self, agent: &ureq::Agent, path: &str, body: &Value) -> Result<(u16, String)> {
+        let url = format!("{}/{path}", self.provider.url.trim_end_matches('/'));
+        let mut response = keyed(agent.post(&url), &self.provider).send_json(body).map_err(plain)?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().map_err(plain)?;
-        Ok((message(status, &text)?, usage(&text)))
+        Ok((status, response.body_mut().read_to_string().map_err(plain)?))
+    }
+
+    /// What Anthropic says of the model, asked once a run: which fields it takes. A server that
+    /// answers without saying is not asked again; one that is not reached, or is busy, is.
+    fn facts(&self, agent: &ureq::Agent) -> messages::Facts {
+        let key = (self.provider.url.clone(), self.model.clone());
+        let known = || FACTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(facts) = known().get(&key) {
+            return facts.clone();
+        }
+        let url = format!("{}/models/{}", self.provider.url.trim_end_matches('/'), self.model);
+        let Ok(mut response) = keyed(agent.get(&url), &self.provider).call() else { return Default::default() };
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let model: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if let Some(size) = model["max_input_tokens"].as_u64().filter(|size| *size > 0) {
+            note_size(&self.provider, &self.model, size);
+        }
+        let facts = messages::facts(&model);
+        if status == 404 || (200..300).contains(&status) {
+            known().insert(key, facts.clone());
+        }
+        facts
     }
 
     /// Asks the model, and runs the tools it asks for until it answers in words. `stop` is
@@ -130,35 +198,35 @@ impl Api {
         let text = self.provider.tools == Tools::Text && !tools.is_empty();
         let system = if text { format!("{system}\n\n{}", manual(&tools)) } else { system.to_string() };
         let sent = if text { Vec::new() } else { tools };
-        let mut messages = opening(&system, prompt, true, self.provider.alternate);
+        let mut history = self.open(&system, prompt, true);
         // What it thought before each round of tools, and before its answer.
         let mut thoughts = Vec::new();
         // Each round is a request of its own, and counts.
         let mut spent = None;
         for round in 0..=ROUNDS {
-            let (message, took) = match self.ask(&agent, &messages, &sent) {
+            let turn = match self.ask(&agent, &history, &sent) {
                 // A server that takes no pictures refuses the request: it is asked again with them
                 // named in words.
                 Err(_) if round == 0 && prompt.files.iter().any(|f| matches!(f.kind, Kind::Image(_))) => {
-                    messages = opening(&system, prompt, false, self.provider.alternate);
-                    self.ask(&agent, &messages, &sent)?
+                    history = self.open(&system, prompt, false);
+                    self.ask(&agent, &history, &sent)?
                 }
                 asked => asked?,
             };
+            let took = turn.usage;
             spent = Usage::plus(spent, took);
             let names: Vec<&str> = offered.iter().map(|(name, ..)| name.as_str()).collect();
-            thoughts.extend(Some(thought(&message)).filter(|t| !t.is_empty()));
-            let content = message["content"].as_str().unwrap_or("");
-            let mut calls = if text { written(content, &names) } else { calls(&message) };
+            thoughts.extend(Some(turn.thought.clone()).filter(|t| !t.is_empty()));
+            let mut calls = if text { written(&turn.text, &names) } else { turn.calls.clone() };
             // A call left in the text is run all the same, and answered in words like a written one.
             // A server told of its tools in words may still answer in its own markup.
             let loose = text || calls.is_empty();
-            if calls.is_empty() {
-                calls = leaked(content);
+            if calls.is_empty() && self.provider.api == Format::Chat {
+                calls = leaked(&turn.text);
             }
             if calls.is_empty() {
                 return Ok(Answer {
-                    text: said(&message)?,
+                    text: turn.said()?,
                     thought: thoughts.join("\n\n"),
                     usage: spent,
                     held: took.map(|took| Held { tokens: took.input, window: size(&self.provider, &self.model) }),
@@ -166,8 +234,8 @@ impl Api {
                 });
             }
             // The whole message goes back, with whatever the server wants to see again.
-            messages.push(message);
-            let mut results = String::new();
+            history.extend(turn.back);
+            let (mut results, mut given) = (String::new(), Vec::new());
             for (id, name, arguments) in calls {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "cancelled");
                 let answer = match (offered.iter().find(|(offered, ..)| *offered == name), arguments) {
@@ -180,20 +248,80 @@ impl Api {
                 };
                 let (server, tool) = name.split_once("__").unwrap_or(("", &name));
                 let failed = answer.as_ref().err().map(|e| format!("{e:#}"));
+                let wrong = failed.is_some();
                 record(used, Used { server: server.to_string(), tool: tool.to_string(), failed });
                 let answer = answer.unwrap_or_else(|e| format!("Error: {e:#}"));
                 if loose {
                     results.push_str(&format!("Result of {name}:\n{answer}\n\n"));
                 } else {
-                    messages.push(json!({ "role": "tool", "tool_call_id": id, "content": answer }));
+                    given.push((id, answer, wrong));
                 }
             }
             if loose {
                 results.push_str("Answer in words now, or use another tool.");
-                messages.push(json!({ "role": "user", "content": results }));
+                history.push(json!({ "role": "user", "content": results }));
+            } else {
+                history.extend(match self.provider.api {
+                    Format::Chat => given.into_iter().map(result).collect(),
+                    Format::Messages => messages::results(given),
+                    Format::Responses => responses::results(given),
+                });
             }
         }
         bail!("kept using tools without answering")
+    }
+}
+
+/// What Anthropic said of its models this run, by the server's address and the model.
+static FACTS: Mutex<BTreeMap<(String, String), messages::Facts>> = Mutex::new(BTreeMap::new());
+/// The models, by their server's address, refused a summary of their reasoning this run.
+static UNSUMMED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// One answer of a model, whatever format it came in.
+#[derive(Debug, Default)]
+struct Turn {
+    /// What it wrote, with any `<think>` block still in it.
+    text: String,
+    thought: String,
+    calls: Vec<Call>,
+    usage: Option<Usage>,
+    /// It ran out of tokens before it was done.
+    cut: bool,
+    /// What goes back to the server before the results of its tools.
+    back: Vec<Value>,
+}
+
+impl Turn {
+    /// The answer in a chat completion's message.
+    fn chat(message: Value) -> Turn {
+        Turn {
+            text: message["content"].as_str().unwrap_or("").to_string(),
+            thought: thought(&message),
+            calls: calls(&message),
+            back: vec![message],
+            ..Turn::default()
+        }
+    }
+
+    /// What it says, less any `<think>` block at its start.
+    fn said(&self) -> Result<String> {
+        let text = split_think(&self.text).1.trim();
+        anyhow::ensure!(!text.is_empty() || !self.cut, "the model ran out of room before it answered");
+        anyhow::ensure!(!text.is_empty(), "the model said nothing");
+        Ok(text.to_string())
+    }
+}
+
+/// What one tool gave, as a chat completion's message.
+fn result((id, result, _): (String, String, bool)) -> Value {
+    json!({ "role": "tool", "tool_call_id": id, "content": result })
+}
+
+/// What the model is told, which the makers' formats take apart, and the conversation after it.
+fn apart(history: &[Value]) -> (&str, &[Value]) {
+    match history.split_first() {
+        Some((first, rest)) if first["role"] == "system" => (first["content"].as_str().unwrap_or(""), rest),
+        _ => ("", history),
     }
 }
 
@@ -237,7 +365,8 @@ impl Api {
     fn learn(&self) {
         let (provider, model, ollama) = (self.provider.clone(), self.model.clone(), self.ollama);
         let once = !asks_ollama(&provider, ollama);
-        if once && listed_before(&provider) {
+        // Anthropic said it before the reply (`facts`).
+        if once && (size(&provider, &model).is_some() || listed_before(&provider)) {
             return;
         }
         std::thread::spawn(move || {
@@ -315,13 +444,14 @@ fn same_model(held: &str, asked: &str) -> bool {
     held == asked || held.strip_suffix(":latest") == Some(asked)
 }
 
-/// The sizes in a `models` answer: `context_length` (OpenRouter) or `max_model_len` (vLLM). It is no
-/// part of OpenAI's own format, so most servers say none.
+/// The sizes in a `models` answer: `context_length` (OpenRouter, xAI), `max_model_len` (vLLM) or
+/// `max_input_tokens` (Anthropic). It is no part of OpenAI's own format, so most servers say none.
 fn sizes(text: &str) -> Vec<(String, u64)> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     let data = answer["data"].as_array().map(Vec::as_slice).unwrap_or_default();
     let of = |model: &Value| {
-        let size = [&model["context_length"], &model["max_model_len"]].into_iter().find_map(Value::as_u64)?;
+        let named = [&model["context_length"], &model["max_model_len"], &model["max_input_tokens"]];
+        let size = named.into_iter().find_map(Value::as_u64)?;
         let id = model["id"].as_str()?;
         Some((id.strip_prefix("models/").unwrap_or(id).to_string(), size)).filter(|(_, size)| *size > 0)
     };
@@ -376,6 +506,19 @@ fn headed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::Req
     provider.headers.iter().fold(request, |request, (name, value)| request.header(name, value))
 }
 
+/// A request with the key, the provider's own headers, and what its format wants said.
+fn keyed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::RequestBuilder<B> {
+    let mut request = headed(request, provider);
+    if !provider.key.is_empty() {
+        request = request.header("Authorization", format!("Bearer {}", provider.key));
+    }
+    let said = provider.headers.keys().any(|name| name.eq_ignore_ascii_case("anthropic-version"));
+    if provider.api == Format::Messages && !said {
+        request = request.header("anthropic-version", messages::VERSION);
+    }
+    request
+}
+
 /// The models in an `api/ps` answer that are among `ours`.
 fn loaded(text: &str, ours: &[&str]) -> Vec<String> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
@@ -392,15 +535,10 @@ fn loaded(text: &str, ours: &[&str]) -> Vec<String> {
 /// sizes is kept (`size`).
 pub fn models(provider: &Provider, limit: Duration) -> Result<Vec<String>> {
     anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
-    let url = format!("{}/models", provider.url.trim_end_matches('/'));
-    let mut request = agent(limit).get(&url);
-    if !provider.key.is_empty() {
-        request = request.header("Authorization", format!("Bearer {}", provider.key));
-    }
-    for (name, value) in &provider.headers {
-        request = request.header(name, value);
-    }
-    let mut response = request.call().map_err(plain)?;
+    // Anthropic sends its list in pages, of 20 unless asked for more.
+    let page = if provider.api == Format::Messages { "?limit=1000" } else { "" };
+    let url = format!("{}/models{page}", provider.url.trim_end_matches('/'));
+    let mut response = keyed(agent(limit).get(&url), provider).call().map_err(plain)?;
     let status = response.status().as_u16();
     let text = response.body_mut().read_to_string().map_err(plain)?;
     let names = listed(status, &text)?;
@@ -693,8 +831,8 @@ fn reason(answer: &Value) -> Option<String> {
     Some(why.chars().take(300).collect())
 }
 
-/// The model's message in a server's answer, or what the server said was wrong.
-fn message(status: u16, text: &str) -> Result<Value> {
+/// A server's answer, or what it said was wrong.
+fn answered(status: u16, text: &str) -> Result<Value> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if let Some(why) = reason(&answer) {
         bail!("the server said {status}: {why}");
@@ -702,6 +840,12 @@ fn message(status: u16, text: &str) -> Result<Value> {
     if !(200..300).contains(&status) {
         bail!("the server said {status}");
     }
+    Ok(answer)
+}
+
+/// The model's message in a chat completion, or what the server said was wrong.
+fn message(status: u16, text: &str) -> Result<Value> {
+    let answer = answered(status, text)?;
     let message = answer["choices"][0]["message"].clone();
     anyhow::ensure!(message.is_object(), "the server's answer had no message in it");
     Ok(message)
@@ -721,13 +865,6 @@ fn usage(text: &str) -> Option<Usage> {
         cached: cached.into_iter().find_map(Value::as_u64).unwrap_or(0),
         output: usage["completion_tokens"].as_u64().unwrap_or(0).max(total.saturating_sub(input)),
     })
-}
-
-/// What a message says, less any `<think>` block at its start.
-fn said(message: &Value) -> Result<String> {
-    let text = split_think(message["content"].as_str().unwrap_or("")).1.trim();
-    anyhow::ensure!(!text.is_empty(), "the model said nothing");
-    Ok(text.to_string())
 }
 
 /// The reasoning a message shows: DeepSeek's `reasoning_content`, the `reasoning` of Ollama and
@@ -827,6 +964,10 @@ mod tests {
         let fastapi = r#"{"detail":"Not authenticated"}"#;
         assert_eq!(listed(401, fastapi).unwrap_err().to_string(), "the server said 401: Not authenticated");
         assert!(listed(200, "{}").is_err());
+    }
+
+    fn said(message: &Value) -> Result<String> {
+        Turn::chat(message.clone()).said()
     }
 
     #[test]
@@ -966,12 +1107,30 @@ mod tests {
 
     #[test]
     fn every_round_of_tools_counts() {
+        let call = r#"{"content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"gone","arguments":"{}"}}]}"#;
+        let answer = |message: &str, sent: u64| {
+            let used = format!(r#"{{"prompt_tokens":{sent},"completion_tokens":2}}"#);
+            (200, format!(r#"{{"choices":[{{"message":{message}}}],"usage":{used}}}"#))
+        };
+        let (url, serving) = serve(vec![answer(call, 10), answer(r#"{"content":"Hi."}"#, 25)]);
+        let provider: Provider = toml::from_str(&format!("url = \"{url}\"\nmodel = \"m\"")).unwrap();
+        let api = Api::new(provider, "", 10, vec![]).unwrap();
+        let answer = api.reply("rules", &Prompt::text("hi"), &AtomicBool::new(false), &Uses::default()).unwrap();
+        serving.join().unwrap();
+        assert_eq!((answer.text.as_str(), answer.usage), ("Hi.", Some(Usage { input: 35, cached: 0, output: 4 })));
+        // What the context held is the last request's alone.
+        assert_eq!(answer.held, Some(Held { tokens: 25, window: None }));
+    }
+
+    /// A server that gives these answers in turn, a status and a body each, then stops: its
+    /// address, and the requests it was sent.
+    fn serve(answers: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         use std::io::{Read, Write};
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", server.local_addr().unwrap());
-        let call = r#"{"content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"gone","arguments":"{}"}}]}"#;
         let serving = std::thread::spawn(move || {
-            for (message, sent) in [(call, 10), (r#"{"content":"Hi."}"#, 25)] {
+            let mut asked = Vec::new();
+            for (status, body) in answers {
                 let (mut stream, _) = server.accept().unwrap();
                 stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 // The request is read whole first: closing before that would reset it.
@@ -980,27 +1139,77 @@ mod tests {
                     let n = stream.read(&mut buffer).unwrap();
                     assert!(n > 0, "the request ended early");
                     request.extend_from_slice(&buffer[..n]);
-                    let text = String::from_utf8_lossy(&request).to_lowercase();
+                    let text = String::from_utf8_lossy(&request);
                     let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                    let head = head.to_lowercase();
+                    if head.starts_with("get ") {
+                        break;
+                    }
                     let length = head.lines().find_map(|l| l.strip_prefix("content-length:")).unwrap();
                     if body.len() >= length.trim().parse::<usize>().unwrap() {
                         break;
                     }
                 }
-                let body = format!(
-                    r#"{{"choices":[{{"message":{message}}}],"usage":{{"prompt_tokens":{sent},"completion_tokens":2}}}}"#
-                );
-                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n";
+                asked.push(String::from_utf8(request).unwrap());
+                let head = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nConnection: close\r\n");
                 write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             }
+            asked
         });
-        let provider: Provider = toml::from_str(&format!("url = \"{url}\"\nmodel = \"m\"")).unwrap();
-        let api = Api::new(provider, "", 10, vec![]).unwrap();
+        (url, serving)
+    }
+
+    /// The body of a request `serve` was sent.
+    fn sent(request: &str) -> Value {
+        serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    #[test]
+    fn claude_is_asked_in_anthropic_s_format() {
+        let model = r#"{"id":"m","max_input_tokens":200000,"max_tokens":8000,"capabilities":{"effort":{"high":{"supported":true}}}}"#;
+        let call = r#"{"content":[{"type":"thinking","thinking":"Hm.","signature":"s"},{"type":"tool_use","id":"t","name":"gone","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":2}}"#;
+        let done = r#"{"content":[{"type":"text","text":"Hi."}],"stop_reason":"end_turn","usage":{"input_tokens":5,"cache_read_input_tokens":20,"output_tokens":2}}"#;
+        let (url, serving) = serve([model, call, done].map(|body| (200, body.to_string())).to_vec());
+        let provider = format!("url = \"{url}\"\nmodel = \"m\"\nkey = \"k\"\napi = \"messages\"");
+        let api = Api::new(toml::from_str(&provider).unwrap(), "", 10, vec![]).unwrap().thinking("high");
+        let used = Uses::default();
+        let answer = api.reply("rules", &Prompt::text("hi"), &AtomicBool::new(false), &used).unwrap();
+        let asked = serving.join().unwrap();
+        assert_eq!((answer.text.as_str(), answer.thought.as_str()), ("Hi.", "Hm."));
+        assert_eq!(answer.usage, Some(Usage { input: 35, cached: 20, output: 4 }));
+        assert_eq!(answer.held, Some(Held { tokens: 25, window: Some(200_000) }));
+        assert_eq!(used.lock().unwrap().len(), 1);
+        assert!(asked[0].starts_with("GET /v1/models/m ") && asked[1].starts_with("POST /v1/messages "));
+        let head = asked[1].to_lowercase();
+        assert!(head.contains("authorization: bearer k\r\n") && head.contains("anthropic-version: 2026-10-21\r\n"));
+        let (first, second) = (sent(&asked[1]), sent(&asked[2]));
+        assert_eq!((first["max_tokens"].as_u64(), first["system"].as_str()), (Some(8000), Some("rules")));
+        assert_eq!(first["output_config"]["effort"], "high");
+        // The thinking goes back as it came, and the tool that is not there is said to have failed.
+        assert_eq!(second["messages"][1]["content"][0]["signature"], "s");
+        assert_eq!(second["messages"][2]["content"][0]["is_error"], true);
+    }
+
+    #[test]
+    fn gpt_is_asked_in_the_responses_format_and_without_a_summary_once_refused_one() {
+        let refused =
+            r#"{"error":{"message":"Unsupported parameter: 'reasoning.summary'","param":"reasoning.summary"}}"#;
+        let call = r#"{"status":"completed","error":null,"output":[{"type":"reasoning","id":"r","summary":[],"encrypted_content":"e"},{"type":"function_call","call_id":"c","name":"gone","arguments":"{}"}]}"#;
+        let done = r#"{"status":"completed","error":null,"output":[{"type":"message","content":[{"type":"output_text","text":"Hi."}]}]}"#;
+        let answers = [(400, refused), (200, call), (200, done), (200, r#"{"data":[]}"#)];
+        let (url, serving) = serve(answers.map(|(status, body)| (status, body.to_string())).to_vec());
+        let provider = format!("url = \"{url}\"\nmodel = \"m\"\napi = \"responses\"");
+        let api = Api::new(toml::from_str(&provider).unwrap(), "", 10, vec![]).unwrap();
         let answer = api.reply("rules", &Prompt::text("hi"), &AtomicBool::new(false), &Uses::default()).unwrap();
-        serving.join().unwrap();
-        assert_eq!((answer.text.as_str(), answer.usage), ("Hi.", Some(Usage { input: 35, cached: 0, output: 4 })));
-        // What the context held is the last request's alone.
-        assert_eq!(answer.held, Some(Held { tokens: 25, window: None }));
+        // The last request is for its list of models, made once the reply is in.
+        let asked = serving.join().unwrap();
+        assert_eq!(answer.text, "Hi.");
+        assert!(asked[0].starts_with("POST /v1/responses ") && asked[3].starts_with("GET /v1/models "));
+        assert_eq!(sent(&asked[0])["reasoning"]["summary"], "auto");
+        assert!(sent(&asked[1]).get("reasoning").is_none());
+        let last = sent(&asked[2]);
+        assert!(last.get("reasoning").is_none() && last["store"] == false);
+        assert_eq!((&last["input"][1]["encrypted_content"], &last["input"][3]["call_id"]), (&json!("e"), &json!("c")));
     }
 
     #[test]
@@ -1040,8 +1249,9 @@ mod tests {
 
     #[test]
     fn what_a_model_takes_is_read_where_a_server_says() {
-        let list = r#"{"data":[{"id":"a","context_length":131072},{"id":"models/b","max_model_len":8192},{"id":"c"},{"id":"d","context_length":0}]}"#;
-        assert_eq!(sizes(list), [("a".to_string(), 131_072), ("b".to_string(), 8192)]);
+        let list = r#"{"data":[{"id":"a","context_length":131072},{"id":"models/b","max_model_len":8192},{"id":"c"},{"id":"d","context_length":0},{"id":"e","max_input_tokens":1000000}]}"#;
+        let said = [("a".to_string(), 131_072), ("b".to_string(), 8192), ("e".to_string(), 1_000_000)];
+        assert_eq!(sizes(list), said);
         assert!(sizes("<html>").is_empty());
         let ps = r#"{"models":[{"name":"gemma3:latest","context_length":65536},{"name":"old:4b"}]}"#;
         assert_eq!(loaded_size(ps, "gemma3"), Some(65_536));
@@ -1074,7 +1284,13 @@ mod tests {
         assert_eq!(body("m", "none", &[], &[])["reasoning_effort"], "none");
         let provider: Provider = toml::from_str("url = \"https://x.example/v1\"\nmodel = \"big\"").unwrap();
         assert_eq!(Api::new(provider.clone(), "", 60, vec![]).unwrap().thinking(" High ").thinking, "high");
-        assert_eq!(Api::new(provider, "", 60, vec![]).unwrap().thinking("lots").thinking, "");
+        assert_eq!(Api::new(provider.clone(), "", 60, vec![]).unwrap().thinking("lots").thinking, "");
+        // The makers' own formats take more levels, and Claude is never told not to think.
+        let kept = |api, level: &str| {
+            Api::new(Provider { api, ..provider.clone() }, "", 60, vec![]).unwrap().thinking(level).thinking
+        };
+        assert_eq!((kept(Format::Chat, "max").as_str(), kept(Format::Messages, "none").as_str()), ("", ""));
+        assert_eq!((kept(Format::Responses, "none").as_str(), kept(Format::Messages, "max").as_str()), ("none", "max"));
     }
 
     #[test]

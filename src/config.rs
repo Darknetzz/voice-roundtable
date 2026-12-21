@@ -1113,14 +1113,14 @@ fn write_link(entry: &mut toml_edit::Table, link: &Link, before: Option<&Connect
 #[serde(transparent)]
 pub struct Providers(BTreeMap<String, Provider>);
 
-/// One server that speaks OpenAI's chat completions, and the key for it.
+/// One server that replies come from, and the key for it.
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Provider {
     /// What a new seat of it is called. Empty: the table's own name.
     #[serde(default)]
     pub name: String,
-    /// Up to but not including `/chat/completions`.
+    /// Up to but not including `/chat/completions`, or `/messages` or `/responses` by its `api`.
     pub url: String,
     #[serde(default)]
     pub key: String,
@@ -1142,6 +1142,34 @@ pub struct Provider {
     /// model keeps better track of which lines are its own that way.
     #[serde(default)]
     pub alternate: bool,
+    /// The format its requests and answers are in.
+    #[serde(default)]
+    pub api: Format,
+}
+
+/// What a server speaks. The makers of Claude, GPT and Grok each have a format that gives their
+/// models tools, thinking and its summary, which chat completions leaves out or half does.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    /// OpenAI's chat completions, which nearly every server takes.
+    #[default]
+    Chat,
+    /// Anthropic's Messages API.
+    Messages,
+    /// OpenAI's Responses API, xAI's too.
+    Responses,
+}
+
+impl Format {
+    /// The format as written in `providers.toml`.
+    fn key(self) -> &'static str {
+        match self {
+            Format::Chat => "chat",
+            Format::Messages => "messages",
+            Format::Responses => "responses",
+        }
+    }
 }
 
 /// How a server is offered tools: some fail on a request that carries any.
@@ -1198,10 +1226,21 @@ impl Providers {
     /// A new seat for each table not named after an agent: each server is offered as an agent.
     pub fn templates(&self) -> Vec<Seat> {
         let agent = |key: &str| Agent::ALL.iter().any(|agent| turns::tag(agent.key()) == turns::tag(key));
-        let fresh = |(key, provider): (&String, &Provider)| Seat {
-            name: if provider.name.trim().is_empty() { capital(key) } else { provider.name.trim().into() },
-            provider: key.clone(),
-            ..Seat::of(Agent::Custom)
+        let fresh = |(key, provider): (&String, &Provider)| {
+            // One at the maker of a CLI's models looks and sounds like that CLI's seats.
+            let (like, icon) = match provider.maker() {
+                Some(Agent::Claude) => (Agent::Claude, "brands/claude"),
+                Some(Agent::Gpt) => (Agent::Gpt, "brands/openai"),
+                Some(Agent::Grok) => (Agent::Grok, "brands/grok"),
+                _ => (Agent::Custom, ""),
+            };
+            Seat {
+                name: if provider.name.trim().is_empty() { capital(key) } else { provider.name.trim().into() },
+                provider: key.clone(),
+                agent: Agent::Custom,
+                icon: icon.into(),
+                ..Seat::of(like)
+            }
         };
         self.0.iter().filter(|(key, _)| !agent(key)).map(fresh).collect()
     }
@@ -1247,6 +1286,18 @@ impl Provider {
             tools: Tools::default(),
             enabled: true,
             alternate: false,
+            api: Format::default(),
+        }
+    }
+
+    /// The agent whose models this is the maker's own server for, by its address.
+    fn maker(&self) -> Option<Agent> {
+        let host = self.url.trim().split("://").nth(1)?.split(['/', ':']).next()?.to_lowercase();
+        match host.as_str() {
+            "api.anthropic.com" => Some(Agent::Claude),
+            "api.openai.com" => Some(Agent::Gpt),
+            "api.grok.com" | "api.x.ai" => Some(Agent::Grok),
+            _ => None,
         }
     }
 }
@@ -1285,6 +1336,9 @@ pub struct Server {
     /// Sent the conversation in turns, as `Provider::alternate`.
     #[serde(default)]
     pub alternate: bool,
+    /// The format it speaks, as `Provider::api`.
+    #[serde(default)]
+    pub api: Format,
 }
 
 /// An extra header of a server: its value is sent to replace the one there is, never shown.
@@ -1337,6 +1391,7 @@ impl Providers {
                 .collect(),
             enabled: provider.enabled,
             alternate: provider.alternate,
+            api: provider.api,
         };
         self.0.iter().map(server).collect()
     }
@@ -1363,6 +1418,7 @@ impl Providers {
             tools: Tools::parse(&server.tools).unwrap_or_default(),
             enabled: server.enabled,
             alternate: server.alternate,
+            api: server.api,
         }
     }
 
@@ -1625,6 +1681,11 @@ fn fill(entry: &mut toml_edit::Table, server: &Server, before: Option<&Provider>
         entry["alternate"] = value(true);
     } else {
         entry.remove("alternate");
+    }
+    if server.api == Format::default() {
+        entry.remove("api");
+    } else {
+        entry["api"] = value(server.api.key());
     }
     let mut headers = Table::new();
     for header in &server.headers {
@@ -2421,6 +2482,20 @@ mod tests {
     }
 
     #[test]
+    fn a_seat_at_a_maker_s_own_server_looks_like_its_cli_s() {
+        let providers: Providers = toml::from_str(
+            "[a]\nurl = \"https://api.anthropic.com/v1\"\n[b]\nurl = \"https://API.openai.com:443/v1\"\n[c]\nurl = \"https://api.x.ai/v1\"\n[d]\nurl = \"https://gate.example/api.openai.com\"",
+        )
+        .unwrap();
+        let fresh = providers.templates();
+        let icons: Vec<&str> = fresh.iter().map(Seat::icon).collect();
+        assert_eq!(icons, ["brands/claude", "brands/openai", "brands/grok", "custom"]);
+        assert!(fresh.iter().all(|seat| seat.agent == Agent::Custom));
+        assert_eq!((&fresh[0].voice, fresh[0].colour), (&Seat::default().voice, Seat::default().colour));
+        assert_eq!(fresh[3].voice, Seat::of(Agent::Custom).voice);
+    }
+
+    #[test]
     fn a_server_turned_off_is_not_offered() {
         let providers: Providers = toml::from_str(
             "[box]\nurl = \"b\"\nenabled = false\n[local]\nurl = \"l\"\n[gemini]\nurl = \"g\"\nenabled = false",
@@ -2463,6 +2538,7 @@ mod tests {
             headers: vec![],
             enabled: false,
             alternate: true,
+            api: Format::Messages,
         });
         let written = Providers::rewrite(text, &servers).unwrap();
         assert!(written.starts_with("# mine\n[gemini]") && written.contains("# the box\n[crate]"));
@@ -2472,6 +2548,10 @@ mod tests {
         assert!(back.0["gemini"].enabled && !back.0["new"].enabled && !written.contains("enabled = true"));
         assert!(!back.0["gemini"].alternate && back.0["new"].alternate && !written.contains("alternate = false"));
         assert!(back.servers().iter().any(|server| server.table == "new" && server.alternate));
+        // The format is written only when it is not the usual one, and anything else is refused.
+        assert_eq!((back.0["gemini"].api, back.0["new"].api), (Format::Chat, Format::Messages));
+        assert!(written.contains("api = \"messages\"") && !written.contains("api = \"chat\""));
+        assert!(toml::from_str::<Providers>("[a]\nurl = \"u\"\napi = \"soap\"").is_err());
         assert_eq!((back.0["crate"].headers["apikey"].as_str(), back.0["crate"].tools), ("hidden", Tools::Text));
         assert_eq!(
             (back.0["new"].key.as_str(), back.0["new"].tools, back.0["new"].name.as_str()),

@@ -1493,7 +1493,7 @@ const pages = {
     const add = adder(
       tagged(fresh.map(([fresh, at]) => ({ fresh, at, tags: [serverTag(fresh)] }))).groups.flatMap(([tag, items]) => [
         [null, tag],
-        ...items.map(({ fresh, at }) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, fresh.agent, null, tag]),
+        ...items.map(({ fresh, at }) => [String(at), fresh.provider ? `${fresh.name} · server` : fresh.name, iconOf(fresh), null, tag]),
       ]),
       (at) => {
         const fresh = meta.agents[Number(at)];
@@ -2285,8 +2285,13 @@ const serverAt = (key) => (key === "server-new" ? meta.servers.length : key.star
 /// The server being edited: a copy, written to providers.toml only by its Save button.
 let editing = null;
 
-/// Servers to start a new one from. Addresses only: a model is never guessed.
+/// Servers to start a new one from: table, label, icon, address, and for the makers of Claude,
+/// GPT and Grok the format they speak and what a seat of theirs is called, so it is not taken
+/// for the CLI's. A model is never guessed.
 const PRESETS = [
+  ["anthropic", "Claude (Anthropic)", "brands/claude", "https://api.anthropic.com/v1", "messages", "Claude API"],
+  ["openai", "GPT (OpenAI)", "brands/openai", "https://api.openai.com/v1", "responses", "GPT API"],
+  ["xai", "Grok (xAI)", "brands/grok", "https://api.grok.com/v1", "responses", "Grok API"],
   ["gemini", "Gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"],
   ["deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com"],
   ["ollama", "Ollama", "ollama", "http://localhost:11434/v1"],
@@ -2315,7 +2320,7 @@ async function saveServers(list) {
 }
 
 /// What of a server is sent: its key only when a new one was typed.
-const sendableServer = ({ table, was, name, url, model, tools, key, headers, enabled, alternate }) => ({ table, was, name, url, model, tools, key, headers, enabled, alternate });
+const sendableServer = ({ table, was, name, url, model, tools, key, headers, enabled, alternate, api }) => ({ table, was, name, url, model, tools, key, headers, enabled, alternate, api });
 
 /// The models of a server as it stands, saved or not. Reaching it at all is the test of it.
 const serverModels = (server) => invoke("server_models", { server: sendableServer(server) });
@@ -2326,14 +2331,19 @@ const tested = (names) => (names.length ? `Reached it: ${names.length} model${na
 /// The models the server being edited offers, asked once per opening of its page.
 const serverListed = new WeakMap();
 
-/// The icon of a server: its agent's when it is named after one.
-const serverIcon = (table) => (["gemini", "deepseek", "ollama"].includes(table) ? table : "custom");
+/// The logo of a server that is the maker's own for Claude, GPT or Grok, by its address, as
+/// `Provider::maker` knows them. "" for any other.
+const MAKERS = { "api.anthropic.com": "brands/claude", "api.openai.com": "brands/openai", "api.grok.com": "brands/grok", "api.x.ai": "brands/grok" };
+const makerIcon = (server) => MAKERS[/^https?:\/\/([^/:]+)/i.exec((server?.url ?? "").trim())?.[1].toLowerCase()] ?? "";
+
+/// The icon of a server: its maker's, or its agent's when it is named after one.
+const serverIcon = (server) => makerIcon(server) || (["gemini", "deepseek", "ollama"].includes(server.table) ? server.table : "custom");
 
 function serversPage() {
   const rows = el("div", { className: "grid servers" });
   const failed = el("p", { className: "bad" });
   meta.servers.forEach((server, i) => {
-    const label = el("span", { className: "named" }, symbol(serverIcon(server.table)), `[${server.table}]`);
+    const label = el("span", { className: "named" }, symbol(serverIcon(server)), `[${server.table}]`);
     if (!server.enabled) label.classList.add("weak");
     const on = listSwitch(server.enabled, label, `Offered under Add a seat: [${server.table}]`, async (v) => {
       const problem = await saveServers(meta.servers.map((each, at) => (at === i ? { ...each, enabled: v } : each)));
@@ -2370,11 +2380,11 @@ function serversPage() {
   const add = adder(
     PRESETS.map(([table, label, icon]) => [table || "other", label, icon]),
     (picked) => {
-      const [table, label, , url] = PRESETS.find(([key]) => (key || "other") === picked);
+      const [table, label, , url, api = "chat", called = label] = PRESETS.find(([key]) => (key || "other") === picked);
       let free = table;
       for (let n = 2; free && taken.has(free); n++) free = `${table}${n}`;
-      const name = table && !["gemini", "deepseek", "ollama"].includes(table) ? label : "";
-      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [], enabled: true, alternate: false });
+      const name = table && !["gemini", "deepseek", "ollama"].includes(table) ? called : "";
+      editServer(-1, { table: free, was: "", name, url, model: "", tools: "sent", has_key: false, headers: [], enabled: true, alternate: false, api });
     },
     false,
     "Add a server",
@@ -2383,7 +2393,7 @@ function serversPage() {
     headed(
       "h2",
       "Servers",
-      "Where Gemini, DeepSeek, Ollama and Custom seats send their replies' requests: any server that speaks OpenAI's chat completions. " +
+      "Where Gemini, DeepSeek, Ollama and Custom seats send their replies' requests: Claude, GPT and Grok through their makers' APIs, paid for by a key, or any server that speaks OpenAI's chat completions. " +
         "Kept in providers.toml. Keys are written there and never shown again. An unticked one's seats are hidden from Add a seat, but keep replying where they sit.",
     ),
     meta.servers.length ? rows : el("p", { className: "weak" }, "No servers yet. An Ollama seat talks to Ollama on this computer without one."),
@@ -2443,6 +2453,16 @@ function serverPage(i) {
     tools.append(el("option", { value, selected: server.tools === value }, label));
   }
   tools.onchange = () => (server.tools = tools.value);
+
+  const format = el("select");
+  for (const [value, label] of [
+    ["chat", "Chat completions: most servers"],
+    ["messages", "Messages: Anthropic"],
+    ["responses", "Responses: OpenAI and xAI"],
+  ]) {
+    format.append(el("option", { value, selected: (server.api ?? "chat") === value }, label));
+  }
+  format.onchange = () => (server.api = format.value);
 
   const headers = el("div", { className: "stack" });
   server.headers.forEach((header, at) => {
@@ -2535,11 +2555,12 @@ function serverPage(i) {
 
   return [
     back,
-    el("h2", {}, symbol(serverIcon(server.table)), isNew ? "New server" : `[${server.was}]`),
+    el("h2", {}, symbol(serverIcon(server)), isNew ? "New server" : `[${server.was}]`),
     grid(
       ["Table", field(...bind(server, "table"), "such as openrouter"), "Its [name] in providers.toml. A seat named the same uses it."],
       ["Name", field(...bind(server, "name"), "the table's name"), "What a new seat of it is called under Add a seat."],
-      ["Address", field(...bind(server, "url"), "https://api.example.com/v1"), "Up to, but not including, /chat/completions."],
+      ["Address", field(...bind(server, "url"), "https://api.example.com/v1"), "Up to, but not including, /chat/completions, /messages or /responses."],
+      ["Format", format, "What the server speaks. Anthropic, OpenAI and xAI also take chat completions, but there Claude shows no thinking and new GPT models take no tools."],
       ["Key", el("div", { className: "pick" }, key, ...(server.has_key ? [forget] : [])), "Sent as Authorization: Bearer. ${NAME} reads it from that environment variable. Leave it empty for a server that asks for none."],
       ["Model", el("div", { className: "stack" }, modelBox, modelHint), "For a seat whose own Model box is empty."],
       ["Tools", tools, "How its seats get their connectors' tools. Some servers fail on a request that carries any."],
@@ -2937,17 +2958,24 @@ function sessionPicker(name, coder, session, fork) {
 
 /// How much a seat's or a code agent's model can be told to think, as a list to pick from:
 /// servers take None, the CLIs more than High (`backend::effort`). An agent takes no other.
-function levelsOf(agent) {
+function levelsOf(agent, format = "chat") {
   const cli = ["claude", "codex", "gpt", "grok"].includes(agent);
+  const more = cli || format !== "chat";
   return [
     ["", "The model's default"],
-    ...(cli ? [] : [["none", "None: answers at once"]]),
+    ...(cli || format === "messages" ? [] : [["none", "None: answers at once"]]),
     ["low", "Low"],
     ["medium", "Medium"],
     ["high", "High"],
-    ...(cli ? [["xhigh", "Extra high"]] : []),
-    ...(cli && agent !== "grok" ? [["max", "Max"]] : []),
+    ...(more ? [["xhigh", "Extra high"]] : []),
+    ...(more && agent !== "grok" ? [["max", "Max"]] : []),
   ];
+}
+
+/// The levels for a seat: a server's go by the format it speaks.
+function seatLevels(seat) {
+  const table = ["claude", "gpt", "grok"].includes(seat.agent) ? null : serverOf(seat).table;
+  return levelsOf(seat.agent, meta.servers?.find((server) => server.table === table)?.api);
 }
 
 /// The notes a seat of the conversation works from, in a box that starts folded when notes are
@@ -3032,10 +3060,13 @@ function seatPage(i, own = -1) {
   agents.onchange = () => {
     const picked = sources[Number(agents.value)];
     if (!picked.agent) return; // the missing server it already has
+    // The logo goes with the server, unless another was picked for the seat.
+    const logo = (table) => makerIcon(meta.servers.find((server) => server.table === table));
+    if ((seat.icon ?? "") === logo(found.table)) seat.icon = logo(picked.provider);
     seat.agent = picked.agent;
-    if (!levelsOf(seat.agent).some(([level]) => level === (seat.thinking ?? ""))) seat.thinking = "";
     if (picked.provider) seat.provider = picked.provider;
     else delete seat.provider;
+    if (!seatLevels(seat).some(([level]) => level === (seat.thinking ?? ""))) seat.thinking = "";
     edited();
     show();
   };
@@ -3092,7 +3123,7 @@ function seatPage(i, own = -1) {
 
   // What its model can do, where the server says: a line under Model, and no Thinking to set
   // for a model that has none.
-  const thinking = choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), levelsOf(seat.agent));
+  const thinking = choice(() => seat.thinking ?? "", (v) => (seat.thinking = v), seatLevels(seat));
   const can = el("div", { className: "hint weak" });
   const tell = () => {
     const model = seat.model;

@@ -1,12 +1,14 @@
 # Where the agents without a CLI are reached: Gemini, DeepSeek, Ollama and servers of your own.
-# The Claude, GPT and Grok agents are not
-# set here: they answer through their own CLIs (their APIs can be servers of your own, below). Copy this file to providers.toml (which git
+# The Claude, GPT and Grok agents are not set here: they answer through their own CLIs. Their
+# APIs can be servers beside them, below. Copy this file to providers.toml (which git
 # ignores, because it holds keys) and fill in, or add servers under Settings, Servers, which
 # writes this file (keeping its comments). It is read when the app starts.
 #
-# Each [table] is one server that speaks OpenAI's chat completions:
+# Each [table] is one server:
 #   name     what a new seat of it is called (tables not named after an agent); else the table's
-#   url      the address up to, but not including, /chat/completions
+#   url      the address up to, but not including, /chat/completions (or /messages, /responses)
+#   api      the format it speaks. Leave it out for OpenAI's chat completions, which nearly every
+#            server takes. "messages" is Anthropic's own, "responses" OpenAI's newer one and xAI's
 #   key      sent as "Authorization: Bearer <key>"; leave it out if the server asks for none
 #   model    the model of a seat whose own Model box in Settings is empty
 #   tools    how its seats get the tools of their connectors. Leave it out for a server that
@@ -62,24 +64,26 @@ url = "http://localhost:1234/v1"
 
 # Claude, GPT and Grok through their APIs, beside or in place of their CLIs: paid for by the key,
 # apart from the CLI's sign-in. Each is offered under Add a seat by its name. A model is picked
-# on the server's page, which lists what the key may use, or typed here.
-#
-# Anthropic's OpenAI-compatible layer, which Anthropic offers for testing rather than as its
-# main API: it shows no thinking, and the Thinking box of a seat does nothing.
+# on the server's page, which lists what the key may use, or typed here. They take chat
+# completions too, without `api`, but then Claude shows no thinking and does not follow a seat's
+# Thinking box, and new GPT models take no tools, so no projects or connectors.
 # [anthropic]
 # name = "Claude API"
 # url = "https://api.anthropic.com/v1"
+# api = "messages"
 # key = "${ANTHROPIC_API_KEY}"
 # model = "claude-sonnet-5-5"
 #
 # [openai]
 # name = "GPT API"
 # url = "https://api.openai.com/v1"
+# api = "responses"
 # key = "${OPENAI_API_KEY}"
 #
 # [xai]
 # name = "Grok API"
-# url = "https://api.x.ai/v1"
+# url = "https://api.grok.com/v1"
+# api = "responses"
 # key = "${XAI_API_KEY}"
 
 # Open WebUI: its address ends in /api, not /v1. The key is an API key from its Settings,

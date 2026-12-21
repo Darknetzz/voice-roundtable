@@ -111,13 +111,14 @@ The window is a webview (Tauri).
 
 Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Gemini, DeepSeek,
 Ollama and Custom have no CLI here: a seat of theirs (Settings, Agents, Add an agent) sends each reply's request to
-a server that speaks OpenAI's chat completions, and `providers.toml` says which. Copy
+a server, and `providers.toml` says which. Claude, GPT and Grok can be reached that way too, beside their CLIs (below). Copy
 `providers.example.toml` to `providers.toml` (git ignores it because it holds keys) and fill in
 a table for each agent you want:
 
 | Key | What it is |
 |---|---|
-| `url` | The server's address up to, but not including, `/chat/completions`: the provider's own, or a gateway in front of it such as APISIX |
+| `url` | The server's address up to, but not including, `/chat/completions` (or `/messages`, `/responses`): the provider's own, or a gateway in front of it such as APISIX |
+| `api` | The format it speaks. Left out: OpenAI's chat completions, which nearly every server takes. `"messages"`: Anthropic's own. `"responses"`: OpenAI's newer one, and xAI's. Format on the server's page |
 | `name` | What a new seat of a server of your own is called; left out, the table's name |
 | `key` | Sent as `Authorization: Bearer`; leave it out for a server that asks for none |
 | `model` | The model of a seat whose own Model box is empty |
@@ -136,22 +137,27 @@ Settings, Account, and a seat's model is any id it lists, its own or a connected
 a model the server does not know says so in the conversation when it is asked. The file is read
 when the app starts.
 
-Claude, GPT and Grok can sit at the table through their APIs as well, as servers of your own:
-`[anthropic]` at `https://api.anthropic.com/v1` (Anthropic's OpenAI-compatible layer, which it
-offers for testing: no thinking is shown and the Thinking box does nothing), `[openai]` at
-`https://api.openai.com/v1` and `[xai]` at `https://api.x.ai/v1`, each with an API key.
-`providers.example.toml` has the three tables. Such a seat is paid for by the key, apart from
-the CLI's sign-in, and is a Custom seat: the Claude, GPT and Grok agents stay the CLIs.
+Claude, GPT and Grok can sit at the table through their APIs as well: under Settings, Servers, add
+Claude (Anthropic), GPT (OpenAI) or Grok (xAI), give it an API key and pick a model from its list.
+Its seats are called Claude API, GPT API and Grok API until you name them otherwise, are paid for
+by the key, apart from the CLI's sign-in, and read projects and use connectors as the CLIs' do.
+They are Custom seats: the Claude, GPT and Grok agents stay the CLIs. In `providers.toml` they are
+`[anthropic]` with `api = "messages"`, and `[openai]` and `[xai]` with `api = "responses"`;
+`providers.example.toml` has all three. Without `api` they are asked in chat completions, where Claude
+shows no thinking and does not follow the Thinking box, and new GPT models take no tools. OpenAI shows
+a summary of a model's thinking only to organisations it has verified. OpenAI and xAI are
+asked not to store the replies.
 
 Such a seat's Thinking box (in Settings, Agents for new seats, and on its page in a conversation)
-sets how long the model thinks before it answers, sent as `reasoning_effort`. A model that thinks
+sets how long the model thinks before it answers, sent as `reasoning_effort` or its format's own
+field (Low to Max for Claude, None to Max for GPT and Grok). A model that thinks
 by default, such as Gemma 4 on Ollama, answers in a fraction of a second with None instead of
 several seconds. The model's default sends nothing; not every server or model takes every value.
 Claude, GPT and Grok seats have the box too, with Low to Max (Grok: to Extra high): the less it
 thinks, the sooner it answers in a call.
 
-Settings, Servers lists the tables and edits them in place: add one (Gemini, DeepSeek, Ollama,
-LM Studio, Open WebUI or another server), change its address, key, model, tools and headers, or remove it.
+Settings, Servers lists the tables and edits them in place: add one (Claude, GPT, Grok, Gemini, DeepSeek, Ollama,
+LM Studio, Open WebUI or another server), change its address, format, key, model, tools and headers, or remove it.
 Saving rewrites `providers.toml`, keeping its comments, and takes effect at once. A key or header
 value is written there but never shown again: the field only says whether one is set.
 

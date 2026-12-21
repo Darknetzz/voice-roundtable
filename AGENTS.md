@@ -43,7 +43,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
-| `src/api.rs` | Gemini, DeepSeek and other OpenAI-style servers: one request per reply, and its tool loop |
+| `src/api.rs` | Gemini, DeepSeek and other servers: one request per reply, and its tool loop. Requests in chat completions' form |
+| `src/api/messages.rs`, `responses.rs` | The same put in Anthropic's Messages format and OpenAI's and xAI's Responses format, and their answers read. Pure. |
 | `src/attach.rs` | Files on a message, yours or a seat's (`<file>`): checked by their bytes, kept in `conversations/<id>/`, written out for a reply |
 | `src/mcp.rs` | MCP client over HTTP for `api.rs`: lists and calls the listed tools only |
 | `src/project.rs` | A conversation's projects: `list`, `read`, `search` kept inside their folders, and the stdio MCP server that offers them to the CLIs |
@@ -383,6 +384,16 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   `alternate = true` (a seat's own lines as assistant messages, without its name and with their
   hand-off tag put back, since it writes its next reply after their example). A change to what a
   seat is shown goes in both; `--probe <seat> --alternate on|off` compares them.
+- `Provider::api` says what a server speaks. `api::opening` and `function` alone write what a seat is
+  shown, in chat completions' form; `history`, `body`, `read` and `results` of `messages.rs` and
+  `responses.rs` put it in the makers' formats, and the one tool loop is `Api::converse`. What the
+  model answered goes back whole between rounds (`Turn::back`): thinking is signed, and a call is refused
+  without the reasoning before it. Never ask for a maker's own tools (web search, code) there.
+- Claude's API refuses a field its model does not take, so `Api::facts` asks `models/<id>` once a run what
+  it takes before the first reply (`max_tokens`, adaptive thinking, effort levels) and sends no more than that.
+  OpenAI refuses a reasoning summary to some models and accounts: asked again without, and noted (`UNSUMMED`).
+- A seat at a maker's own server is `Agent::Custom`, not the CLI's agent; `Provider::maker` (and `MAKERS` in
+  `settings.js`: keep them together) only gives it that agent's looks.
 - A provider with `tools = "text"` is sent no `tools` field: `api::manual` describes them and
   `api::written` finds the calls in the model's text. Only a tag naming an offered tool is
   run, and through the same `Session::call`, so the listed-tools rule holds either way.

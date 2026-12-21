@@ -312,12 +312,15 @@ test("Servers and Connectors are drawn with something in their lists", async () 
   await settled();
   const [read] = ui.asked.splice(0);
   read.answer({
-    servers: [{ table: "ollama", was: "ollama", name: "", url: "http://localhost:11434/v1", model: "", tools: "sent", has_key: false, headers: [], enabled: true, alternate: false }],
+    servers: [
+      { table: "ollama", was: "ollama", name: "", url: "http://localhost:11434/v1", model: "", tools: "sent", has_key: false, headers: [], enabled: true, alternate: false, api: "chat" },
+      { table: "claude2", was: "claude2", name: "Claude API", url: "https://api.anthropic.com/v1", model: "", tools: "sent", has_key: true, headers: [], enabled: true, alternate: false, api: "messages" },
+    ],
     connectors: [{ name: "chess", was: "chess", url: "https://example.com/mcp", tools: [], headers: [], seats: [], enabled: true, default: true }],
   });
   await open;
   shows(ui, "app", "servers");
-  assert.ok(holds(ui.elements.page, "[ollama]"));
+  assert.ok(holds(ui.elements.page, "[ollama]") && holds(ui.elements.page, "[claude2]"));
   await press({ elements: { page: ui.elements.nav } }, "Connectors");
   shows(ui, "app", "connectors");
   assert.ok(holds(ui.elements.page, "[chess]"));
