@@ -27,6 +27,21 @@ function foldered(items) {
   return { folders: groups.map(([name, list]) => [name, held(list)]), loose: held(loose) };
 }
 
+/// The ids from one to another as they are listed, both included, whichever comes first. The last
+/// alone if the first is not listed.
+function between(ids, from, to) {
+  const [a, b] = [ids.indexOf(from), ids.indexOf(to)];
+  if (b < 0) return [];
+  return a < 0 ? [to] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+/// Tags with those in `off` (a set, lower case) taken out and those in `add` put after them, none twice.
+function retagged(tags, add, off) {
+  const kept = tags.filter((tag) => !off.has(tag.toLowerCase()));
+  const have = new Set(kept.map((tag) => tag.toLowerCase()));
+  return [...kept, ...add.filter((tag) => !have.has(tag.toLowerCase()) && have.add(tag.toLowerCase()))];
+}
+
 /// The hue a tag is drawn in, 0 to 359, worked out from its name (case ignored) so that it is the
 /// same everywhere with nothing to keep.
 function tagHue(tag) {

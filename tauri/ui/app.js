@@ -1035,11 +1035,6 @@ function renameFolder(from, to) {
   if (folds.has(from.toLowerCase()) && !there) localStorage.setItem("folded-folders", JSON.stringify([...folds, name]));
   return invoke("rename_folder", { from, to });
 }
-/// Put a conversation in a folder, which is opened so that it is not lost from sight.
-function fileUnder(id, folder) {
-  if (folder) foldFolder(folder, false);
-  return invoke("file_conversation", { id, folder });
-}
 
 /// A small box over the window with one thing to type: Enter or the button hands it to `save`.
 /// `ready` says whether it can be saved.
@@ -1141,8 +1136,10 @@ function row(conversation) {
   el.classList.toggle("calling", conversation.calling);
   el.classList.toggle("working", conversation.working && !conversation.calling);
   el.classList.toggle("unread", unread.has(id));
+  el.classList.toggle("selected", selection.has(id));
   const open = document.createElement("button");
   open.className = "title";
+  if (selection.size) open.ariaPressed = `${selection.has(id)}`;
   const two = !!view.last;
   el.classList.toggle("two", two);
   // What a search found in it stands in for its last message, under its title: anyone may have said it.
@@ -1157,13 +1154,16 @@ function row(conversation) {
   if (hit && !two) open.title = `${hit}\n${open.title}`;
   if (tags.length && view.list_tags !== "hidden") open.title += `\nTags: ${tags.join(", ")}`;
   open.onclick = (e) => {
-    if (e.ctrlKey) return invoke("open_window", { id });
+    if (e.shiftKey) return selectTo(id);
+    if (e.ctrlKey) return select(id);
+    unselect();
+    selectedFrom = id;
     // One shown in another window brings that window forward.
     if (conversation.elsewhere) return invoke("open_conversation", { id });
     if (id !== view.current) leaving("Opening another conversation", () => invoke("open_conversation", { id }));
   };
-  // The middle button opens it in a window of its own, and does not scroll.
-  open.onmousedown = (e) => e.button === 1 && e.preventDefault();
+  // The middle button opens it in a window of its own, and does not scroll. Shift selects no text.
+  open.onmousedown = (e) => (e.button === 1 || e.shiftKey) && e.preventDefault();
   open.onauxclick = (e) => e.button === 1 && invoke("open_window", { id });
   el.oncontextmenu = (e) => {
     e.preventDefault();
@@ -1349,25 +1349,17 @@ function deleting(id, title) {
 }
 
 /// The menu a conversation's ⋮ button or a right click on it opens.
-function menu(at, { id, title, archived, withheld, muted, character, folder, tags }) {
-  const isIn = (name) => folder?.toLowerCase() === name.toLowerCase();
-  const folders = foldered(view.history).folders.map(([name]) => [name, () => fileUnder(id, name), false, isIn(name) ? "check" : "lucide/folder"]);
+function menu(at, conversation) {
+  const { id, title, archived, withheld, muted, character, tags } = conversation;
+  // On one of several selected, it is about them all.
+  if (selection.has(id) && selection.size > 1) return selectionMenu(at, selectedOnes());
   popup(at, [
     ["Rename", () => (renaming = id), false, "pencil"],
     ["Settings", () => conversationSettings(id), false, "settings"],
     ["Open in new window", () => invoke("open_window", { id }), false, "lucide/app-window"],
+    [selection.has(id) ? "Unselect" : "Select", () => select(id), false, "lucide/square-check"],
     null,
-    [
-      "Folder",
-      [
-        ...folders,
-        ...(folders.length ? [null] : []),
-        ...(folder ? [["No folder", () => fileUnder(id, ""), false, "lucide/folder-minus"]] : []),
-        ["New folder…", () => folderBox("New folder", "", "Create", (name) => fileUnder(id, name)), false, "lucide/folder-plus"],
-      ],
-      false,
-      "lucide/folder",
-    ],
+    ["Folder", folderEntries([conversation]), false, "lucide/folder"],
     ["Tags…", () => tagsOfConversation({ id, title, tags }), false, "lucide/tag"],
     null,
     [
@@ -1449,6 +1441,24 @@ let unread = new Set();
 // Another window saw one.
 addEventListener("storage", (e) => ["seen", "folded-folders"].includes(e.key) && view && conversations());
 
+/// The list as it stands: `rows`, all that is listed in order, for a search or filters, else
+/// `folders` with whether each is folded, `loose` and `archived`.
+function arrangedList() {
+  if (finding || filtered()) return { rows: view.history.filter(shows) };
+  const folded = foldedFolders();
+  const { folders, loose } = foldered(view.history.filter((c) => !c.archived));
+  return {
+    folders: folders.map(([name, inside]) => [name, inside, folded.has(name.toLowerCase())]),
+    loose,
+    archived: view.history.filter((c) => c.archived),
+  };
+}
+/// The ids of the conversations that can be seen in the list, from the top down.
+function shownIds() {
+  const { rows, folders, loose, archived } = arrangedList();
+  return (rows ?? [...folders.flatMap(([, inside, shut]) => (shut ? [] : inside)), ...loose, ...(showArchived ? archived : [])]).map((c) => c.id);
+}
+
 function conversations() {
   unread = unseen();
   // Something changed in a conversation while a search is set: search again.
@@ -1464,15 +1474,17 @@ function conversations() {
   for (const tag of [...filters.tags]) if (!used.has(tag)) filters.tags.delete(tag);
   const folded = foldedFolders();
   $("filter-conv").classList.toggle("on", !!filtered());
-  const narrowed = !!finding || filtered();
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, view.list_tags, [...folded], renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents], [...filters.tags]]);
+  onlyShown();
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, view.list_tags, [...folded], renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents], [...filters.tags], [...selection]]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
   listed = key;
-  if (narrowed) {
+  drawSelection();
+  const now = arrangedList();
+  if (now.rows) {
     // Searching or filtering: one list of what passes, archived ones among them if asked for.
-    const rows = view.history.filter(shows).map(row);
+    const rows = now.rows.map(row);
     if (!rows.length) {
       const none = document.createElement("p");
       none.textContent = finding && !found ? "Searching…" : "No conversation matches.";
@@ -1486,9 +1498,8 @@ function conversations() {
     } else renaming = null;
     return;
   }
-  const { folders, loose } = foldered(view.history.filter((c) => !c.archived));
-  const rows = folders.flatMap(([name, inside]) => {
-    const shut = folded.has(name.toLowerCase());
+  const { folders, loose, archived } = now;
+  const rows = folders.flatMap(([name, inside, shut]) => {
     const within = shut ? [] : inside.map(row);
     for (const one of within) one.classList.add("inside");
     return [folderRow(name, inside, shut), ...within];
@@ -1499,7 +1510,6 @@ function conversations() {
     none.textContent = "Conversations are kept here.";
     rows.push(none);
   }
-  const archived = view.history.filter((c) => c.archived);
   if (archived.length) {
     const fold = document.createElement("button");
     fold.className = "fold";
@@ -2561,8 +2571,9 @@ document.addEventListener("keydown", (e) => {
   }
   // In the editor and the terminals Esc is theirs.
   if (e.key !== "Escape" || e.target.closest?.("#work-main, #term-bottom, #term-wide")) return;
-  // Esc closes the question, the menu or the settings if one is open, and cuts a model off otherwise.
-  if (!unask() && !unmenu() && !window.settingsClose?.()) invoke("cut");
+  // Esc closes the question, the menu or the settings if one is open, lets go of what is selected in
+  // the list, and cuts a model off otherwise.
+  if (!unask() && !unmenu() && !window.settingsClose?.() && !unselect()) invoke("cut");
 });
 window.addEventListener("blur", unmenu);
 window.addEventListener("resize", unmenu);

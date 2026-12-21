@@ -3814,6 +3814,7 @@ body.update :is(#foot #about, #open-settings)::after {
 
 #history.folded #kept,
 #history.folded #list-find,
+#history.folded #selected,
 #history.folded #grip,
 #history.folded #new span,
 #history.folded #open-settings {
@@ -3831,6 +3832,26 @@ body.update :is(#foot #about, #open-settings)::after {
   flex: 1;
   min-width: 0;
   margin: 0;
+}
+
+/* What can be done with the conversations selected. */
+#selected {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#selected[hidden] {
+  display: none;
+}
+
+#selected span {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #filter-conv.on {
@@ -3863,6 +3884,12 @@ body.update :is(#foot #about, #open-settings)::after {
 
 .kept.on {
   background: var(--select);
+}
+
+.kept.selected {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 /* In the call, a seat thinking, or a seat's message not yet seen: a bar at the left edge. */
@@ -6069,6 +6096,12 @@ button.tag.hued {
 
 button.tag.hued:hover {
   background: color-mix(in srgb, var(--tag) 34%, transparent);
+}
+
+/* One that will be taken off. */
+button.tag.off {
+  opacity: 0.55;
+  text-decoration: line-through;
 }
 
 button.tag.hued.on {

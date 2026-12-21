@@ -69,3 +69,20 @@ test("a heading is a badge only when it is a tag", () => {
   assert.equal(page.groupHeading("No tag", [{}])[0].children[0], "No tag");
   assert.equal(page.groupHeading("debate", items, false)[0].children[0], "debate");
 });
+
+test("a range goes from one conversation to another either way, and is the last alone without a start", () => {
+  const range = (from, to) => [...page.between([5, 3, 9, 1], from, to)];
+  assert.deepEqual(range(3, 1), [3, 9, 1]);
+  assert.deepEqual(range(9, 5), [5, 3, 9]);
+  assert.deepEqual(range(3, 3), [3]);
+  assert.deepEqual(range(7, 9), [9]);
+  assert.deepEqual(range(null, 9), [9]);
+  assert.deepEqual(range(3, 7), []);
+});
+
+test("tags are added and taken off, case ignored, and the others stay", () => {
+  const now = (tags, add, off = []) => [...page.retagged(tags, add, new Set(off))];
+  assert.deepEqual(now(["Work", "Ideas"], ["work", "New", "new"], ["ideas"]), ["Work", "New"]);
+  assert.deepEqual(now([], ["a"], ["b"]), ["a"]);
+  assert.deepEqual(now(["a"], ["A"], ["a"]), ["A"]);
+});

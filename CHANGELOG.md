@@ -6,6 +6,14 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Several conversations at once: Ctrl+click and Shift+click in the list, or **Select** in the ⋮ menu, select them, and a bar above the list puts them in a folder, tags, archives or deletes them together. Mute and Keep from other conversations are in their right-click menu
+
+### Changed
+
+- Ctrl+click on a conversation selects it. A window of its own is still a middle click away, or in the ⋮ menu
+
 ### Fixed
 
 - About no longer stays at "Checking…" when the check for updates at start was done before the window was

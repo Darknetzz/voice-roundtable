@@ -78,6 +78,10 @@ The window is a webview (Tauri).
 - **Folder** in that menu puts a conversation in a folder of the list, and **Tags…** gives it tags
   to filter the list and search by. A folder is there while something is in it; its own ⋮ menu
   renames it or takes it apart. The seats are told of neither.
+- Ctrl+click selects several conversations and Shift+click all from the last one clicked (or **Select** in the
+  ⋮ menu). The bar above the list then puts them in a folder, tags, archives or deletes them together; a
+  right click on one of them has Mute and Keep from other conversations too. Esc lets them go. A middle
+  click opens a conversation in a window of its own.
 - Messages may hold markdown: links, bare addresses, `**bold**`, `*italic*`, `` `code` ``,
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.
