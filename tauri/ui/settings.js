@@ -1345,11 +1345,27 @@ const pages = {
         ),
       ),
     );
-    const changelog = el("button", { title: "What each version brought", ariaExpanded: "false" }, symbol("scroll-text"), "Changelog");
-    changelog.onclick = () => {
-      news.hidden = !news.hidden;
-      changelog.ariaExpanded = String(!news.hidden);
-      changelog.classList.toggle("on", !news.hidden);
+    const uses = el(
+      "div",
+      { className: "news", hidden: true },
+      ...dependencies(meta.dependencies).map(({ name, text }) =>
+        el("details", {}, el("summary", {}, name), el("div", { className: "text", innerHTML: markdown(text) })),
+      ),
+    );
+    // Each button shows its part under the page, and one is shown at a time.
+    const parts = [];
+    const opener = (iconName, label, title, part) => {
+      const button = el("button", { title, ariaExpanded: "false" }, symbol(iconName), label);
+      button.onclick = () => {
+        const opens = part.hidden;
+        for (const [other, its] of parts) {
+          its.hidden = !(opens && its === part);
+          other.ariaExpanded = String(!its.hidden);
+          other.classList.toggle("on", !its.hidden);
+        }
+      };
+      parts.push([button, part]);
+      return button;
     };
     return [
       el(
@@ -1365,10 +1381,12 @@ const pages = {
           { className: "links" },
           link("lucide/git-branch", "GitLab", "https://gitlab.roste.org/claude/voice-roundtable"),
           link("brands/github", "GitHub", "https://github.com/Darknetzz/voice-roundtable"),
-          changelog,
+          opener("scroll-text", "Changelog", "What each version brought", news),
+          opener("lucide/package", "Dependencies", "What the app is built from and runs, with versions and licences", uses),
         ),
       ),
       news,
+      uses,
     ];
   },
 
@@ -3535,6 +3553,18 @@ function versions(changelog) {
       return { name, date, text: part.slice(part.indexOf("\n") + 1).trim() };
     })
     .filter(({ text }) => /^- /m.test(text));
+}
+
+/// The sections of `docs/dependencies.md`, each with its text in markdown: less the lines above the
+/// first one and how the file is kept. Its lines are wrapped, which `markdown` would keep as breaks.
+function dependencies(doc) {
+  const [, ...parts] = doc.replace(/\r\n/g, "\n").split(/^## /m);
+  return parts
+    .map((part) => {
+      const at = part.indexOf("\n");
+      return { name: part.slice(0, at).trim(), text: part.slice(at + 1).trim().replace(/(?<=[^\n|])\n *(?=[^\s|#-])/g, " ") };
+    })
+    .filter(({ name }) => name !== "Keeping this right");
 }
 
 /// The pages of the app's settings as the sidebar lists them: each heading with its pages, by

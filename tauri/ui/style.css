@@ -3324,6 +3324,8 @@ details pre {
 
 #page .about .links {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   margin-top: 12px;
 }
@@ -3332,7 +3334,7 @@ details pre {
   background: var(--select);
 }
 
-/* What each version brought, under it once Changelog is pressed. */
+/* What each version brought, or what the app is built from, under it once its button is pressed. */
 #page .news {
   margin-top: 20px;
   padding-top: 2px;

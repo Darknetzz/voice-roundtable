@@ -58,6 +58,7 @@ const answer = () => ({
   build: "Voice Roundtable 0.0.0",
   built: "0",
   changelog: "## [0.0.0] - 2026-01-01\n\n- A thing\n",
+  dependencies: "# Dependencies\n\n## Crates\n\nA thing\n",
 });
 
 /// Let everything that can go on do so.
@@ -736,6 +737,33 @@ About it.
   assert.deepEqual(await versions(log.replaceAll("\n", "\r\n")), expected);
   const [first] = await versions(log.replace("## [Unreleased]\n", "## [Unreleased]\n\n- Three\n"));
   assert.deepEqual(first, { name: "Unreleased", date: "", text: "- Three", open: true });
+});
+
+test("the app's own dependencies are read, and shown in place of the changelog", async () => {
+  const doc = fs.readFileSync(path.join(__dirname, "../../docs/dependencies.md"), "utf8");
+  const ui = start();
+  const open = ui.window.settingsOpen("about");
+  await settled();
+  for (const each of ui.asked.splice(0)) each.answer({ dependencies: doc });
+  await open;
+  const [news, uses] = ui.elements.page.children.filter((node) => node.className === "news");
+  const links = ui.elements.page.children.find((node) => node.className === "about").children.at(-1).children;
+  const press = (label) => links.find((node) => node.children.includes(label)).onclick();
+  const hidden = () => [news.hidden, uses.hidden];
+  assert.deepEqual(hidden(), [true, true]);
+  press("Changelog");
+  assert.deepEqual(hidden(), [false, true]);
+  press("Dependencies");
+  assert.deepEqual(hidden(), [true, false]);
+  press("Dependencies");
+  assert.deepEqual(hidden(), [true, true]);
+
+  const read = uses.children.map(({ children: [summary, body] }) => [summary.children[0], body.innerHTML]);
+  assert.deepEqual(read.map(([name]) => name), ["Rust crates", "The page", "Models", "Programs the app runs", "Build tools"]);
+  const [crates] = read.map(([, text]) => text);
+  assert.match(crates, /^\| `anyhow` \| .*\|$/m, "a table keeps its rows");
+  assert.match(crates, /`option-ext` [\d.]+, `selectors` [\d.]+$/m, "a wrapped line is one again");
+  assert.match(crates, /\n- CDLA/, "a list keeps its items");
 });
 
 test("every version of the app's own changelog is read", async () => {
