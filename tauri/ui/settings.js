@@ -3112,13 +3112,15 @@ function seatPage(i, own = -1) {
     (v) => ((seat.colour = v), (heading.style.color = rgb(v)), glyph.style.setProperty("--seat", rgb(v))),
   );
 
-  // The connectors that let this seat of the conversation in: each can be left out.
+  // The connectors that let this seat of the conversation in: each can be left out. One that is
+  // off here is shown unticked and cannot be ticked; what was chosen for it is kept for when it is on.
   const open = mine ? view.connectors.filter((plug) => plug.seats.some(([name]) => name === seat.name)) : [];
   const plugs = open.map((plug) => {
-    const box = el("input", { type: "checkbox", checked: !(seat.without ?? []).includes(plug.name) });
+    const box = el("input", { type: "checkbox", checked: plug.on && !(seat.without ?? []).includes(plug.name), disabled: !plug.on });
     box.onchange = () => (without(seat, plug.name, !box.checked), edited());
     const off = plug.on ? [] : [el("span", { className: "weak" }, "· off in this conversation")];
-    return el("label", { className: "check" }, box, plug.name, ...off);
+    const title = plug.on ? "" : `${plug.name} is off in this conversation. Turn it on under Connectors.`;
+    return el("label", { className: "check", title }, box, plug.name, ...off);
   });
 
   // What its model can do, where the server says: a line under Model, and no Thinking to set
@@ -3160,64 +3162,79 @@ function seatPage(i, own = -1) {
   const models = modelPick(seat, api, () => (tell(), measure()));
   if (api && models.classList.contains("stack")) (models.append(can), tell());
 
-  const rows = grid(
-    [
-      "Name",
-      named,
-      fixed
-        ? "It has spoken or been spoken to in this conversation, so its name stays."
-        : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
-    ],
-    ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml. Servers are added under Servers."],
+  // In sections, each its own grid: who it is comes first, right under its name.
+  const rows = [
+    grid(
+      [
+        "Name",
+        named,
+        fixed
+          ? "It has spoken or been spoken to in this conversation, so its name stays."
+          : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
+      ],
+      ["Colour", picked, "Its name, and its tag in a message."],
+      ["Icon", glyph, "Before its name. Default is its agent's logo."],
+      ...(mine
+        ? [[
+            "Groups",
+            text(() => (seat.groups ?? []).join(", "), (v) => (seat.groups = tagsOf(v)), "Guards"),
+            "Seats with the same group can be spoken to at once: @guards is everyone in Guards. Comma between groups.",
+          ]]
+        : [[
+            "Tags",
+            tagInput(text(() => (seat.tags ?? []).join(", "), (v) => (seat.tags = tagsOf(v)), "fast, local"), seat, [serverTag(seat)]),
+            "Comma between tags. The Agents list and Add a seat group by them. The server's is added by itself.",
+          ]]),
+    ),
+    el("h3", {}, "Model"),
+    grid(
+      ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml. Servers are added under Servers."],
+      ["Model", models],
+      [
+        "Thinking",
+        thinking,
+        api
+          ? "How long it thinks before it answers. Less is quicker; not every server or model takes it."
+          : "How long it thinks before it answers. Less is quicker; not every model takes every level.",
+      ],
+      [
+        "Context size",
+        el("div", { className: "stack" }, most, reported),
+        "The most tokens its model takes, to show how full it is. Your own number is used only where its CLI or server does not say. Claude says it with its first reply. Shown in a conversation with Token usage on.",
+      ],
+    ),
     ...(pluginSet("voice")
       ? [
-          ["Voice", el("div", { className: "pick" }, voices, play)],
-          ["Speed", slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` })],
+          el("h3", {}, "Voice"),
+          grid(
+            ["Voice", el("div", { className: "pick" }, voices, play)],
+            ["Speed", slider(...bind(seat, "speed"), { min: 0.7, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)}×` })],
+          ),
         ]
       : []),
-    ["Model", models],
-    [
-      "Context size",
-      el("div", { className: "stack" }, most, reported),
-      "The most tokens its model takes, to show how full it is. Your own number is used only where its CLI or server does not say. Claude says it with its first reply. Shown in a conversation with Token usage on.",
-    ],
-    [
-      "Thinking",
-      thinking,
-      api
-        ? "How long it thinks before it answers. Less is quicker; not every server or model takes it."
-        : "How long it thinks before it answers. Less is quicker; not every model takes every level.",
-    ],
-    ["Colour", picked, "Its name, and its tag in a message."],
-    ["Icon", glyph, "Before its name. Default is its agent's logo."],
-    ...(plugs.length ? [["Connectors", el("div", { className: "pick who" }, ...plugs), "What it may use in this conversation. Unticked, it goes without."]] : []),
-    [
-      "Files",
-      check(() => !!seat.files, (v) => (seat.files = v), "May hand you files"),
-      "Code, notes, tables, drawings as SVG, shown in the transcript. Leave it off for small models: what it writes costs them context.",
-    ],
-    [
-      "Fair rotation",
-      check(() => !!seat.exempt, (v) => (seat.exempt = v), "Outside the rotation"),
-      "For a judge or moderator: it can always be tagged, and nobody waits for it.",
-    ],
-    [
-      "Instructions",
-      instructions(...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
-      "For this seat alone, after the ones under General.",
-    ],
-    ...(mine
-      ? [[
-          "Groups",
-          text(() => (seat.groups ?? []).join(", "), (v) => (seat.groups = tagsOf(v)), "Guards"),
-          "Seats with the same group can be spoken to at once: @guards is everyone in Guards. Comma between groups.",
-        ]]
-      : [[
-          "Tags",
-          tagInput(text(() => (seat.tags ?? []).join(", "), (v) => (seat.tags = tagsOf(v)), "fast, local"), seat, [serverTag(seat)]),
-          "Comma between tags. The Agents list and Add a seat group by them. The server's is added by itself.",
-        ]]),
-  );
+    el("h3", {}, "What it may do"),
+    grid(
+      ...(plugs.length ? [["Connectors", el("div", { className: "pick who" }, ...plugs), "What it may use in this conversation. Unticked, it goes without."]] : []),
+      [
+        "Files",
+        check(() => !!seat.files, (v) => (seat.files = v), "May hand you files"),
+        "Code, notes, tables, drawings as SVG, shown in the transcript. Leave it off for small models: what it writes costs them context.",
+      ],
+      [
+        "Fair rotation",
+        check(() => !!seat.exempt, (v) => (seat.exempt = v), "Outside the rotation"),
+        "For a judge or moderator: it can always be tagged, and nobody waits for it.",
+      ],
+    ),
+    el("h3", {}, "Instructions"),
+    grid(
+      [
+        "Instructions",
+        instructions(...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
+        "For this seat alone, after the ones under General.",
+      ],
+    ),
+  ];
   // What the model is told is asked for when the box is opened: it follows the draft.
   const told = el("pre");
   const about = mine
@@ -3251,7 +3268,7 @@ function seatPage(i, own = -1) {
       else window.interrupting(`Taking ${name} out`, () => invoke("leave_conversation", { name }));
       up("people");
     };
-    return [people, el("h2", {}, heading, help(seat.name, note)), rows, notesBox(own), box, out];
+    return [people, el("h2", {}, heading, help(seat.name, note)), ...rows, box, notesBox(own), out];
   }
 
   const back = el("button", { className: "back" }, "‹ Agents");
@@ -3265,7 +3282,7 @@ function seatPage(i, own = -1) {
       check(...bind(seat, "enabled"), heading),
       state(seat.enabled, "Off · hidden from Add a seat"),
     ),
-    rows,
+    ...rows,
     box,
     remove,
   ];

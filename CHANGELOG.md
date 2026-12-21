@@ -17,6 +17,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- An agent's page, in a conversation and in the settings, is in sections: who it is, model, voice, what it may do and instructions. Agent and Model are next to each other. A connector that is off in the conversation is shown unticked there, and can be ticked once it is turned on under Connectors
 - The editor indents a file as the file already does, with tabs or as many spaces, where it always used four spaces. Turn off "Take the indent from the file" in Settings, Workspace to use your own everywhere
 
 ### Fixed

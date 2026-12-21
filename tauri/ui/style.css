@@ -2490,6 +2490,11 @@ input.missing::placeholder {
   grid-template-columns: 216px 1fr;
 }
 
+/* The same for the sections of an agent's page, whose labels are shorter. */
+#page:is([data-page^="seat-"], [data-page^="cast-"]) > .grid {
+  grid-template-columns: 124px minmax(0, 1fr);
+}
+
 /* Servers: table, name, address, key, edit, remove. The address gives way when narrow. */
 .grid.servers {
   grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content max-content max-content max-content;

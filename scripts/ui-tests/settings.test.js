@@ -392,6 +392,30 @@ test("a seat's page is left alone while its name is typed, and drawn again once 
   assert.equal(pick(page, (node) => node.id === "seat-name").value, "Adaline");
 });
 
+test("a seat's connector that is off in the conversation is unticked and cannot be ticked", async () => {
+  const ui = start();
+  const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "", without: ["chess"] };
+  const given = { cast: [seat], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] };
+  ui.view.cast = [["Ada"]];
+  ui.view.connectors = [["casino", true], ["chess", true], ["wiki", false]].map(([name, on]) => ({ name, on, seats: [["Ada", name !== "chess"]] }));
+  const open = ui.window.settingsOpen("seat:Ada");
+  await settled();
+  ui.asked.splice(0)[0].answer(given);
+  await open;
+  const { page } = ui.elements;
+  const plug = (name) => pick(page, (node) => node.tagName === "LABEL" && node.children.includes(name)).children[0];
+  const shown = (name) => [!!plug(name).checked, !!plug(name).disabled];
+  assert.deepEqual(shown("casino"), [true, false]);
+  assert.deepEqual(shown("chess"), [false, false], "left out by its own choice");
+  assert.deepEqual(shown("wiki"), [false, true]);
+  // Its rows: Agent and Model stand together.
+  const labels = [];
+  const walk = (node) => (node.className?.startsWith?.("term") && labels.push(node.children[0].children[0]), (node.children ?? []).forEach(walk));
+  walk(page);
+  assert.equal(labels.indexOf("Model"), labels.indexOf("Agent") + 1);
+  assert.ok(labels.includes("Agent"));
+});
+
 test("the conversation's instructions are saved when their box is left, not while typed", async () => {
   const ui = start();
   await opened(ui, "conversation:brief");
