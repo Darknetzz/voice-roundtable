@@ -804,6 +804,102 @@ let renaming = null;
 let showArchived = false;
 let listed = "";
 
+// The search over the list and its filters, kept while the window is open. `found` holds what the
+// app found for `finding`, by id, with the words around it; null until it has answered.
+let finding = "";
+let found = null;
+let searches = 0;
+let searchedAt = "";
+let searchSoon = null;
+const filters = { seats: new Set(), agents: new Set(), projects: false, scene: "all", archived: false };
+const filtered = () => filters.seats.size || filters.agents.size || filters.projects || filters.scene !== "all" || filters.archived;
+
+/// Ask the app which conversations have every word typed. An answer to an older search is dropped.
+async function search() {
+  const typed = finding;
+  const asked = ++searches;
+  searchedAt = JSON.stringify(view.history.map((c) => c.changed));
+  let hits = [];
+  try {
+    hits = await invoke("search_conversations", { typed });
+  } catch (e) {
+    console.error("Not searched:", e);
+  }
+  if (asked !== searches || typed !== finding) return;
+  found = new Map(hits.map((hit) => [hit.id, hit.snippet]));
+  conversations();
+}
+
+$("find-conv").oninput = () => {
+  finding = $("find-conv").value.trim();
+  clearTimeout(searchSoon);
+  if (!finding) {
+    searches++;
+    found = null;
+    return conversations();
+  }
+  searchSoon = setTimeout(search, 200);
+};
+$("find-conv").onkeydown = (e) => {
+  if (e.key !== "Escape" || !$("find-conv").value) return;
+  e.stopPropagation();
+  $("find-conv").value = "";
+  $("find-conv").oninput();
+};
+
+/// Whether a conversation passes the filters and the search.
+function shows(c) {
+  if (c.archived && !filters.archived) return false;
+  if (filters.projects && !c.projects.length) return false;
+  if (filters.scene === "only" && !c.character) return false;
+  if (filters.scene === "none" && c.character) return false;
+  if (filters.seats.size && !c.cast.some(([name]) => filters.seats.has(name))) return false;
+  if (filters.agents.size && !c.agents.some((agent) => filters.agents.has(agent))) return false;
+  return !finding || !found || found.has(c.id);
+}
+
+/// The filters as a menu, drawn again where it was after each change.
+function filterMenu(at) {
+  const check = (on) => (on ? "check" : null);
+  const flip = (act) => () => {
+    act();
+    conversations();
+    filterMenu(at);
+  };
+  const toggle = (set, value) => flip(() => (set.has(value) ? set.delete(value) : set.add(value)));
+  const seats = [...new Set(view.history.flatMap((c) => c.cast.map(([name]) => name)))].sort((a, b) => a.localeCompare(b));
+  const agents = [...new Set(view.history.flatMap((c) => c.agents))].sort((a, b) => a.localeCompare(b));
+  const scene = (value, label) => [label, flip(() => (filters.scene = value)), false, check(filters.scene === value)];
+  popup(at, [
+    ...(seats.length ? [["Seats", seats.map((name) => [name, toggle(filters.seats, name), false, check(filters.seats.has(name))]), false, "users"]] : []),
+    ...(agents.length ? [["Agents", agents.map((name) => [name, toggle(filters.agents, name), false, check(filters.agents.has(name))]), false, "lucide/bot"]] : []),
+    ["Scenarios", [scene("all", "All"), scene("only", "Only scenarios"), scene("none", "No scenarios")], false, "lucide/drama"],
+    ["With projects", flip(() => (filters.projects = !filters.projects)), false, check(filters.projects) ?? "folder-code"],
+    ["Archived too", flip(() => (filters.archived = !filters.archived)), false, check(filters.archived) ?? "archive"],
+    ...(filtered()
+      ? [
+          null,
+          [
+            "Clear filters",
+            flip(() => {
+              filters.seats.clear();
+              filters.agents.clear();
+              Object.assign(filters, { projects: false, scene: "all", archived: false });
+            }),
+            false,
+            "x",
+          ],
+        ]
+      : []),
+  ]);
+}
+
+$("filter-conv").onclick = (e) => {
+  e.stopPropagation();
+  const at = e.currentTarget.getBoundingClientRect();
+  filterMenu({ clientX: at.left, clientY: at.bottom });
+};
+
 /// A small button with only an icon, shown when the row is pointed at.
 function rowButton(name, title, act) {
   const button = document.createElement("button");
@@ -887,12 +983,15 @@ function row(conversation) {
   open.className = "title";
   const two = !!view.last;
   el.classList.toggle("two", two);
-  if (two) lastMessage(open, conversation);
+  // What a search found in it stands in for its last message, under its title: anyone may have said it.
+  const hit = finding && found?.get(id);
+  if (two) lastMessage(open, hit ? { ...conversation, named: true, last: [conversation.last?.[0] ?? ["", null], hit] } : conversation);
   else {
     if (view.dots) open.append(dots(cast));
     open.append(title);
   }
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
+  if (hit && !two) open.title = `${hit}\n${open.title}`;
   open.onclick = (e) => {
     if (e.ctrlKey) return invoke("open_window", { id });
     // One shown in another window brings that window forward.
@@ -926,6 +1025,7 @@ function row(conversation) {
   if (conversation.calling) mark("lucide/phone", "In the call");
   else if (conversation.working) mark("lucide/loader-circle", "Working");
   if (conversation.elsewhere) mark("lucide/app-window", "Open in another window");
+  if (archived && filters.archived) mark("archive", "Archived", "project-mark");
   if (character) mark("lucide/drama", "A scenario: its seats play characters", "project-mark");
   if (projects.length) mark("folder-code", `Projects: ${projects.join(", ")}`, "project-mark");
   el.append(open, ...marks, more);
@@ -1141,11 +1241,37 @@ addEventListener("storage", (e) => e.key === "seen" && view && conversations());
 
 function conversations() {
   unread = unseen();
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, renaming, showArchived, [...unread]]);
+  // Something changed in a conversation while a search is set: search again.
+  const changed = JSON.stringify(view.history.map((c) => c.changed));
+  if (finding && found && searchedAt !== changed) {
+    // Noted now, so that drawing the list again does not put the search off.
+    searchedAt = changed;
+    clearTimeout(searchSoon);
+    searchSoon = setTimeout(search, 200);
+  }
+  $("filter-conv").classList.toggle("on", !!filtered());
+  const narrowed = !!finding || filtered();
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents]]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
   listed = key;
+  if (narrowed) {
+    // Searching or filtering: one list of what passes, archived ones among them if asked for.
+    const rows = view.history.filter(shows).map(row);
+    if (!rows.length) {
+      const none = document.createElement("p");
+      none.textContent = finding && !found ? "Searching…" : "No conversation matches.";
+      rows.push(none);
+    }
+    $("kept").replaceChildren(...rows);
+    const box = document.querySelector(".naming");
+    if (box) {
+      box.focus();
+      box.select();
+    } else renaming = null;
+    return;
+  }
   const rows = view.history.filter((c) => !c.archived).map(row);
   if (!rows.length) {
     const none = document.createElement("p");
@@ -2199,6 +2325,12 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
     e.preventDefault();
     return invoke("open_window", { id: null });
+  }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    if ($("history").classList.contains("folded")) $("fold").click();
+    $("find-conv").focus();
+    return $("find-conv").select();
   }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ",") {
     e.preventDefault();

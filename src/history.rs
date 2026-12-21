@@ -187,6 +187,84 @@ pub fn list(dir: &Path) -> Vec<Summary> {
     all
 }
 
+/// A conversation that a search found, with the words around the first place a message has it.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Hit {
+    pub id: u64,
+    /// None when only its title or a seat's name has it.
+    pub snippet: Option<String>,
+}
+
+/// How much of a message a search shows around what it found.
+const SNIPPET_CHARS: usize = 80;
+
+/// The saved conversations with every word typed, case ignored, in their title, their seats'
+/// names or what was said in them; newest first. Not tools' lines, briefs or reasoning.
+pub fn search(dir: &Path, typed: &str) -> Vec<Hit> {
+    let words: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<Hit> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .filter_map(|path| read(&path).ok())
+        .filter_map(|conversation| found(&conversation, &words))
+        .collect();
+    hits.sort_by_key(|hit| std::cmp::Reverse(hit.id));
+    hits
+}
+
+fn found(conversation: &Conversation, words: &[String]) -> Option<Hit> {
+    let said: Vec<String> = conversation
+        .lines
+        .iter()
+        .filter(|line| !matches!(line.speaker, Speaker::Tool { .. } | Speaker::Brief))
+        .map(|line| markdown::spoken(&line.text).replace('\n', " "))
+        .filter(|text| !text.trim().is_empty())
+        .collect();
+    let lower: Vec<String> = said.iter().map(|text| text.to_lowercase()).collect();
+    let mut names = conversation.title.to_lowercase();
+    for seat in conversation.cast.iter().flatten() {
+        names.push('\n');
+        names.push_str(&seat.name.to_lowercase());
+    }
+    for who in conversation.seats.iter().flatten() {
+        names.push('\n');
+        names.push_str(&who.name().to_lowercase());
+    }
+    let has = |word: &String| names.contains(word.as_str()) || lower.iter().any(|text| text.contains(word.as_str()));
+    if !words.iter().all(has) {
+        return None;
+    }
+    let snippet = words.iter().find_map(|word| {
+        let at = lower.iter().position(|text| text.contains(word.as_str()))?;
+        Some(around(&said[at], &lower[at], word))
+    });
+    Some(Hit { id: conversation.id, snippet })
+}
+
+/// Some of `text` around the first place `lower`, its lower case, has `word`, cut with "…".
+fn around(text: &str, lower: &str, word: &str) -> String {
+    // Counted in characters, since lower case may change a character's length in bytes.
+    let before = lower.find(word).map_or(0, |at| lower[..at].chars().count());
+    let chars: Vec<char> = text.chars().collect();
+    let start = before.saturating_sub(SNIPPET_CHARS / 4).min(chars.len());
+    let end = (start + SNIPPET_CHARS).min(chars.len());
+    let mut short: String = chars[start..end].iter().collect();
+    short = short.trim().to_owned();
+    if start > 0 {
+        short.insert(0, '…');
+    }
+    if end < chars.len() {
+        short.push('…');
+    }
+    short
+}
+
 /// What was said in a conversation, and who is in it. A file from before a conversation had
 /// its own seats gets the models that spoke in it, and none if nobody did.
 pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
@@ -765,6 +843,40 @@ mod tests {
         let old = r#"{"id":1,"title":"t","whispers":true,"lines":[]}"#;
         let read: Conversation = serde_json::from_str(old).unwrap();
         assert_eq!(read.own, Own { whispers: Some(true), ..Own::default() });
+    }
+
+    #[test]
+    fn a_search_finds_every_word_in_what_was_said_names_and_titles() {
+        let dir = std::env::temp_dir().join(format!("roundtable-search-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = r#"{"id":1,"title":"Ships","seats":["Finch"],"lines":[
+            {"speaker":"Human","text":"Tell me about **Harbour** cranes."},
+            {"speaker":{"Model":"Finch"},"text":"They lift containers."},
+            {"speaker":{"Tool":{"by":"Finch","private":false}},"text":"secretword"},
+            {"speaker":"Brief","text":"briefword"}]}"#;
+        let second = r#"{"id":2,"title":"Apples","lines":[{"speaker":"Human","text":"I like pears."}]}"#;
+        std::fs::write(file(&dir, 1), first).unwrap();
+        std::fs::write(file(&dir, 2), second).unwrap();
+        let ids = |typed: &str| search(&dir, typed).into_iter().map(|hit| hit.id).collect::<Vec<_>>();
+        // Words from two lines, any case, markdown left out.
+        let hits = search(&dir, "harbour CONTAINERS");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet.as_deref(), Some("Tell me about Harbour cranes."));
+        // A seat's name or the title alone: no snippet.
+        assert_eq!(search(&dir, "finch"), [Hit { id: 1, snippet: None }]);
+        assert_eq!(ids("apples pears"), [2]);
+        assert_eq!(ids("e"), [2, 1]);
+        // Tools' lines and briefs are not searched; nothing typed finds nothing.
+        assert!(ids("secretword").is_empty() && ids("briefword").is_empty() && ids("  ").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_snippet_is_cut_around_what_was_found() {
+        let text = format!("{}Needle{}", "a ".repeat(60), " b".repeat(60));
+        let short = around(&text, &text.to_lowercase(), "needle");
+        assert!(short.starts_with('…') && short.ends_with('…') && short.contains("Needle"));
+        assert_eq!(around("Ä needle", "ä needle", "needle"), "Ä needle");
     }
 
     #[test]

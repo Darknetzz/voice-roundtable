@@ -378,6 +378,7 @@ fn main() -> anyhow::Result<()> {
             conversation::new_conversation,
             conversation::new_like,
             conversation::open_conversation,
+            conversation::search_conversations,
             open_window,
             conversation::delete_conversation,
             conversation::archive_conversation,

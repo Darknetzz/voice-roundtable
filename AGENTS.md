@@ -59,7 +59,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/audio.rs` | Speaker and microphone devices (cpal) |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/appearance.rs` | How the window looks (`[appearance]`): themes, colours of one's own, fonts, spacing, kept in range; the fonts installed in Windows |
-| `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats |
+| `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats; `search` over all of them for the list |
 | `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`, `--handoff`, `--probe`; what the app needs and whether it is there (`setup`), for an empty conversation |

@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Search the conversation list: what you type is looked for in titles, seats' names and every message, and the list shows where it was found (Ctrl+Shift+F). The filter button beside it narrows the list by seat, agent, scenarios or projects, and can include archived ones
+
 ## [0.12.0] - 2026-12-19
 
 ### Added

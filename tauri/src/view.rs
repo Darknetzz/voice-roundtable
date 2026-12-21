@@ -156,6 +156,8 @@ pub struct Listed {
     projects: Vec<String>,
     /// Character mode: its seats play a scenario's characters.
     character: bool,
+    /// The agents its seats are of, once each, for the list's filter.
+    agents: Vec<&'static str>,
     /// Something goes on in it: a reply, seats answering each other, a task.
     working: bool,
     /// It is in the call.
@@ -348,6 +350,21 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             },
             projects: s.projects.clone(),
             character: s.character,
+            agents: {
+                let mut agents: Vec<&'static str> = Vec::new();
+                for who in &s.who {
+                    let name = s
+                        .cast
+                        .iter()
+                        .find(|seat| seat.who() == *who)
+                        .or(config.seat(*who))
+                        .map(|seat| seat.agent.name());
+                    if let Some(name) = name.filter(|name| !agents.contains(name)) {
+                        agents.push(name);
+                    }
+                }
+                agents
+            },
             working: engine.going(s.id).0,
             calling: engine.going(s.id).1,
             elsewhere: elsewhere.iter().any(|key| engine.conversation(*key).is_some_and(|c| c.current == Some(s.id))),

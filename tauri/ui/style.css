@@ -3510,10 +3510,28 @@ details pre {
 }
 
 #history.folded #kept,
+#history.folded #list-find,
 #history.folded #grip,
 #history.folded #new span,
 #history.folded #open-settings {
   display: none;
+}
+
+/* The search over the list and its filters. */
+#list-find {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+#list-find input.find {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+#filter-conv.on {
+  color: var(--accent);
 }
 
 #kept {

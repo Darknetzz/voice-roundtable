@@ -2,11 +2,11 @@
 //! projects, and the list of the saved ones.
 
 use crate::{Call, dialog, raise, said};
-use roundtable::attach;
 use roundtable::config::{self, Seat};
 use roundtable::engine::Engine;
 use roundtable::project::{Coder, Session};
 use roundtable::turns;
+use roundtable::{attach, history};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
@@ -174,6 +174,13 @@ pub fn new_conversation(window: WebviewWindow, call: State<Call>) {
 #[tauri::command]
 pub fn new_like(window: WebviewWindow, call: State<Call>, id: u64) {
     call.with(&window, |engine| engine.new_like(id))
+}
+
+/// The saved conversations with every word typed in them. Not on the main thread: it reads every file.
+#[tauri::command(async)]
+pub fn search_conversations(window: WebviewWindow, call: State<Call>, typed: String) -> Vec<history::Hit> {
+    let folder = call.lock(&window).folder();
+    history::search(&folder, &typed)
 }
 
 /// Show a saved conversation. Any call ends: resuming it takes Start call.
