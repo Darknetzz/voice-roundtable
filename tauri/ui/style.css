@@ -2767,8 +2767,9 @@ input.missing::placeholder {
   grid-template-columns: max-content max-content 1fr max-content max-content;
 }
 
-/* Grouped by tag or server: its name over what is under it. */
+/* Grouped by tag, by server, or by on and off: its name over what is under it. */
 .grid.agents .group,
+.grid.plugins .group,
 .grid.presets .group,
 .grid.scenes .group {
   grid-column: 1 / -1;
@@ -2777,6 +2778,7 @@ input.missing::placeholder {
 }
 
 .grid.agents .group:first-child,
+.grid.plugins .group:first-child,
 .grid.presets .group:first-child,
 .grid.scenes .group:first-child {
   margin-top: 0;

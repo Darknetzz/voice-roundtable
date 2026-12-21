@@ -291,6 +291,28 @@ test("a plugin's page opens from Plugins and goes back to it", async () => {
   shows(ui, "app", "plugins");
 });
 
+test("plugins are listed by whether they are on, and one whose whole is off is not", async () => {
+  const drawn = async (plugins) => {
+    const ui = start();
+    const open = ui.window.settingsOpen("plugins");
+    await settled();
+    const [read] = ui.asked.splice(0);
+    const all = [["voice"], ["workspace"], ["terminal", "workspace"], ["git"]];
+    read.answer({
+      plugins: all.map(([id, requires = null]) => ({ id, name: id, about: "", icon: "lucide/x", tags: [], requires })),
+      config: { ...answer().config, plugins },
+    });
+    await open;
+    const words = [];
+    const walk = (node) => (typeof node === "string" ? words.push(node) : (node.children ?? []).forEach(walk));
+    walk(ui.elements.page);
+    return words.filter((word) => ["Enabled", "Disabled", ...all.map(([id]) => id)].includes(word));
+  };
+  const on = { voice: true, workspace: true, terminal: true, git: true };
+  assert.deepEqual(await drawn({ ...on, workspace: false }), ["Enabled", "voice", "git", "Disabled", "workspace", "terminal"]);
+  assert.deepEqual(await drawn(on), ["Enabled", "voice", "workspace", "terminal", "git"], "no heading over nothing");
+});
+
 test("what new seats get has a page of its own, with the voices to pick from", async () => {
   const ui = start();
   const open = ui.window.settingsOpen("seats");

@@ -1180,20 +1180,25 @@ const pages = {
     ];
   },
 
-  plugins: () => [
-    headed("h2", "Plugins", "Parts of the app that can be turned off. They are built in: nothing is installed."),
-    el(
-      "div",
-      { className: "grid plugins" },
-      ...meta.plugins.flatMap((plugin) => {
-        const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
-        open.onclick = () => ((page = pluginKey(plugin.id)), show());
-        const name = el("div", { className: "plugin-name" }, el("div", { className: "pick" }, pluginSwitch(plugin), help(plugin.name, plugin.about)), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
-        return [pluginTile(plugin), name, open];
-      }),
-    ),
-    allOff(),
-  ],
+  plugins: () => {
+    const row = (plugin) => {
+      const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
+      open.onclick = () => ((page = pluginKey(plugin.id)), show());
+      const name = el("div", { className: "plugin-name" }, el("div", { className: "pick" }, pluginSwitch(plugin), help(plugin.name, plugin.about)), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
+      return [pluginTile(plugin), name, open];
+    };
+    const group = (heading, plugins) => (plugins.length ? [...groupHeading(heading, plugins, false), ...plugins.flatMap(row)] : []);
+    return [
+      headed("h2", "Plugins", "Parts of the app that can be turned off. They are built in: nothing is installed."),
+      el(
+        "div",
+        { className: "grid plugins" },
+        ...group("Enabled", meta.plugins.filter((plugin) => pluginSet(plugin.id))),
+        ...group("Disabled", meta.plugins.filter((plugin) => !pluginSet(plugin.id))),
+      ),
+      allOff(),
+    ];
+  },
   workspace: () => [
     headed("h2", "Workspace", "The files, editor and terminals of a conversation's projects: where they sit, and how they behave."),
     grid(
@@ -1740,12 +1745,14 @@ function terminalRows() {
   ];
 }
 
-/// A plugin's on/off, drawn as a switch.
+/// A plugin's on/off, drawn as a switch. It moves to the other group of the list when used, so the
+/// focus follows it by its id: by its place it would go to another plugin's switch.
 function pluginSwitch(plugin, label = plugin.name) {
   const whole = meta.plugins.find((p) => p.id === plugin.requires);
   const held = !!whole && !pluginSet(whole.id);
-  const input = el("input", { type: "checkbox", checked: pluginSet(plugin.id), disabled: held });
-  input.onchange = () => ((draft.plugins[plugin.id] = input.checked), edited(), show());
+  const id = `switch-${plugin.id}`;
+  const input = el("input", { id, type: "checkbox", checked: pluginSet(plugin.id), disabled: held });
+  input.onchange = () => ((draft.plugins[plugin.id] = input.checked), edited(), show(), $(id)?.focus());
   const why = held ? [el("small", { className: "weak" }, `Needs ${whole.name}`)] : [];
   return el("label", { className: "switch" }, input, label, ...why);
 }

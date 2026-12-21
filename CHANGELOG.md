@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Changed
+
+- The Plugins page lists enabled and disabled plugins apart
+
 ## [0.15.0] - 2026-12-21
 
 ### Added
