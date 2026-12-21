@@ -90,8 +90,8 @@ Files in `tauri/ui/`, built into the exe. Nothing is fetched at run time or by t
 | `@xterm/xterm` | 6.0.0 | MIT | `vendor/xterm.js`, `xterm.css` | The terminal |
 | `@xterm/addon-fit` | 0.11.0 | MIT | `vendor/addon-fit.js` | Fitting it to its panel |
 | `@xterm/addon-webgl` | 0.19.0 | MIT | `vendor/addon-webgl.js` | Drawing it |
-| Lucide | 1.93.0 | ISC | `icons/*.svg`, `icons/lucide/` | Icons |
-| `@lobehub/icons-static-svg` | 1.107.0 | MIT | `icons/brands/` and the agents' logos | Logos |
+| Lucide | 1.93.0 | ISC | `icons/*.svg`, `icons/lucide/` | Icons, in the Android app too |
+| `@lobehub/icons-static-svg` | 1.107.0 | MIT | `icons/brands/` and the agents' logos | Logos, in the Android app too |
 
 ### What `codemirror.js` is built from
 

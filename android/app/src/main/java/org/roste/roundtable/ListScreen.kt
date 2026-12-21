@@ -95,11 +95,11 @@ fun ListScreen(
                         DropdownMenuItem({ Text(if (archived) "Conversations" else "Archived") }, {
                             close()
                             archived = !archived
-                        })
+                        }, leadingIcon = { Glyph(if (archived) R.drawable.ic_messages_square else R.drawable.ic_archive) })
                         DropdownMenuItem({ Text("Settings") }, {
                             close()
                             settings()
-                        })
+                        }, leadingIcon = { Glyph(R.drawable.ic_settings) })
                     }
                 },
             ) else SearchBar(typed.orEmpty(), { typed = it }) { typed = null }
@@ -198,15 +198,15 @@ private fun Entry(app: App, it: Listed, snippet: String?, doing: Doing) {
             DropdownMenuItem({ Text("Rename") }, {
                 menu = false
                 renaming = true
-            })
+            }, leadingIcon = { Glyph(R.drawable.ic_pencil) })
             DropdownMenuItem({ Text("New with the same seats") }, {
                 menu = false
                 doing { newLike(it.id) }
-            })
+            }, leadingIcon = { Glyph(R.drawable.ic_copy_plus) })
             DropdownMenuItem({ Text(if (it.archived) "Take out of the archive" else "Archive") }, {
                 menu = false
                 doing { ask("archive", JSONObject().put("id", it.id).put("archived", !it.archived)) }
-            })
+            }, leadingIcon = { Glyph(if (it.archived) R.drawable.ic_archive_arrow_up else R.drawable.ic_archive) })
         }
     }
     if (renaming) Rename(it.title, { renaming = false }) { title ->
@@ -234,7 +234,7 @@ fun Rename(title: String, close: () -> Unit, rename: (String) -> Unit) {
     )
 }
 
-/** Who took part, by their initials: up to three. */
+/** Who took part: up to three. */
 @Composable
 private fun Seats(cast: List<Named>) {
     Box(Modifier.size(44.dp)) {
@@ -256,12 +256,15 @@ private fun Seats(cast: List<Named>) {
 /** Up to two capitals: "Ada Lovelace" is AL. */
 fun initials(name: String) = name.split(Regex("\\s+")).mapNotNull { it.firstOrNull() }.take(2).joinToString("").uppercase()
 
+/** A seat by its icon, or by its initials where it has none this app knows. */
 @Composable
 fun Badge(seat: Named, size: Int, modifier: Modifier = Modifier) {
     val colour = seatColour(seat.colour)
     Box(modifier.size(size.dp).background(colour.copy(alpha = 0.22f), CircleShape), Alignment.Center) {
+        val icon = seatIcon(seat.icon)
         val type = MaterialTheme.typography
-        Text(
+        if (icon != null) Icon(icon, null, Modifier.size((size * 0.6f).dp), colour)
+        else Text(
             initials(seat.name),
             color = colour,
             style = if (size > 30) type.titleSmall else type.labelSmall,

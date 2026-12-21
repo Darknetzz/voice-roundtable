@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - The app can update itself. It looks for a new version on GitHub at start and once a day, and marks Settings and its About page when there is one: Update there downloads it, checks it and puts it in place, and Restart now starts it. **Updates** under Settings, General turns the looking off, and About has a button for it. Nothing is downloaded before you press Update
+- The Android app shows each seat's icon, the one it has on the computer, instead of its initials, and your picture beside your messages. Its menus and settings have icons too
 
 ### Fixed
 

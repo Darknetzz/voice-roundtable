@@ -54,6 +54,10 @@ android {
         }
     }
 
+    // The icons a seat may have are the window's own files
+    sourceSets.named("main") { assets.directories.add("../../tauri/ui/icons") }
+    androidResources { ignoreAssetsPatterns += "index.js" }
+
     buildFeatures {
         buildConfig = true
         compose = true

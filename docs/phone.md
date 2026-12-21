@@ -72,6 +72,9 @@ nothing, so the phone asks again for the conversation it shows. The fields are t
 (`tauri/src/view.rs`) named in `DRAWN`, and two of the phone's own: `call_here`, the conversation is in a
 call on this phone, and `mic_open`, the computer listens to it now.
 
+A seat's icon is a name: `lucide/<name>`, `brands/<name>` or its agent's (`claude`). The phone has the same files as the
+window, and shows initials for one it does not know.
+
 Binary messages begin with a byte that says what they hold. Numbers are big-endian, samples little-endian.
 
 | Byte | From | Then |
@@ -101,7 +104,7 @@ Of the conversation it shows, any phone may ask:
 
 | Request | Arguments | Does |
 |---|---|---|
-| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking), the voices, the presets, and what the app's settings say where it follows them |
+| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
 | `set_brief` | `text` | Its instructions |
 | `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `tag_space`, where null is as in the app's settings |
 | `set_flow` | `flow` | `{"until_tagged", "next_by"}`, or null for as in the app's settings |
@@ -114,7 +117,7 @@ And of the app's settings, where the user allowed this phone that:
 
 | Request | Arguments | Does |
 |---|---|---|
-| `settings` | | You, turns and replies (`app`), the agents, presets and snippets |
+| `settings` | | You, turns and replies (`app`), the agents (with `icon`), presets and snippets |
 | `set_settings` | `changes` | Changes those under `app` |
 | `edit_agent` | `name`, `changes` | Changes an agent. Answers with its name as it is now |
 | `save_kept`, `delete_kept` | `kind`, `index`, `was`, `item` | A preset or snippet. `was` is what the phone has at `index`: refused if another is there now. Without `index` it is a new one |

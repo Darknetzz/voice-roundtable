@@ -102,15 +102,15 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
                     DropdownMenuItem({ Text("Add a seat") }, {
                         close()
                         adding = true
-                    })
+                    }, leadingIcon = { Glyph(R.drawable.ic_user_plus) })
                     if (listed != null) DropdownMenuItem({ Text("Rename") }, {
                         close()
                         renaming = true
-                    })
+                    }, leadingIcon = { Glyph(R.drawable.ic_pencil) })
                     DropdownMenuItem({ Text("Conversation settings") }, {
                         close()
                         settings = true
-                    })
+                    }, leadingIcon = { Glyph(R.drawable.ic_settings) })
                 }
             },
         )
@@ -180,7 +180,7 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
             ) {
                 items(table.lines.indices.reversed().toList(), key = { it }) { index ->
                     val line = table.lines[index]
-                    LineView(app, table.current, line, colours, now, (status as? Status.On)?.tasks == true) { act ->
+                    LineView(app, table.current, line, table.picture, colours, now, (status as? Status.On)?.tasks == true) { act ->
                         when (act) {
                             is Act.Ask -> doing { ask(act.what, JSONObject().put("index", index).put("edition", table.edition)) }
                             is Act.Reply -> line.who?.let { (name, tag) ->
@@ -209,7 +209,7 @@ private fun Empty(table: Table, status: Status, add: () -> Unit) {
             if (table.cast.isEmpty()) "Nobody is here yet." else "Say something to start.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (table.cast.isEmpty() && status is Status.On) TextButton(onClick = add) { Text("Add a seat") }
+        if (table.cast.isEmpty() && status is Status.On) TextButton(onClick = add) { Labelled(R.drawable.ic_user_plus, "Add a seat") }
     }
 }
 

@@ -192,6 +192,7 @@ fn levels_of(engine: &Engine, seat: &Seat) -> Vec<&'static str> {
 fn drawn(engine: &Engine, seat: &Seat, may: &[&str]) -> Map<String, Value> {
     let mut fields = only(seat, may);
     fields.insert("agent".into(), seat.agent.name().into());
+    fields.insert("icon".into(), seat.icon().into());
     fields.insert("levels".into(), levels_of(engine, seat).into());
     fields.insert("plays".into(), engine.played_by(seat).into());
     fields
@@ -339,7 +340,7 @@ mod tests {
 
     #[test]
     fn only_what_is_listed_can_be_changed() {
-        for name in ["provider", "agent", "id", "without", "files", "engine", "enabled", "nothing"] {
+        for name in ["provider", "agent", "id", "without", "files", "engine", "enabled", "icon", "nothing"] {
             assert_eq!(seat(json!({ name: "x" }), SEAT), Err(format!("a phone cannot change {name}")));
         }
         assert!(!seat(json!({ "enabled": false }), AGENT).unwrap().enabled);

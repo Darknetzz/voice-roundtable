@@ -10,6 +10,8 @@ data class SeatSettings(
     val name: String,
     val agent: String,
     val colour: Int?,
+    /** None from a computer that does not say. */
+    val icon: String?,
     val model: String,
     val thinking: String,
     val voice: String,
@@ -107,6 +109,7 @@ private fun seatSettings(it: JSONObject) = SeatSettings(
     name = it.getString("name"),
     agent = it.optString("agent"),
     colour = colour(it.optJSONArray("colour")),
+    icon = it.text("icon"),
     model = it.optString("model"),
     thinking = it.optString("thinking"),
     voice = it.optString("voice"),

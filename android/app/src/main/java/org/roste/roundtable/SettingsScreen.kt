@@ -81,7 +81,8 @@ fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
             here == AGENTS -> Page("Agents", up, above) {
                 Hint("What a new seat starts as. Those already in a conversation stay as they are.")
                 known.agents.forEachIndexed { index, each ->
-                    Leads(each.name, if (each.enabled) each.plays else "${each.plays} · hidden") {
+                    val badge = @Composable { Badge(Named(each.name, each.colour, each.icon), 36) }
+                    Leads(each.name, if (each.enabled) each.plays else "${each.plays} · hidden", badge) {
                         named = each.name
                         page = "$AGENTS/$index"
                     }
@@ -116,7 +117,7 @@ private fun Main(app: App, status: Status, settings: AppSettings?, trouble: Stri
     var asking by remember { mutableStateOf(false) }
     val computer = app.computer ?: return
     val on = status as? Status.On
-    Leads("This phone", "Theme, text size, screen") { open(PHONE) }
+    Leads("This phone", "Theme, text size, screen", { Glyph(R.drawable.ic_smartphone) }) { open(PHONE) }
 
     Heading("On ${computer.name}")
     when {
@@ -125,11 +126,11 @@ private fun Main(app: App, status: Status, settings: AppSettings?, trouble: Stri
         !on.settings -> Hint("This phone may not change them. Tick May change settings for it on the computer, under Settings, Phone.")
         settings == null -> Hint(trouble ?: "Reading them from the computer…")
         else -> {
-            Leads("You", settings.app.optString("name").ifEmpty { settings.account }) { open(YOU) }
-            Leads("Turns & replies", "Instructions, who speaks when, limits") { open(TURNS) }
-            Leads("Agents", settings.agents.joinToString { it.name }) { open(AGENTS) }
-            Leads(Kind.Preset.list, "${settings.presets.size}, for instructions") { open(Kind.Preset.key) }
-            Leads(Kind.Snippet.list, "${settings.snippets.size}, for messages") { open(Kind.Snippet.key) }
+            Leads("You", settings.app.optString("name").ifEmpty { settings.account }, { Glyph(R.drawable.ic_user) }) { open(YOU) }
+            Leads("Turns & replies", "Instructions, who speaks when, limits", { Glyph(R.drawable.ic_messages_square) }) { open(TURNS) }
+            Leads("Agents", settings.agents.joinToString { it.name }, { Glyph(R.drawable.ic_users) }) { open(AGENTS) }
+            Leads(Kind.Preset.list, "${settings.presets.size}, for instructions", { Glyph(R.drawable.ic_scroll_text) }) { open(Kind.Preset.key) }
+            Leads(Kind.Snippet.list, "${settings.snippets.size}, for messages", { Glyph(R.drawable.ic_text_quote) }) { open(Kind.Snippet.key) }
         }
     }
 
@@ -142,7 +143,7 @@ private fun Main(app: App, status: Status, settings: AppSettings?, trouble: Stri
             else -> "Connecting…"
         },
     )
-    Button(onClick = { asking = true }, Modifier.padding(20.dp, 4.dp)) { Text("Unpair") }
+    Button(onClick = { asking = true }, Modifier.padding(20.dp, 4.dp)) { Labelled(R.drawable.ic_unplug, "Unpair") }
     Heading("About")
     Hint("Roundtable ${BuildConfig.VERSION_NAME}")
 
@@ -241,7 +242,7 @@ private fun Turns(app: App, settings: AppSettings, put: suspend (String, JSONObj
 @Composable
 private fun KeptList(kind: Kind, items: List<Kept>, open: (String) -> Unit) {
     var sought by rememberSaveable { mutableStateOf("") }
-    TextButton(onClick = { open("new") }, Modifier.padding(horizontal = 8.dp)) { Text("Add a ${kind.one}") }
+    TextButton(onClick = { open("new") }, Modifier.padding(horizontal = 8.dp)) { Labelled(R.drawable.ic_plus, "Add a ${kind.one}") }
     if (items.size > 8) OutlinedTextField(
         sought,
         { sought = it },
@@ -319,7 +320,7 @@ private fun KeptPage(
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
             if (had == null) TextButton(onClick = leave) { Text("Discard") }
-            else TextButton(onClick = { asking = true }) { Text("Delete") }
+            else TextButton(onClick = { asking = true }) { Labelled(R.drawable.ic_trash, "Delete") }
             if (!untouched && had != null) TextButton(onClick = leave) { Text("Undo changes") }
         }
         Hint("Saved when you go back.")

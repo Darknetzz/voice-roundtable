@@ -139,10 +139,10 @@ private fun Talk(
         }
     }
     for (each in table.absent) Person(each, "Left", { page(each.name) }) {
-        TextButton(onClick = { put("join", named(each.name)) }, enabled = !table.full) { Text("Bring back") }
+        TextButton(onClick = { put("join", named(each.name)) }, enabled = !table.full) { Labelled(R.drawable.ic_plus, "Bring back") }
     }
     TextButton(onClick = { adding = true }, Modifier.padding(horizontal = 8.dp), enabled = !table.full) {
-        Text(if (table.full) "The conversation is full" else "Add a seat")
+        if (table.full) Text("The conversation is full") else Labelled(R.drawable.ic_user_plus, "Add a seat")
     }
 
     if (table.connectors.isNotEmpty()) Heading("Connectors")

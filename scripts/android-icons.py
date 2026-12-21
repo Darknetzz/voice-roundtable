@@ -1,7 +1,8 @@
-"""Write the Android app's icons from the page's: Lucide's SVG files as vector drawables.
+"""Write the Android app's own icons from the page's: Lucide's SVG files as vector drawables.
 
     python scripts/android-icons.py
 
+Seats' icons are not among them: those are read from the SVG files, which are in the app (`Icons.kt`).
 Run it after adding a name to ICONS or taking in a new Lucide version.
 """
 
@@ -13,8 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FROM = ROOT / "tauri/ui/icons/lucide"
 TO = ROOT / "android/app/src/main/res/drawable"
 
-ICONS = """arrow-down arrow-left arrow-up bluetooth chevron-down chevron-right copy ear ellipsis-vertical headphones lock mic mic-off octagon-x
-paperclip pencil phone phone-off plus reply rotate-ccw search send-horizontal unplug users volume-2 volume-x x""".split()
+ICONS = """archive archive-arrow-up arrow-down arrow-left arrow-up bluetooth chevron-down chevron-right copy copy-plus ear
+ellipsis-vertical headphones lock messages-square mic mic-off octagon-x paperclip pencil phone phone-off play plus reply
+rotate-ccw scroll-text search send-horizontal settings smartphone square text-quote trash unplug user user-plus users volume-2
+volume-x x""".split()
 
 
 def number(node, name, default=0.0):

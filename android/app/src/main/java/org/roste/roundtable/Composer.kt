@@ -237,6 +237,7 @@ private fun To(cast: List<Named>, to: List<String>, pick: (Set<String>) -> Unit)
                     { Text("${seat.name} alone", color = seatColour(seat.colour)) },
                     turn,
                     leadingIcon = { Checkbox(on, { turn() }) },
+                    trailingIcon = { Badge(seat, 28) },
                 )
             }
         }

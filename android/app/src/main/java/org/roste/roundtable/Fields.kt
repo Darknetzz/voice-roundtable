@@ -97,14 +97,21 @@ fun Weak(text: String, lines: Int = Int.MAX_VALUE) = Text(
 @Composable
 fun Hint(text: String) = Box(Modifier.padding(20.dp, 8.dp)) { Weak(text) }
 
-/** A name, what it is now under it, and something at its end. */
+/** A name, what it is now under it, and something before it and at its end. */
 @Composable
-private fun Labelled(name: String, under: String?, modifier: Modifier, end: @Composable () -> Unit = {}) {
+private fun Setting(
+    name: String,
+    under: String?,
+    modifier: Modifier,
+    start: @Composable () -> Unit = {},
+    end: @Composable () -> Unit = {},
+) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 56.dp).padding(20.dp, 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        start()
         Column(Modifier.weight(1f)) {
             Text(name)
             if (!under.isNullOrEmpty()) Weak(under, lines = 3)
@@ -115,20 +122,21 @@ private fun Labelled(name: String, under: String?, modifier: Modifier, end: @Com
 
 /** A row that opens a page. */
 @Composable
-fun Leads(name: String, under: String? = null, open: () -> Unit) = Labelled(name, under, Modifier.clickable(onClick = open)) {
-    Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-}
+fun Leads(name: String, under: String? = null, start: @Composable () -> Unit = {}, open: () -> Unit) =
+    Setting(name, under, Modifier.clickable(onClick = open), start) {
+        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
 @Composable
 fun Toggle(name: String, on: Boolean, under: String? = null, enabled: Boolean = true, set: (Boolean) -> Unit) =
-    Labelled(name, under, Modifier.toggleable(on, enabled, Role.Switch, onValueChange = set)) { Switch(on, null, enabled = enabled) }
+    Setting(name, under, Modifier.toggleable(on, enabled, Role.Switch, onValueChange = set)) { Switch(on, null, enabled = enabled) }
 
 /** One of some values, picked from a list. */
 @Composable
 fun <T> Choice(name: String, now: T, options: List<Pair<T, String>>, under: String? = null, set: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val label = options.find { it.first == now }?.second ?: now.toString()
-    Labelled(name, listOfNotNull(label, under).joinToString("\n"), Modifier.clickable { open = true })
+    Setting(name, listOfNotNull(label, under).joinToString("\n"), Modifier.clickable { open = true })
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(name) },
@@ -185,7 +193,7 @@ fun Dial(name: String, now: Float, range: ClosedFloatingPointRange<Float>, step:
 @Composable
 fun Count(name: String, now: Int, range: IntRange, set: (Int) -> Unit) {
     var typed by remember { mutableStateOf<String?>(null) }
-    Labelled(name, "$now", Modifier.clickable { typed = "$now" })
+    Setting(name, "$now", Modifier.clickable { typed = "$now" })
     val text = typed ?: return
     val read = text.toIntOrNull()?.takeIf { it in range }
     AlertDialog(
@@ -265,7 +273,7 @@ fun Written(
             minLines = lines,
             maxLines = if (lines == 1) 1 else 14,
         )
-        if (presets.isNotEmpty()) TextButton(onClick = { picking = true }) { Text("Add a preset") }
+        if (presets.isNotEmpty()) TextButton(onClick = { picking = true }) { Labelled(R.drawable.ic_plus, "Add a preset") }
     }
     if (picking) PresetPick(presets, { picking = false }) {
         typed = withPreset(typed, it)
@@ -305,7 +313,7 @@ private fun hex(rgb: Int) = rgb.toString(16).uppercase().padStart(6, '0')
 @Composable
 fun ColourRow(name: String, now: Int?, set: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Labelled(name, null, Modifier.clickable { open = true }) { Swatch(now) }
+    Setting(name, null, Modifier.clickable { open = true }) { Swatch(now) }
     if (open) ColourPick(name, now, { open = false }, set)
 }
 

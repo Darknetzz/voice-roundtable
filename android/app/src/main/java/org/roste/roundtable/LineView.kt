@@ -74,6 +74,7 @@ fun LineView(
     app: App,
     conversation: Long?,
     line: Line,
+    picture: String,
     tags: Map<String, Color>,
     now: Long,
     mayRun: Boolean,
@@ -91,10 +92,7 @@ fun LineView(
     when (line.kind) {
         "note" -> Column {
             Text(line.text, color = weak, style = small)
-            if (line.retry) TextButton(onClick = { act(Act.Ask("retry")) }) {
-                Icon(painterResource(R.drawable.ic_rotate_ccw), null, Modifier.size(16.dp))
-                Text("Try again", Modifier.padding(start = 6.dp))
-            }
+            if (line.retry) TextButton(onClick = { act(Act.Ask("retry")) }) { Labelled(R.drawable.ic_rotate_ccw, "Try again") }
         }
         "joined", "left" -> Text(whoDid(" ${line.kind}"), color = weak, style = small)
         "tool" -> Text(
@@ -106,7 +104,7 @@ fun LineView(
             if (line.text.isEmpty()) Text("Instructions taken away", color = weak, style = small)
             else Fold("Instructions set") { Text(line.text, color = weak, style = small) }
         "task" -> Task(line, whoDid(" → work in ${line.project}"), mayRun, act)
-        else -> Message(app, conversation, line, colour, tags, now, act)
+        else -> Message(app, conversation, line, picture, colour, tags, now, act)
     }
 }
 
@@ -155,11 +153,11 @@ private fun Task(line: Line, head: AnnotatedString, mayRun: Boolean, act: (Act) 
                     style = type.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (mayRun) Button(onClick = { act(Act.Ask("run_task")) }) { Text("Run") }
-                    OutlinedButton(onClick = { act(Act.Ask("drop_task")) }) { Text("Don't run") }
+                    if (mayRun) Button(onClick = { act(Act.Ask("run_task")) }) { Labelled(R.drawable.ic_play, "Run") }
+                    OutlinedButton(onClick = { act(Act.Ask("drop_task")) }) { Labelled(R.drawable.ic_x, "Don't run") }
                 }
             }
-            "running" -> OutlinedButton(onClick = { act(Act.Ask("drop_task")) }) { Text("Stop") }
+            "running" -> OutlinedButton(onClick = { act(Act.Ask("drop_task")) }) { Labelled(R.drawable.ic_square, "Stop") }
         }
     }
 }
@@ -169,6 +167,7 @@ private fun Message(
     app: App,
     conversation: Long?,
     line: Line,
+    picture: String,
     colour: Color,
     tags: Map<String, Color>,
     now: Long,
@@ -202,6 +201,12 @@ private fun Message(
                 val weak = colours.onSurfaceVariant
                 val small = type.labelMedium
                 val head = if (line.kind == "worked") "${line.name} in ${line.project}" else line.name
+                // As in the window: a seat's icon, or your picture or initials.
+                when {
+                    line.kind == "worked" -> {}
+                    line.kind == "me" && picture.isNotEmpty() -> Text(picture, style = type.titleSmall)
+                    else -> Badge(Named(line.name, line.colour, line.icon), 24)
+                }
                 Text(head, color = colour, fontWeight = FontWeight.SemiBold, style = type.titleSmall)
                 line.plays?.let { Text(it, color = weak, style = small) }
                 if (line.link.isNotEmpty()) Text(line.link, color = weak, style = small)

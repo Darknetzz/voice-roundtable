@@ -3,8 +3,8 @@ package org.roste.roundtable
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A name and its colour, 0xRRGGBB: none where it is drawn as the rest of the text. */
-data class Named(val name: String, val colour: Int?)
+/** A name, its colour, 0xRRGGBB: none where it is drawn as the rest of the text, and a seat's icon (`seatIcon`). */
+data class Named(val name: String, val colour: Int?, val icon: String? = null)
 
 /** One thing in the transcript: `Shown` in `tauri/src/view.rs` says what each field is. */
 data class Line(
@@ -14,6 +14,8 @@ data class Line(
     val plays: String?,
     val link: String,
     val other: Named?,
+    /** The icon of the seat it is from. */
+    val icon: String?,
     val colour: Int?,
     val text: String,
     val deed: String,
@@ -52,6 +54,8 @@ data class Attached(val name: String, val size: String)
 data class Table(
     val history: List<Listed> = emptyList(),
     val me: Named = Named("You", null),
+    /** Your picture, an emoji: empty for your initials. */
+    val picture: String = "",
     val lines: List<Line> = emptyList(),
     /** Goes with every place in `lines` that is named to the computer. */
     val edition: Long? = null,
@@ -115,6 +119,7 @@ data class Table(
     private fun with(name: String, all: JSONObject): Table = when (name) {
         "history" -> copy(history = all.optJSONArray(name).objects().map(::listed))
         "me" -> copy(me = all.optJSONArray(name)?.let(::named) ?: Named("You", null))
+        "picture" -> copy(picture = all.optString(name))
         "lines" -> all.getJSONObject(name).let {
             copy(lines = lines.take(it.getInt("from")) + it.getJSONArray("lines").objects().map(::line))
         }
@@ -164,8 +169,9 @@ private fun JSONObject.flag(name: String): Boolean? = if (isNull(name)) null els
 private fun plug(it: JSONObject) =
     Plug(it.getString("name"), it.optBoolean("on"), it.optJSONArray("seats").arrays().map { seat -> seat.getString(0) })
 
-/** `[name, colour, ...]`. */
-private fun named(pair: JSONArray) = Named(pair.getString(0), colour(pair.optJSONArray(1)))
+/** `[name, colour, icon]`, the last for seats only. */
+private fun named(all: JSONArray) =
+    Named(all.getString(0), colour(all.optJSONArray(1)), if (all.isNull(2)) null else all.getString(2))
 
 private fun listed(it: JSONObject) = Listed(
     id = it.getLong("id"),
@@ -187,6 +193,7 @@ private fun line(it: JSONObject) = Line(
     plays = it.optJSONArray("title")?.getString(0),
     link = it.optString("link"),
     other = it.optJSONArray("other")?.let(::named),
+    icon = it.text("icon"),
     colour = colour(it.optJSONArray("colour")),
     text = it.optString("text"),
     deed = it.optString("deed", "said"),

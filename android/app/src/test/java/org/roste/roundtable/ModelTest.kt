@@ -31,6 +31,16 @@ class ModelTest {
     }
 
     @Test
+    fun aSeatHasAnIcon() {
+        val drawn = line("a").replace(""""icon":null""", """"icon":"brands/openai"""")
+        val table = Table().after("""{"picture":"🦊","cast":[["Ada",[1,2,3],"claude"],["Bo",[1,2,3]]],"lines":{"from":0,"lines":[$drawn,${line("b")}]}}""")
+        assertEquals(listOf("claude", null), table.cast.map { it.icon })
+        assertEquals(listOf("brands/openai", null), table.lines.map { it.icon })
+        assertEquals("🦊", table.picture)
+        assertEquals("", table.after("""{"picture":null}""").picture)
+    }
+
+    @Test
     fun whatIsGoneIsTakenAway() {
         val shown = Table().after("""{"key":1,"edition":4294967296,"current":7,"busy":true,"cast":[["Ada",[1,2,3],null]],"lines":{"from":0,"lines":[${line("a")}]}}""")
         assertEquals(4294967296L, shown.edition)
@@ -60,6 +70,8 @@ class ModelTest {
         )
         assertEquals(Named("Kim", 0xff), table.me)
         val only = table.history.single()
+        assertEquals(Named("Ada", 0x010203, "lucide/x"), only.cast.single())
+        assertNull(only.last?.first?.icon)
         assertEquals("Ada" to "Hi", only.last?.let { it.first.name to it.second })
         assertEquals(9L, only.id)
     }
