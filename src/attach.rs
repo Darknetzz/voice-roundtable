@@ -12,7 +12,7 @@ pub const MAX_FILES: usize = 8;
 pub const MAX_SENT: usize = 8;
 const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_PDF_BYTES: usize = 20 * 1024 * 1024;
-const MAX_TEXT_BYTES: usize = 200 * 1024;
+pub const MAX_TEXT_BYTES: usize = 200 * 1024;
 /// Most characters of all text files and PDF text in one prompt; the oldest go first.
 pub const MAX_TEXT_CHARS: usize = 100_000;
 

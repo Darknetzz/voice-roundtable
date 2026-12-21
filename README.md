@@ -245,7 +245,7 @@ covered by its unit tests.
 
 A typed message can carry files: images (PNG, JPEG, GIF, WebP, up to 5 MB), text and code files
 (up to 200 KB) and PDFs (up to 20 MB), at most 8 at a time. Attach them with the paperclip by the
-message box, or paste or drop them on the window; send with or without text. They are kept with
+message box (Files…), or paste or drop them on the window; send with or without text. They are kept with
 the conversation in `conversations/<id>/`, shown as chips on the line (a click opens an image or
 PDF, and shows anything else in Explorer), and go with it into a JSON export or backup.
 
@@ -260,6 +260,11 @@ those written to that seat alone:
 | API seats | seen, if the server takes them | as text | as text |
 
 An API server that refuses pictures is asked again with them named in words.
+
+The paperclip's **A conversation…** attaches an earlier conversation, as a Markdown text file. It holds what
+was said and done in the open, not private messages, notes, reasoning, tool lines or the instructions, and is a copy: what
+is said there later does not change it. One over 90,000 characters (or 200 KB) keeps its end and says so. It goes
+to the provider of every seat the message goes to, whoever was in that conversation.
 
 ## Scenarios
 

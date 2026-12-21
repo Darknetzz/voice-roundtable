@@ -104,6 +104,36 @@ pub fn attach_bytes(window: WebviewWindow, call: State<Call>, request: tauri::ip
     call.with(&window, |engine| engine.attach(upload))
 }
 
+/// How much there is to attach of each saved conversation, to pick one from; one with nothing said
+/// in the open is not among them. Not on the main thread: it reads every file.
+#[tauri::command(async)]
+pub fn conversation_sizes(window: WebviewWindow, call: State<Call>) -> Vec<(u64, String)> {
+    let (folder, me) = {
+        let engine = call.lock(&window);
+        (engine.folder(), engine.here.turns.me().to_owned())
+    };
+    history::shared_sizes(&folder, &me).into_iter().map(|(id, bytes)| (id, attach::size(bytes))).collect()
+}
+
+/// Attach a saved conversation to the message being typed, as a text file: what was said in the
+/// open (`history::shared_text`), as it is now.
+#[tauri::command(async)]
+pub fn attach_conversation(window: WebviewWindow, call: State<Call>, id: u64) -> Result<(), String> {
+    let (folder, me, key) = {
+        let engine = call.lock(&window);
+        if engine.here.current == Some(id) {
+            return Err("That is this conversation".into());
+        }
+        (engine.folder(), engine.here.turns.me().to_owned(), engine.here.key)
+    };
+    let (name, text) = said(history::shared_text(&folder, id, &me))?.ok_or("Nothing was said there but in private")?;
+    let upload = said(attach::upload(&name, text.into_bytes()))?;
+    call.with(&window, |engine| {
+        // Read without the engine: another conversation may be on screen by now.
+        if engine.here.key == key { engine.attach(upload) } else { Err("Another conversation was opened".into()) }
+    })
+}
+
 /// A header value the page wrote with `encodeURIComponent`.
 fn percent_decoded(text: &str) -> String {
     let bytes = text.as_bytes();

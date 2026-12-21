@@ -1,9 +1,9 @@
 //! Saved conversations: one JSON file each in the `conversations` folder.
 
 use crate::config::Seat;
-use crate::markdown;
 use crate::project::Project;
 use crate::turns::{Deed, Flow, HUMAN, Line, Speaker, Who};
+use crate::{attach, markdown};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -172,17 +172,15 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Every saved conversation, read one at a time in no order. Files that cannot be read are left out.
+fn saved(dir: &Path) -> impl Iterator<Item = Conversation> {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    files.filter(|path| path.extension().is_some_and(|e| e == "json")).filter_map(|path| read(&path).ok())
+}
+
 /// Every saved conversation, newest first. Files that cannot be read are left out.
 pub fn list(dir: &Path) -> Vec<Summary> {
-    let mut all: Vec<Summary> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "json"))
-        .filter_map(|path| read(&path).ok())
-        .map(|conversation| conversation.summary())
-        .collect();
+    let mut all: Vec<Summary> = saved(dir).map(|conversation| conversation.summary()).collect();
     all.sort_by_key(|s| std::cmp::Reverse(s.id));
     all
 }
@@ -205,15 +203,7 @@ pub fn search(dir: &Path, typed: &str) -> Vec<Hit> {
     if words.is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<Hit> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "json"))
-        .filter_map(|path| read(&path).ok())
-        .filter_map(|conversation| found(&conversation, &words))
-        .collect();
+    let mut hits: Vec<Hit> = saved(dir).filter_map(|conversation| found(&conversation, &words)).collect();
     hits.sort_by_key(|hit| std::cmp::Reverse(hit.id));
     hits
 }
@@ -516,64 +506,33 @@ pub fn today() -> String {
 /// The file name an exported conversation gets: the day it started and its title, without
 /// what Windows does not take in a name.
 pub fn export_name(summary: &Summary, format: Format) -> String {
-    let plain = |c: char| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c };
-    let title: String = summary.title.chars().map(plain).collect();
-    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("{} {title}", day(summary.id)).trim_end_matches(['.', ' ']).to_string() + "." + format.ext()
+    file_name(summary.id, &summary.title, format)
 }
 
-fn markdown(conversation: &Conversation, me: &str) -> String {
+fn file_name(id: u64, title: &str, format: Format) -> String {
+    let plain = |c: char| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c };
+    let title: String = title.chars().map(plain).collect();
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{} {title}", day(id)).trim_end_matches(['.', ' ']).to_string() + "." + format.ext()
+}
+
+/// The start of a conversation written out: its title, the day it started and who is in it.
+fn heading(conversation: &Conversation, title: &str) -> String {
     let who = conversation.seats.clone().unwrap_or_else(|| participants(&conversation.lines));
     let names: Vec<&str> = who.iter().map(|w| w.name()).collect();
-    let mut text = format!("# {}\n\n{}", conversation.title, day(conversation.id));
+    let mut text = format!("# {title}\n\n{}", day(conversation.id));
     if !names.is_empty() {
         text += &format!(" · {}", names.join(", "));
     }
     text.push('\n');
+    text
+}
+
+fn markdown(conversation: &Conversation, me: &str) -> String {
+    let mut text = heading(conversation, &conversation.title);
     for line in &conversation.lines {
-        let said = match line.speaker {
-            Speaker::Human => match line.deed {
-                Deed::Said => format!("**{me}:** {}", line.text),
-                Deed::Did => format!("*{me} {}*", line.text),
-                Deed::Happened => format!("*{}*", line.text),
-                Deed::Ooc => format!("**{me} (out of character):** {}", line.text),
-            },
-            Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
-            Speaker::Note => continue,
-            Speaker::Aside { from, to } if from == HUMAN => {
-                let text = match line.deed {
-                    Deed::Said => line.text.clone(),
-                    Deed::Did => format!("*{me} {}*", line.text),
-                    Deed::Happened => format!("*{}*", line.text),
-                    Deed::Ooc => format!("(out of character) {}", line.text),
-                };
-                format!("*🔒 {me} to {}, private:* {text}", to.name())
-            }
-            Speaker::Aside { from, to } if to == HUMAN => {
-                format!("*🔒 {} to {me}, private:* {}", from.name(), line.text)
-            }
-            Speaker::Aside { from, to } if from == to => format!("*{} notes:* {}", from.name(), line.text),
-            Speaker::Aside { from, to } => format!("*{} notes for {}:* {}", from.name(), to.name(), line.text),
-            Speaker::Joined(who) => format!("*{} joined.*", who.name()),
-            Speaker::Left(who) => format!("*{} left.*", who.name()),
-            Speaker::Failed(who) => format!("*{} did not answer: {}*", who.name(), line.text),
-            Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
-            Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
-            Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
-            Speaker::Task { by, job } => {
-                let by = if by == HUMAN { me } else { by.name() };
-                let project = line.project.as_deref().unwrap_or("");
-                format!("*{by} handed to the code agent of {project} ({job:?}):* {}", line.text)
-            }
-            Speaker::Worked(_) => {
-                format!("*The code agent of {} reported:* {}", line.project.as_deref().unwrap_or(""), line.text)
-            }
-        };
-        text += &format!("\n{said}");
-        if let Some(to) = line.to {
-            text += &format!(" @{}", to.tag());
-        }
-        text.push('\n');
+        let Some(said) = entry(line, me) else { continue };
+        text += &said;
         // A seat's reasoning, folded away under its reply; a closing tag in it would end the fold early.
         if !line.thought.is_empty() {
             let thought = line.thought.replace("</details>", "&lt;/details>");
@@ -581,6 +540,125 @@ fn markdown(conversation: &Conversation, me: &str) -> String {
         }
     }
     text
+}
+
+/// One line as Markdown, with an empty line before it and without its reasoning. None for the
+/// app's own notes.
+fn entry(line: &Line, me: &str) -> Option<String> {
+    let said = match line.speaker {
+        Speaker::Human => match line.deed {
+            Deed::Said => format!("**{me}:** {}", line.text),
+            Deed::Did => format!("*{me} {}*", line.text),
+            Deed::Happened => format!("*{}*", line.text),
+            Deed::Ooc => format!("**{me} (out of character):** {}", line.text),
+        },
+        Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
+        Speaker::Note => return None,
+        Speaker::Aside { from, to } if from == HUMAN => {
+            let text = match line.deed {
+                Deed::Said => line.text.clone(),
+                Deed::Did => format!("*{me} {}*", line.text),
+                Deed::Happened => format!("*{}*", line.text),
+                Deed::Ooc => format!("(out of character) {}", line.text),
+            };
+            format!("*🔒 {me} to {}, private:* {text}", to.name())
+        }
+        Speaker::Aside { from, to } if to == HUMAN => {
+            format!("*🔒 {} to {me}, private:* {}", from.name(), line.text)
+        }
+        Speaker::Aside { from, to } if from == to => format!("*{} notes:* {}", from.name(), line.text),
+        Speaker::Aside { from, to } => format!("*{} notes for {}:* {}", from.name(), to.name(), line.text),
+        Speaker::Joined(who) => format!("*{} joined.*", who.name()),
+        Speaker::Left(who) => format!("*{} left.*", who.name()),
+        Speaker::Failed(who) => format!("*{} did not answer: {}*", who.name(), line.text),
+        Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
+        Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
+        Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
+        Speaker::Task { by, job } => {
+            let by = if by == HUMAN { me } else { by.name() };
+            let project = line.project.as_deref().unwrap_or("");
+            format!("*{by} handed to the code agent of {project} ({job:?}):* {}", line.text)
+        }
+        Speaker::Worked(_) => {
+            format!("*The code agent of {} reported:* {}", line.project.as_deref().unwrap_or(""), line.text)
+        }
+    };
+    let to = line.to.map(|to| format!(" @{}", to.tag())).unwrap_or_default();
+    Some(format!("\n{said}{to}\n"))
+}
+
+/// Whether a seat of another conversation may be given this line: what was said and done in the
+/// open. Never what was private or noted, tools, failures, or instructions meant for the seats
+/// that were there. Whatever hands a conversation to a seat goes through this.
+fn shareable(line: &Line) -> bool {
+    match line.speaker {
+        Speaker::Human
+        | Speaker::Model(_)
+        | Speaker::Joined(_)
+        | Speaker::Left(_)
+        | Speaker::Task { .. }
+        | Speaker::Worked(_) => true,
+        Speaker::Aside { .. } | Speaker::Tool { .. } | Speaker::Failed(_) | Speaker::Note | Speaker::Brief => false,
+    }
+}
+
+/// The most characters of a conversation that are shared: room is left under what a prompt takes
+/// of files (`attach::MAX_TEXT_CHARS`), which leaves out whole a file that is longer.
+const SHARED_CHARS: usize = 90_000;
+const _: () = assert!(SHARED_CHARS + 1_000 < attach::MAX_TEXT_CHARS);
+
+/// Said under the heading of a conversation that was too long to share whole.
+const CUT: &str = "*The start of this conversation was cut: only its end is here.*";
+
+/// What of a conversation a seat of another may read (`shareable`), as Markdown without any
+/// reasoning, and the file name it gets. A long one keeps its end. None if nobody spoke in the open.
+fn shared(conversation: &Conversation, me: &str) -> Option<(String, String)> {
+    let lines: Vec<Line> = conversation.lines.iter().filter(|line| shareable(line)).cloned().collect();
+    // The title it gave itself may be from a private message: then it is another.
+    let own = titled(&lines)?;
+    let title = if conversation.named { &conversation.title } else { &own };
+    let head = heading(conversation, title);
+    let entries: Vec<String> = lines.iter().filter_map(|line| entry(line, me)).collect();
+
+    let spare = head.len() + CUT.len() + 2;
+    let (mut chars, mut bytes) = (SHARED_CHARS.saturating_sub(spare), attach::MAX_TEXT_BYTES.saturating_sub(spare));
+    let mut from = entries.len();
+    while from > 0 {
+        let next = &entries[from - 1];
+        let long = next.chars().count();
+        if long > chars || next.len() > bytes {
+            break;
+        }
+        (chars, bytes, from) = (chars - long, bytes - next.len(), from - 1);
+    }
+    if from == 0 {
+        return Some((file_name(conversation.id, title, Format::Markdown), head + &entries.concat()));
+    }
+    let mut kept = entries[from..].concat();
+    if kept.is_empty() {
+        // The last message alone is too long: its end.
+        let last = &entries[from - 1];
+        let (mut left, mut at) = (bytes, last.len());
+        for (i, c) in last.char_indices().rev().take(chars) {
+            if c.len_utf8() > left {
+                break;
+            }
+            (left, at) = (left - c.len_utf8(), i);
+        }
+        kept = last[at..].to_owned();
+    }
+    Some((file_name(conversation.id, title, Format::Markdown), format!("{head}\n{CUT}\n{kept}")))
+}
+
+/// A conversation as a seat of another one may read it: the file name it gets and its text.
+/// None if nobody spoke in the open. `me` is what the user is called.
+pub fn shared_text(dir: &Path, id: u64, me: &str) -> Result<Option<(String, String)>> {
+    Ok(shared(&read(&file(dir, id))?, me))
+}
+
+/// How many bytes `shared_text` gives for each saved conversation that has something to share.
+pub fn shared_sizes(dir: &Path, me: &str) -> Vec<(u64, u64)> {
+    saved(dir).filter_map(|one| shared(&one, me).map(|(_, text)| (one.id, text.len() as u64))).collect()
 }
 
 fn exported(conversation: &Conversation, format: Format, me: &str) -> Result<String> {
@@ -1253,5 +1331,95 @@ mod tests {
         let kept = serde_json::json!({ "id": 1, "title": "Rain", "lines": t.lines });
         let text = markdown(&serde_json::from_value(kept).unwrap(), "Kim");
         assert!(text.contains("\n*Kim sits down*\n") && text.contains("\n*It rains.*\n"), "{text}");
+    }
+
+    /// A conversation as its file holds it, for what is shared of it.
+    fn holding(title: &str, named: bool, lines: Vec<Line>) -> Conversation {
+        Conversation { title: title.into(), named, lines, ..blank(1_765_584_000_000) }
+    }
+
+    fn line(speaker: Speaker, text: &str) -> Line {
+        serde_json::from_value(serde_json::json!({ "speaker": speaker, "text": text })).unwrap()
+    }
+
+    #[test]
+    fn only_what_was_said_in_the_open_is_shared() {
+        let (gpt, claude) = (Who::new("GPT"), Who::new("Claude"));
+        let mut thinking = line(Speaker::Model(gpt), "A test.");
+        thinking.thought = "SECRET thought".into();
+        let lines = vec![
+            line(Speaker::Brief, "SECRET brief"),
+            line(Speaker::Aside { from: HUMAN, to: claude }, "SECRET to one"),
+            line(Speaker::Human, "What is this?"),
+            thinking,
+            line(Speaker::Aside { from: claude, to: HUMAN }, "SECRET answer"),
+            line(Speaker::Aside { from: claude, to: claude }, "SECRET note"),
+            line(Speaker::Aside { from: claude, to: gpt }, "SECRET whisper"),
+            line(Speaker::Tool { by: gpt, private: false }, "SECRET tool"),
+            line(Speaker::Tool { by: gpt, private: true }, "SECRET private tool"),
+            line(Speaker::Failed(gpt), "SECRET failure"),
+            line(Speaker::Note, "SECRET app note"),
+            line(Speaker::Left(gpt), ""),
+        ];
+        let (name, text) = shared(&holding("What is this?", false, lines), "Ada").unwrap();
+        assert_eq!(name, "2025-12-13 What is this.md");
+        assert_eq!(
+            text,
+            "# What is this?\n\n2025-12-13 · GPT\n\n**Ada:** What is this?\n\n**GPT:** A test.\n\n*GPT left.*\n"
+        );
+    }
+
+    #[test]
+    fn a_title_from_a_private_message_is_not_shared() {
+        let ada = Who::new("Ada");
+        let whisper = || line(Speaker::Aside { from: HUMAN, to: ada }, "You are the spy");
+        // Titled by the private message, before anything was said aloud.
+        let lines = vec![whisper(), line(Speaker::Joined(ada), ""), line(Speaker::Model(ada), "Good evening.")];
+        let (name, text) = shared(&holding("You are the spy", false, lines.clone()), "Kim").unwrap();
+        assert!(!name.contains("spy") && !text.contains("spy"), "{name}: {text}");
+        assert!(text.starts_with("# Good evening."), "{text}");
+        // One the user typed is theirs to share.
+        assert_eq!(shared(&holding("Dinner", true, lines), "Kim").unwrap().0, "2025-12-13 Dinner.md");
+        assert_eq!(shared(&holding("You are the spy", false, vec![whisper()]), "Kim"), None);
+        assert_eq!(shared(&holding("Empty", true, vec![line(Speaker::Joined(ada), "")]), "Kim"), None);
+    }
+
+    #[test]
+    fn a_long_conversation_is_shared_by_its_end_and_reaches_a_prompt_whole() {
+        let fits = |text: &str| {
+            assert!(text.contains(CUT), "it says it was cut");
+            assert!(text.chars().count() <= SHARED_CHARS && text.len() <= attach::MAX_TEXT_BYTES);
+            let bytes = attach::upload("long.md", text.into()).unwrap().bytes;
+            let file = attach::Attachment { name: "long.md".into(), kind: attach::Kind::Text, bytes };
+            assert!(attach::written(&[file], |_| false).contains(text.trim_end()), "not left out as too much text");
+        };
+        // One byte a letter, then three: the first runs out of characters, the second of bytes.
+        for letter in ["a", "語"] {
+            let lines = (0..400).map(|n| line(Speaker::Human, &format!("{n}. {}", letter.repeat(1000)))).collect();
+            let (_, text) = shared(&holding("Long", true, lines), "Kim").unwrap();
+            fits(&text);
+            assert!(text.starts_with("# Long\n") && text.contains("**Kim:** 399. ") && !text.contains("**Kim:** 0. "));
+            // Whole messages: the first one kept has its name.
+            assert!(text.split(CUT).nth(1).unwrap().starts_with("\n\n**Kim:** "));
+
+            let one = vec![line(Speaker::Human, &(letter.repeat(300_000) + " the end"))];
+            let (_, text) = shared(&holding("One", true, one), "Kim").unwrap();
+            fits(&text);
+            assert!(text.ends_with("the end\n"));
+        }
+    }
+
+    #[test]
+    fn sizes_are_those_of_what_is_shared() {
+        let dir = std::env::temp_dir().join(format!("roundtable-sizes-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ada = Who::new("Ada");
+        save(&dir, 1, &[line(Speaker::Human, "Hello")], &[ada], &[], false, None).unwrap();
+        save(&dir, 2, &[line(Speaker::Aside { from: HUMAN, to: ada }, "Psst")], &[ada], &[], false, None).unwrap();
+        let text = shared_text(&dir, 1, "Kim").unwrap().unwrap().1;
+        assert_eq!(shared_sizes(&dir, "Kim"), [(1, text.len() as u64)]);
+        assert_eq!(shared_text(&dir, 2, "Kim").unwrap(), None);
+        assert!(shared_text(&dir, 3, "Kim").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

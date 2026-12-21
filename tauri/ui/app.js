@@ -587,10 +587,49 @@ async function attachFile(file) {
   attachedChips();
 }
 
-$("attach").onclick = () => {
+$("attach").onclick = (e) => {
+  e.stopPropagation();
   attachProblem = "";
-  invoke("attach_pick");
+  attachedChips();
+  // At the button, not the pointer: pressed from the keyboard there is none.
+  const { left, top } = e.currentTarget.getBoundingClientRect();
+  const at = { clientX: left, clientY: top };
+  popup(at, [
+    ["Files…", () => invoke("attach_pick"), false, "lucide/paperclip"],
+    ["A conversation…", () => pickConversation(at), false, "lucide/message-square-text"],
+  ]);
 };
+
+/// Pick an earlier conversation to attach, by its title or who is in it. The app writes it out,
+/// without what was private, and says how much that is.
+async function pickConversation(at) {
+  const sizes = new Map(await invoke("conversation_sizes"));
+  const found = view.history.filter((c) => c.id !== view.current && sizes.has(c.id));
+  const attach = async (id) => {
+    try {
+      await invoke("attach_conversation", { id });
+      attachProblem = "";
+    } catch (e) {
+      attachProblem = String(e);
+    }
+    attachedChips();
+  };
+  const entry = (c) => [
+    `${c.title} · ${c.age} · ${sizes.get(c.id)}`,
+    () => attach(c.id),
+    false,
+    c.archived ? "archive" : c.character ? "lucide/drama" : "lucide/message-square",
+  ];
+  if (!found.length) return popup(at, ["No earlier conversation to attach"]);
+  const about = "Without private messages, notes and reasoning";
+  const search = (typed) => {
+    const words = typed.toLowerCase().split(/\s+/);
+    const hay = (c) => [c.title, ...c.cast.map(([name]) => name)].join("\n").toLowerCase();
+    const fit = found.filter((c) => words.every((word) => hay(c).includes(word))).map(entry);
+    return fit.length ? fit : ["No match"];
+  };
+  popup(at, [about, ...found.map(entry)], search);
+}
 
 // A pasted picture or file is attached; pasted text goes in the box as usual.
 $("typed").addEventListener("paste", (e) => {

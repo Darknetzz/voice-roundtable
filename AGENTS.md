@@ -204,6 +204,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   folder: an image by its bytes or an SVG (`attach::is_svg`), fetched by name with `picture` and
   drawn from a `blob:` URL in an `<img>` (`img-src 'self' blob:`, nothing more), where an SVG
   runs no script and loads nothing.
+- What a seat is given of another conversation goes through `history::shareable` (`shared_text`): never private
+  messages, notes, reasoning, tool lines or briefs, nor a title taken from one. It stays under
+  `attach::MAX_TEXT_CHARS`, past which `attach::written` leaves a file out whole. The page names the conversation by id.
 - A seat hands over files only with `Seat::files` on (off by default: a small model's context
   goes to what it writes): `<file name="...">` blocks, taken out by `attach::take_files` (text
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the

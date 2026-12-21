@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Attach an earlier conversation to a message: the paperclip now asks for files or a conversation. The seats the message goes to can read what was said there in the open, not its private messages, notes, reasoning or tool lines. A very long one is cut to its end
 - Claude, GPT and Grok through their makers' APIs, beside their CLIs: add Claude (Anthropic), GPT (OpenAI) or Grok (xAI) under Settings, Servers with an API key. They think at the level you set, show their thinking, read projects and use connectors. A server you already added for one of them by hand goes on as before: set Format on its page to Messages (Anthropic) or Responses (OpenAI, xAI) for the same
 - An Android app: your conversations on the phone, over your home network or VPN. Read and write, attach files, and hold a call with the phone as microphone and loudspeaker, also with the screen off. A call can be moved between phone and computer. Turn on Phone under Settings, Plugins, and pair it on the Phone page; it is off until you do. Each phone can be removed there, and runs tasks only if you allow it
 - Search the conversation list: what you type is looked for in titles, seats' names and every message, and the list shows where it was found (Ctrl+Shift+F). The filter button beside it narrows the list by seat, agent, scenarios or projects, and can include archived ones

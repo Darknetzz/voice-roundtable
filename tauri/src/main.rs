@@ -368,6 +368,8 @@ fn main() -> anyhow::Result<()> {
             conversation::tell,
             conversation::attach_pick,
             conversation::attach_bytes,
+            conversation::conversation_sizes,
+            conversation::attach_conversation,
             conversation::unattach,
             conversation::open_file,
             conversation::picture,
