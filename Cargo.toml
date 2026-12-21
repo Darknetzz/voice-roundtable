@@ -13,33 +13,34 @@ default-members = ["tauri"]
 [[bin]]
 name = "roundtable-check"
 path = "src/main.rs"
+required-features = ["voice", "phones"]
 
 [dependencies]
 anyhow = "1.0.105"
 base64 = "0.23.1"
-cpal = "0.18.2"
-futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+cpal = { version = "0.18.2", optional = true }
+futures-util = { version = "0.3.34", optional = true, default-features = false, features = ["sink", "std"] }
 getrandom = "0.4.4"
-if-addrs = "0.16.0"
+if-addrs = { version = "0.16.0", optional = true }
 ignore = "0.4.35"
-notify = "9.0.0"
-ort = "2.0.0-rc.15"
+notify = { version = "9.0.0", optional = true }
+ort = { version = "2.0.0-rc.15", optional = true }
 pdf-extract = "0.12.1"
-portable-pty = "0.9.0"
-qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
-rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+portable-pty = { version = "0.9.0", optional = true }
+qrcode = { version = "0.15.0", optional = true, default-features = false, features = ["std", "svg"] }
+rcgen = { version = "0.14.12", optional = true, default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
-tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
-tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+tokio = { version = "1.55.0", optional = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", optional = true, default-features = false, features = ["aws_lc_rs"] }
+tokio-tungstenite = { version = "0.30.0", optional = true, default-features = false, features = ["handshake"] }
 toml = "1.2.3"
 toml_edit = "0.25.21"
-trash = "5.4.2"
+trash = { version = "5.4.2", optional = true }
 ureq = { version = "3.6.0", features = ["json"] }
-whisper-rs = "0.16.0"
+whisper-rs = { version = "0.16.0", optional = true }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -49,9 +50,15 @@ winreg = "0.56.0"
 winresource = { version = "0.1.34", default-features = false }
 
 [features]
-default = ["vulkan"]
+default = ["vulkan", "desk", "phones"]
+# The computer's microphone and speaker, Whisper and Kokoro.
+voice = ["dep:cpal", "dep:ort", "dep:whisper-rs"]
+# What the window works on files with: terminals, the recycle bin, the watch on folders.
+desk = ["dep:notify", "dep:portable-pty", "dep:trash"]
+# The server that phones connect to.
+phones = ["dep:futures-util", "dep:if-addrs", "dep:qrcode", "dep:rcgen", "dep:tokio", "dep:tokio-rustls", "dep:tokio-tungstenite"]
 # GPU transcription through whisper.cpp's Vulkan backend. Needs the Vulkan SDK and LLVM at build time.
-vulkan = ["whisper-rs/vulkan"]
+vulkan = ["voice", "whisper-rs/vulkan"]
 
 [profile.dev.package."*"]
 opt-level = 2

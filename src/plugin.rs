@@ -79,9 +79,20 @@ pub fn by_id(id: &str) -> Option<&'static dyn Plugin> {
     all().into_iter().find(|plugin| plugin.id() == id)
 }
 
+/// Whether what a plugin is made of is in this build: the phone's has no sound, windows or server.
+fn is_built(id: &str) -> bool {
+    let left_out = [
+        ("voice", cfg!(feature = "voice")),
+        ("workspace", cfg!(feature = "desk")),
+        ("terminal", cfg!(feature = "desk")),
+        ("phone", cfg!(feature = "phones")),
+    ];
+    !left_out.contains(&(id, false))
+}
+
 /// Whether a plugin is on, and the one it is part of too.
 pub fn is_on(config: &Config, id: &str) -> bool {
-    let ticked = config.plugins.get(id).copied().unwrap_or(false);
+    let ticked = is_built(id) && config.plugins.get(id).copied().unwrap_or(false);
     ticked && by_id(id).is_some_and(|plugin| plugin.requires().is_none_or(|whole| is_on(config, whole)))
 }
 

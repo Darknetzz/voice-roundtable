@@ -19,6 +19,7 @@ pub mod attach;
 pub mod audio;
 pub mod backend;
 pub mod backup;
+#[cfg(all(feature = "voice", feature = "phones"))]
 pub mod check;
 pub mod command;
 pub mod config;
@@ -32,9 +33,11 @@ pub mod place;
 pub mod plugin;
 pub mod project;
 pub mod prompt;
+#[cfg(feature = "phones")]
 pub mod remote;
 pub mod scenario;
 pub mod stt;
+#[cfg(feature = "desk")]
 pub mod terminal;
 pub mod tts;
 pub mod turns;

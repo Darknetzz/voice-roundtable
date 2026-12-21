@@ -22,6 +22,9 @@ fn main() {
     for path in [".git/HEAD", ".git/index", ".git/refs/heads", "src", "Cargo.toml", "assets/logo.ico"] {
         println!("cargo:rerun-if-changed={path}");
     }
+    // Built on Windows, but not always for it.
     #[cfg(windows)]
-    winresource::WindowsResource::new().set_icon("assets/logo.ico").compile().expect("embedding the icon");
+    if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
+        winresource::WindowsResource::new().set_icon("assets/logo.ico").compile().expect("embedding the icon");
+    }
 }

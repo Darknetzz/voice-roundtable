@@ -714,7 +714,7 @@ pub fn delete(dir: &Path, id: &str) -> Result<()> {
     if !folder.is_dir() {
         bail!("there is no scenario {id}");
     }
-    trash::delete(crate::workspace::plain(&folder)).map_err(|e| anyhow::anyhow!("not moved to the recycle bin: {e}"))
+    crate::workspace::recycle(&folder)
 }
 
 /// The files of every scenario in `dir`, as (`<id>/<path>`, text), for a backup.
