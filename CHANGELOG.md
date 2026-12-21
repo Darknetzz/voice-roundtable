@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Fixed
+
+- Menus and their submenus stay inside the window again: in 0.17.0 one opened near the bottom, such as who a message is for, was cut off
+
 ## [0.17.0] - 2026-12-21
 
 ### Added

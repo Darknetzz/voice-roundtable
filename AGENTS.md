@@ -22,6 +22,7 @@ node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its c
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
+node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
@@ -573,6 +574,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The window has one message box for every conversation it shows: `draw` swaps its text and recipients through
   `drafts.js`. What puts text there after an `await` first asks `drafts.shown` whether its conversation is still
   the one on screen, and files it for that one if not. A conversation is known by `current`, or by `key` until it has one.
+- The page's scripts share one scope, and of two functions with one name the last wins without a word: look for a
+  name before giving it to a new function outside a script's own `(() => {`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
 - Windows cannot replace an exe that is running. Close the app before building, and when
   testing stop only the instance you started, by process id: the user may have one open.

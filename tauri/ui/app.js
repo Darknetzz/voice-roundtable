@@ -1154,7 +1154,7 @@ function entries(box, list) {
   }
 }
 
-/// A menu at the pointer, kept inside the window with its submenus (`fit`).
+/// A menu at the pointer, kept inside the window with its submenus (`fitMenu`).
 /// With `search`, a box on top: what is typed there shows `search(typed)` in place of `list`.
 function popup(at, list, search) {
   unmenu();
@@ -1167,7 +1167,7 @@ function popup(at, list, search) {
     find.oninput = () => {
       body.replaceChildren();
       entries(body, find.value.trim() ? search(find.value.trim()) : list);
-      fit(box);
+      fitMenu(box);
     };
     // Enter takes the first match.
     find.onkeydown = (e) => {
@@ -1183,13 +1183,13 @@ function popup(at, list, search) {
   document.body.append(box);
   box.style.left = `${Math.min(at.clientX, innerWidth - box.offsetWidth - 4)}px`;
   box.style.top = `${at.clientY}px`;
-  fit(box);
+  fitMenu(box);
   box.querySelector("input.find")?.focus();
 }
 
 /// Move a menu up until it ends inside the window. Its submenus open to the right, or to the left
 /// when there is no room, and as far up as they need; one taller than the window scrolls.
-function fit(box) {
+function fitMenu(box) {
   box.style.top = `${Math.max(4, Math.min(parseFloat(box.style.top), innerHeight - box.offsetHeight - 4))}px`;
   const right = box.getBoundingClientRect().right;
   for (const sub of box.querySelectorAll(".submenu")) {
