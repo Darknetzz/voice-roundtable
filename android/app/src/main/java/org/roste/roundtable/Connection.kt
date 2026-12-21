@@ -3,13 +3,17 @@ package org.roste.roundtable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -21,7 +25,26 @@ import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
-/** How it stands with the computer. */
+/** Where messages go: to the computer, or to the engine in this app. */
+interface Wire {
+    /** Whether it could be sent. */
+    fun send(text: String): Boolean
+
+    fun send(bytes: ByteArray): Boolean
+
+    /** How many bytes wait to be sent. */
+    val behind: Long
+
+    fun close()
+}
+
+/** A line that has no network in it. */
+interface Inside : Wire {
+    /** Throws what is wrong. What is sent back may come before this is done. */
+    fun begin(ear: Ear)
+}
+
+/** How it stands with the computer, or with the engine in this app. */
 sealed interface Status {
     data object Off : Status
     data object Connecting : Status
@@ -33,6 +56,8 @@ sealed interface Status {
         val tasks: Boolean,
         /** Whether this phone may change the app's settings: null where the computer is too old to say. */
         val settings: Boolean? = null,
+        /** Whether a call can be held there. */
+        val calls: Boolean = true,
     ) : Status
 
     /** Cannot be reached for now, and tried again. */
@@ -54,8 +79,8 @@ data class Opened(
 )
 
 /**
- * The line to the computer: keeps it up while wanted, sends requests and holds the state it is
- * sent. A new connection starts from nothing, so the conversation shown is asked for again; what
+ * The line to the computer, or to the engine in this app: keeps it up while wanted, sends requests and
+ * holds the state it is sent. A new connection starts from nothing, so the conversation shown is asked for again; what
  * is on screen stays until that has come.
  */
 class Connection(
@@ -85,7 +110,7 @@ class Connection(
     /** What this connection has been sent, whether or not it is what is shown. */
     private var sent = Table()
     private var wanted: Wanted? = null
-    private var socket: WebSocket? = null
+    private var socket: Wire? = null
     private val waiting = HashMap<Int, CompletableDeferred<Any?>>()
     private val number = AtomicInteger()
     private val opens = AtomicInteger()
@@ -104,6 +129,34 @@ class Connection(
 
     /** Pair by a code from the computer. Once let in, the connection goes on as any other. */
     fun pair(pairing: Pairing) = start { knock(pairing)?.let { keepUp(it, connected = true) } }
+
+    /** Talk to an engine in this app instead: `make` gives a new line to it. */
+    fun within(make: () -> Inside) = start {
+        val line = make()
+        val ear = object : Ear {
+            @Volatile var over = false
+
+            override fun text(text: String) {
+                if (!over) heard(line, JSONObject(text))
+            }
+
+            override fun bytes(bytes: ByteArray) {
+                if (!over) heard(bytes)
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { line.begin(ear) }
+            awaitCancellation()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _status.value = Status.Refused(e.message ?: "It could not be started.", unpaired = false)
+        } finally {
+            ear.over = true
+            synchronized(this) { if (socket === line) drop() }
+            withContext(NonCancellable + Dispatchers.IO) { line.close() }
+        }
+    }
 
     fun stop() {
         job?.cancel()
@@ -202,7 +255,7 @@ class Connection(
     private class Ended(val opened: Boolean, val status: Int?, val why: String)
 
     /** One connection to one address, from the first try until it is over. */
-    private inner class Run(private val address: String) : WebSocketListener() {
+    private inner class Run(private val address: String) : WebSocketListener(), Wire {
         val ended = CompletableDeferred<Ended>()
         var token: CompletableDeferred<String?>? = null
         @Volatile private var opened = false
@@ -226,6 +279,14 @@ class Connection(
             }
         }
 
+        override fun send(text: String) = web?.send(text) == true
+
+        override fun send(bytes: ByteArray) = web?.send(bytes.toByteString()) == true
+
+        override val behind get() = web?.queueSize() ?: 0
+
+        override fun close() = cancel()
+
         fun cancel() {
             if (opened) web?.close(1000, null) else web?.cancel()
             done("")
@@ -242,27 +303,12 @@ class Connection(
             val message = JSONObject(text)
             message.optJSONObject("paired")?.let { token?.complete(it.getString("token")) }
             message.text("refused")?.let { refused = it }
-            message.optJSONObject("welcome")?.let { greeted(webSocket, it) }
-            if (message.has("tasks")) (_status.value as? Status.On)?.let {
-                _status.value = it.copy(tasks = message.getBoolean("tasks"))
-            }
-            if (message.has("settings")) (_status.value as? Status.On)?.let {
-                _status.value = it.copy(settings = message.getBoolean("settings"))
-            }
-            if (message.has("level")) _level.value = message.optJSONObject("level")?.optDouble("height", 0.0)?.toFloat() ?: 0f
-            if (message.has("hush")) speaker?.hush(message.getInt("hush"))
-            message.optJSONObject("state")?.let { told(webSocket, it) }
-            if (message.has("id")) {
-                val error = message.text("error")
-                answered(message.getInt("id"), if (error != null) Result.failure(Refusal(error)) else Result.success(message.opt("ok")))
-            }
+            heard(this, message)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             if (ended.isCompleted) return
-            val message = bytes.toByteArray()
-            soundIn(message)?.let { (run, pcm) -> speaker?.play(run, pcm) }
-            bytesAnswer(message)?.let { (id, answer) -> answered(id, Result.success(answer)) }
+            heard(bytes.toByteArray())
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -274,7 +320,7 @@ class Connection(
             done(if (opened) "The connection was lost." else "The computer cannot be reached.", response?.code)
 
         private fun done(why: String, status: Int? = null) {
-            synchronized(this@Connection) { if (socket === web) drop() }
+            synchronized(this@Connection) { if (socket === this) drop() }
             ended.complete(Ended(opened, status.takeIf { !opened }, refused ?: why))
             token?.complete(null)
         }
@@ -288,9 +334,32 @@ class Connection(
         waiting.clear()
     }
 
-    private fun greeted(web: WebSocket, welcome: JSONObject) {
+    /** Take a message, whichever line it came over. */
+    private fun heard(line: Wire, message: JSONObject) {
+        message.optJSONObject("welcome")?.let { greeted(line, it) }
+        if (message.has("tasks")) (_status.value as? Status.On)?.let {
+            _status.value = it.copy(tasks = message.getBoolean("tasks"))
+        }
+        if (message.has("settings")) (_status.value as? Status.On)?.let {
+            _status.value = it.copy(settings = message.getBoolean("settings"))
+        }
+        if (message.has("level")) _level.value = message.optJSONObject("level")?.optDouble("height", 0.0)?.toFloat() ?: 0f
+        if (message.has("hush")) speaker?.hush(message.getInt("hush"))
+        message.optJSONObject("state")?.let { told(line, it) }
+        if (message.has("id")) {
+            val error = message.text("error")
+            answered(message.getInt("id"), if (error != null) Result.failure(Refusal(error)) else Result.success(message.opt("ok")))
+        }
+    }
+
+    private fun heard(message: ByteArray) {
+        soundIn(message)?.let { (run, pcm) -> speaker?.play(run, pcm) }
+        bytesAnswer(message)?.let { (id, answer) -> answered(id, Result.success(answer)) }
+    }
+
+    private fun greeted(line: Wire, welcome: JSONObject) {
         val again = synchronized(this) {
-            socket = web
+            socket = line
             sent = Table()
             here.value = false
             // Its key is of the connection before: any will do now.
@@ -301,13 +370,14 @@ class Connection(
             welcome.optString("pc"),
             welcome.optBoolean("tasks"),
             if (welcome.has("settings")) welcome.getBoolean("settings") else null,
+            welcome.optBoolean("calls", true),
         )
         if (again != null) scope.launch { quietly { open(again) } }
     }
 
-    private fun told(web: WebSocket, changed: JSONObject): Unit = synchronized(this) {
+    private fun told(line: Wire, changed: JSONObject): Unit = synchronized(this) {
         // Late, over a line let go of: nothing is open over the next one yet.
-        if (socket !== web) return
+        if (socket !== line) return
         sent = sent.after(changed)
         val want = wanted
         here.value = want != null && want.isIn(sent)
@@ -338,7 +408,7 @@ class Connection(
 
     /** Ask the computer to do something. Throws a `Refusal` that says why it did not. */
     suspend fun ask(what: String, args: JSONObject = JSONObject()): Any? =
-        send { id, web -> web.send(request(id, what, args)) }
+        send { id, line -> line.send(request(id, what, args)) }
 
     /**
      * Attach a file to the message being typed. While the user picked it the connection may have
@@ -346,31 +416,31 @@ class Connection(
      */
     suspend fun attach(name: String, bytes: ByteArray) {
         withTimeoutOrNull(ANSWER_TIME) { here.first { it } } ?: throw Refusal("$name was not attached: not connected.")
-        send(SEND_TIME) { id, web -> web.send(fileMessage(id, name, bytes).toByteString()) }
+        send(SEND_TIME) { id, line -> line.send(fileMessage(id, name, bytes)) }
     }
 
     /** Send what the microphone heard, unless the line is so slow that it would come far too late. */
     fun hear(pcm: ByteArray) {
-        val web = synchronized(this) { socket } ?: return
-        if (web.queueSize() < BEHIND) web.send(heardMessage(pcm).toByteString())
+        val line = synchronized(this) { socket } ?: return
+        if (line.behind < BEHIND) line.send(heardMessage(pcm))
     }
 
     /** Say how much of a run of sound was played. */
     fun played(run: Int, samples: Int) {
-        synchronized(this) { socket }?.send(playedMessage(run, samples).toByteString())
+        synchronized(this) { socket }?.send(playedMessage(run, samples))
     }
 
-    private suspend fun send(time: Long = ANSWER_TIME, message: (Int, WebSocket) -> Boolean): Any? {
+    private suspend fun send(time: Long = ANSWER_TIME, message: (Int, Wire) -> Boolean): Any? {
         val id = number.incrementAndGet()
         val answer = CompletableDeferred<Any?>()
-        val web = synchronized(this) {
-            val web = socket ?: throw Refusal("Not connected to the computer.")
+        val line = synchronized(this) {
+            val line = socket ?: throw Refusal("Not connected.")
             waiting[id] = answer
-            web
+            line
         }
         try {
-            if (!message(id, web)) throw Refusal("Not connected to the computer.")
-            val got = withTimeoutOrNull(time) { arrayOf(answer.await()) } ?: throw Refusal("The computer did not answer.")
+            if (!message(id, line)) throw Refusal("Not connected.")
+            val got = withTimeoutOrNull(time) { arrayOf(answer.await()) } ?: throw Refusal("There was no answer.")
             return got[0]
         } finally {
             synchronized(this) { waiting.remove(id) }

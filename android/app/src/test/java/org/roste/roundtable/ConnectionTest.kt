@@ -227,6 +227,65 @@ class ConnectionTest {
         assertEquals(1, server.requestCount)
     }
 
+    /** The engine in the app, made of the same few answers. */
+    private class Own(private val broken: Boolean = false) : Inside {
+        lateinit var ear: Ear
+        val closed = CountDownLatch(1)
+
+        override fun begin(ear: Ear) {
+            this.ear = ear
+            if (broken) throw RuntimeException("no room left")
+            ear.text("""{"welcome":{"pc":"This phone","tasks":false,"settings":true,"calls":false,"owner":true}}""")
+            ear.text("""{"state":{"history":[],"me":["Kim",[0,0,255]]}}""")
+        }
+
+        override fun send(text: String): Boolean {
+            val it = JSONObject(text)
+            val id = it.getJSONObject("args").optLong("id")
+            ear.text("""{"id":${it.getInt("id")},"ok":null}""")
+            if (it.getString("do") == "open") ear.text("""{"state":{"current":$id,"key":4,"status":"at $id"}}""")
+            return true
+        }
+
+        override fun send(bytes: ByteArray) = false
+        override val behind get() = 0L
+        override fun close() = closed.countDown()
+    }
+
+    @Test
+    fun theEngineInTheAppIsSpokenToAsTheComputerIs() {
+        val (first, second) = Own() to Own()
+        phone.within { first }
+        val on = soon { phone.status.first { it is Status.On } } as Status.On
+        assertEquals(false to true, on.calls to on.settings)
+        soon { phone.open(7) }
+        assertEquals("at 7", soon { phone.table.first { it.current == 7L } }.status)
+        phone.stop()
+        assertTrue(first.closed.await(10, TimeUnit.SECONDS))
+        // What an engine let go of still says is not heard, and what was open is open again.
+        phone.within { second }
+        soon { phone.status.first { it is Status.On } }
+        soon { phone.opened.first { it?.ready == true } }
+        first.ear.text("""{"state":{"status":"late"}}""")
+        assertEquals("at 7", soon { phone.table.first { it.current == 7L } }.status)
+    }
+
+    @Test
+    fun anEngineThatDoesNotStartSaysWhy() {
+        val own = Own(broken = true)
+        phone.within { own }
+        val status = soon { phone.status.first { it is Status.Refused } } as Status.Refused
+        assertEquals("no room left" to false, status.why to status.unpaired)
+        assertTrue(own.closed.await(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aComputerOfBeforeIsTakenToHoldCalls() {
+        server.enqueue(upgrade(Pc()))
+        phone.connect(computer())
+        assertTrue((soon { phone.status.first { it is Status.On } } as Status.On).calls)
+    }
+
     @Test
     fun aCodeThatIsUsedUpSaysSo() {
         server.enqueue(MockResponse(code = 403))

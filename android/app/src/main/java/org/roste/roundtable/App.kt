@@ -6,36 +6,42 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** A message being typed, and the seats it goes to alone: none is everyone. */
-data class Draft(val text: TextFieldValue = TextFieldValue(), val to: Set<String> = emptySet())
-
-/** What outlives a screen: the computer, the line to it, and what is typed and not sent. */
+/** What outlives a screen: the computer, the two places conversations can be in, and the call. */
 class App : Application() {
     val scope = MainScope()
     private lateinit var store: Store
-    lateinit var connection: Connection
+
+    /** The conversations on the computer. */
+    lateinit var pc: Place
         private set
+
+    /** Those on this phone. */
+    lateinit var phone: Place
+        private set
+
+    private var here by mutableStateOf<Place?>(null)
+
+    /** The place on screen. */
+    val place get() = here ?: pc
+    val connection get() = place.connection
+
+    /** The keys of the servers used on this phone. */
+    val keys by lazy { Keys(this) }
 
     var computer by mutableStateOf<Computer?>(null)
         private set
-
-    /** By the conversation's number, or less than nothing while it has none. */
-    val drafts = HashMap<Long, Draft>()
-
-    /** Settings that were typed and could not be saved, by where they are. */
-    val unsaved = HashMap<String, String>()
 
     /** This phone's own settings. */
     val prefs by lazy { Prefs(this) }
@@ -44,9 +50,9 @@ class App : Application() {
     val updater by lazy { Updater(this) }
 
     private val seen by lazy { getSharedPreferences("seen", MODE_PRIVATE) }
-    private val read = mutableStateMapOf<Long, Long>()
     private var leaving: Job? = null
-    private var visible = false
+    var visible = false
+        private set
 
     /** The call on this phone: null outside one. */
     val call = MutableStateFlow<InCall?>(null)
@@ -61,14 +67,16 @@ class App : Application() {
         super.onCreate()
         store = Store(this)
         computer = store.load()
-        seen.all.forEach { (id, at) -> if (at is Long) id.toLongOrNull()?.let { read[it] = at } }
-        connection = Connection(scope, Build.MODEL, keep = { found ->
+        val line = Connection(scope, Build.MODEL, keep = { found ->
             store.save(found)
             scope.launch { computer = found }
         })
+        pc = Place(own = false, line, seen)
+        phone = Place(own = true, Connection(scope, Build.MODEL, keep = {}), getSharedPreferences("seen-phone", MODE_PRIVATE))
+        here = if (prefs.onPhone && Native.possible) phone else pc
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) = connection.hurry()
+                override fun onAvailable(network: Network) = pc.connection.hurry()
             },
         )
     }
@@ -78,21 +86,44 @@ class App : Application() {
         visible = true
         leaving?.cancel()
         updater.lookWhenDue()
-        val known = computer ?: return
-        if (connection.status.value == Status.Off) connection.connect(known) else connection.hurry()
+        connect()
+    }
+
+    private fun connect() {
+        val line = connection
+        val status = line.status.value
+        val off = status == Status.Off || (status is Status.Refused && !status.unpaired)
+        val known = computer
+        when {
+            place.own -> if (off) line.within { OwnLine(this, keys) }
+            known == null -> {}
+            off -> line.connect(known)
+            else -> line.hurry()
+        }
+    }
+
+    /** Show the conversations on this phone, or those on the computer. */
+    fun go(to: Place) {
+        if (to === here) return
+        // One at a time: a computer not on screen is not kept connected.
+        if (here === pc) pc.connection.stop()
+        here = to
+        prefs.onPhone = to.own
+        connect()
     }
 
     /**
      * It is not: hang up after a while, so a look at another app does not cost the connection. A
-     * call keeps it.
+     * call keeps it. Replies on their way on this phone are waited for as long as Android lets them.
      */
     fun hidden() {
         visible = false
         leaving?.cancel()
         if (call.value != null) return
         leaving = scope.launch {
+            if (withContext(Dispatchers.IO) { Native.isBusy }) ReplyService.start(this@App)
             delay(30_000)
-            connection.stop()
+            pc.connection.stop()
         }
     }
 
@@ -100,7 +131,7 @@ class App : Application() {
     fun endCall() {
         scope.launch {
             try {
-                connection.ask("end_call")
+                pc.connection.ask("end_call")
             } catch (_: Refusal) {
                 stopService(Intent(this@App, CallService::class.java))
             }
@@ -122,34 +153,20 @@ class App : Application() {
 
     fun pair(pairing: Pairing) {
         forget()
+        here = pc
+        prefs.onPhone = false
         seen.edit { putString(USED, pairing.code) }
-        connection.pair(pairing)
+        pc.connection.pair(pairing)
     }
 
     /** The computer keeps this phone in its list until it is removed there. */
     fun forget() {
-        connection.forget()
         store.save(null)
         computer = null
-        drafts.clear()
-        unsaved.clear()
-        read.clear()
-        seen.edit { clear().putLong(SINCE, System.currentTimeMillis()) }
-        read[0] = System.currentTimeMillis()
-    }
-
-    /** Whether a seat said something in it that was not on this screen. */
-    fun isUnread(it: Listed) = it.fromSeat && it.changed > (read[it.id] ?: read[0] ?: 0)
-
-    fun saw(it: Listed) {
-        if ((read[it.id] ?: 0) >= it.changed) return
-        read[it.id] = it.changed
-        seen.edit { putLong(it.id.toString(), it.changed) }
+        pc.forget(System.currentTimeMillis())
     }
 
     private companion object {
-        /** Conversations from before the pairing are not all unread. */
-        const val SINCE = "0"
         const val USED = "code"
     }
 }

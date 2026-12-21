@@ -1,4 +1,5 @@
 target/
+.rust-home/
 models/
 bin/
 obj/

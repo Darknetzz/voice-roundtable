@@ -66,7 +66,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     BackHandler(onBack = back)
     val listed = table.history.find { it.id == table.current }
     val title = listed?.title ?: if (opened.ready) "New conversation" else ""
-    LaunchedEffect(listed?.changed, opened.ready) { if (opened.ready) listed?.let(app::saw) }
+    LaunchedEffect(listed?.changed, opened.ready) { if (opened.ready) listed?.let(app.place::saw) }
 
     val view = LocalView.current
     val awake = app.prefs.awake
@@ -92,7 +92,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
                 }
             },
             actions = {
-                if (opened.ready && !table.live && table.cast.isNotEmpty() && status is Status.On) IconButton(onClick = call) {
+                if (opened.ready && !table.live && table.cast.isNotEmpty() && (status as? Status.On)?.calls == true) IconButton(onClick = call) {
                     Icon(painterResource(R.drawable.ic_phone), "Start a call")
                 }
                 if (table.busy) IconButton(onClick = { doing { ask("cut") } }) {
@@ -135,17 +135,17 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     if (renaming && listed != null) Rename(listed.title, { renaming = false }) { name ->
         doing { ask("rename", JSONObject().put("id", listed.id).put("title", name)) }
     }
-    if (adding) AddSeat(table, { adding = false }) { doing { ask("add_seat", JSONObject().put("name", it)) } }
+    if (adding) AddSeat(app, table, { adding = false }) { doing { ask("add_seat", JSONObject().put("name", it)) } }
 }
 
 @Composable
 private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: Doing, add: () -> Unit) {
     // What is typed stays with its conversation, whichever screen is on.
     val place = table.current ?: -opened.number.toLong()
-    var draft by remember(opened.number) { mutableStateOf(app.drafts[place] ?: Draft()) }
+    var draft by remember(opened.number) { mutableStateOf(app.place.drafts[place] ?: Draft()) }
     val write = { new: Draft ->
         draft = new
-        app.drafts[place] = new
+        app.place.drafts[place] = new
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -214,7 +214,7 @@ private fun Empty(table: Table, status: Status, add: () -> Unit) {
 }
 
 @Composable
-fun AddSeat(table: Table, close: () -> Unit, add: (String) -> Unit) {
+fun AddSeat(app: App, table: Table, close: () -> Unit, add: (String) -> Unit) {
     // Those who left come back as they were.
     val offers = table.absent + table.templates.filter { t -> table.absent.none { it.name == t.name } }
     AlertDialog(
@@ -224,7 +224,10 @@ fun AddSeat(table: Table, close: () -> Unit, add: (String) -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
                     table.full -> Text("This conversation has as many seats as it may.")
-                    offers.isEmpty() -> Text("There are no agents to add. Make one on the computer, under Settings, Agents.")
+                    offers.isEmpty() -> Text(
+                        if (app.place.own) "There are no agents to add. Make one under Settings, Servers."
+                        else "There are no agents to add. Make one on the computer, under Settings, Agents.",
+                    )
                     else -> for (seat in offers) TextButton(onClick = {
                         close()
                         add(seat.name)

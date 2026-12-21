@@ -33,6 +33,9 @@ class Prefs(context: Context) {
     /** Those are the latest builds of the `dev` branch as well, not only the versions with a number. */
     var devBuilds: Boolean by Switched("dev-builds", false)
 
+    /** The conversations shown are those on this phone, not on the computer. */
+    var onPhone: Boolean by Switched("on-phone", false)
+
     private var over by mutableStateOf(kept.getString("passed", null))
 
     /** The version whose note was closed. */

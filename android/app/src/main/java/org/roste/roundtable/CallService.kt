@@ -38,7 +38,7 @@ data class InCall(val route: Route? = null, val routes: List<Route> = emptyList(
  */
 class CallService : Service() {
     private val app get() = application as App
-    private val line get() = app.connection
+    private val line get() = app.pc.connection
     private val scope: CoroutineScope = MainScope()
     private val playout = Playout()
     private var sound: Sound? = null

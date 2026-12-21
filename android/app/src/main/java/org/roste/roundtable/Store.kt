@@ -24,16 +24,13 @@ data class Computer(
     val token: String,
 )
 
-/** Keeps the computer paired with: encrypted, with a key that never leaves this phone. */
+/** Keeps the computer paired with. */
 class Store(context: Context) {
-    private val file = File(context.noBackupFilesDir, "computer")
+    private val file = Sealed(File(context.noBackupFilesDir, "computer"), "computer")
 
+    // The key is gone or the file is broken: pairing again is all there is to do.
     fun load(): Computer? = runCatching {
-        if (!file.exists()) return null
-        val kept = file.readBytes()
-        val cipher = Cipher.getInstance(CIPHER)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, kept, 0, IV))
-        val all = JSONObject(String(cipher.doFinal(kept, IV, kept.size - IV)))
+        val all = JSONObject(file.read() ?: return null)
         Computer(
             all.getString("name"),
             all.getJSONArray("addresses").strings(),
@@ -41,30 +38,70 @@ class Store(context: Context) {
             all.getString("key"),
             all.getString("token"),
         )
-    }.getOrNull() // The key is gone or the file is broken: pairing again is all there is to do.
+    }.getOrNull()
 
-    fun save(computer: Computer?) {
-        if (computer == null) {
+    fun save(computer: Computer?) = file.write(
+        computer?.run {
+            JSONObject()
+                .put("name", name)
+                .put("addresses", JSONArray(addresses))
+                .put("port", port)
+                .put("key", key)
+                .put("token", token)
+                .toString()
+        },
+    )
+}
+
+/**
+ * The keys of the servers used on this phone, by the names `providers.toml` has them by. They go to
+ * the engine and nowhere else: no screen is given one back.
+ */
+class Keys(context: Context) {
+    private val file = Sealed(File(context.noBackupFilesDir, "keys"), "keys")
+
+    // Without the key of this phone they cannot be read again: each server says that its own is missing.
+    @Synchronized
+    fun all(): Map<String, String> = runCatching {
+        val all = JSONObject(file.read() ?: return emptyMap())
+        all.keys().asSequence().associateWith(all::getString)
+    }.getOrDefault(emptyMap())
+
+    /** Null takes it away. */
+    @Synchronized
+    fun put(name: String, secret: String?) {
+        val all = if (secret == null) all() - name else all() + (name to secret)
+        file.write(if (all.isEmpty()) null else JSONObject(all).toString())
+    }
+}
+
+/** A file encrypted with a key that never leaves this phone. */
+private class Sealed(private val file: File, private val name: String) {
+    fun read(): String? {
+        if (!file.exists()) return null
+        val kept = file.readBytes()
+        val cipher = Cipher.getInstance(CIPHER)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, kept, 0, IV))
+        return String(cipher.doFinal(kept, IV, kept.size - IV))
+    }
+
+    /** Null takes the file away. */
+    fun write(text: String?) {
+        if (text == null) {
             file.delete()
             return
         }
-        val all = JSONObject()
-            .put("name", computer.name)
-            .put("addresses", JSONArray(computer.addresses))
-            .put("port", computer.port)
-            .put("key", computer.key)
-            .put("token", computer.token)
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val fresh = File(file.path + ".new")
-        fresh.writeBytes(cipher.iv + cipher.doFinal(all.toString().toByteArray()))
-        fresh.renameTo(file)
+        fresh.writeBytes(cipher.iv + cipher.doFinal(text.toByteArray()))
+        check(fresh.renameTo(file)) { "${file.name} could not be saved" }
     }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(NAME, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        (store.getKey(name, null) as? SecretKey)?.let { return it }
+        val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .build()
@@ -73,7 +110,6 @@ class Store(context: Context) {
 
     private companion object {
         const val CIPHER = "AES/GCM/NoPadding"
-        const val NAME = "computer"
         const val IV = 12
     }
 }

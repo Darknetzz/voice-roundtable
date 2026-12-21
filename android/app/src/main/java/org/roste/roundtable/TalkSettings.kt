@@ -83,7 +83,7 @@ fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, d
                 }
                 on != null && on.settings == null ->
                     Hint("The app on the computer is too old for this. Update Voice Roundtable there.")
-                else -> Hint(trouble ?: "Reading them from the computer…")
+                else -> Hint(trouble ?: "Reading them…")
             }
         }
     }
@@ -178,7 +178,7 @@ private fun Talk(
     Follows("Whispers", table.whispers, settings.whispers, "Seats write to each other alone; you see it") { mode("whispers", it) }
     Follows("Space after a tag", table.tagSpace, settings.tagSpace, "When you pick one in the message box") { mode("tag_space", it) }
 
-    if (adding) AddSeat(table, { adding = false }) { put("add_seat", named(it)) }
+    if (adding) AddSeat(app, table, { adding = false }) { put("add_seat", named(it)) }
     leaving?.let { name ->
         AlertDialog(
             onDismissRequest = { leaving = null },

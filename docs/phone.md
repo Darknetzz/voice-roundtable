@@ -2,12 +2,16 @@
 
 The Android app (`android/`) is a screen, a microphone and a loudspeaker for the app on the computer:
 the seats, the speech recognition and the voices stay there. This file describes the connection.
-The computer's end is `src/remote.rs` (who may connect), `tauri/src/phone.rs` (what a phone may do),
-`tauri/src/phone/settings.rs` (what it may see and change of the settings)
+The computer's end is `src/remote.rs` (who may connect), `src/line.rs` (the messages), `src/door.rs` (what a phone may do),
+`src/door/settings.rs` (what it may see and change of the settings)
 and `src/place.rs` (the sound of a call); the phone's is `Connection.kt`, `Protocol.kt` and
 `Playout.kt`. `src/remote/client.rs` is a phone made of code, for tests and `--phone`.
 
-`remote::PROTOCOL` and `PROTOCOL` in `Protocol.kt` are the version, 1 now. Raise both when an older
+The app can also run the engine itself, under **This phone**. The same messages then go through
+`src/door/own.rs` and JNI (`android/native`, `Native.kt`), with no connection, pairing or sound: see
+[On the phone itself](#on-the-phone-itself).
+
+`line::PROTOCOL` and `PROTOCOL` in `Protocol.kt` are the version, 1 now. Raise both when an older
 app or phone would misread the other. A field or command more is no reason to: what is not known is
 passed over, or refused by name.
 
@@ -56,7 +60,7 @@ Text messages are JSON. From the computer:
 |---|---|
 | `{"paired": {"token": "..."}}` | Let in. Once, before `welcome` |
 | `{"refused": "..."}` | Not let in, and why. The connection ends |
-| `{"welcome": {"pc", "tasks", "settings", "version"}}` | The computer's name, whether this phone may run tasks and change the app's settings, the app's version |
+| `{"welcome": {"pc", "tasks", "settings", "calls", "owner", "version"}}` | The computer's name, whether this phone may run tasks and change the app's settings, whether calls can be held (yes, if left out), whether it is the engine on the phone itself, the app's version |
 | `{"tasks": true}`, `{"settings": true}` | That was changed |
 | `{"state": {...}}` | What changed of what is shown, see below |
 | `{"level": {"tone", "moving", "height"}}` | The activity bars, or `null` with no conversation open |
@@ -69,7 +73,7 @@ but for `models`, which asks a CLI or a server: that goes on beside the others, 
 `state` holds only the fields that differ from what this connection was sent before, `null` for one that is
 gone. `lines` is `{"from": 12, "lines": [...]}`: keep the first 12, then these. A new connection starts from
 nothing, so the phone asks again for the conversation it shows. The fields are those of `View`
-(`tauri/src/view.rs`) named in `DRAWN`, and two of the phone's own: `call_here`, the conversation is in a
+(`src/view.rs`) named in `DRAWN`, and two of the phone's own: `call_here`, the conversation is in a
 call on this phone, and `mic_open`, the computer listens to it now.
 
 A seat's icon is a name: `lucide/<name>`, `brands/<name>` or its agent's (`claude`). The phone has the same files as the
@@ -102,7 +106,7 @@ read from: a message edited or deleted since raises that, and the request is ref
 ### Settings
 
 A phone never sends a whole seat or all the settings, only what it changes, by name: `{"changes": {"model": "opus"}}`.
-What is on no list in `phone/settings.rs` is refused, and so is a value that does not fit.
+What is on no list in `door/settings.rs` is refused, and so is a value that does not fit.
 
 Of the conversation it shows, any phone may ask:
 
@@ -128,6 +132,24 @@ And of the app's settings, where the user allowed this phone that:
 | `models` | `name`, `agent`: true | The models that agent can be given |
 
 Windows with settings open on the computer are sent `settings-changed`, and take the change over.
+
+## On the phone itself
+
+The user of the engine inside the app is its owner (`Phone::owner`), which a phone that connects never is. These are
+refused to every other:
+
+| Request | Arguments | Does |
+|---|---|---|
+| `servers` | | The servers, as `config::Server` writes them. Never a key: `has_key`, `key_from` (its name) and `key_unset` |
+| `save_server` | `server` | Saves one: `was` is the table it was read as, empty for a new one |
+| `delete_server` | `table` | Deletes it, and the agents that answer through it |
+| `add_agent` | `server`: its table | Makes an agent for it. Answers with its name |
+| `delete_agent` | `name` | Deletes it |
+| `delete` | `id` | Deletes a conversation for good. The screen asks first |
+
+A key never goes in a message: `save_server` takes only `${NAME}` as one and refuses anything else. The app gives the
+key itself to the engine by that name (`Native.hand`, `config::hand`), which has it in memory alone, and keeps it in a
+file encrypted with a key of Android's (`Keys` in `Store.kt`).
 
 ## A call
 

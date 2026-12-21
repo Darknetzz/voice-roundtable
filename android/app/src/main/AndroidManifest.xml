@@ -54,6 +54,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Lets a reply on its way on this phone finish once the app is left -->
+        <service
+            android:name=".ReplyService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />

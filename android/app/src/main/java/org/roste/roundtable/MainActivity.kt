@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     private fun read(intent: Intent, again: Boolean = false) {
         val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         val read = readPairing(link)
-        if (!again || app.computer == null || read.getOrNull()?.code != app.used) offered = read
+        if (!again || (app.computer == null && !app.place.own) || read.getOrNull()?.code != app.used) offered = read
     }
 
     override fun onStart() {

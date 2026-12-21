@@ -1,4 +1,5 @@
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -22,11 +23,55 @@ fun git(vararg args: String) = providers.exec {
     environment("TZ", "UTC")
 }.standardOutput.asText.get().trim()
 
+/** Builds `android/native`, the engine inside the app. Cargo itself knows what has changed. */
+abstract class CargoNdk @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:Input abstract val targets: ListProperty<String>
+    @get:Input abstract val platform: Property<Int>
+    @get:Internal abstract val repository: DirectoryProperty
+    @get:Internal abstract val ndk: DirectoryProperty
+    @get:OutputDirectory abstract val into: DirectoryProperty
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun build() {
+        val out = into.get().asFile
+        // Cargo NDK leaves what an earlier build put there for another target.
+        out.deleteRecursively()
+        exec.exec {
+            workingDir = repository.get().asFile
+            environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+            commandLine(
+                listOf("cargo", "ndk") + targets.get().flatMap { listOf("-t", it) } +
+                    listOf("-P", "${platform.get()}", "-o", out.path) +
+                    listOf("build", "--locked", "-p", "roundtable-android", "--profile", "android"),
+            )
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val name = variant.name.replaceFirstChar(Char::uppercase)
+    val task = tasks.register<CargoNdk>("cargoNdk$name") {
+        // The other is for the emulator.
+        targets = if (variant.buildType == "debug") listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
+        platform = variant.minSdk.apiLevel
+        repository = rootProject.layout.projectDirectory.dir("..")
+        ndk = androidComponents.sdkComponents.ndkDirectory
+    }
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(task, CargoNdk::into)
+}
+
 android {
     namespace = "org.roste.roundtable"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
+
+    // Also in .gitlab-ci.yml.
+    ndkVersion = "28.0.13004108"
 
     defaultConfig {
         applicationId = "org.roste.roundtable"

@@ -16,7 +16,8 @@ cargo run --release -p roundtable -- --live --project . "Claude, what does src/t
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
-cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds
+cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds, with the engine in it (cargo-ndk)
+cargo ndk -t arm64-v8a clippy -p roundtable-android   # the engine as the phone has it, without voice, desk and phones (ANDROID_NDK_HOME)
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
@@ -63,17 +64,22 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/plugin/memories.rs` | Memories: the search seats get, and the page's list, add, change and delete |
 | `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
 | `src/plugin/todos.rs` | TODOs: the `TODO`, `FIXME`, `HACK` and `XXX` comments in the projects, for the panel and for seats |
-| `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
-| `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait); the app's own voices mixed from two (`BLENDS`) |
+| `src/stt.rs`, `src/stt/whisper.rs` | Mic, end-of-speech detection (`Transcriber` trait); whisper.cpp |
+| `src/tts.rs`, `src/tts/kokoro.rs` | A voice for each seat (`Voice` trait), the app's own mixed from two (`BLENDS`); Kokoro |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
-| `src/audio.rs` | Speaker and microphone devices (cpal); `Speaker`, what plays sound, here or on a phone |
+| `src/audio.rs`, `src/audio/` | `Speaker`, what plays sound, here or on a phone; the devices (`device.rs`, cpal), and what stands in for them without `voice` |
 | `src/place.rs` | Where the call is (`Site`): this computer, or a phone (`Far`), whose sound comes and goes over its connection |
 | `src/config.rs` | `roundtable.toml`, `connectors.toml` and `providers.toml` |
 | `src/appearance.rs` | How the window looks (`[appearance]`): themes, colours of one's own, fonts, spacing, kept in range; the fonts installed in Windows |
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats; `search` over all of them for the list |
 | `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
-| `src/remote.rs` | The server phones connect to: TLS WebSocket, pairing, who may connect (`phones.toml`), what changed of a state (`changes`). What they may do is the `Host`'s |
+| `src/line.rs` | What a phone and the app say to each other, whatever carries it (`Carrier`): the messages, what changed of a state (`changes`), `PROTOCOL`. What a phone may do is the `Host`'s |
+| `src/door.rs` | What a phone may ask for (`asked`), the fields of `View` it is sent (`DRAWN`), and the loop that sends them (`run`, `frames`) |
+| `src/door/settings.rs` | What a phone may see and change of the settings: the lists of fields, the checks, a conversation's and the app's; servers and agents for the owner (`set_up`) |
+| `src/door/own.rs` | The engine on the phone itself: the same door and messages in one process (`Own`, `Session`) |
+| `src/view.rs` | What `state` holds (`View`) and how it is built |
+| `src/remote.rs` | The server phones connect to: TLS WebSocket, pairing, who may connect (`phones.toml`) |
 | `src/remote/client.rs` | A phone made of code, for the tests and `--phone` |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`, `--handoff`, `--probe`; what the app needs and whether it is there (`setup`), for an empty conversation |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
@@ -82,11 +88,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri windows: owns the `Engine` (`Call`), ticks it and sends each window `state` and `level` for its conversation (`pump`), makes windows, registers the commands; `said` makes an error the text the page shows |
 | `tauri/src/update.rs` | The `update_*` commands, the check at start and once a day, and the restart |
-| `tauri/src/view.rs` | What `state` holds (`View`) and how it is built |
 | `tauri/src/conversation.rs` | Commands about the conversation in a window: call, messages, attached files, seats, projects and tasks, the list of saved ones |
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
-| `tauri/src/phone.rs` | What a phone may ask for (`asked`), the fields of `View` it is sent (`DRAWN`), and the Phone page's commands |
-| `tauri/src/phone/settings.rs` | What a phone may see and change of the settings: the lists of fields, the checks, a conversation's and the app's |
+| `tauri/src/phone.rs` | The Phone page's commands, and the phones' server kept as the settings say (`follow`) |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
@@ -106,7 +110,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py`, and are in the Android app as well: its test `everyIconOfTheWindowIsDrawn` says when a new one uses more of SVG than `Icons.kt` reads |
-| `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, `Settings.kt` reads the settings and `Fields.kt` holds the rows they are made of (`Written` saves text when it is left, and keeps what could not be saved in `App.unsaved`), `Prefs.kt` is the phone's own look, `Update.kt` finds and installs newer versions, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py`; seats' icons are the SVG files of `tauri/ui/icons`, taken in as assets and read by `Icons.kt` |
+| `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, `Settings.kt` reads the settings and `Fields.kt` holds the rows they are made of (`Written` saves text when it is left, and keeps what could not be saved in `App.unsaved`), `Prefs.kt` is the phone's own look, `Place.kt` is where the conversations are (the computer or this phone, each with its own `Connection`, drafts and read marks), `Native.kt` is the engine inside the app, `Servers.kt` and `ServersScreen.kt` its servers, `ReplyService.kt` keeps its replies going once the app is left, `Update.kt` finds and installs newer versions, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py`; seats' icons are the SVG files of `tauri/ui/icons`, taken in as assets and read by `Icons.kt` |
+| `android/native/` | `roundtable-android`: the library in the Android app, `door/own.rs` through JNI. Its functions are `Native.kt`'s |
 | `.gitlab-ci.yml`, `scripts/ci/` | The build of every push to `dev`, published as `dev-rolling` |
 | `docs/phone.md` | What goes over the line between the app and a phone: change it with either end |
 | `docs/plugins.md` | How a plugin is made: the `Plugin` trait, seat tools, commands, settings, the page's `work` hooks, and Git as the worked example |
@@ -203,10 +208,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   The next one waits for it (`deaf`), so two are never loaded at once, and `Event::Mic` carries the thread's number,
   so what an old one still says is dropped. The voice thread stays, for the sound of messages, with no voices.
 
-- A phone (`remote.rs`, `tauri/src/phone.rs`) may do what `asked` lists and nothing else: no keys, servers, plugins,
+- The library is built without its features `voice`, `desk` and `phones` for the Android app: what needs a crate behind one stays behind
+  it, with a stand-in that says so (`plugin::is_built`). Check a change to such a part with the `cargo ndk` clippy above.
+- The engine in the Android app has an owner (`Phone::owner`), who alone may ask for `OWNERS` in `door.rs`: servers, agents, deleting.
+  Only `door/own.rs` sets it; the server for phones never does. A key there goes by its name in every message and file: the secret itself is given
+  with `config::hand`, is in memory alone, and Kotlin keeps it encrypted (`Keys`). Never write, log or send one back.
+- A phone (`remote.rs`, `door.rs`) may do what `asked` lists and nothing else: no keys, servers, plugins,
   project files, terminals or Git, and `run_task` only where the user allowed that phone. It may change a conversation's settings,
   and the app's (`needs_leave`) where the user allowed that phone. Of either it sees and sends only the fields named in
-  `phone/settings.rs`: never pass on a whole `Seat` or `Config`, and check a new field's value there. A new command goes in
+  `door/settings.rs`: never pass on a whole `Seat` or `Config`, and check a new field's value there. A new command goes in
   that list on purpose, never by passing names on to the Tauri commands. No port is open while the Phone
   plugin is off (`phone::follow`), and only near addresses are answered (`near`). A backup never turns it on. `phones.toml` holds the certificate's key and hashes of the
   tokens: git-ignored, in no backup, never shown or printed.
@@ -273,10 +283,15 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A window with its settings open holds a copy of them, and applies it whole. What changes them past it, as a phone
   does, emits `settings-changed`: `reread` in `settings.js` merges it in place against `asRead`, what the app had last.
 - A phone's request that asks a CLI or a server goes in `Door::slow`: the others wait for each other, a call's sound with them.
+- In the Android app two places have a `Connection` each (`App.pc`, `App.phone`), and `app.connection` is the one on screen: a call is
+  always `pc`'s. What is saved as a screen goes (`Written`) must hold on to the place it was drawn for, since the screen may go because the place changed.
+- `Native.connect` and the engine call back (`Ear`) while they hold locks: an `Ear` hands on and returns, and never waits for a `Native` function.
+- `Native.kt` and `android/native/src/lib.rs` find each other by name alone: a function renamed in one fails only when called. `Ear` is
+  `@Keep` for the same reason, so try a change there in a release build, which is shrunk.
 - `Playout.kt` keeps the phone's loudspeaker going with silence: Android does not start on, or say that it has
   played, a sound shorter than its buffer.
 - `Remote::serve` waits for connections to end, which need the engine: call it through `phone::follow`, never
-  with the engine locked. Raise `remote::PROTOCOL` when an older app or phone would misread the other.
+  with the engine locked. Raise `line::PROTOCOL` when an older app or phone would misread the other.
 - `roundtable.toml` is local settings, git-ignored; the Settings auto-save rewrites it
   without comments. `roundtable.example.toml` is the commented example, and the test
   `the_shipped_settings_file_is_the_defaults` checks it against the defaults: a new setting

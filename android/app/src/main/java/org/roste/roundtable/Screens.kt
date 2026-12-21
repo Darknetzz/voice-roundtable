@@ -16,9 +16,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -30,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,21 +44,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
-/** Does something with the computer, and says at the bottom of the screen why it could not. */
-class Doing(private val app: App, private val bar: SnackbarHostState) {
+/** Does something at the place on screen, and says at the bottom of the screen why it could not. */
+class Doing(private val app: App, private val connection: Connection, private val bar: SnackbarHostState) {
     operator fun invoke(what: suspend Connection.() -> Unit) {
         app.scope.launch {
             try {
-                app.connection.what()
+                connection.what()
             } catch (e: Refusal) {
                 say(e.message.orEmpty())
             }
         }
     }
 
-    /** The same, waited for: whether the computer did it. */
+    /** The same, waited for: whether it was done. */
     suspend fun did(what: suspend Connection.() -> Unit): Boolean = try {
-        app.connection.what()
+        connection.what()
         true
     } catch (e: Refusal) {
         say(e.message.orEmpty())
@@ -76,12 +79,25 @@ fun Screens(
     offer: (Result<Pairing>?) -> Unit,
     askNearby: (then: () -> Unit) -> Unit,
 ) {
+    // Another place starts from nothing: no page or box of one is about the other.
+    key(app.place) { PlaceScreens(app, offered, nearby, offer, askNearby) }
+}
+
+@Composable
+private fun PlaceScreens(
+    app: App,
+    offered: Result<Pairing>?,
+    nearby: Boolean,
+    offer: (Result<Pairing>?) -> Unit,
+    askNearby: (then: () -> Unit) -> Unit,
+) {
     val again = { askNearby { app.connection.hurry() } }
     val status by app.connection.status.collectAsStateWithLifecycle()
     val opened by app.connection.opened.collectAsStateWithLifecycle()
-    var settings by rememberSaveable { mutableStateOf(false) }
+    // The page of the settings that is open: null for none.
+    var settings by rememberSaveable { mutableStateOf<String?>(null) }
     val bar = remember { SnackbarHostState() }
-    val doing = remember { Doing(app, bar) }
+    val doing = remember { Doing(app, app.connection, bar) }
 
     LaunchedEffect(Unit) { app.trouble.collect(doing::say) }
 
@@ -92,12 +108,13 @@ fun Screens(
     ) { room ->
         Box(Modifier.padding(room).fillMaxSize()) {
             val now = opened
+            val page = settings
             when {
                 app.updater.open -> UpdatePage(app)
-                app.computer == null -> PairScreen(app, status, nearby, again, offer)
-                settings -> SettingsScreen(app, status, doing) { settings = false }
+                app.computer == null && !app.place.own -> PairScreen(app, status, nearby, again, offer)
+                page != null -> SettingsScreen(app, status, doing, page, nearby, askNearby) { settings = null }
                 now != null -> TalkScreen(app, now, status, doing)
-                else -> ListScreen(app, status, nearby, again, doing) { settings = true }
+                else -> ListScreen(app, status, nearby, again, doing) { settings = it }
             }
         }
     }
@@ -112,7 +129,7 @@ fun Screens(
                 confirmButton = {
                     TextButton(onClick = {
                         offer(null)
-                        settings = false
+                        settings = null
                         askNearby { app.pair(pairing) }
                     }) { Text("Pair") }
                 },
@@ -149,7 +166,7 @@ private fun PairScreen(
             UpdateNote(app)
             Text("Pair with your computer", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "This app is a way in to Voice Roundtable on your computer, which must be on with the app open.\n\n" +
+                "The app is then a way in to Voice Roundtable on your computer, which must be on with the app open.\n\n" +
                     "1. On the computer, open Settings, Phone. Turn phones on and press Pair a phone.\n" +
                     "2. Read the code with this phone's camera and open the link.\n" +
                     "3. Allow this phone on the computer.",
@@ -169,6 +186,16 @@ private fun PairScreen(
                 singleLine = true,
             )
             Button(onClick = { offer(readPairing(link)) }, enabled = link.isNotBlank()) { Text("Pair") }
+            if (Native.possible) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Or use it without a computer", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Conversations are then kept on this phone, and the seats answer through servers you add with a key " +
+                        "of your own, such as Anthropic's or OpenAI's, which bill you by use. It is text only: no calls. " +
+                        "You can still pair with a computer later.",
+                )
+                OutlinedButton(onClick = { app.go(app.phone) }) { Text("Use on this phone") }
+            }
         }
     }
 }
@@ -216,7 +243,7 @@ fun Connected(app: App, status: Status) {
         is Status.On -> return
         is Status.Lost -> "${status.why} Trying again…"
         is Status.Refused -> status.why
-        else -> "Connecting…"
+        else -> if (app.place.own) "Starting…" else "Connecting…"
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(

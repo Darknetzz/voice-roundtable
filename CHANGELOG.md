@@ -13,6 +13,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Development builds: [dev-rolling](https://github.com/Darknetzz/voice-roundtable/releases/tag/dev-rolling) on GitHub always has the latest exe and Android app from the `dev` branch
 - **Versions** (Settings, General; on Android under Updates) picks what the app updates to: Stable, as before, or Development builds
 
+- The Android app works without a computer: **Use on this phone** on its first screen, or **This phone** under the title of the list. Conversations are then kept on the phone, and the seats answer through servers you add with keys of your own, such as Anthropic's, OpenAI's, Google's or an Ollama at home. Text only for now, and apart from the conversations on the computer. The app is about 7 MB larger for it
+
 ### Changed
 
 - Ctrl+click on a conversation selects it. A window of its own is still a middle click away, or in the ⋮ menu

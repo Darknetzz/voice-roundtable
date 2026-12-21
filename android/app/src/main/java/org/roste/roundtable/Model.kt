@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** A name, its colour, 0xRRGGBB: none where it is drawn as the rest of the text, and a seat's icon (`seatIcon`). */
 data class Named(val name: String, val colour: Int?, val icon: String? = null)
 
-/** One thing in the transcript: `Shown` in `tauri/src/view.rs` says what each field is. */
+/** One thing in the transcript: `Shown` in `src/view.rs` says what each field is. */
 data class Line(
     val kind: String,
     val locked: Boolean,

@@ -26,6 +26,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -74,7 +75,7 @@ fun ListScreen(
     nearby: Boolean,
     askNearby: () -> Unit,
     doing: Doing,
-    settings: () -> Unit,
+    settings: (page: String) -> Unit,
 ) {
     val table by app.connection.table.collectAsStateWithLifecycle()
     var archived by rememberSaveable { mutableStateOf(false) }
@@ -109,7 +110,7 @@ fun ListScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (typed == null) TopAppBar(
-                title = { Text(if (archived) "Archived" else "Conversations") },
+                title = { if (archived) Text("Archived") else Places(app) },
                 navigationIcon = { if (archived) BackButton { archived = false } },
                 actions = {
                     IconButton(onClick = { typed = "" }) { Icon(painterResource(R.drawable.ic_search), "Search") }
@@ -124,14 +125,14 @@ fun ListScreen(
                         }, leadingIcon = { Glyph(R.drawable.ic_tag) })
                         DropdownMenuItem({ Text("Settings") }, {
                             close()
-                            settings()
+                            settings(MAIN)
                         }, leadingIcon = { Glyph(R.drawable.ic_settings) })
                     }
                 },
             ) else SearchBar(typed.orEmpty(), { typed = it }) { typed = null }
             Connected(app, status)
             UpdateNote(app, Modifier.padding(16.dp, 8.dp))
-            if (!nearby) Box(Modifier.padding(16.dp, 8.dp)) { NearbyNote(askNearby) }
+            if (!nearby && !app.place.own) Box(Modifier.padding(16.dp, 8.dp)) { NearbyNote(askNearby) }
             if (narrowed.isNotEmpty()) FlowRow(
                 Modifier.padding(16.dp, 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -155,6 +156,7 @@ fun ListScreen(
                         else -> "No conversations yet."
                     }
                     Text(none, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (app.place.own && table.history.isEmpty() && status is Status.On) First { settings(SERVERS) }
                 }
             }
         }
@@ -164,6 +166,48 @@ fun ListScreen(
         ) { Icon(painterResource(R.drawable.ic_plus), "New conversation") }
     }
     if (filtering) TagFilter(tags, narrowed, { filtering = false }) { picked = it }
+}
+
+/** The title, and which place the conversations are in: a touch goes to the other. */
+@Composable
+private fun Places(app: App) {
+    var open by remember { mutableStateOf(false) }
+    val own = app.place.own
+    val computer = app.computer
+    Box {
+        Column(Modifier.clickable(enabled = Native.possible, onClickLabel = "Pick where") { open = true }) {
+            Text("Conversations", style = MaterialTheme.typography.titleLarge.tight)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Weak(if (own) "On this phone" else "On ${computer?.name.orEmpty()}", lines = 1)
+                if (Native.possible) Glyph(R.drawable.ic_chevron_down, Modifier.padding(start = 4.dp).size(16.dp))
+            }
+        }
+        DropdownMenu(open, { open = false }) {
+            val entry = @Composable { name: String, icon: Int, on: Boolean, to: Place ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    leadingIcon = { Glyph(icon) },
+                    trailingIcon = { if (on) Text("Shown") },
+                    onClick = {
+                        open = false
+                        app.go(to)
+                    },
+                )
+            }
+            entry("This phone", R.drawable.ic_smartphone, own, app.phone)
+            entry(computer?.name ?: "Pair with a computer", R.drawable.ic_monitor, !own, app.pc)
+        }
+    }
+}
+
+/** What there is to do before the first conversation on this phone. */
+@Composable
+private fun First(servers: () -> Unit) = Column(
+    Modifier.padding(horizontal = 20.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Text("Seats answer through a server that you add, with a key of your own. Once there is one, start a conversation with +.")
+    Button(onClick = servers) { Labelled(R.drawable.ic_server, "Servers") }
 }
 
 /** Which tags a conversation must have to be listed: every one picked. */
@@ -210,7 +254,7 @@ private fun FolderHeading(app: App, name: String, inside: List<Listed>, folded: 
         if (folded) {
             if (inside.any { it.calling }) Icon(painterResource(R.drawable.ic_phone), "In a call", Modifier.size(14.dp))
             if (inside.any { it.working }) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
-            if (inside.any { app.isUnread(it) }) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            if (inside.any { app.place.isUnread(it) }) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
         }
         Text("${inside.size}", color = weak, style = MaterialTheme.typography.bodySmall)
     }
@@ -282,8 +326,9 @@ private fun Entry(
     var renaming by remember { mutableStateOf(false) }
     var filing by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val weak = MaterialTheme.colorScheme.onSurfaceVariant
-    val unread = app.isUnread(it)
+    val unread = app.place.isUnread(it)
     Box {
         Row(
             Modifier.fillMaxWidth()
@@ -345,10 +390,18 @@ private fun Entry(
                 menu = false
                 doing { ask("archive", JSONObject().put("id", it.id).put("archived", !it.archived)) }
             }, leadingIcon = { Glyph(if (it.archived) R.drawable.ic_archive_arrow_up else R.drawable.ic_archive) })
+            // Those on the computer are deleted there.
+            if (app.place.own) DropdownMenuItem({ Text("Delete") }, {
+                menu = false
+                deleting = true
+            }, leadingIcon = { Glyph(R.drawable.ic_trash) })
         }
     }
     if (renaming) Rename(it.title, { renaming = false }) { title ->
         doing { ask("rename", JSONObject().put("id", it.id).put("title", title)) }
+    }
+    if (deleting) Sure("Delete ${it.title}?", "What was said in it is gone for good.", "Delete", { deleting = false }) {
+        doing { ask("delete", JSONObject().put("id", it.id)) }
     }
     if (filing) FolderPick(it.folder, folders, { filing = false }) { folder ->
         // Opened, so that what is put in it is not lost from sight.

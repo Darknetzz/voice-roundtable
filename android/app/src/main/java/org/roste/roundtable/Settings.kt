@@ -3,7 +3,7 @@ package org.roste.roundtable
 import org.json.JSONArray
 import org.json.JSONObject
 
-// What the computer says of the settings, as `tauri/src/phone/settings.rs` writes it.
+// What the computer says of the settings, as `src/door/settings.rs` writes it.
 
 /** A seat of the conversation, or an agent new seats are copied from. */
 data class SeatSettings(

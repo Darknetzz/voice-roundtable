@@ -25,11 +25,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-private const val MAIN = ""
+const val MAIN = ""
 private const val PHONE = "phone"
 private const val YOU = "you"
 private const val TURNS = "turns"
 private const val AGENTS = "agents"
+const val SERVERS = "servers"
 
 /** What presets and snippets are called, by what the computer calls them. */
 private enum class Kind(val key: String, val list: String, val one: String) {
@@ -39,13 +40,23 @@ private enum class Kind(val key: String, val list: String, val one: String) {
 
 /**
  * The settings: this phone's own, and those of the app on the computer where the user allowed this
- * phone to change them there. A page is named by a word: `agents/2` is the third agent.
+ * phone to change them there. Where the conversations are on this phone, all of them are its own. A page
+ * is named by a word: `agents/2` is the third agent.
  */
 @Composable
-fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
-    var page by rememberSaveable { mutableStateOf(MAIN) }
+fun SettingsScreen(
+    app: App,
+    status: Status,
+    doing: Doing,
+    first: String,
+    nearby: Boolean,
+    askNearby: (then: () -> Unit) -> Unit,
+    close: () -> Unit,
+) {
+    var page by rememberSaveable { mutableStateOf(first) }
     var named by rememberSaveable { mutableStateOf("") }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
+    var servers by remember { mutableStateOf(emptyList<Server>()) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var changed by remember { mutableIntStateOf(0) }
     val may = (status as? Status.On)?.settings == true
@@ -53,6 +64,7 @@ fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
     LaunchedEffect(may, changed) {
         if (!may) return@LaunchedEffect
         try {
+            if (app.place.own) servers = servers(app.connection.ask("servers") as JSONArray)
             settings = appSettings(app.connection.ask("settings") as JSONObject)
             trouble = null
         } catch (e: Refusal) {
@@ -75,7 +87,7 @@ fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
         val here = page
         when {
             here == PHONE -> Page("This phone", up) { ThisPhone(app) }
-            here == MAIN || known == null -> Page("Settings", up) { Main(app, status, known, trouble) { page = it } }
+            here == MAIN || known == null -> Page("Settings", up) { Main(app, status, known, servers, trouble) { page = it } }
             here == YOU -> Page("You", up, above) { You(app, known, put) }
             here == TURNS -> Page("Turns & replies", up, above) { Turns(app, known, put) }
             here == AGENTS -> Page("Agents", up, above) {
@@ -87,8 +99,29 @@ fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
                         page = "$AGENTS/$index"
                     }
                 }
+                if (app.place.own) AddAgent(servers) { table ->
+                    app.launch {
+                        doing.did {
+                            named = ask("add_agent", JSONObject().put("server", table)) as String
+                            page = "$AGENTS/${known.agents.size}"
+                        }
+                        changed++
+                    }
+                }
+            }
+            here == SERVERS -> Page("Servers", up, above) { ServerList(servers, nearby, askNearby) { page = it } }
+            here.startsWith("$SERVERS/") -> ServerPage(app, at, servers, doing, askNearby, above, up) { added ->
+                changed++
+                // Not kept as it was typed: the page of the next new one starts empty.
+                pages.removeState(here)
+                if (added == null) page = SERVERS else {
+                    // A new server gets its first agent, which needs a model.
+                    named = added
+                    page = "$AGENTS/${known.agents.size}"
+                }
             }
             agent != null -> Page(agent.name, up, above) {
+                if (app.place.own && agent.model.isEmpty()) Hint("Pick its model below: none is chosen for you.")
                 SeatForm(app, "app/$here", agent, true, known.voices, known.voice, known.presets) { sent ->
                     // The name as it is now: it may have been changed since the page was drawn.
                     val name = if (page == here) named else agent.name
@@ -97,6 +130,7 @@ fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
                         if (page == here) named = now
                     }.also { changed++ }
                 }
+                if (app.place.own) DeleteAgent(agent.name) { app.launch { put("delete_agent", JSONObject().put("name", agent.name)) } }
             }
             else -> {
                 val kind = Kind.entries.find { here.startsWith(it.key) }
@@ -113,19 +147,26 @@ fun SettingsScreen(app: App, status: Status, doing: Doing, close: () -> Unit) {
 }
 
 @Composable
-private fun Main(app: App, status: Status, settings: AppSettings?, trouble: String?, open: (String) -> Unit) {
+private fun Main(app: App, status: Status, settings: AppSettings?, servers: List<Server>, trouble: String?, open: (String) -> Unit) {
     var asking by remember { mutableStateOf(false) }
-    val computer = app.computer ?: return
+    val own = app.place.own
+    val computer = app.computer
+    if (!own && computer == null) return
     val on = status as? Status.On
     Leads("This phone", "Theme, text size, screen", { Glyph(R.drawable.ic_smartphone) }) { open(PHONE) }
 
-    Heading("On ${computer.name}")
+    Heading(if (own) "Conversations on this phone" else "On ${computer?.name}")
     when {
-        on == null -> Hint("These are there while the computer is connected.")
+        on == null -> Hint(if (own) (status as? Status.Refused)?.why ?: "Starting…" else "These are there while the computer is connected.")
         on.settings == null -> Hint("The app on the computer is too old for this. Update Voice Roundtable there.")
         !on.settings -> Hint("This phone may not change them. Tick May change settings for it on the computer, under Settings, Phone.")
-        settings == null -> Hint(trouble ?: "Reading them from the computer…")
+        settings == null -> Hint(trouble ?: "Reading them…")
         else -> {
+            if (own) Leads(
+                "Servers",
+                servers.joinToString { it.shown }.ifEmpty { "What the seats answer through" },
+                { Glyph(R.drawable.ic_server) },
+            ) { open(SERVERS) }
             Leads("You", settings.app.optString("name").ifEmpty { settings.account }, { Glyph(R.drawable.ic_user) }) { open(YOU) }
             Leads("Turns & replies", "Instructions, who speaks when, limits", { Glyph(R.drawable.ic_messages_square) }) { open(TURNS) }
             Leads("Agents", settings.agents.joinToString { it.name }, { Glyph(R.drawable.ic_users) }) { open(AGENTS) }
@@ -134,16 +175,19 @@ private fun Main(app: App, status: Status, settings: AppSettings?, trouble: Stri
         }
     }
 
-    Heading("Computer")
-    Hint(
-        computer.name + "\n" + when (status) {
-            is Status.On -> if (status.tasks) "Connected. This phone may run code work." else "Connected."
-            is Status.Lost -> status.why
-            is Status.Refused -> status.why
-            else -> "Connecting…"
-        },
-    )
-    Button(onClick = { asking = true }, Modifier.padding(20.dp, 4.dp)) { Labelled(R.drawable.ic_unplug, "Unpair") }
+    if (own) Hint("They are kept on this phone alone, in no backup: removing the app deletes them.")
+    if (computer != null && !own) {
+        Heading("Computer")
+        Hint(
+            computer.name + "\n" + when (status) {
+                is Status.On -> if (status.tasks) "Connected. This phone may run code work." else "Connected."
+                is Status.Lost -> status.why
+                is Status.Refused -> status.why
+                else -> "Connecting…"
+            },
+        )
+        Button(onClick = { asking = true }, Modifier.padding(20.dp, 4.dp)) { Labelled(R.drawable.ic_unplug, "Unpair") }
+    }
     Heading("About")
     val now = "Roundtable ${BuildConfig.VERSION_NAME}"
     if (Updater.POSSIBLE) Leads("Updates", app.updater.found?.let { "$now. Version ${it.version} is out" } ?: now, { Glyph(R.drawable.ic_download) }) {
@@ -152,7 +196,7 @@ private fun Main(app: App, status: Status, settings: AppSettings?, trouble: Stri
 
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
-        title = { Text("Unpair from ${computer.name}?") },
+        title = { Text("Unpair from ${computer?.name}?") },
         text = { Text("You will need a new code from the computer to come back. Your conversations stay there.") },
         confirmButton = { TextButton(onClick = { app.forget() }) { Text("Unpair") } },
         dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
@@ -332,7 +376,7 @@ private fun KeptPage(
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
         title = { Text("Delete ${had?.optString("name")}?") },
-        text = { Text("It is deleted on the computer. This cannot be undone.") },
+        text = { Text(if (app.place.own) "This cannot be undone." else "It is deleted on the computer. This cannot be undone.") },
         confirmButton = {
             TextButton(onClick = {
                 asking = false

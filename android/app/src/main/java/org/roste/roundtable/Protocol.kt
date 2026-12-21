@@ -6,7 +6,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.nio.ByteBuffer
 
-/** What both ends must speak alike: `remote::PROTOCOL` on the computer. */
+/** What both ends must speak alike: `line::PROTOCOL` on the computer. */
 const val PROTOCOL = 1
 
 /** What the code on the computer's Phone page holds. */

@@ -1,0 +1,14 @@
+[package]
+name = "roundtable-android"
+version = "0.0.0"
+edition = "2024"
+description = "The engine inside the Android app, reached through JNI"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1.0.105"
+jni = "0.22.5"
+roundtable = { path = "../..", default-features = false }

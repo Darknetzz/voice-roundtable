@@ -164,6 +164,21 @@ fun <T> Options(now: T, options: List<Pair<T, String>>, pick: (T) -> Unit) = Laz
     }
 }
 
+/** Asks before something that cannot be taken back. */
+@Composable
+fun Sure(title: String, text: String, does: String, close: () -> Unit, act: () -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = {
+        TextButton(onClick = {
+            close()
+            act()
+        }) { Text(does) }
+    },
+    dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+)
+
 /** On, off, or as the app's settings say, which are `app` now. */
 @Composable
 fun Follows(name: String, now: Boolean?, app: Boolean, under: String? = null, set: (Boolean?) -> Unit) =
@@ -240,7 +255,9 @@ fun Written(
     presets: List<Kept> = emptyList(),
     save: suspend (String) -> Boolean,
 ) {
-    var typed by remember(key) { mutableStateOf(app.unsaved[key] ?: value) }
+    // Of the place it is drawn in: it may be left for the other as this is saved.
+    val unsaved = remember { app.place.unsaved }
+    var typed by remember(key) { mutableStateOf(unsaved[key] ?: value) }
     var had by remember(key) { mutableStateOf(value) }
     var sent by remember(key) { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
@@ -253,8 +270,8 @@ fun Written(
     val put by rememberUpdatedState { text: String ->
         if (enabled && text != had && text != sent) {
             sent = text
-            app.unsaved[key] = text
-            app.launch { if (save(text)) app.unsaved.remove(key, text) else if (sent == text) sent = null }
+            unsaved[key] = text
+            app.launch { if (save(text)) unsaved.remove(key, text) else if (sent == text) sent = null }
         }
     }
     DisposableEffect(key) { onDispose { put(typed) } }

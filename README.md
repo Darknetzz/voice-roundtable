@@ -723,7 +723,8 @@ OpenAI TTS means one new `Voice` implementation and one new arm in `tts::voices`
 `android/` is an app for the phone that talks to the app on your computer: read and write in your
 conversations, attach pictures and files, and hold a call with the phone as microphone and loudspeaker,
 also with the screen off. The seats, the speech recognition and the voices stay on the computer, which
-has to be on with the app open. Keys, servers, plugins, project files, terminals and Git are not on the phone.
+has to be on with the app open. The computer's keys, servers, plugins, project files, terminals and Git are not on the phone.
+It also works [without a computer](#without-a-computer).
 
 A conversation's menu has its settings: instructions, people and what each of them is set to, connectors on or off,
 and how turns go. The app's own Settings hold the phone's theme, text size and screen, and with
@@ -750,9 +751,32 @@ itself** (Settings, Updates) is off. **Update** there downloads it, checks it ag
 Android, which asks you to allow installs from the app the first time and takes no app signed with another key. Play
 Protect may ask about an app it has not seen. Development builds are not offered.
 
+### Without a computer
+
+**Use on this phone** on the first screen, or **This phone** under the title of the list, has the conversations on the
+phone itself. They have nothing to do with those on the computer: each place has its own conversations, agents and settings, and
+nothing is copied between them.
+
+1. Under Settings, Servers, add one: Claude, GPT, Grok, Gemini or DeepSeek with a key from its maker, who bills you by use, or
+   the address of another, such as an Ollama at home. The subscriptions the CLIs use on the computer do not work here.
+2. It gets an agent, whose model you pick. Rename it, or make more under Agents.
+3. Start a conversation with +, and add seats.
+
+It is text only: there are no calls, projects, code tasks, connectors, scenarios or memories. The keys are encrypted with a key that never
+leaves the phone. The conversations are in no backup, and removing the app deletes them. A reply on its way when you leave the
+app has about three minutes to come; one cut short can be asked for again. Needs a 64-bit phone.
+
 ### Building it
 
-Needs a JDK (17 or newer) and the Android SDK. From `android/`:
+Needs a JDK (17 or newer), the Android SDK with the NDK named in `android/app/build.gradle.kts`, and for the engine inside it
+Rust with its Android targets and `cargo-ndk`:
+
+```powershell
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install --locked cargo-ndk
+```
+
+From `android/`:
 
 ```powershell
 ./gradlew check assembleDebug     # app/build/outputs/apk/debug/app-debug.apk, installs beside a release

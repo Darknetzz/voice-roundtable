@@ -51,12 +51,22 @@ build:android:
   variables:
     GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
     GRADLE_OPTS: -Dorg.gradle.daemon=false
+    # In place of the Windows folder in .cargo/config.toml.
+    CARGO_TARGET_DIR: $CI_PROJECT_DIR/.rust-home/target
+    CARGO_HOME: $CI_PROJECT_DIR/.rust-home/cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR/.rust-home/rustup
   cache:
-    key:
-      files: [android/gradle/libs.versions.toml, android/gradle/wrapper/gradle-wrapper.properties]
-    paths: [.gradle-home/caches/, .gradle-home/wrapper/]
+    - key:
+        files: [android/gradle/libs.versions.toml, android/gradle/wrapper/gradle-wrapper.properties]
+      paths: [.gradle-home/caches/, .gradle-home/wrapper/]
+    - key:
+        prefix: android-rust
+        files: [Cargo.lock, scripts/ci/android-rust.sh]
+      paths: [.rust-home/]
   script:
     - scripts/ci/android-key.sh
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - scripts/ci/android-rust.sh
     # There is no image with this platform yet.
     - (yes || true) | sdkmanager "platforms;android-37.2" > /dev/null
     - cd android && ./gradlew assembleRelease && cd ..
