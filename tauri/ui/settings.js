@@ -148,31 +148,27 @@ function tagInput(input, own, fixed = []) {
     : input;
   return el("div", { className: "tall tag-input" }, line, offer);
 }
-/// The tag picked to narrow a list by, per list ("preset", "snippet", "scenario"); "" for all.
-const narrowed = {};
-/// A row of a list's tags to narrow it by, All, then each tag, and the menus that arrange it.
-/// `redraw` draws the list again. Made before the list, since a tag no longer in use is let go.
+/// The tags picked to narrow a list by, in lower case, per list ("agent", "preset", "snippet",
+/// "scenario"), and the filter last drawn for each.
+const narrowed = { agent: new Set(), preset: new Set(), snippet: new Set(), scenario: new Set() };
+const filters = {};
+/// The row over a list: the filter by tag and the menus that arrange it. `redraw` draws the list
+/// again. Made before the list, since a tag no longer in use is let go.
 function tagRow(kind, items, redraw, menus = arrangeMenus(kind, items, redraw)) {
-  const tags = tagged(items).groups.map(([tag]) => tag);
-  if (!tags.length) narrowed[kind] = "";
-  if (!tags.length) return menus && el("div", { className: "tags" }, menus);
-  const on = narrowed[kind] ?? "";
-  if (on && !tags.some((tag) => tag.toLowerCase() === on)) narrowed[kind] = "";
-  const chip = (label, key) => {
-    const button = el("button", { className: `tag${(narrowed[kind] ?? "") === key ? " on" : ""}` }, label);
-    button.onclick = () => ((narrowed[kind] = key), redraw());
-    return button;
-  };
-  return el("div", { className: "tags" }, chip("All", ""), ...tags.map((tag) => tinted(chip(tag, tag.toLowerCase()), tag)), menus);
+  // With its menu open it is the same one again, or the menu would close at each tag picked.
+  if (filters[kind]?.menu.ariaExpanded !== "true") filters[kind] = tagFilter(items, narrowed[kind], redraw);
+  const filter = filters[kind];
+  if (!filter) return menus && el("div", { className: "tags" }, menus);
+  const none = narrowed[kind].size > 0 && !items.some((item) => hasTags(item, narrowed[kind]));
+  return el("div", { className: "tags" }, filter, menus, ...(none ? [el("p", { className: "weak" }, "Nothing has all of these tags.")] : []));
 }
-/// The items shown of a list, as `arranged` gives them. Under one picked tag there are no others
-/// to group by.
+/// The items shown of a list, as `arranged` gives them. Narrowed by tag, they are not grouped by it.
 function laidOut(kind, items, nameOf) {
   const how = arrangement(kind);
-  return arranged(items, narrowed[kind] && how.group === "tag" ? { ...how, group: "none" } : how, nameOf);
+  return arranged(items, narrowed[kind].size && how.group === "tag" ? { ...how, group: "none" } : how, nameOf);
 }
-/// Whether an item shows under the tag picked for its list.
-const shownFor = (kind, item) => !narrowed[kind] || hasTags(item, [narrowed[kind]]);
+/// Whether an item shows under the tags picked for its list.
+const shownFor = (kind, item) => hasTags(item, narrowed[kind]);
 
 /// A colour picked at random that reads well on the dark window: any hue, never dull or dim.
 function randomColour() {
@@ -3852,7 +3848,7 @@ function scenariosPage() {
       if (page === "scenarios" && draft) show();
     });
   }
-  // Not while the list is asked for, which would let go of the tag picked.
+  // Not while the list is asked for, which would let go of the tags picked.
   const narrowing = scenes === null ? "" : tagRow("scenario", scenes, show);
   const list = el("div", { className: "grid scenes" });
   const made = (doing) => async () => {

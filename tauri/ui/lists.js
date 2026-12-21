@@ -35,6 +35,37 @@ function tinted(node, tag) {
 const tagBadge = (tag) => tinted(make("span", "badge", tag), tag);
 /// An item's tags, shown after its name.
 const tagBadges = (tags) => make("span", "tagline", ...tags.map(tagBadge));
+/// What narrows a list by tag: a menu of every tag its items have, any number to be picked, and after
+/// it those that are, each taken away by a click. `picked` is a set of them in lower case, kept by the
+/// caller; `changed` is told when it changed. Null when there are no tags; one no longer in use is let go.
+function tagFilter(items, picked, changed) {
+  const tags = tagged(items).groups.map(([tag]) => tag);
+  const inUse = new Set(tags.map((tag) => tag.toLowerCase()));
+  for (const key of [...picked]) if (!inUse.has(key)) picked.delete(key);
+  if (!tags.length) return null;
+  const toggle = (key) => {
+    if (!picked.delete(key)) picked.add(key);
+    draw();
+    changed();
+  };
+  const options = tags.map((tag) => [tag.toLowerCase(), tag]);
+  const many = { has: (key) => picked.has(key), face: tagBadge };
+  const menu = adder(options, toggle, false, "Show only what has every tag picked", tags.length > 10, null, many);
+  menu.replaceChildren(symbol("lucide/tag"), el("span", {}, "Tags"), symbol("chevron-down"));
+  const held = make("div", "tag-filter");
+  const draw = () => {
+    const on = options.filter(([key]) => picked.has(key)).map(([key, tag]) => {
+      const badge = tinted(el("button", { className: "tag on", title: `Stop filtering by ${tag}` }, tag, symbol("x")), tag);
+      badge.onclick = () => toggle(key);
+      return badge;
+    });
+    held.replaceChildren(menu, ...on);
+  };
+  draw();
+  held.menu = menu;
+  return held;
+}
+
 /// A group's heading in a list, if it has one: a badge when it is a tag of the items under it.
 function groupHeading(heading, items) {
   if (heading === null) return [];

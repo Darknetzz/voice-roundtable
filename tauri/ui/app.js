@@ -1538,6 +1538,8 @@ function scenarioPicker(list) {
     const shown = list.filter((scene) => hasTags(scene, picked) && matches(scene, find.value));
     const how = arrangement("scenario");
     const groups = arranged(shown, picked.size ? { ...how, group: "none" } : how, (scene) => scene.title);
+    // The box keeps the height it opened with, or it would move under the open Tags menu.
+    if (items.isConnected && !items.style.height) items.style.height = `${items.offsetHeight}px`;
     items.replaceChildren(
       ...groups.flatMap(([heading, scenes]) => [...groupHeading(heading, scenes), ...scenes.map(card)]),
     );
@@ -1551,20 +1553,10 @@ function scenarioPicker(list) {
     items.querySelector("button")?.click();
   };
   const chips = el("div", { className: "tags" });
-  for (const [tag] of tagged(list).groups) {
-    const chip = tinted(el("button", { className: "tag" }, tag), tag);
-    chip.onclick = () => {
-      const key = tag.toLowerCase();
-      picked.has(key) ? picked.delete(key) : picked.add(key);
-      chip.classList.toggle("on", picked.has(key));
-      narrow();
-    };
-    chips.append(chip);
-  }
+  chips.append(tagFilter(list, picked, narrow) ?? "", arrangeMenus("scenario", list, narrow));
   if (list.length > 1) panel.append(find);
-  chips.append(arrangeMenus("scenario", list, narrow));
   if (chips.childElementCount) panel.append(chips);
-  if (list.length) panel.append(items, none);
+  if (list.length) panel.append(none, items);
   const take = el("button", {}, "Import a folder…");
   take.title = "Copy a scenario's folder among yours and start it";
   take.onclick = async () => {

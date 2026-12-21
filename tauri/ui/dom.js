@@ -123,8 +123,9 @@ let helping = null; // closes the bubble on show
 /// A native select draws no pictures. Options are [value, text, icon, colour?, words?]; one
 /// with the value null is a heading. With `find`, a search box on top keeps the options whose
 /// text or words hold what is typed, and the headings over them. `now` says which value is the
-/// one picked already, for a list that has one (`picker`).
-function adder(options, pick, full, title, find = false, now = null) {
+/// one picked already, for a list that has one (`picker`). With `many`, any number can be picked and
+/// the list stays open: `has` says whether a value is picked, `face` draws one from its text.
+function adder(options, pick, full, title, find = false, now = null, many = null) {
   const empty = !options.length;
   const button = el("button", { className: "adder", disabled: full || empty, title });
   button.append(symbol("plus"), el("span", {}, empty ? "Nothing to add" : "Choose…"), symbol("chevron-down"));
@@ -138,10 +139,15 @@ function adder(options, pick, full, title, find = false, now = null) {
     removeEventListener("blur", close);
   };
   const outside = (e) => menu && !menu.contains(e.target) && !button.contains(e.target) && close();
-  const choose = (value) => (close(), pick(value));
+  const choose = (value, item) => {
+    if (!many) close();
+    pick(value);
+    if (many) item.ariaSelected = `${many.has(value)}`;
+  };
   button.onclick = () => {
     if (menu) return close();
     menu = el("div", { className: "adder-menu", role: "listbox", tabIndex: -1 });
+    if (many) menu.ariaMultiSelectable = "true";
     let search = null;
     if (find) {
       search = el("input", { type: "search", className: "find", placeholder: "Search", spellcheck: false });
@@ -173,13 +179,16 @@ function adder(options, pick, full, title, find = false, now = null) {
         menu.append(el("div", { className: "adder-head" }, text));
         continue;
       }
-      const item = el("div", { className: "adder-item", role: "option", tabIndex: -1 }, ...(agent ? [symbol(agent)] : []), text);
+      const item = el("div", { className: "adder-item", role: "option", tabIndex: -1 }, ...(many ? [symbol("check")] : agent ? [symbol(agent)] : []), many ? many.face(text) : text);
       if (now) item.ariaSelected = `${value === now()}`;
+      if (many) item.ariaSelected = `${many.has(value)}`;
       item.dataset.hay = `${text}\n${words}`.toLowerCase();
       if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
-      item.onclick = () => choose(value);
+      item.onclick = () => choose(value, item);
       item.onkeydown = (e) => {
-        if (e.key === "Enter") choose(value);
+        if (e.key !== "Enter" && !(many && e.key === " ")) return;
+        e.preventDefault();
+        choose(value, item);
       };
       menu.append(item);
     }

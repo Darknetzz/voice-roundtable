@@ -5740,8 +5740,46 @@ input.find:focus {
 .tags {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   margin: 4px 0 10px;
+}
+
+.tags > p {
+  flex-basis: 100%;
+  margin: 6px 0 0;
+}
+
+/* The menu a list is narrowed by tag with, and the tags picked in it. */
+.tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tag-filter .adder {
+  gap: 6px;
+  margin-right: 4px;
+  padding: 3px 9px;
+  font-size: 0.9em;
+}
+
+.tag-filter .icon,
+.adder-menu[aria-multiselectable="true"] .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tag-filter button.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Where any number can be picked, those that are have a tick. */
+.adder-menu[aria-multiselectable="true"] .adder-item:not([aria-selected="true"]) .icon {
+  visibility: hidden;
 }
 
 /* The Sort and Group menus of a list, at the end of its row of tags. */

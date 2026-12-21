@@ -622,6 +622,34 @@ test("Add a preset… is sorted by name within each tag, or newest first, and ad
   }
 });
 
+test("a list is narrowed by any number of tags, and shows only those picked over it", async () => {
+  const ui = start();
+  let menu = null;
+  ui.context.adder = (options, pick, ...rest) => ((menu = { options, pick, many: rest.at(-1) }), new Element("button"));
+  const open = ui.window.settingsOpen("presets");
+  await settled();
+  const preset = [["One", "Style", "short"], ["Two", "style"], ["Three", "other"]].map(([name, ...tags]) => ({ name, text: "x", tags }));
+  ui.asked.splice(0)[0].answer({ config: { ...answer().config, preset } });
+  await open;
+  const names = () => preset.map(({ name }) => name).filter((name) => pick(ui.elements.page, (node) => node.title === `Edit ${name}`));
+  const over = (tag) => pick(ui.elements.page, (node) => node.title === `Stop filtering by ${tag}`);
+  assert.deepEqual(Array.from(menu.options, ([key]) => key), ["other", "short", "style"]);
+  assert.deepEqual(names(), ["One", "Two", "Three"]);
+  assert.ok(!over("Style"));
+  menu.pick("style");
+  assert.deepEqual(names(), ["One", "Two"]);
+  assert.ok(menu.many.has("style") && over("Style") && !over("short"));
+  menu.pick("short");
+  assert.deepEqual(names(), ["One"]);
+  menu.pick("other");
+  assert.deepEqual(names(), []);
+  assert.ok(holds(ui.elements.page, "Nothing has all of these tags."));
+  over("other").onclick();
+  over("short").onclick();
+  over("Style").onclick();
+  assert.deepEqual(names(), ["One", "Two", "Three"]);
+});
+
 test("a preset is duplicated under a name of its own, last, and its copy opens", async () => {
   const ui = start();
   const open = ui.window.settingsOpen("presets");

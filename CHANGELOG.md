@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Changed
 
 - Tags of presets, snippets, scenarios and agents are coloured badges, each tag in the same colour everywhere
+- Lists are narrowed by tag from a Tags menu, any number at once, with only the picked ones beside it
 
 ## [0.14.0] - 2026-12-21
 
