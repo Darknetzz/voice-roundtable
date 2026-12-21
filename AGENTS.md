@@ -560,6 +560,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`, which
   looks at the conversation in the call.
+- Sound devices come and go, and a stream never moves to another by itself: never keep a device, or that there was none.
+  `audio::Output` opens the speaker again for each reply and in the middle of one, `stt::listen` the mic. `Heard::NoMic` ends
+  one call; `Heard::Failed` (`Mic::Broken`) is only for what does not mend itself. A missing speaker fails no reply.
 - Claude reads images and PDFs only with `--input-format stream-json`, which needs
   `--output-format stream-json --verbose`: then its reply is read from events, as with tools.
   Codex's `--image` takes several values, so each goes as `--image=<path>`, or it would eat the

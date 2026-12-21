@@ -63,6 +63,8 @@ enum Event {
     },
     /// The voices finished loading; `Some` carries why they could not.
     Voices(Option<String>),
+    /// There is no speaker to play replies on, and why. Said once, until there was one again.
+    Soundless(String),
     /// A call's chime finished playing, or could not be played.
     Chimed,
     /// Work handed to a code agent ended: what stops it, which `Conversation::running` knows it by.
@@ -845,7 +847,7 @@ impl Engine {
             | Event::VoiceFailed { key, .. }
             | Event::Worked { key, .. } => Some(*key),
             // What is heard, and what goes wrong with the mic or the voices, is the call's.
-            Event::Mic { .. } | Event::Voices(_) => self.call_key(),
+            Event::Mic { .. } | Event::Voices(_) | Event::Soundless(_) => self.call_key(),
             _ => None,
         };
         key.is_none_or(|key| self.focus(key))
@@ -946,6 +948,9 @@ impl Engine {
                     self.here.turns.note(&format!("No voices, replies will be text only: {why}"));
                 }
             }
+            Event::Soundless(why) => {
+                self.here.turns.note(&format!("No sound, replies are text only until there is a speaker: {why}"));
+            }
             Event::Mic { run, .. } if self.listening.is_none() || run != self.listened => {}
             Event::Mic { heard, .. } => match heard {
                 Heard::Ready | Heard::Nothing => self.mic = Mic::Waiting,
@@ -959,6 +964,13 @@ impl Engine {
                         self.act(actions);
                     }
                 }
+                // Of a call that is over already it does not matter.
+                Heard::NoMic { call, why } if self.live() && call == self.site.number() => {
+                    self.mic = Mic::Waiting;
+                    self.end_call();
+                    self.here.turns.note(&format!("Microphone unavailable, typing still works: {why}"));
+                }
+                Heard::NoMic { .. } => {}
                 Heard::Failed(why) => {
                     self.mic = Mic::Broken;
                     self.mic_on = false;
@@ -2708,7 +2720,9 @@ fn speak(
         voices
     };
     let mut voices = load(&mut engines, &config);
-    let player = audio::Player::open(volume, level);
+    let output = audio::Output::new(volume, level);
+    // The user was told that there is no speaker.
+    let mut told = false;
     for job in jobs {
         match job {
             Voicing::Reload(new) => {
@@ -2720,7 +2734,7 @@ fn speak(
                 voices = load(&mut engines, &config);
             }
             Voicing::Chime(audio, place) => {
-                if let Ok(player) = speaker(&place, &player) {
+                if let Ok(player) = speaker(&place, &output) {
                     player.play(&audio);
                     while !player.idle() {
                         std::thread::sleep(Duration::from_millis(20));
@@ -2731,7 +2745,7 @@ fn speak(
             Voicing::Preview { id, seat, cancel } => {
                 let text = format!("Hello {}, this is {}. This is how I sound.", config.me(), seat.name);
                 let stop = || cancel.load(Ordering::Relaxed);
-                let problem = match (engines.voice(&config, &seat), &player) {
+                let problem = match (engines.voice(&config, &seat), speaker(&Place::Here, &output)) {
                     _ if stop() => None,
                     (Ok(mut voice), Ok(player)) => play(voice.as_mut(), player, &whole(text), &stop),
                     (Err(e), _) => Some(format!("{e:#}")),
@@ -2745,11 +2759,20 @@ fn speak(
                 if !stop() {
                     let voice =
                         voices.as_mut().map(|all| all.iter_mut().find(|(seat, _)| *seat == who).map(|(_, v)| v));
-                    failure = match (voice, speaker(&place, &player)) {
+                    failure = match (voice, speaker(&place, &output)) {
                         (Ok(None), _) => Some("it has no voice loaded".to_string()),
-                        (Ok(Some(voice)), Ok(player)) => play(voice.as_mut(), player, &text, &stop),
+                        (Ok(Some(voice)), Ok(player)) => {
+                            told = false;
+                            play(voice.as_mut(), player, &text, &stop)
+                        }
                         (Err(e), _) => Some(format!("no voice ({e:#})")),
-                        (_, Err(e)) => Some(format!("no speaker ({e:#})")),
+                        // The reply is there to read: it did not fail.
+                        (_, Err(e)) => {
+                            if !std::mem::replace(&mut told, true) {
+                                report(Event::Soundless(format!("{e:#}")));
+                            }
+                            None
+                        }
                     };
                 }
                 // If it was not all said, the whole reply may still be to come: that goes first.
@@ -2766,13 +2789,10 @@ fn speak(
     }
 }
 
-/// What plays the sound of a call at this place.
-fn speaker<'a>(
-    place: &'a Place,
-    here: &'a anyhow::Result<audio::Player>,
-) -> Result<&'a dyn audio::Speaker, &'a anyhow::Error> {
+/// What plays the sound of a call at this place, ready to.
+fn speaker<'a>(place: &'a Place, here: &'a audio::Output) -> anyhow::Result<&'a dyn audio::Speaker> {
     match place {
-        Place::Here => here.as_ref().map(|player| player as &dyn audio::Speaker),
+        Place::Here => here.ready().map(|()| here as &dyn audio::Speaker),
         Place::Far(far) => Ok(far),
     }
 }
@@ -4045,6 +4065,39 @@ mod tests {
         rig.start_call_on(phone(4).0);
         rig.hang_up(4, None);
         assert!(!rig.live());
+    }
+
+    #[test]
+    fn a_call_can_start_again_once_the_microphone_is_back() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.handle(Event::Mic { run: 1, heard: Heard::Ready });
+        rig.start_call();
+        let call = rig.site.number();
+        let gone = |call| Event::Mic { run: 1, heard: Heard::NoMic { call, why: "none found".into() } };
+        rig.handle(gone(call));
+        assert!(!rig.live() && rig.mic == Mic::Waiting && rig.mic_on);
+        assert!(rig.here.turns.lines.last().unwrap().text.contains("none found"));
+        rig.start_call();
+        assert!(rig.calling());
+        rig.handle(gone(call));
+        assert!(rig.calling(), "it was said of the call before");
+
+        // Without the speech model there is no use in trying.
+        rig.handle(Event::Mic { run: 1, heard: Heard::Failed("no model".into()) });
+        rig.start_call();
+        assert!(!rig.live());
+    }
+
+    #[test]
+    fn without_a_speaker_no_reply_fails() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.start_call();
+        rig.handle(Event::Soundless("none found".into()));
+        let last = rig.here.turns.lines.last().unwrap();
+        assert!(last.speaker == Speaker::Note && last.text.contains("none found"));
+        assert!(rig.calling());
     }
 
     #[test]

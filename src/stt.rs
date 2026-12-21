@@ -3,14 +3,14 @@
 
 use crate::audio::{MIC_RATE, open_mic};
 use crate::config::{Config, Stt};
-use crate::place::{Place, Site};
-use anyhow::{Context, Result, bail};
+use crate::place::{self, Place, Site};
+use anyhow::{Context, Result};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 pub trait Transcriber {
@@ -33,7 +33,54 @@ pub enum Heard {
     Text(String),
     /// A sound that turned out not to be speech.
     Nothing,
+    /// There is no microphone for the call of this number (`Site`). The next call looks again.
+    NoMic {
+        call: u64,
+        why: String,
+    },
+    /// Listening ended for good.
     Failed(String),
+}
+
+/// A microphone being listened to, until this is dropped.
+struct Listened {
+    blocks: mpsc::Receiver<Vec<f32>>,
+    lost: Arc<AtomicBool>,
+    _held: (Option<cpal::Stream>, Option<place::Listening>),
+}
+
+impl Listened {
+    fn open(place: &Place) -> Result<Listened> {
+        let (tx, blocks) = mpsc::channel();
+        let lost = Arc::new(AtomicBool::new(false));
+        let held = match place {
+            Place::Here => (Some(open_mic(tx, lost.clone())?), None),
+            Place::Far(far) => (None, Some(far.listen(tx))),
+        };
+        Ok(Listened { blocks, lost, _held: held })
+    }
+
+    /// The next audio, `Disconnected` once the microphone is lost.
+    fn next(&self) -> Result<Vec<f32>, mpsc::RecvTimeoutError> {
+        if self.lost.load(Ordering::Relaxed) {
+            return Err(mpsc::RecvTimeoutError::Disconnected);
+        }
+        self.blocks.recv_timeout(Duration::from_millis(100))
+    }
+}
+
+/// How long a call goes on without its microphone, for a headset to come back or Windows to pick another.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Open the microphone again after it was lost, trying while `wanted` and there is patience.
+fn reopened<T>(open: impl Fn() -> Result<T>, wanted: impl Fn() -> bool, patience: Duration) -> Result<T> {
+    let since = Instant::now();
+    loop {
+        match open() {
+            Err(_) if wanted() && since.elapsed() < patience => std::thread::sleep(Duration::from_millis(200)),
+            done => return done,
+        }
+    }
 }
 
 /// What the thread that listens shares with the engine.
@@ -74,21 +121,26 @@ pub fn listen(
             let mut whisper = transcriber(&config)?;
             let mut stt = config.stt;
             report(Heard::Ready);
+            // The call that has no microphone, until it is over.
+            let mut without = None;
             loop {
-                while !live.load(Ordering::Relaxed) {
+                while !live.load(Ordering::Relaxed) || without == Some(site.number()) {
                     if !current(&changes, &mut stt, Duration::from_millis(50)) {
                         return Ok(());
                     }
                 }
-                let (tx, rx) = mpsc::channel();
-                // Only kept, so that the microphone is let go of when the call ends or moves.
                 let (call, place) = site.now();
-                let _stream = match &place {
-                    Place::Here => (Some(open_mic(tx)?), None),
-                    Place::Far(far) => (None, Some(far.listen(tx))),
+                let mut mic = match Listened::open(&place) {
+                    Ok(mic) => mic,
+                    Err(e) => {
+                        without = Some(call);
+                        report(Heard::NoMic { call, why: format!("{e:#}") });
+                        continue;
+                    }
                 };
                 let mut detector = Detector::new(&stt);
-                while live.load(Ordering::Relaxed) && site.number() == call {
+                let on = || live.load(Ordering::Relaxed) && site.number() == call;
+                while on() {
                     let was = stt.clone();
                     if !current(&changes, &mut stt, Duration::ZERO) {
                         level.store(0, Ordering::Relaxed);
@@ -97,10 +149,25 @@ pub fn listen(
                     if stt != was {
                         detector = Detector::new(&stt);
                     }
-                    let block = match rx.recv_timeout(Duration::from_millis(100)) {
+                    let block = match mic.next() {
                         Ok(block) => block,
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the microphone stopped"),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            // Let go of first: a phone's would otherwise shut the new one as it goes.
+                            drop(mic);
+                            level.store(0, Ordering::Relaxed);
+                            detector.reset();
+                            report(Heard::Nothing);
+                            match reopened(|| Listened::open(&place), on, PATIENCE) {
+                                Ok(back) => mic = back,
+                                Err(e) => {
+                                    without = Some(call);
+                                    report(Heard::NoMic { call, why: format!("{e:#}") });
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
                     };
                     if !open.load(Ordering::Relaxed) {
                         level.store(0, Ordering::Relaxed);
@@ -122,7 +189,7 @@ pub fn listen(
                         }
                     }
                 }
-                // The call ended: dropping the stream here lets go of the microphone.
+                // The call ended: `mic` goes here, and lets go of the microphone.
                 level.store(0, Ordering::Relaxed);
                 report(Heard::Nothing);
             }
@@ -397,6 +464,19 @@ mod tests {
         let heard = move |_| told.store(true, Ordering::Relaxed);
         listen(&config, Ear::default(), changes, Some(before), heard).join().unwrap();
         assert!(!said.load(Ordering::Relaxed), "no model was looked for");
+    }
+
+    #[test]
+    fn a_lost_microphone_is_looked_for_while_the_call_wants_it() {
+        let tries = AtomicU32::new(0);
+        let third = || {
+            anyhow::ensure!(tries.fetch_add(1, Ordering::Relaxed) == 2, "none");
+            Ok(())
+        };
+        assert!(reopened(third, || true, PATIENCE).is_ok());
+        let none = || -> Result<()> { anyhow::bail!("none") };
+        assert!(reopened(none, || false, PATIENCE).is_err(), "the call is over");
+        assert!(reopened(none, || true, Duration::ZERO).is_err(), "patience is");
     }
 
     #[test]

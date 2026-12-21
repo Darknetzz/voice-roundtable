@@ -6,6 +6,12 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Fixed
+
+- Sound comes back by itself when a headset or speaker is connected again, or another one becomes the default, also in the middle of a reply. Before, the app had to be restarted
+- A microphone that is lost during a call is found again, and one that was missing no longer keeps later calls from starting
+- Without a speaker, replies are text only and a note says so. Before, each was marked as failed, and the other seats were told that it was
+
 ## [0.18.0] - 2026-12-21
 
 ### Added
