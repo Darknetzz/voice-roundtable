@@ -16,7 +16,8 @@ $Tag = "v$Version"
 $GitLab = 'gitlab.roste.org'
 $Project = 'claude/voice-roundtable'
 $GitHub = 'Darknetzz/voice-roundtable'
-$Exe = 'D:/Temp/rt/release/roundtable.exe'
+# Set CARGO_TARGET_DIR to release while the app is open: its exe cannot be replaced.
+$Exe = "$($env:CARGO_TARGET_DIR ?? 'D:/Temp/rt')/release/roundtable.exe"
 $Asset = "D:/Temp/rt/dist/roundtable-$Version-windows-x64.exe"
 $App = "D:/Temp/rt/dist/roundtable-$Version-android.apk"
 $Signed = Test-Path android/keystore.properties
