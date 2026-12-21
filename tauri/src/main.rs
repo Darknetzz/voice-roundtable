@@ -421,6 +421,7 @@ fn main() -> anyhow::Result<()> {
             phone::phone_pair,
             phone::phone_allow,
             phone::phone_tasks,
+            phone::phone_settings,
             phone::phone_forget,
             settings::preview,
             settings::hush,

@@ -2,12 +2,16 @@
 //!
 //! A phone is like a window: it shows one conversation, under the label `phone-<id>` in
 //! `Windows`, or none while it shows the list. Unlike a window it may show one that is on
-//! screen here too. What it may ask for is the list in `asked`, and nothing else: no settings,
-//! files, terminals or keys.
+//! screen here too. What it may ask for is the list in `asked`, and nothing else: no files,
+//! terminals or keys, and of the settings what `settings` lists.
 
+mod settings;
+
+use crate::settings::models_of;
 use crate::view::{self, View};
 use crate::{Call, conversation, locked, said};
 use roundtable::attach;
+use roundtable::config::{Agent, Seat};
 use roundtable::engine::{Activity, Engine, Key, Mic};
 use roundtable::history;
 use roundtable::place::{Far, Site};
@@ -76,6 +80,14 @@ const DRAWN: &[&str] = &[
     "brief",
     "character",
     "spaced",
+    "actions",
+    "past",
+    "memories",
+    "flow",
+    "whispers",
+    "fair",
+    "tag_space",
+    "connectors",
 ];
 
 /// What phone `id` has while it shows the conversation being worked on: `call_here` when that is in
@@ -181,6 +193,24 @@ impl Door {
         let _ = call.wake.send(());
         Ok(())
     }
+
+    /// Settings open in a window hold a copy, which would undo what a phone changed.
+    fn changed_settings(&self) {
+        let _ = self.0.emit("settings-changed", ());
+    }
+}
+
+/// The models a seat can be given and which is its default. The engine is not held while its CLI or
+/// server is asked.
+fn models(call: &Call, seat: &Seat) -> Result<Value, String> {
+    if Agent::SEATED.contains(&seat.agent) {
+        let cli = locked(&call.engine).cli(seat.agent)?;
+        return Ok(json!(said(cli.offered(false))?));
+    }
+    let provider = locked(&call.engine).server_of(seat).ok_or("it has no server any more")?;
+    let default = Some(provider.model.clone()).filter(|model| !model.trim().is_empty());
+    let models: Vec<Value> = models_of(provider)?.into_iter().map(|id| json!({ "id": id, "label": id })).collect();
+    Ok(json!({ "default": default, "models": models }))
 }
 
 /// Whether conversation `id` is one that is kept.
@@ -220,6 +250,9 @@ impl Host for Door {
 
     fn asked(&self, phone: &Phone, what: &str, args: Value) -> Result<Answer, String> {
         let done = |()| Answer::Value(Value::Null);
+        if settings::needs_leave(what, &args) && !phone.settings {
+            return Err("this phone may not change settings: allow it on the computer, under Settings, Phone".into());
+        }
         match what {
             // The list.
             "open" => {
@@ -339,6 +372,60 @@ impl Host for Door {
                 let name: String = arg(&args, "name")?;
                 self.with(phone, |engine| engine.add(&name)).map(done)
             }
+            // The conversation's settings.
+            "talk_settings" => self.with(phone, |engine| settings::talk(engine)).map(Answer::Value),
+            "set_brief" => {
+                let text: String = arg(&args, "text")?;
+                self.with(phone, |engine| settings::set_brief(engine, &text))?.map(done)
+            }
+            "set_mode" => {
+                let (name, on) = (arg::<String>(&args, "name")?, arg(&args, "on")?);
+                self.with(phone, |engine| settings::set_mode(engine, &name, on))?.map(done)
+            }
+            "set_flow" => {
+                let flow = arg(&args, "flow")?;
+                self.with(phone, |engine| engine.set_flow(flow)).map(done)
+            }
+            "edit_seat" => {
+                let name: String = arg(&args, "name")?;
+                let named = self.with(phone, |engine| settings::edit_seat(engine, &name, &args["changes"]));
+                self.changed_settings();
+                named?.map(|name| Answer::Value(name.into()))
+            }
+            "order_seats" => {
+                let names: Vec<String> = arg(&args, "names")?;
+                self.with(phone, |engine| engine.order(&names)).map(done)
+            }
+            "join" => {
+                let name: String = arg(&args, "name")?;
+                self.with(phone, |engine| settings::join(engine, &name))?.map(done)
+            }
+            "take_out" => {
+                let name: String = arg(&args, "name")?;
+                self.with(phone, |engine| engine.leave(&name)).map(done)
+            }
+            "set_connector" => {
+                let (name, on) = (arg::<String>(&args, "name")?, arg(&args, "on")?);
+                self.with(phone, |engine| settings::set_connector(engine, &name, on))?.map(done)
+            }
+            "models" => {
+                let (name, agent) = (arg::<String>(&args, "name")?, arg(&args, "agent")?);
+                let seat = if agent {
+                    settings::seat_named(&locked(&self.call().engine), &name, true)?
+                } else {
+                    self.with(phone, |engine| settings::seat_named(engine, &name, false))??
+                };
+                models(&self.call(), &seat).map(Answer::Value)
+            }
+            // The app's settings, for a phone that may change them: see `needs_leave`.
+            "settings" => Ok(Answer::Value(settings::app(&locked(&self.call().engine)))),
+            "set_settings" | "edit_agent" | "save_kept" | "delete_kept" => {
+                let call = self.call();
+                let changed = settings::change_app(&mut locked(&call.engine), what, args);
+                let _ = call.wake.send(());
+                self.changed_settings();
+                changed.map(|name| Answer::Value(json!(name)))
+            }
             "run_task" if !phone.tasks => {
                 Err("this phone may not start code work: allow it on the computer, under Settings, Phone".into())
             }
@@ -352,6 +439,11 @@ impl Host for Door {
             }
             _ => Err(format!("a phone cannot do that ({what})")),
         }
+    }
+
+    fn slow(&self, what: &str) -> bool {
+        // A CLI or a server is asked.
+        what == "models"
     }
 
     fn file(&self, phone: &Phone, name: &str, bytes: Vec<u8>) -> Result<(), String> {
@@ -418,6 +510,13 @@ pub fn phone_allow(call: State<Call>, remote: State<Remote>, yes: bool) -> Resul
 pub fn phone_tasks(call: State<Call>, remote: State<Remote>, id: u64, on: bool) -> Result<(), String> {
     call.needs("phone")?;
     said(remote.let_run(id, on))
+}
+
+/// Whether a phone may change the app's settings.
+#[tauri::command(async)]
+pub fn phone_settings(call: State<Call>, remote: State<Remote>, id: u64, on: bool) -> Result<(), String> {
+    call.needs("phone")?;
+    said(remote.let_set(id, on))
 }
 
 #[tauri::command(async)]

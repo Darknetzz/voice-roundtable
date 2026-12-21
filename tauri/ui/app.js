@@ -2434,6 +2434,7 @@ document.addEventListener("contextmenu", (e) => {
   // Appearance changed in another window's settings.
   await listen("look", (e) => window.appearance(e.payload));
   await listen("phones", () => window.phonesChanged());
+  await listen("settings-changed", () => window.settingsChanged());
   await listen("level", (e) => {
     level = e.payload;
     $("bars").style.color = tone(level.tone);

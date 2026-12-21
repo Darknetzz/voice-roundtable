@@ -498,7 +498,8 @@ test("a seat's page is left alone while its name is typed, and drawn again once 
   assert.equal(box.value, "Adaline");
   box.onblur();
   assert.equal(box.value, "Adaline", "what was typed since is kept");
-  ui.document.activeElement = null;
+  ui.document.activeElement = ui.document.body;
+  ui.elements.page.contains = () => false;
   ui.elements.page.left();
   await new Promise((done) => setTimeout(done, 5));
   assert.equal(page.drawn, drawn + 1);
@@ -1179,6 +1180,72 @@ test("a conversation's wording is sent when its box is left, and can be the app'
     { key: "links", whose: "own", text: "No links." },
     { key: "notes", whose: "settings", text: "" },
   ]);
+});
+
+/// The settings open on General, with a few of their values, and what a phone made of them.
+async function changedElsewhere(change, before = () => {}) {
+  const ui = start();
+  const config = { ...answer().config, reply_language: "English", instructions: "", about: "Me", reply_cap: 5, seat: [{ name: "Ada", model: "a", speed: 1 }] };
+  const open = ui.window.settingsOpen("general");
+  await settled();
+  const draft = structuredClone(config); // what the settings edit from here on
+  ui.asked.shift().answer({ config: draft });
+  await open;
+  before(ui, draft);
+  const done = ui.window.settingsChanged();
+  await settled();
+  const theirs = structuredClone(config);
+  change(theirs);
+  ui.asked.shift().answer({ config: theirs });
+  await done;
+  return { ui, draft };
+}
+
+test("what a phone changes is taken over by the settings open here, in place", async () => {
+  const { draft } = await changedElsewhere((theirs) => ((theirs.about = "Us"), (theirs.seat[0].model = "b")));
+  assert.deepEqual([draft.about, draft.seat[0].model, draft.reply_cap], ["Us", "b", 5]);
+});
+
+test("what is being edited here stays, and what a phone changed beside it is not written back", async () => {
+  let seat;
+  const { ui, draft } = await changedElsewhere(
+    (theirs) => ((theirs.about = "Us"), (theirs.reply_cap = 9), (theirs.seat[0].speed = 2), (theirs.seat[0].model = "b")),
+    (ui, draft) => ((seat = draft.seat[0]), (draft.about = "I"), (seat.model = "c")),
+  );
+  assert.equal(draft.seat[0], seat, "its page writes to the same seat");
+  assert.deepEqual([draft.about, draft.reply_cap, seat.speed, seat.model], ["I", 9, 2, "c"]);
+  const [language] = all(ui.elements.page, (node) => node.tagName === "INPUT" && node.value === "English");
+  language.value = "Norwegian";
+  language.oninput();
+  ui.window.settingsClose();
+  await settled();
+  const sent = ui.said.filter(([command]) => command === "apply_settings").at(-1)[1].config;
+  assert.deepEqual([sent.reply_language, sent.about, sent.reply_cap, sent.seat[0].speed, sent.seat[0].model], ["Norwegian", "I", 9, 2, "c"]);
+});
+
+test("a preset added on a phone is there, and an edited list is left as it is", async () => {
+  const added = (theirs) => theirs.preset.push({ name: "New", text: "x" });
+  assert.equal((await changedElsewhere(added)).draft.preset.length, 1);
+  const edited = await changedElsewhere(added, (ui, draft) => draft.preset.push({ name: "Mine", text: "" }, { name: "Two", text: "" }));
+  assert.deepEqual([...edited.draft.preset.map(({ name }) => name)], ["Mine", "Two"]);
+});
+
+test("a box being typed in is not drawn over by a phone's change", async () => {
+  const drawn = [];
+  const { ui } = await changedElsewhere(
+    (theirs) => (theirs.about = "Us"),
+    (ui) => {
+      ui.document.activeElement = Object.assign(new Element("textarea"), { type: "textarea" });
+      ui.elements.page.contains = () => true;
+      drawn.push(ui.elements.page.drawn);
+    },
+  );
+  assert.equal(ui.elements.page.drawn, drawn[0]);
+  ui.document.activeElement = ui.document.body;
+  ui.elements.page.contains = () => false;
+  ui.elements.page.left();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.ok(ui.elements.page.drawn > drawn[0]);
 });
 
 test("a conversation's wording that is still being typed is sent when its settings are closed", async () => {

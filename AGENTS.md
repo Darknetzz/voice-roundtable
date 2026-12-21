@@ -84,6 +84,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/conversation.rs` | Commands about the conversation in a window: call, messages, attached files, seats, projects and tasks, the list of saved ones |
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
 | `tauri/src/phone.rs` | What a phone may ask for (`asked`), the fields of `View` it is sent (`DRAWN`), and the Phone page's commands |
+| `tauri/src/phone/settings.rs` | What a phone may see and change of the settings: the lists of fields, the checks, a conversation's and the app's |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
@@ -198,8 +199,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   The next one waits for it (`deaf`), so two are never loaded at once, and `Event::Mic` carries the thread's number,
   so what an old one still says is dropped. The voice thread stays, for the sound of messages, with no voices.
 
-- A phone (`remote.rs`, `tauri/src/phone.rs`) may do what `asked` lists and nothing else: no settings, keys,
-  project files, terminals or Git, and `run_task` only where the user allowed that phone. A new command goes in
+- A phone (`remote.rs`, `tauri/src/phone.rs`) may do what `asked` lists and nothing else: no keys, servers, plugins,
+  project files, terminals or Git, and `run_task` only where the user allowed that phone. It may change a conversation's settings,
+  and the app's (`needs_leave`) where the user allowed that phone. Of either it sees and sends only the fields named in
+  `phone/settings.rs`: never pass on a whole `Seat` or `Config`, and check a new field's value there. A new command goes in
   that list on purpose, never by passing names on to the Tauri commands. No port is open while the Phone
   plugin is off (`phone::follow`), and only near addresses are answered (`near`). A backup never turns it on. `phones.toml` holds the certificate's key and hashes of the
   tokens: git-ignored, in no backup, never shown or printed.
@@ -254,6 +257,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   connection's thread (`Host::sound`), past the engine.
 - A call on a phone has mic and sound switches of its own: `Engine::switches` keeps this computer's meanwhile,
   and `remember_switches` saves nothing.
+- A window with its settings open holds a copy of them, and applies it whole. What changes them past it, as a phone
+  does, emits `settings-changed`: `reread` in `settings.js` merges it in place against `asRead`, what the app had last.
+- A phone's request that asks a CLI or a server goes in `Door::slow`: the others wait for each other, a call's sound with them.
 - `Playout.kt` keeps the phone's loudspeaker going with silence: Android does not start on, or say that it has
   played, a sound shorter than its buffer.
 - `Remote::serve` waits for connections to end, which need the engine: call it through `phone::follow`, never

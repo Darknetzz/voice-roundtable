@@ -269,7 +269,7 @@ pub fn server_models(call: State<'_, Call>, server: config::Server) -> Result<Ve
     models_of(provider)
 }
 
-fn models_of(provider: config::Provider) -> Result<Vec<String>, String> {
+pub fn models_of(provider: config::Provider) -> Result<Vec<String>, String> {
     let provider = said(provider.expanded())?;
     said(api::models(&provider, ANSWER))
 }

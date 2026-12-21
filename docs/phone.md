@@ -2,7 +2,8 @@
 
 The Android app (`android/`) is a screen, a microphone and a loudspeaker for the app on the computer:
 the seats, the speech recognition and the voices stay there. This file describes the connection.
-The computer's end is `src/remote.rs` (who may connect), `tauri/src/phone.rs` (what a phone may do)
+The computer's end is `src/remote.rs` (who may connect), `tauri/src/phone.rs` (what a phone may do),
+`tauri/src/phone/settings.rs` (what it may see and change of the settings)
 and `src/place.rs` (the sound of a call); the phone's is `Connection.kt`, `Protocol.kt` and
 `Playout.kt`. `src/remote/client.rs` is a phone made of code, for tests and `--phone`.
 
@@ -55,14 +56,15 @@ Text messages are JSON. From the computer:
 |---|---|
 | `{"paired": {"token": "..."}}` | Let in. Once, before `welcome` |
 | `{"refused": "..."}` | Not let in, and why. The connection ends |
-| `{"welcome": {"pc", "tasks", "version"}}` | The computer's name, whether this phone may run tasks, the app's version |
-| `{"tasks": true}` | That was changed |
+| `{"welcome": {"pc", "tasks", "settings", "version"}}` | The computer's name, whether this phone may run tasks and change the app's settings, the app's version |
+| `{"tasks": true}`, `{"settings": true}` | That was changed |
 | `{"state": {...}}` | What changed of what is shown, see below |
 | `{"level": {"tone", "moving", "height"}}` | The activity bars, or `null` with no conversation open |
 | `{"hush": 4}` | Throw away the sound that is not played yet: what comes next is of run 4 |
 | `{"id": 7, "ok": ...}`, `{"id": 7, "error": "..."}` | The answer to request 7 |
 
-From the phone: `{"id": 7, "do": "say", "args": {...}}`. Requests are carried out one at a time, in order.
+From the phone: `{"id": 7, "do": "say", "args": {...}}`. Requests are carried out one at a time, in order,
+but for `models`, which asks a CLI or a server: that goes on beside the others, whose answers may come first.
 
 `state` holds only the fields that differ from what this connection was sent before, `null` for one that is
 gone. `lines` is `{"from": 12, "lines": [...]}`: keep the first 12, then these. A new connection starts from
@@ -84,11 +86,41 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 
 The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
 `snippets`, `say`, `send_now`, `unqueue`, `retry`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
-`end_call`, `set_mic`, `set_sound`, `drop_task`, and `run_task` where the user allowed this phone that.
-Settings, keys, project files, terminals and Git are out of its reach.
+`end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
+below. Keys, servers, plugins, project files, terminals and Git are out of its reach.
 
 `retry`, `run_task` and `drop_task` name a line by its place (`index`) and send the `edition` of the state it was
 read from: a message edited or deleted since raises that, and the request is refused. Without one it is carried out.
+
+### Settings
+
+A phone never sends a whole seat or all the settings, only what it changes, by name: `{"changes": {"model": "opus"}}`.
+What is on no list in `phone/settings.rs` is refused, and so is a value that does not fit.
+
+Of the conversation it shows, any phone may ask:
+
+| Request | Arguments | Does |
+|---|---|---|
+| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking), the voices, the presets, and what the app's settings say where it follows them |
+| `set_brief` | `text` | Its instructions |
+| `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `tag_space`, where null is as in the app's settings |
+| `set_flow` | `flow` | `{"until_tagged", "next_by"}`, or null for as in the app's settings |
+| `edit_seat` | `name`, `changes` | Changes a seat. Answers with its name as it is now |
+| `order_seats`, `join`, `take_out` | `names`, or `name` | Who is here, and who answers first |
+| `set_connector` | `name`, `on` | Turns one that is set up on or off here |
+| `models` | `name`, `agent`: false | The models that seat can be given |
+
+And of the app's settings, where the user allowed this phone that:
+
+| Request | Arguments | Does |
+|---|---|---|
+| `settings` | | You, turns and replies (`app`), the agents, presets and snippets |
+| `set_settings` | `changes` | Changes those under `app` |
+| `edit_agent` | `name`, `changes` | Changes an agent. Answers with its name as it is now |
+| `save_kept`, `delete_kept` | `kind`, `index`, `was`, `item` | A preset or snippet. `was` is what the phone has at `index`: refused if another is there now. Without `index` it is a new one |
+| `models` | `name`, `agent`: true | The models that agent can be given |
+
+Windows with settings open on the computer are sent `settings-changed`, and take the change over.
 
 ## A call
 

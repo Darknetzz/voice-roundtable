@@ -14,6 +14,7 @@ let draft = null; // the settings being edited while the window is open; `draft.
 let cast = null; // the seats of the conversation on screen, edited in the same way
 let castEdited = false; // they were edited and have not been applied yet
 let draftEdited = false; // so were the settings
+let asRead = {}; // both as the app has them, so what was edited here is known: see `reread`
 let page = "general";
 /// "app" for the settings of the app, "conversation" for those of the conversation on screen.
 let scope = "app";
@@ -278,10 +279,11 @@ function sortable(items, moved = null, hint = "Drag to change who answers first"
 async function applyCast() {
   castEdited = false;
   const sent = cast;
+  asRead.cast = structuredClone(cast);
   const names = await invoke("edit_seats", { seats: sent }).catch((e) => (showUnsaved(e), null));
   // Edited again meanwhile, the names are of what was typed before: the next answer has the right ones.
   if (!names || sent !== cast || castEdited || names.length !== cast.length) return;
-  names.forEach((name, i) => (cast[i].name = name));
+  names.forEach((name, i) => (cast[i].name = asRead.cast[i].name = name));
   nav();
   const box = $("seat-name");
   const at = castAt(page);
@@ -298,12 +300,13 @@ async function apply() {
   if (!draftEdited) return;
   draftEdited = false;
   const sent = draft;
+  asRead.draft = structuredClone(draft);
   const applied = await invoke("apply_settings", { config: sent }).catch((e) => (showUnsaved(e), null));
   if (!applied) return;
   // A name that was taken comes back with a number. A name being typed is left alone.
   // Edited again meanwhile, the names are old: the next answer has the right ones.
   if (sent === draft && !draftEdited && applied.names.length === draft.seat.length) {
-    applied.names.forEach((name, i) => (draft.seat[i].name = name));
+    applied.names.forEach((name, i) => (draft.seat[i].name = asRead.draft.seat[i].name = name));
     nav();
     const box = $("seat-name");
     const at = seatAt(page);
@@ -717,6 +720,7 @@ function importBox() {
     if (!draft) return;
     meta = fresh;
     draft = meta.config;
+    asRead.draft = structuredClone(draft);
     draftEdited = false;
     nav();
     show();
@@ -1630,14 +1634,16 @@ function phonesBox() {
     const { id, name } = phone;
     const run = el("input", { type: "checkbox", checked: phone.tasks });
     run.onchange = () => invoke("phone_tasks", { id, on: run.checked }).then(askPhones, toast);
+    const change = el("input", { type: "checkbox", checked: phone.settings });
+    change.onchange = () => invoke("phone_settings", { id, on: change.checked }).then(askPhones, toast);
     const seen = phone.connected ? "Connected" : `Last here ${new Date(phone.seen).toLocaleString()}`;
     const out = squareButton("trash", `Remove ${name}`, () =>
       ask(`Remove ${name}? It is cut off now, and has to be paired again to connect.`, [["Remove", () => invoke("phone_forget", { id }).then(askPhones, toast), true], ["Keep it"]]),
     );
-    return el("div", { className: "phone-row" }, symbol("lucide/smartphone"), el("span", {}, name, el("small", { className: "weak" }, seen)), el("label", { className: "check" }, run, "May run code tasks"), out);
+    return el("div", { className: "phone-row" }, symbol("lucide/smartphone"), el("span", {}, name, el("small", { className: "weak" }, seen)), el("div", { className: "may" }, el("label", { className: "check" }, run, "May run code tasks"), el("label", { className: "check" }, change, "May change settings")), out);
   });
   return [
-    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. All of them can read your conversations and write in them."),
+    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins. All of them can read your conversations, write in them and change a conversation's own settings."),
     ...(rows.length ? rows : [el("p", { className: "weak" }, "None yet.")]),
     el("div", { className: "buttons" }, start),
     ...code,
@@ -4481,7 +4487,45 @@ async function follow(view) {
   // on: its controls write to the copy here. A seat keeps its place; new ones come last.
   const mineStill = (i) => cast[i] && (castEdited || (busy() && i === castAt(page)));
   cast = fresh.cast.map((seat, i) => (mineStill(i) ? cast[i] : seat));
+  asRead.cast = structuredClone(fresh.cast);
   if (!busy()) return show();
+  stale = true;
+  nav();
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/// Take over what changed from `was` to `now`, but for what was edited here since `was`. In place:
+/// the controls on the page write to these very objects.
+function merge(mine, was, now) {
+  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (same(was[key], now[key])) continue;
+    const [a, b, c] = [mine[key], was[key], now[key]];
+    const inside = [a, b, c].every((each) => each && typeof each === "object") && (!Array.isArray(c) || (a.length === b.length && b.length === c.length));
+    if (inside) merge(a, b, c);
+    else if (!same(a, b)) continue;
+    else if (key in now) mine[key] = structuredClone(c);
+    else delete mine[key];
+  }
+}
+
+/// A phone changed the settings or a seat: what is open here is a copy, which would undo that when
+/// it is applied.
+async function reread() {
+  if (!draft) return;
+  const mine = loads;
+  const fresh = await invoke("settings");
+  if (!draft || loads !== mine) return;
+  // Copies of an agent's id and the like come with it, so nothing here counts as edited by that.
+  merge(draft, asRead.draft, fresh.config);
+  asRead.draft = structuredClone(fresh.config);
+  // Somebody came or went as well: `follow` sees to that.
+  if (fresh.cast.length === cast.length) {
+    merge(cast, asRead.cast, fresh.cast);
+    asRead.cast = structuredClone(fresh.cast);
+  }
+  meta.fixed = fresh.fixed;
+  if (!busy() && !pressed) return show();
   stale = true;
   nav();
 }
@@ -4538,6 +4582,7 @@ async function load(where) {
   linking = null;
   draft = meta.config;
   cast = meta.cast;
+  asRead = structuredClone({ draft, cast });
   castEdited = draftEdited = stale = false;
   $("saved").replaceChildren();
   $("settings").hidden = false;
@@ -4614,4 +4659,5 @@ window.settingsOpen = async (to) => {
 };
 window.settingsClose = () => settingsClose();
 window.phonesChanged = phonesChanged;
+window.settingsChanged = reread;
 })();

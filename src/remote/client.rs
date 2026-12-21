@@ -122,11 +122,17 @@ impl Client {
         }
     }
 
-    /// Ask for something, and what came of it. `seen` gets what is sent meanwhile.
-    pub async fn ask(&mut self, what: &str, args: Value, mut seen: impl FnMut(Value)) -> Result<Value> {
+    /// Ask for something and do not wait: the number its answer will have.
+    pub async fn send(&mut self, what: &str, args: Value) -> Result<u32> {
         self.asked += 1;
         let asked = json!({ "id": self.asked, "do": what, "args": args });
         self.socket.send(Message::text(asked.to_string())).await?;
+        Ok(self.asked)
+    }
+
+    /// Ask for something, and what came of it. `seen` gets what is sent meanwhile.
+    pub async fn ask(&mut self, what: &str, args: Value, mut seen: impl FnMut(Value)) -> Result<Value> {
+        self.send(what, args).await?;
         loop {
             let mut next = self.next().await?;
             if next["id"] != self.asked {

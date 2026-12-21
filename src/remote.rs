@@ -76,6 +76,11 @@ pub trait Host: Send + Sync {
     fn gone(&self, phone: u64, session: u64);
     /// A phone asks for something by name.
     fn asked(&self, phone: &Phone, what: &str, args: Value) -> Result<Answer, String>;
+    /// Whether carrying this out may take seconds. It is then done beside what is asked next, which
+    /// may be the sound of a call.
+    fn slow(&self, _what: &str) -> bool {
+        false
+    }
     /// A phone sent a file for the message being written.
     fn file(&self, phone: &Phone, name: &str, bytes: Vec<u8>) -> Result<(), String>;
     /// Something about a call on this phone. On the thread that reads: it must not wait.
@@ -115,6 +120,8 @@ pub struct Phone {
     pub name: String,
     /// It may start work handed to a code agent.
     pub tasks: bool,
+    /// It may change the app's settings.
+    pub settings: bool,
 }
 
 /// The way to one connected phone.
@@ -171,6 +178,8 @@ struct Known {
     hash: String,
     #[serde(default)]
     tasks: bool,
+    #[serde(default)]
+    settings: bool,
     /// When it was last connected, in Unix milliseconds.
     #[serde(default)]
     seen: u64,
@@ -178,7 +187,7 @@ struct Known {
 
 impl Known {
     fn phone(&self) -> Phone {
-        Phone { id: self.id, name: self.name.clone(), tasks: self.tasks }
+        Phone { id: self.id, name: self.name.clone(), tasks: self.tasks, settings: self.settings }
     }
 }
 
@@ -334,6 +343,7 @@ struct ShownPhone {
     id: u64,
     name: String,
     tasks: bool,
+    settings: bool,
     seen: u64,
     connected: bool,
 }
@@ -432,11 +442,19 @@ impl Remote {
 
     /// Whether a phone may start work handed to a code agent.
     pub fn let_run(&self, id: u64, tasks: bool) -> Result<()> {
-        self.shared.change(|book| {
-            book.phones.iter_mut().filter(|phone| phone.id == id).for_each(|phone| phone.tasks = tasks)
-        })?;
+        self.let_do(id, |phone| phone.tasks = tasks, json!({ "tasks": tasks }))
+    }
+
+    /// Whether a phone may change the app's settings.
+    pub fn let_set(&self, id: u64, settings: bool) -> Result<()> {
+        self.let_do(id, |phone| phone.settings = settings, json!({ "settings": settings }))
+    }
+
+    /// Change what a phone may do, and tell it.
+    fn let_do(&self, id: u64, change: impl Fn(&mut Known), told: Value) -> Result<()> {
+        self.shared.change(|book| book.phones.iter_mut().filter(|phone| phone.id == id).for_each(&change))?;
         if let Some(link) = self.shared.state().links.get(&id) {
-            link.send(&json!({ "tasks": tasks }));
+            link.send(&told);
         }
         self.shared.host.changed();
         Ok(())
@@ -450,6 +468,7 @@ impl Remote {
             id: phone.id,
             name: phone.name.clone(),
             tasks: phone.tasks,
+            settings: phone.settings,
             seen: phone.seen,
             connected: state.links.contains_key(&phone.id),
         });
@@ -589,7 +608,7 @@ async fn let_in(shared: &Shared, name: String, from: IpAddr) -> Result<(Phone, S
     let hash = hashed(&token);
     let phone = shared.change(|book| {
         let id = book.phones.iter().map(|phone| phone.id).max().unwrap_or(0) + 1;
-        let known = Known { id, name, hash, tasks: false, seen: now() };
+        let known = Known { id, name, hash, tasks: false, settings: false, seen: now() };
         let phone = known.phone();
         book.phones.push(known);
         phone
@@ -674,7 +693,9 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
     let _session = Session { shared: shared.clone(), phone: phone.id, session: link.session };
     // Written, so it is known when it was last here. Not worth ending the connection over.
     let _ = shared.change(|_| ());
-    link.send(&json!({ "welcome": { "pc": computer(), "tasks": phone.tasks, "version": env!("CARGO_PKG_VERSION") } }));
+    let (tasks, settings) = (phone.tasks, phone.settings);
+    let version = env!("CARGO_PKG_VERSION");
+    link.send(&json!({ "welcome": { "pc": computer(), "tasks": tasks, "settings": settings, "version": version } }));
     let (host, who, line) = (shared.host.clone(), phone.clone(), link.clone());
     tokio::task::spawn_blocking(move || host.came(&who, line)).await?;
     shared.host.changed();
@@ -702,6 +723,8 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
         }
     };
     let reading = async {
+        // What takes long, one after another.
+        let mut slow: Option<tokio::task::JoinHandle<()>> = None;
         while let Ok(Some(Ok(message))) = timeout(SILENT, source.next()).await {
             // As it is now: what it may do can change while it is connected.
             let Some(phone) = shared.phone(phone.id) else { return };
@@ -712,9 +735,26 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
                 continue;
             }
             let (host, link) = (shared.host.clone(), link.clone());
+            if let Message::Text(text) = &message
+                && let Ok(asked) = serde_json::from_str::<Asked>(text.as_str())
+                && host.slow(&asked.what)
+            {
+                let before = slow.take();
+                slow = Some(tokio::spawn(async move {
+                    if let Some(before) = before {
+                        let _ = before.await;
+                    }
+                    let _ = tokio::task::spawn_blocking(move || answer(host.as_ref(), &phone, &link, asked)).await;
+                }));
+                continue;
+            }
             // One at a time, in the order they were sent.
             let done = tokio::task::spawn_blocking(move || match message {
-                Message::Text(text) => answer(host.as_ref(), &phone, &link, text.as_str()),
+                Message::Text(text) => {
+                    if let Ok(asked) = serde_json::from_str(text.as_str()) {
+                        answer(host.as_ref(), &phone, &link, asked);
+                    }
+                }
                 Message::Binary(bytes) => take(host.as_ref(), &phone, &link, &bytes),
                 _ => {}
             });
@@ -741,8 +781,7 @@ struct Asked {
     args: Value,
 }
 
-fn answer(host: &dyn Host, phone: &Phone, link: &Link, text: &str) {
-    let Ok(Asked { id, what, args }) = serde_json::from_str(text) else { return };
+fn answer(host: &dyn Host, phone: &Phone, link: &Link, Asked { id, what, args }: Asked) {
     match host.asked(phone, &what, args) {
         Ok(Answer::Value(value)) => link.send(&json!({ "id": id, "ok": value })),
         Ok(Answer::Bytes(bytes)) => {
@@ -817,7 +856,7 @@ mod tests {
     }
 
     fn known(id: u64, token: &str) -> Known {
-        Known { id, name: "Pixel".into(), hash: hashed(token), tasks: false, seen: 0 }
+        Known { id, name: "Pixel".into(), hash: hashed(token), tasks: false, settings: false, seen: 0 }
     }
 
     #[test]
@@ -843,7 +882,7 @@ mod tests {
         let book = Book { certificate: String::new(), key: String::new(), phones: vec![known(1, "mine")] };
         let mut state = State { book: Some(book), ..State::default() };
         let admitted = |state: &mut State, list: &[_]| admit(state, &headers(list));
-        let pixel = Phone { id: 1, name: "Pixel".into(), tasks: false };
+        let pixel = Phone { id: 1, name: "Pixel".into(), tasks: false, settings: false };
         assert_eq!(admitted(&mut state, &[("authorization", "Bearer mine")]), Ok(Caller::Known(pixel)));
         let hash = format!("Bearer {}", hashed("mine"));
         for wrong in ["Bearer other", "mine", "Bearer ", &hash] {
@@ -924,7 +963,9 @@ mod tests {
         assert!(sound_in(&[5, 0, 0]).is_none() && sound_in(&[3, 0]).is_none() && sound_in(&[]).is_none());
     }
 
-    /// Lets `hello` through and nothing else, and counts the phones that left.
+    const PASSED: u64 = 999;
+
+    /// Lets a few words through and nothing else, and counts the phones that left.
     #[derive(Default)]
     struct Quiet(Mutex<Vec<u64>>);
     impl Host for Quiet {
@@ -937,8 +978,23 @@ mod tests {
         fn asked(&self, phone: &Phone, what: &str, args: Value) -> Result<Answer, String> {
             match what {
                 "hello" => Ok(Answer::Value(json!([phone.name, phone.tasks, args]))),
+                "may_set" => Ok(Answer::Value(phone.settings.into())),
+                // Until something else was asked: for ever, were it not done beside this.
+                "wait" => {
+                    while !self.0.lock().unwrap().contains(&PASSED) {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Ok(Answer::Value(Value::Null))
+                }
+                "pass" => {
+                    self.0.lock().unwrap().push(PASSED);
+                    Ok(Answer::Value(Value::Null))
+                }
                 _ => Err(format!("no {what}")),
             }
+        }
+        fn slow(&self, what: &str) -> bool {
+            what == "wait"
         }
         fn file(&self, _: &Phone, _: &str, _: Vec<u8>) -> Result<(), String> {
             Ok(())
@@ -967,10 +1023,19 @@ mod tests {
         let again = Book::load(&base).unwrap();
         assert_eq!(again.fingerprint().unwrap(), first.fingerprint().unwrap());
         assert!(again.by_token("secret-token").unwrap().tasks);
+        assert!(!again.by_token("secret-token").unwrap().settings);
+        remote.let_set(7, true).unwrap();
+        assert!(Book::load(&base).unwrap().by_token("secret-token").unwrap().settings);
         assert!(!std::fs::read_to_string(base.join(FILE)).unwrap().contains("secret-token"));
         remote.forget(7).unwrap();
         assert!(Book::load(&base).unwrap().phones.is_empty());
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_phone_from_before_may_not_change_settings() {
+        let old: Known = toml::from_str("id = 1\nname = \"Pixel\"\nhash = \"x\"\ntasks = true").unwrap();
+        assert!(old.tasks && !old.settings);
     }
 
     /// A port nobody has, for a moment at least.
@@ -1018,6 +1083,16 @@ mod tests {
             assert!(phone.next().await.unwrap()["welcome"].is_object());
             remote.let_run(1, true).unwrap();
             assert_eq!(phone.ask("hello", Value::Null, |_| {}).await.unwrap()[1], true);
+            assert_eq!(phone.ask("may_set", Value::Null, |_| {}).await.unwrap(), false);
+            remote.let_set(1, true).unwrap();
+            assert_eq!(phone.ask("may_set", Value::Null, |_| {}).await.unwrap(), true);
+            // What takes long does not hold up what is asked after it.
+            let mut early = Vec::new();
+            let waits = phone.send("wait", Value::Null).await.unwrap();
+            phone.ask("pass", Value::Null, |seen| early.push(seen)).await.unwrap();
+            while early.iter().all(|seen| seen["id"] != waits) {
+                early.push(phone.next().await.unwrap());
+            }
             remote.forget(1).unwrap();
             while phone.next().await.is_ok() {}
             assert!(connect(&[("authorization", &bearer)]).await.is_err());
@@ -1025,7 +1100,8 @@ mod tests {
         // Off, nothing answers.
         remote.serve(None);
         assert!(std::net::TcpStream::connect(("127.0.0.1", link.port)).is_err());
-        assert_eq!(host.0.lock().unwrap().len(), 2, "each connection is seen to end");
+        let ended = host.0.lock().unwrap().iter().filter(|id| **id != PASSED).count();
+        assert_eq!(ended, 2, "each connection is seen to end");
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

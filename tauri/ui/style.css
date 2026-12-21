@@ -4421,6 +4421,11 @@ details pre {
   display: block;
 }
 
+.phone-row .may {
+  display: grid;
+  gap: 4px;
+}
+
 /* A seat's icon, in its colour, and every icon it may pick from. */
 .icon-pick .icon {
   color: var(--seat, var(--text));
