@@ -74,7 +74,7 @@ function memoryCard(line, shown) {
     return line;
   }
   const index = view.lines.indexOf(shown);
-  const no = el("button", { onclick: () => invoke("drop_memory", { index }) }, "Dismiss");
+  const no = el("button", { onclick: () => invoke("drop_memory", { index, edition: view.edition }) }, "Dismiss");
   if (!view.remembers) {
     line.append(make("div", "weak", "Memories are off here."), make("div", "pick", no));
     return line;
@@ -83,11 +83,14 @@ function memoryCard(line, shown) {
   const own = choices.find(({ value }) => value);
   const whose = shared || !own ? "" : own.value;
   const chosen = choices.find(({ value }) => value === whose);
-  const save = ({ text, whose, pinned }) => invoke("keep_memory", { index, text, shared: !whose, pinned });
+  const save = ({ text, whose, pinned }, edition = view.edition) => invoke("keep_memory", { index, edition, text, shared: !whose, pinned });
   const keep = el("button", { title: "Keep it, pinned: always told to those it is for" }, whose || shared ? "Keep" : "Keep for everyone");
   keep.onclick = () => save({ text: shown.text, whose, pinned: true }).catch(toast);
   const edit = el("button", {}, "Edit…");
-  edit.onclick = () => memoryBox({ title: "Remember", text: shown.text, choices, whose, pinned: true, save });
+  edit.onclick = () => {
+    const { edition } = view;
+    memoryBox({ title: "Remember", text: shown.text, choices, whose, pinned: true, save: (memory) => save(memory, edition) });
+  };
   const lone = shared || own ? "" : `${shown.name} came here before agents had memories of their own. `;
   line.append(make("div", "weak", `${lone}For ${whose ? chosen.label : "everyone"}. ${sentTo(chosen.to, !whose)}`), make("div", "pick", keep, edit, no));
   return line;

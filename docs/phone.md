@@ -87,6 +87,9 @@ The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, 
 `end_call`, `set_mic`, `set_sound`, `drop_task`, and `run_task` where the user allowed this phone that.
 Settings, keys, project files, terminals and Git are out of its reach.
 
+`retry`, `run_task` and `drop_task` name a line by its place (`index`) and send the `edition` of the state it was
+read from: a message edited or deleted since raises that, and the request is refused. Without one it is carried out.
+
 ## A call
 
 `start_call` puts the call in the conversation the phone shows, with the phone's microphone and loudspeaker.

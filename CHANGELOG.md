@@ -10,6 +10,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - The Model box of a Claude, GPT or Grok seat, and of a project's code agent, lists the models its CLI has. Another… takes a name it does not list
 - A seat's Model box says which model its CLI's default is, and so do replies where models are shown beside names
+- Messages can be edited and deleted. One just sent goes back in the message box and its answer stops; an older one is changed where it stands, or asked again in place of what came after it. Replies can be deleted too
 
 ### Changed
 

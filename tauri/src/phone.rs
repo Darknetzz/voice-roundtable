@@ -63,6 +63,7 @@ const DRAWN: &[&str] = &[
     "me",
     "picture",
     "lines",
+    "edition",
     "queued",
     "attached",
     "history",
@@ -137,6 +138,12 @@ impl Told {
 /// An argument of a request.
 fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T, String> {
     serde_json::from_value(args[name].clone()).map_err(|_| format!("{name} is missing or wrong"))
+}
+
+/// Refuse a line named by its place if the conversation changed since the phone was sent it. An older
+/// app does not say what it had.
+fn unchanged(engine: &Engine, args: &Value) -> anyhow::Result<()> {
+    args["edition"].as_u64().map_or(Ok(()), |edition| engine.unchanged(edition))
 }
 
 /// The app, as the server knows it.
@@ -278,7 +285,7 @@ impl Host for Door {
             }
             "retry" => {
                 let index = arg(&args, "index")?;
-                self.with(phone, |engine| engine.retry(index)).map(done)
+                said(self.with(phone, |engine| unchanged(engine, &args).map(|()| engine.retry(index)))?).map(done)
             }
             "cut" => self.with(phone, Engine::cut).map(done),
             // A call, with this phone's microphone and speaker.
@@ -337,11 +344,11 @@ impl Host for Door {
             }
             "run_task" => {
                 let index = arg(&args, "index")?;
-                self.with(phone, |engine| engine.run_task(index)).map(done)
+                said(self.with(phone, |engine| unchanged(engine, &args).map(|()| engine.run_task(index)))?).map(done)
             }
             "drop_task" => {
                 let index = arg(&args, "index")?;
-                self.with(phone, |engine| engine.drop_task(index)).map(done)
+                said(self.with(phone, |engine| unchanged(engine, &args).map(|()| engine.drop_task(index)))?).map(done)
             }
             _ => Err(format!("a phone cannot do that ({what})")),
         }

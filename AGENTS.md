@@ -20,6 +20,7 @@ cd android; ./gradlew check assembleRelease      # the Android app: tests, lint 
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
+node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
@@ -89,6 +90,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`; `askDelete` before anything is deleted), the ? that explains a setting (`help`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
+| `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
 | `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
@@ -232,6 +234,14 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 
 ## Traps
 
+- Lines are known by their place, and a message can be deleted: `Turns::remove` is the one way to take lines out, through
+  `Engine::remove`, which moves the tasks running (`Conversation::running`; `Event::Worked` knows a task by its stop flag, never
+  by its line) and `stamped`. Every removal and edit raises `Turns::edition`, which makes the file saved. The page sends the one it had
+  with every line it names (`Engine::unchanged`): a new command that takes an index checks it too. A dialog keeps the one
+  it was opened with.
+- `Current::from` says what a reply can be an answer to: a line put down after it was asked for is not. A message is `fresh`,
+  and can be taken back, while nothing but its own answer in progress, tools and failures came after it. What is taken back
+  leaves no `[cut off by ...]`. Joined, left and instruction lines are never removed: they are how things stand now.
 - A phone is a label in `Windows` (`phone-<id>`) without a window: `elsewhere` and `raise` pass it over, and it
   may show the conversation a window shows. It opens one with `open_aside` / `like_aside`, never by the
   engine's own `open` or `new_like`, which leave the conversation worked on and take its call along.

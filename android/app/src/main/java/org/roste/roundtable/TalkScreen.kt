@@ -177,7 +177,7 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
                     val line = table.lines[index]
                     LineView(app, table.current, line, colours, now, (status as? Status.On)?.tasks == true) { act ->
                         when (act) {
-                            is Act.Ask -> doing { ask(act.what, JSONObject().put("index", index)) }
+                            is Act.Ask -> doing { ask(act.what, JSONObject().put("index", index).put("edition", table.edition)) }
                             is Act.Reply -> line.who?.let { (name, tag) ->
                                 val text = (if (act.alone) "" else "@$tag ") + draft.text.text
                                 val to = if (act.alone) setOf(name) else emptySet()

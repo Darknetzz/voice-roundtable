@@ -65,10 +65,11 @@ enum Event {
     Voices(Option<String>),
     /// A call's chime finished playing, or could not be played.
     Chimed,
-    /// Work handed to a code agent ended: the task's line, in that conversation.
+    /// Work handed to a code agent ended: what stops it, which `Conversation::running` knows it by.
+    /// Its line may have moved meanwhile.
     Worked {
         key: Key,
-        index: usize,
+        run: Arc<AtomicBool>,
         project: String,
         result: Result<handoff::Report, String>,
     },
@@ -188,6 +189,8 @@ impl Conversation {
         turns.set_me(&config.me());
         turns.flow(config.flow());
         turns.fair = config.fair_rotation;
+        // Its own from the start, so a click meant for another conversation is known too.
+        turns.edition = key << 32;
         let past = config.past_conversations;
         let saved = written(&turns, &[], &on, &[], (false, past), Default::default());
         Conversation {
@@ -914,8 +917,9 @@ impl Engine {
                     self.here.turns.note(&format!("Voice preview failed: {why}"));
                 }
             }
-            Event::Worked { index, project, result, .. } => {
-                self.here.running.retain(|(at, _)| *at != index);
+            Event::Worked { run, project, result, .. } => {
+                let Some(at) = self.here.running.iter().position(|(_, stop)| Arc::ptr_eq(stop, &run)) else { return };
+                let (index, _) = self.here.running.remove(at);
                 let actions = match result {
                     Ok(report) => {
                         // The next hand-off goes on where this one left off.
@@ -1079,18 +1083,93 @@ impl Engine {
     /// attached again (and no longer kept, since no line names them).
     pub fn recall(&mut self, index: usize) -> Option<String> {
         let (text, names) = self.here.turns.unhold(index)?;
-        if let Some(id) = self.here.current
-            && !names.is_empty()
-        {
-            let dir = attach::folder(&self.folder(), id);
-            for file in attach::load(&dir, &names) {
-                let _ = std::fs::remove_file(dir.join(&file.name));
-                if self.here.attached.len() < attach::MAX_FILES {
-                    self.here.attached.push(Upload { name: file.name, kind: file.kind, bytes: file.bytes });
-                }
+        self.reattach(&names);
+        Some(text)
+    }
+
+    /// Attach files kept with the conversation to the message being typed again: no line names them now.
+    fn reattach(&mut self, names: &[String]) {
+        let Some(id) = self.here.current.filter(|_| !names.is_empty()) else { return };
+        let dir = attach::folder(&self.folder(), id);
+        for file in attach::load(&dir, names) {
+            let _ = std::fs::remove_file(dir.join(&file.name));
+            if self.here.attached.len() < attach::MAX_FILES {
+                self.here.attached.push(Upload { name: file.name, kind: file.kind, bytes: file.bytes });
             }
         }
-        Some(text)
+    }
+
+    /// Refuse what was asked about a line of a conversation that has changed since, by the
+    /// `Turns::edition` it was asked for: another line may be in its place.
+    pub fn unchanged(&self, edition: u64) -> anyhow::Result<()> {
+        anyhow::ensure!(edition == self.here.turns.edition, "The conversation changed meanwhile: try again");
+        Ok(())
+    }
+
+    /// Change the text of a message of yours. The seats see it from their next reply on.
+    pub fn amend(&mut self, index: usize, text: &str) -> anyhow::Result<()> {
+        self.here.turns.amend(index, text).map_err(anyhow::Error::msg)
+    }
+
+    /// Delete a message or a reply, with `rest` all that came after it too, and their files.
+    pub fn delete_line(&mut self, index: usize, rest: bool) -> anyhow::Result<()> {
+        let files = self.remove(index, rest)?;
+        self.forget_files(&files);
+        Ok(())
+    }
+
+    /// Take the message just sent back to be typed again, stopping its answer: its text and who it was
+    /// for alone. Its files are attached again.
+    pub fn take_back(&mut self, index: usize) -> anyhow::Result<(String, Vec<String>)> {
+        let turns = &self.here.turns;
+        anyhow::ensure!(turns.fresh(index), "It was answered meanwhile: edit it again");
+        let sent = turns.sent(index).context("only your own messages can be edited")?;
+        turns.resendable(index, &sent.text).map_err(anyhow::Error::msg)?;
+        let room = attach::MAX_FILES.saturating_sub(self.here.attached.len());
+        anyhow::ensure!(sent.files.len() <= room, "Take the files off the message you are writing first");
+        self.remove(index, false)?;
+        self.reattach(&sent.files);
+        Ok((sent.typed(), sent.to.iter().map(|who| who.name().to_string()).collect()))
+    }
+
+    /// Send a message of yours again with another text, in place of it and all that came after.
+    pub fn ask_again(&mut self, index: usize, text: &str) -> anyhow::Result<()> {
+        let sent = self.here.turns.resendable(index, text).map_err(anyhow::Error::msg)?;
+        let files = self.remove(index, true)?;
+        let turns = &mut self.here.turns;
+        let actions = if sent.to.is_empty() {
+            turns.typed_as(sent.deed, &sent.text, sent.files)
+        } else {
+            let tell = |who: &Who| turns.tell_as(*who, sent.deed, &sent.text, true, sent.files.clone());
+            sent.to.iter().flat_map(tell).collect()
+        };
+        self.act(actions);
+        self.forget_files(&files);
+        Ok(())
+    }
+
+    /// Take lines away (`Turns::remove`) and have everything that knows lines by their place follow.
+    /// Returns the files they had, which are still kept.
+    fn remove(&mut self, index: usize, rest: bool) -> anyhow::Result<Vec<String>> {
+        self.stamp();
+        let gone = self.here.turns.remove(index, rest).map_err(anyhow::Error::msg)?;
+        for (line, _) in &mut self.here.running {
+            *line -= gone.lines.partition_point(|at| at < line);
+        }
+        self.here.stamped = self.here.turns.lines.len();
+        self.act(gone.actions);
+        Ok(gone.files)
+    }
+
+    /// Delete files of lines that were taken away, once the conversation is saved without them. One
+    /// that another message has stays.
+    fn forget_files(&mut self, names: &[String]) {
+        self.keep();
+        let Some(id) = self.here.current else { return };
+        let dir = attach::folder(&self.folder(), id);
+        for name in names.iter().filter(|name| !self.here.turns.has_file(name)) {
+            let _ = std::fs::remove_file(dir.join(attach::clean_name(name)));
+        }
     }
 
     /// Attach a file to the message being typed. Refused past `attach::MAX_FILES`.
@@ -2274,7 +2353,7 @@ impl Engine {
         let (send, wake, key) = (self.send.clone(), self.wake.clone(), self.here.key);
         std::thread::spawn(move || {
             let result = handoff::run(&project, &prompt, limit, &stop).map_err(|e| format!("{e:#}"));
-            let _ = send.send(Event::Worked { key, index, project: project.name, result });
+            let _ = send.send(Event::Worked { key, run: stop, project: project.name, result });
             wake();
         });
     }
@@ -2589,7 +2668,7 @@ impl Engine {
     }
 }
 
-/// What `Engine::saved` compares: changes whenever a line is added, cut off or written over, somebody comes
+/// What `Engine::saved` compares: changes whenever a line is added, cut off written over, edited or deleted, somebody comes
 /// or goes, a connector is turned on or off, or a project is added or removed.
 fn written(
     turns: &Turns,
@@ -2601,6 +2680,8 @@ fn written(
 ) -> Written {
     let mut hash = DefaultHasher::new();
     turns.lines.last().map(|line| &line.text).hash(&mut hash);
+    // A line further up was changed, or some were taken away.
+    turns.edition.hash(&mut hash);
     // What became of a proposal, wherever it stands: one settled is not to be asked again.
     let proposed = turns.lines.iter().filter(|line| matches!(line.speaker, Speaker::Remember { .. }));
     proposed.for_each(|line| format!("{:?}", line.speaker).hash(&mut hash));
@@ -4051,5 +4132,88 @@ mod tests {
 
         rig.command(&[], "/next GPT", true).unwrap();
         assert!(rig.command(&[], "/next", true).is_err(), "GPT has the floor");
+    }
+
+    fn note(name: &str) -> Upload {
+        attach::upload(name, b"some text".to_vec()).unwrap()
+    }
+
+    #[test]
+    fn a_message_taken_back_has_its_files_again() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        rig.attach(note("a.txt")).unwrap();
+        rig.tell(&["Claude".into(), "GPT".into()], Deed::Did, "waves", true);
+        rig.keep();
+        let kept = rig.file_path("a.txt").unwrap();
+        let at = rig.here.turns.lines.len() - 1;
+        let (text, to) = rig.take_back(at).unwrap();
+        assert_eq!((text.as_str(), to), ("/me waves", vec!["Claude".to_string(), "GPT".to_string()]));
+        assert_eq!(rig.here.attached.len(), 1);
+        assert!(!kept.exists());
+        assert!(rig.here.idle(), "nobody answers");
+        let said = |l: &turns::Line| matches!(l.speaker, Speaker::Aside { .. });
+        assert!(!rig.here.turns.lines.iter().any(said));
+    }
+
+    #[test]
+    fn an_older_message_is_edited_asked_again_and_deleted() {
+        let mut rig = rig();
+        rig.add("Claude");
+        let mine = |rig: &Rig| rig.here.turns.lines.iter().position(|l| l.speaker == Speaker::Human).unwrap();
+        rig.attach(note("a.txt")).unwrap();
+        rig.say("one");
+        rig.settle();
+        rig.attach(note("b.txt")).unwrap();
+        rig.say("two");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        let saved = |rig: &Rig| history::load(&rig.folder(), id).unwrap().lines;
+
+        // Further up than the last line, and saved all the same.
+        let (at, edition) = (mine(&rig), rig.here.turns.edition);
+        rig.amend(at, "ONE").unwrap();
+        assert!(rig.unchanged(edition).is_err());
+        rig.keep();
+        assert!(saved(&rig).iter().any(|l| l.text == "ONE" && l.edited));
+
+        // What is being written keeps its own file; what is gone does not.
+        rig.attach(note("c.txt")).unwrap();
+        rig.ask_again(at, "uno").unwrap();
+        assert_eq!(rig.here.attached.len(), 1);
+        assert!(rig.file_path("a.txt").is_some() && rig.file_path("b.txt").is_none());
+        rig.settle();
+        rig.keep();
+        let lines = saved(&rig);
+        let mine_now: Vec<_> = lines.iter().filter(|l| l.speaker == Speaker::Human).collect();
+        assert_eq!((mine_now.len(), mine_now[0].text.as_str(), mine_now[0].files.len()), (1, "uno", 1));
+        assert!(lines.iter().all(|l| l.at.is_some()));
+        assert!(lines.iter().any(|l| matches!(l.speaker, Speaker::Model(_))));
+
+        let at = mine(&rig);
+        rig.delete_line(at, true).unwrap();
+        assert!(rig.file_path("a.txt").is_none());
+        assert!(saved(&rig).iter().all(|l| matches!(l.speaker, Speaker::Joined(_))));
+    }
+
+    #[test]
+    fn a_task_is_found_after_a_line_before_it_was_deleted() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.say("one");
+        rig.settle();
+        let task = rig.here.turns.hand("app", "Fix it").unwrap();
+        let run = Arc::new(AtomicBool::new(false));
+        rig.here.running.push((task, run.clone()));
+        let at = rig.here.turns.lines.iter().position(|l| l.speaker == Speaker::Human).unwrap();
+        assert!(rig.delete_line(at, true).is_err(), "its task runs");
+        rig.delete_line(at, false).unwrap();
+        assert_eq!(rig.here.running[0].0, task - 1);
+        let result = Err("no such agent".to_string());
+        let key = rig.here.key;
+        rig.handle(Event::Worked { key, run, project: "app".into(), result });
+        assert_eq!(rig.here.turns.task(task - 1).map(|task| task.1), Some(turns::Job::Failed));
+        assert!(rig.here.running.is_empty());
     }
 }

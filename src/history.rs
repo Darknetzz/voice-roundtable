@@ -1174,6 +1174,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let long = "word ".repeat(40);
         let said =
@@ -1246,6 +1247,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let made = create(
             &dir,
@@ -1295,6 +1297,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
@@ -1352,6 +1355,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let mut thinking = line(Speaker::Model(gpt), "A test.", Some(claude));
         thinking.thought = "They want a test.".into();
@@ -1403,6 +1407,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
@@ -1429,6 +1434,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
@@ -1470,6 +1476,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }];
         let a = 1_765_584_000_000;
         save(&from, a, &said, &[], &[], false, None).unwrap();

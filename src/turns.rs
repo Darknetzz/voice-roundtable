@@ -329,6 +329,33 @@ pub struct Line {
     /// since. For the page alone, as `thought` is; empty in files from before lines kept it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub by: String,
+    /// The user changed the text after it was sent. For the page alone: no model is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+}
+
+/// A message of the user's as it was sent: `to` names the seats it was for alone, or none.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sent {
+    pub deed: Deed,
+    pub text: String,
+    pub to: Vec<Who>,
+    pub files: Vec<String>,
+}
+
+impl Sent {
+    /// The text as it is typed to send it again.
+    pub fn typed(&self) -> String {
+        self.deed.typed(&self.text)
+    }
+}
+
+/// What `Turns::remove` took away: the lines, by where they were, in order, and their files.
+#[derive(Debug, Default, PartialEq)]
+pub struct Removed {
+    pub lines: Vec<usize>,
+    pub files: Vec<String>,
+    pub actions: Vec<Action>,
 }
 
 /// A stretch of the transcript as one seat is sent it in turns: what it said itself, or what
@@ -374,6 +401,8 @@ struct Current {
     private: bool,
     /// What the voice was given of its reply while that was still being written (`Turns::ready`).
     begun: String,
+    /// How many lines there were when it was asked: those after are not what it answers.
+    from: usize,
 }
 
 /// Who speaks next when a reply tags nobody and the table goes on (`Turns::until_tagged`).
@@ -397,6 +426,9 @@ pub struct Flow {
 
 pub struct Turns {
     pub lines: Vec<Line>,
+    /// Goes up whenever a line is changed or removed: a place in `lines` taken before is not to be
+    /// trusted after.
+    pub edition: u64,
     /// Most model replies allowed after one thing the user says.
     pub cap: u32,
     /// The seats go on around the table until one tags the user, or the cap runs out.
@@ -493,6 +525,7 @@ impl Said {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }
     }
 }
@@ -526,6 +559,7 @@ impl Turns {
     pub fn new(cap: u32, seats: Vec<Who>) -> Self {
         Turns {
             lines: Vec::new(),
+            edition: 0,
             cap: cap.max(1),
             until_tagged: false,
             next_by: Next::Order,
@@ -683,6 +717,7 @@ impl Turns {
                 usage: None,
                 held: None,
                 by: String::new(),
+                edited: false,
             });
         }
     }
@@ -709,6 +744,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
@@ -763,6 +799,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         true
     }
@@ -893,6 +930,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         if !answer {
             return Vec::new();
@@ -1017,6 +1055,7 @@ impl Turns {
                 usage: None,
                 held: None,
                 by: String::new(),
+                edited: false,
             });
         }
     }
@@ -1128,6 +1167,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -1142,6 +1182,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }));
         // Nothing is remembered before the user says so.
         self.lines.extend(remembers.into_iter().map(|(shared, text)| Line {
@@ -1156,6 +1197,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -1176,6 +1218,7 @@ impl Turns {
                     usage: None,
                     held: None,
                     by: String::new(),
+                    edited: false,
                 });
             } else if !confided && said.is_none() {
                 return self.failed(id, "empty reply");
@@ -1210,6 +1253,7 @@ impl Turns {
                     usage: None,
                     held: None,
                     by: String::new(),
+                    edited: false,
                 });
             }
             // It wrote to the user alone, or only handed over files: its turn is over without a word.
@@ -1301,6 +1345,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -1398,6 +1443,7 @@ impl Turns {
                 usage: None,
                 held: None,
                 by: String::new(),
+                edited: false,
             }
         } else {
             Line {
@@ -1412,6 +1458,7 @@ impl Turns {
                 usage: None,
                 held: None,
                 by: String::new(),
+                edited: false,
             }
         };
         self.lines.push(line);
@@ -1483,8 +1530,201 @@ impl Turns {
                 usage: None,
                 held: None,
                 by: String::new(),
+                edited: false,
             });
         }
+    }
+
+    /// The lines that are the user's message at `index`: one sent to several seats alone is a line
+    /// for each. None if the line is no message of the user's.
+    fn copies(&self, index: usize) -> Option<std::ops::Range<usize>> {
+        let line = self.lines.get(index)?;
+        if line.speaker == Speaker::Human {
+            return Some(index..index + 1);
+        }
+        let mine = |other: &Line| {
+            matches!(other.speaker, Speaker::Aside { from: HUMAN, .. })
+                && (&other.text, other.deed, &other.files, other.at) == (&line.text, line.deed, &line.files, line.at)
+        };
+        if !mine(line) {
+            return None;
+        }
+        let start = self.lines[..index].iter().rposition(|other| !mine(other)).map_or(0, |at| at + 1);
+        let end = self.lines[index..].iter().position(|other| !mine(other)).map_or(self.lines.len(), |n| index + n);
+        Some(start..end)
+    }
+
+    /// The user's message at `index`, as it was sent.
+    pub fn sent(&self, index: usize) -> Option<Sent> {
+        let copies = self.copies(index)?;
+        let to = self.lines[copies].iter().filter_map(|line| match line.speaker {
+            Speaker::Aside { to, .. } => Some(to),
+            _ => None,
+        });
+        let line = &self.lines[index];
+        Some(Sent { deed: line.deed, text: line.text.clone(), to: to.collect(), files: line.files.clone() })
+    }
+
+    /// Whether the line at `index` belongs to the reply in progress.
+    fn in_progress(&self, index: usize) -> bool {
+        self.current.as_ref().is_some_and(|cur| {
+            let by = match self.lines[index].speaker {
+                Speaker::Tool { by, .. } => Some(by),
+                speaker => speaker.replied(),
+            };
+            index >= cur.from && by == Some(cur.who)
+        })
+    }
+
+    /// Whether the user's message at `index` was only just sent: nothing came after it but failures,
+    /// tools that were used and the reply in progress.
+    pub fn fresh(&self, index: usize) -> bool {
+        let Some(copies) = self.copies(index) else { return false };
+        (copies.end..self.lines.len()).all(|at| {
+            matches!(self.lines[at].speaker, Speaker::Note | Speaker::Failed(_) | Speaker::Tool { .. })
+                || self.in_progress(at)
+        })
+    }
+
+    /// Whether the reply in progress was asked for after the line at `index` was there.
+    fn asked_since(&self, index: usize) -> bool {
+        // Of several copies the first: it is asked for before the others are put down.
+        let first = self.copies(index).map_or(index, |copies| copies.start);
+        self.current.as_ref().is_some_and(|cur| first < cur.from)
+    }
+
+    /// The lines that go with the one at `index`; with `rest` all after it too, but for who came and
+    /// went and the instructions, which hold as they are now.
+    fn going(&self, index: usize, rest: bool) -> Option<Vec<usize>> {
+        let line = self.lines.get(index)?;
+        let after = |start: usize| {
+            (start..self.lines.len())
+                .filter(|at| !matches!(self.lines[*at].speaker, Speaker::Joined(_) | Speaker::Left(_) | Speaker::Brief))
+        };
+        if let Some(copies) = self.copies(index) {
+            let own = copies.clone();
+            if rest {
+                return Some(own.chain(after(copies.end)).collect());
+            }
+            if !self.fresh(index) {
+                return Some(own.collect());
+            }
+            // What was begun of its answer goes with it, but nothing of a reply to something else.
+            let to = self.sent(index)?.to;
+            let public = to.is_empty() && (self.current.is_none() || self.answers(index));
+            let begun = after(copies.end).filter(|at| match self.lines[*at].speaker {
+                Speaker::Note => false,
+                Speaker::Tool { by, private: true } => to.contains(&by),
+                _ => public,
+            });
+            return Some(own.chain(begun).collect());
+        }
+        let (Speaker::Model(who) | Speaker::Aside { from: who, .. }) = line.speaker else { return None };
+        if rest {
+            return Some(after(index).collect());
+        }
+        // The tools it used for this, unless there is more of the same reply.
+        let more = self.lines.get(index + 1).is_some_and(|next| next.speaker.replied() == Some(who));
+        let tools = self.lines[..index].iter().rev();
+        let tools = tools.take_while(|l| matches!(l.speaker, Speaker::Tool { by, .. } if by == who)).count();
+        Some((index - if more { 0 } else { tools }..=index).collect())
+    }
+
+    /// Whether the reply in progress is an answer to the user's message at `index`.
+    fn answers(&self, index: usize) -> bool {
+        let Some(cur) = self.current.as_ref().filter(|_| self.asked_since(index)) else { return false };
+        match self.sent(index) {
+            Some(sent) if sent.to.is_empty() => !cur.private && self.fresh(index),
+            Some(sent) => cur.private && sent.to.contains(&cur.who) && self.unanswered(index, cur.who),
+            None => false,
+        }
+    }
+
+    /// Whether `who` has written the user no private answer since the line at `index`.
+    fn unanswered(&self, index: usize, who: Who) -> bool {
+        !self.lines[index..].iter().any(|l| l.speaker == Speaker::Aside { from: who, to: HUMAN })
+    }
+
+    /// The user changed the text of their message at `index`. Nobody answers it anew.
+    pub fn amend(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
+        let copies = self.copies(index).ok_or("only your own messages can be edited")?;
+        let line = &self.lines[index];
+        let text = self.worded(line.speaker == Speaker::Human, line.deed, text, &line.files)?;
+        if text == line.text {
+            return Ok(());
+        }
+        for line in &mut self.lines[copies] {
+            line.text = text.clone();
+            line.edited = true;
+        }
+        self.edition += 1;
+        Ok(())
+    }
+
+    /// A new text for a message, tidied as when one is sent.
+    fn worded(&self, aloud: bool, deed: Deed, text: &str, files: &[String]) -> Result<String, &'static str> {
+        let said =
+            if aloud { input(deed, text, files.to_vec()).map(|said| said.text) } else { Some(text.trim().into()) };
+        said.filter(|text| !text.is_empty() || !files.is_empty()).ok_or("a message cannot be empty")
+    }
+
+    /// Why the user's message at `index` cannot be sent again with this text, if it cannot.
+    pub fn resendable(&self, index: usize, text: &str) -> Result<Sent, String> {
+        let mut sent = self.sent(index).ok_or("only your own messages can be sent again")?;
+        if let Some(gone) = sent.to.iter().find(|who| !self.seats.contains(who)) {
+            return Err(format!("{} is not here any more to get it", gone.name()));
+        }
+        sent.text = self.worded(sent.to.is_empty(), sent.deed, text, &sent.files)?;
+        Ok(sent)
+    }
+
+    /// The user takes the line at `index` away, a message or a reply; with `rest` what came after it
+    /// too. A reply in progress stops if it goes with it or answers it, and leaves no trace.
+    pub fn remove(&mut self, index: usize, rest: bool) -> Result<Removed, &'static str> {
+        let lines = self.going(index, rest).ok_or("only messages can be deleted")?;
+        if lines.iter().any(|at| matches!(self.lines[*at].speaker, Speaker::Task { job: Job::Running, .. })) {
+            return Err("stop the task that is running first");
+        }
+        let stops = self.answers(index)
+            || rest && self.asked_since(index)
+            || lines.iter().any(|at| self.in_progress(*at) && matches!(self.lines[*at].speaker, Speaker::Model(_)));
+        // Those it was for alone, that had not come to it yet. One asked twice is not asked at all.
+        let to = self.sent(index).map(|sent| sent.to).unwrap_or_default();
+        let waiting: Vec<Who> = to.into_iter().filter(|who| self.unanswered(index, *who)).collect();
+        let alone = !rest && !waiting.is_empty();
+        self.asked.retain(|who| !waiting.contains(who));
+
+        let files = lines.iter().flat_map(|at| self.lines[*at].files.clone()).collect();
+        let mut at = 0;
+        self.lines.retain(|_| {
+            at += 1;
+            lines.binary_search(&(at - 1)).is_err()
+        });
+        self.edition += 1;
+        self.capped &= !rest;
+        let mut actions = Vec::new();
+        if stops {
+            // Not `cut_off`: what was heard of it is not kept.
+            self.current = None;
+            actions = self.cut_but(alone);
+        } else if let Some(cur) = &mut self.current {
+            cur.from -= lines.iter().filter(|at| **at < cur.from).count();
+        }
+        Ok(Removed { lines, files, actions })
+    }
+
+    /// What follows once the reply in progress is dropped: silence, and then nothing, or with `on`
+    /// whoever was waiting for the floor.
+    fn cut_but(&mut self, on: bool) -> Vec<Action> {
+        let mut actions = vec![Action::Silence];
+        actions.extend(if on { self.after() } else { self.cut() });
+        actions
+    }
+
+    /// Whether a line or a waiting message has this file.
+    pub fn has_file(&self, name: &str) -> bool {
+        let held = self.held.iter().flat_map(|said| &said.files);
+        self.lines.iter().flat_map(|line| &line.files).chain(held).any(|file| file == name)
     }
 
     pub fn clear(&mut self) -> Vec<Action> {
@@ -1552,6 +1792,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         Some(self.lines.len() - 1)
     }
@@ -1577,6 +1818,7 @@ impl Turns {
             usage,
             held: None,
             by: String::new(),
+            edited: false,
         });
         if !self.seats.contains(&by) {
             return Vec::new();
@@ -1634,6 +1876,7 @@ impl Turns {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
     }
 
@@ -1974,8 +2217,16 @@ impl Turns {
     fn ask(&mut self, who: Who, private: bool) -> Vec<Action> {
         let id = self.next_id;
         self.next_id += 1;
-        self.current =
-            Some(Current { id, who, speaking: false, hands_to: None, passes: false, private, begun: String::new() });
+        self.current = Some(Current {
+            id,
+            who,
+            speaking: false,
+            hands_to: None,
+            passes: false,
+            private,
+            begun: String::new(),
+            from: self.lines.len(),
+        });
         vec![Action::Ask { id, who, solo: private || self.solo }]
     }
 
@@ -2670,6 +2921,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         assert!(!t.names(claude));
         t.lines.push(Line {
@@ -2684,6 +2936,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -2697,6 +2950,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -3451,6 +3705,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -4009,6 +4264,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         });
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
@@ -4116,6 +4372,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
@@ -4132,6 +4389,7 @@ mod tests {
             usage: None,
             held: None,
             by: String::new(),
+            edited: false,
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);
@@ -4342,5 +4600,143 @@ mod tests {
         assert!(!t.prompt(Claude).contains(OUT_OF_CHARACTER));
         t.typed_as(Deed::Ooc, "wait", Vec::new());
         assert_eq!(t.held(), ["/ooc wait"]);
+    }
+
+    fn texts(t: &Turns) -> Vec<&str> {
+        t.lines.iter().map(|line| line.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_message_just_sent_is_taken_back_without_a_trace() {
+        // Thinking, with some of the reply heard already.
+        let mut t = two(4);
+        t.typed("Claude, helo");
+        early(&mut t, 1, "Hello there, my friend. And");
+        assert!(t.fresh(0));
+        let gone = t.remove(0, false).unwrap();
+        assert_eq!((gone.lines, gone.actions), (vec![0], vec![Action::Silence]));
+        assert!(t.lines.is_empty());
+        assert_eq!(t.phase(), Phase::Idle);
+        // What comes of it late is nobody's.
+        assert_eq!(t.replied(1, "Hello."), []);
+        assert!(t.lines.is_empty());
+        assert_eq!(t.typed("Claude, hello"), ask(2, Claude, true));
+
+        // Speaking: its line goes too, and who had still to answer does not.
+        let mut t = two(4);
+        t.typed("hi all");
+        t.used(1, &[Used { server: "wiki".into(), tool: "search".into(), failed: None }]);
+        t.replied(1, "Hello.");
+        assert!(t.fresh(0));
+        let gone = t.remove(0, false).unwrap();
+        assert_eq!((gone.lines, gone.actions), (vec![0, 1, 2], vec![Action::Silence]));
+        assert_eq!(t.spoken(1), []);
+        assert!(t.lines.is_empty());
+
+        // Failed: the failure goes with it.
+        t.typed("Claude, hi");
+        t.failed(2, "no network");
+        assert!(t.fresh(0));
+        assert_eq!(t.remove(0, false).unwrap().actions, []);
+        assert!(t.lines.is_empty());
+    }
+
+    #[test]
+    fn a_message_that_was_answered_goes_alone_or_with_the_rest() {
+        let mut t = two(4);
+        t.typed("Claude, one");
+        say(&mut t, 1, "First.");
+        t.join(Grok);
+        t.set_brief("Be brief.");
+        t.typed("Claude, two");
+        say(&mut t, 2, "Second.");
+        assert!(!t.fresh(0));
+        let edition = t.edition;
+        t.amend(0, " Claude,  ONE ").unwrap();
+        assert_eq!((t.lines[0].text.as_str(), t.lines[0].edited), ("Claude, ONE", true));
+        assert!(t.edition > edition);
+        assert!(t.amend(0, "  ").is_err());
+        assert!(t.amend(1, "Not mine").is_err());
+
+        assert_eq!(t.remove(1, false).unwrap().lines, [1]);
+        // Who came and the instructions stay as they are.
+        assert_eq!(t.remove(0, true).unwrap().lines, [0, 3, 4]);
+        assert_eq!(texts(&t), ["", "Be brief."]);
+        assert_eq!(t.brief(), "Be brief.");
+        assert!(t.remove(0, false).is_err(), "somebody coming is no message");
+    }
+
+    #[test]
+    fn a_reply_to_something_else_goes_on() {
+        let mut t = two(4);
+        t.typed("Claude, one");
+        say(&mut t, 1, "First.");
+        t.typed("Claude, two");
+        t.put_down(Deed::Happened, "It rains", Vec::new());
+        assert!(t.fresh(3));
+        assert_eq!(t.remove(3, false).unwrap().actions, []);
+        assert_eq!(t.phase(), Phase::Thinking(Claude));
+        // An older one goes, and the message being answered is still known as that.
+        assert_eq!(t.remove(0, false).unwrap().actions, []);
+        assert_eq!(t.phase(), Phase::Thinking(Claude));
+        assert_eq!(t.remove(1, false).unwrap().actions, [Action::Silence]);
+        assert_eq!(texts(&t), ["First."]);
+    }
+
+    #[test]
+    fn a_private_message_goes_with_all_its_copies() {
+        let mut t = three(4);
+        t.typed("Claude, hi");
+        t.tell(Gpt, "psst", true);
+        t.tell(Grok, "psst", true);
+        let sent = t.sent(2).unwrap();
+        assert_eq!(sent.to, [Gpt, Grok]);
+        // Claude's reply is to something else: it goes on, and then nobody is asked.
+        let gone = t.remove(1, false).unwrap();
+        assert_eq!((gone.lines, gone.actions), (vec![1, 2], vec![]));
+        assert_eq!(say(&mut t, 1, "Hello."), []);
+
+        // Taken back while the first of them answers: the other is not asked either.
+        t.tell(Gpt, "psst", true);
+        t.tell(Grok, "psst", true);
+        assert_eq!(t.phase(), Phase::Thinking(Gpt));
+        assert_eq!(t.remove(3, false).unwrap().actions, [Action::Silence]);
+        assert_eq!(t.phase(), Phase::Idle);
+        assert_eq!(texts(&t), ["Claude, hi", "Hello."]);
+
+        // Another who waits is.
+        t.tell(Gpt, "psst", true);
+        t.tell(Claude, "and you", true);
+        assert_eq!(
+            t.remove(2, false).unwrap().actions,
+            [Action::Silence, Action::Ask { id: 4, who: Claude, solo: true }]
+        );
+
+        t.leave(Claude);
+        assert!(t.resendable(2, "and you").unwrap_err().contains("Claude"));
+    }
+
+    #[test]
+    fn a_running_task_is_not_deleted_under_its_agent() {
+        let mut t = two(4);
+        t.typed("Claude, hi");
+        say(&mut t, 1, "Hello.");
+        let task = t.hand("app", "Fix it").unwrap();
+        assert!(t.remove(0, true).is_err());
+        assert_eq!(t.lines.len(), 3);
+        t.worked(task, "Fixed.", true, None);
+        assert_eq!(t.remove(0, true).unwrap().lines, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_deleted_reply_takes_its_tools_and_its_voice() {
+        let mut t = two(4);
+        t.typed("Claude, hi");
+        t.used(1, &[Used { server: "wiki".into(), tool: "search".into(), failed: None }]);
+        t.replied(1, "Hello.");
+        let gone = t.remove(2, false).unwrap();
+        assert_eq!((gone.lines, gone.actions), (vec![1, 2], vec![Action::Silence]));
+        assert_eq!(texts(&t), ["Claude, hi"]);
+        assert_eq!(t.phase(), Phase::Idle);
     }
 }

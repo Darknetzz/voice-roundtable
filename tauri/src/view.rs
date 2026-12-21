@@ -45,6 +45,8 @@ pub struct View {
     /// The emoji drawn for you, or nothing for your initials.
     picture: String,
     lines: Vec<Shown>,
+    /// Goes with every place in `lines` the page names (`Turns::edition`).
+    edition: u64,
     /// What you typed that waits for the reply in progress to end.
     queued: Vec<String>,
     /// The files attached to the message being typed: name, kind and size.
@@ -226,6 +228,10 @@ pub struct Shown {
     files: Vec<String>,
     /// A failed turn that may be tried again.
     retry: bool,
+    /// A message of yours that was only just sent: it can be taken back.
+    fresh: bool,
+    /// You changed its text.
+    edited: bool,
     /// The reasoning shown before it, when the setting is on.
     thought: Option<String>,
     /// The tokens it took, when the setting is on.
@@ -399,6 +405,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             project,
             files,
             retry,
+            fresh: engine.here.turns.fresh(index),
+            edited: line.edited,
             proposed,
             thought,
             usage: line.usage.filter(|_| config.show_usage),
@@ -442,6 +450,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         me: (engine.here.turns.me().to_owned(), config.colour),
         picture: config.picture.clone(),
         lines: lines.collect(),
+        edition: engine.here.turns.edition,
         queued: engine.here.turns.held(),
         attached: engine
             .here

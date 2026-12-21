@@ -32,8 +32,9 @@ class ModelTest {
 
     @Test
     fun whatIsGoneIsTakenAway() {
-        val shown = Table().after("""{"key":1,"current":7,"busy":true,"cast":[["Ada",[1,2,3],null]],"lines":{"from":0,"lines":[${line("a")}]}}""")
-        val left = shown.after("""{"key":null,"current":null,"busy":null,"cast":null,"lines":null,"unknown":null}""")
+        val shown = Table().after("""{"key":1,"edition":4294967296,"current":7,"busy":true,"cast":[["Ada",[1,2,3],null]],"lines":{"from":0,"lines":[${line("a")}]}}""")
+        assertEquals(4294967296L, shown.edition)
+        val left = shown.after("""{"key":null,"edition":null,"current":null,"busy":null,"cast":null,"lines":null,"unknown":null}""")
         assertEquals(Table(), left)
     }
 

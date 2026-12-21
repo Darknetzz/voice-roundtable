@@ -101,7 +101,7 @@ function coderOf(project) {
   return shelf?.coder === "codex" ? "Codex" : "Claude Code";
 }
 
-/// A message's buttons: Copy, and Reply to everyone or privately to its seat while it is still here.
+/// A message's buttons: Copy, Edit and Delete (`messages.js`), and Reply to everyone or privately to its seat while it is still here.
 /// A private message or a model's note is never replied to in front of everyone.
 function actions(shown) {
   const span = document.createElement("span");
@@ -118,6 +118,7 @@ function actions(shown) {
     span.append(rowButton("lock", `Reply to ${shown.who[0]} alone`, () => reply(shown, true)));
   }
   if (view.remembers) span.append(rowButton("lucide/brain", "Remember this", () => rememberThis(shown)));
+  span.append(...changing(shown));
   return span;
 }
 
@@ -146,7 +147,7 @@ function line(shown, tags, whole, picture) {
       again.className = "retry";
       again.append(symbol("lucide/rotate-ccw"), "Try again");
       const index = view.lines.indexOf(shown);
-      again.onclick = () => invoke("retry", { index });
+      again.onclick = () => invoke("retry", { index, edition: view.edition });
       el.append(again);
     }
     return el;
@@ -193,10 +194,10 @@ function line(shown, tags, whole, picture) {
       const run = document.createElement("button");
       run.textContent = "Run";
       run.title = `Let ${coder} do this in ${shown.project}: it may change files there`;
-      run.onclick = () => invoke("run_task", { index });
+      run.onclick = () => invoke("run_task", { index, edition: view.edition });
       const no = document.createElement("button");
       no.textContent = "Don't run";
-      no.onclick = () => invoke("drop_task", { index });
+      no.onclick = () => invoke("drop_task", { index, edition: view.edition });
       const row = document.createElement("div");
       row.className = "pick";
       row.append(...(pluginOn("handoff") ? [run] : []), no);
@@ -204,7 +205,7 @@ function line(shown, tags, whole, picture) {
     } else if (shown.job === "running") {
       const stop = document.createElement("button");
       stop.textContent = "Stop";
-      stop.onclick = () => invoke("drop_task", { index });
+      stop.onclick = () => invoke("drop_task", { index, edition: view.edition });
       const row = document.createElement("div");
       row.className = "pick";
       row.append(stop);
@@ -259,6 +260,7 @@ function line(shown, tags, whole, picture) {
       time.title = new Date(shown.at).toLocaleString();
       row.append(time);
     }
+    if (shown.edited) row.append(make("time", "", "edited"));
     row.append(actions(shown));
     el.append(row);
     return el;
@@ -309,6 +311,7 @@ function line(shown, tags, whole, picture) {
   const meta = make("span", "meta");
   const reasoning = shown.thought ? thought(shown) : null;
   if (reasoning) meta.append(reasoning.button);
+  if (shown.edited) meta.append(make("time", "", "edited"));
   if (shown.at) {
     const time = document.createElement("time");
     time.dataset.at = shown.at;

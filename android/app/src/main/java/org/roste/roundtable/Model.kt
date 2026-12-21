@@ -50,6 +50,8 @@ data class Table(
     val history: List<Listed> = emptyList(),
     val me: Named = Named("You", null),
     val lines: List<Line> = emptyList(),
+    /** Goes with every place in `lines` that is named to the computer. */
+    val edition: Long? = null,
     val status: String = "",
     val busy: Boolean = false,
     val holder: String? = null,
@@ -94,6 +96,7 @@ data class Table(
         "call_place" -> copy(callPlace = null)
         "current" -> copy(current = null)
         "key" -> copy(key = null)
+        "edition" -> copy(edition = null)
         else -> with(name, JSONObject())
     }
 
@@ -124,6 +127,7 @@ data class Table(
         "full" -> copy(full = all.optBoolean(name))
         "current" -> copy(current = all.getLong(name))
         "key" -> copy(key = all.getLong(name))
+        "edition" -> copy(edition = all.getLong(name))
         "brief" -> copy(brief = all.optString(name))
         "character" -> copy(character = all.optBoolean(name))
         "spaced" -> copy(spaced = all.optBoolean(name, true))

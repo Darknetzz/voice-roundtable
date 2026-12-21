@@ -62,14 +62,62 @@ pub fn send_now(window: WebviewWindow, call: State<Call>, index: usize) {
 
 /// Try a failed turn again, by its line.
 #[tauri::command]
-pub fn retry(window: WebviewWindow, call: State<Call>, index: usize) {
-    call.with(&window, |engine| engine.retry(index))
+pub fn retry(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.retry(index))))
 }
 
 /// Take a waiting message back into the message box: returns its text, its files are attached.
 #[tauri::command]
 pub fn unqueue(window: WebviewWindow, call: State<Call>, index: usize) -> Option<String> {
     call.with(&window, |engine| engine.recall(index))
+}
+
+/// Take the message just sent back into the message box, stopping its answer: returns its text and who
+/// it was for alone, its files are attached. `edition` is the one the page had of the conversation
+/// when it named the line, here and below.
+#[tauri::command]
+pub fn take_back(
+    window: WebviewWindow,
+    call: State<Call>,
+    index: usize,
+    edition: u64,
+) -> Result<(String, Vec<String>), String> {
+    said(call.with(&window, |engine| {
+        engine.unchanged(edition)?;
+        engine.take_back(index)
+    }))
+}
+
+/// Change the text of a message of yours; with `again` it is answered anew, in place of all that
+/// came after it.
+#[tauri::command]
+pub fn edit_message(
+    window: WebviewWindow,
+    call: State<Call>,
+    index: usize,
+    edition: u64,
+    text: String,
+    again: bool,
+) -> Result<(), String> {
+    said(call.with(&window, |engine| {
+        engine.unchanged(edition)?;
+        if again { engine.ask_again(index, &text) } else { engine.amend(index, &text) }
+    }))
+}
+
+/// Delete a message or a reply, with `rest` all that came after it too.
+#[tauri::command]
+pub fn delete_message(
+    window: WebviewWindow,
+    call: State<Call>,
+    index: usize,
+    edition: u64,
+    rest: bool,
+) -> Result<(), String> {
+    said(call.with(&window, |engine| {
+        engine.unchanged(edition)?;
+        engine.delete_line(index, rest)
+    }))
 }
 
 /// Pick files to attach to the message being typed. What cannot be attached is said in a note.
@@ -394,17 +442,21 @@ pub fn keep_memory(
     window: WebviewWindow,
     call: State<Call>,
     index: usize,
+    edition: u64,
     text: String,
     shared: bool,
     pinned: bool,
 ) -> Result<(), String> {
-    said(call.with(&window, |engine| engine.keep_memory(index, &text, shared, pinned)))
+    said(call.with(&window, |engine| {
+        engine.unchanged(edition)?;
+        engine.keep_memory(index, &text, shared, pinned)
+    }))
 }
 
 /// Do not keep the memory proposed at this line.
 #[tauri::command]
-pub fn drop_memory(window: WebviewWindow, call: State<Call>, index: usize) {
-    call.with(&window, |engine| engine.drop_memory(index))
+pub fn drop_memory(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.drop_memory(index))))
 }
 
 /// Remember something yourself: for everyone, or for one seat's agent alone.
@@ -431,14 +483,14 @@ pub fn set_memories(window: WebviewWindow, call: State<Call>, on: bool) {
 
 /// Let the task at this line of the conversation on screen run.
 #[tauri::command]
-pub fn run_task(window: WebviewWindow, call: State<Call>, index: usize) {
-    call.with(&window, |engine| engine.run_task(index))
+pub fn run_task(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.run_task(index))))
 }
 
 /// Do not run the task at this line, or stop it.
 #[tauri::command]
-pub fn drop_task(window: WebviewWindow, call: State<Call>, index: usize) {
-    call.with(&window, |engine| engine.drop_task(index))
+pub fn drop_task(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.drop_task(index))))
 }
 
 /// Hand work to a project's code agent yourself.
