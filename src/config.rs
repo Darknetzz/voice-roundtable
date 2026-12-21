@@ -2042,16 +2042,6 @@ impl Config {
             .unwrap_or_else(|| "Me".into())
     }
 
-    /// What you wrote for every model, then what you wrote for this one.
-    pub fn instructions_for(&self, who: Who) -> String {
-        [self.instructions.as_str(), self.seat(who).map_or("", |seat| &seat.instructions)]
-            .map(|text| text.trim())
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     /// The seats that are not hidden, in seating order.
     pub fn enabled(&self) -> Vec<Who> {
         self.seats.iter().filter(|seat| seat.enabled).map(Seat::who).collect()
@@ -2271,8 +2261,8 @@ mod tests {
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];
         config.seats[2].instructions = "Be the sceptic.".into();
-        assert_eq!(config.instructions_for(who("Grok")), "Be blunt.\nKeep chess chat to the move.\nBe the sceptic.");
-        assert_eq!(config.instructions_for(who("GPT")), config.instructions);
+        assert_eq!(config.seat(who("Grok")).unwrap().instructions, "Be the sceptic.");
+        assert_eq!(config.seat(who("GPT")).unwrap().instructions, "");
         let loaded = Config::parse(&toml::to_string(&config).unwrap()).unwrap();
         assert!(loaded == config);
         assert_eq!(loaded.enabled(), [who("Claude"), who("GPT"), who("Haiku")]);

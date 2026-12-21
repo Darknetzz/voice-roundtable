@@ -21,6 +21,7 @@ use crate::backend::{self, Source, quiet};
 use crate::command::Command;
 use crate::config::{Agent, Config, Connectors, Providers, Seat};
 use crate::project::{Project, Reach};
+use crate::prompt;
 use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{self, Action, Deed, Speaker, Turns, Who};
@@ -341,9 +342,9 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                 Action::Ask { id, who, solo } => {
                     let (backend, names) = &backends[&who];
                     let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
-                    let system = backend::system_prompt(
+                    let system = prompt::system_prompt(
                         who,
-                        &backend::Told {
+                        &prompt::Told {
                             human: turns.me(),
                             others: &others,
                             solo,
@@ -354,11 +355,12 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             projects: &read,
                             handoff: crate::plugin::is_on(config, "handoff"),
                             brief: turns.brief(),
-                            extra: &config.instructions_for(who),
+                            general: &config.instructions,
+                            own: config.seat(who).map_or("", |seat| &seat.instructions),
                             files: config.seat(who).is_some_and(|seat| seat.files),
                             whispers: config.whispers,
                             groups: &turns.groups(),
-                            ..backend::Told::default()
+                            ..prompt::Told::default()
                         },
                     );
                     let started = Instant::now();
@@ -670,9 +672,9 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         turns.until_tagged = config.until_tagged;
         let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
         let language = &config.reply_language;
-        let system = backend::system_prompt(
+        let system = prompt::system_prompt(
             who,
-            &backend::Told {
+            &prompt::Told {
                 human: turns.me(),
                 others: &others,
                 solo,
@@ -681,7 +683,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 brief: turns.brief(),
                 character: scene.character,
                 whispers: scene.whispers,
-                ..backend::Told::default()
+                ..prompt::Told::default()
             },
         );
         let sent = turns.files_for(who, attach::MAX_SENT, false);

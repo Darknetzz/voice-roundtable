@@ -11,6 +11,7 @@ use crate::history::{self, Own, Past, Summary};
 use crate::place::{Far, Place, Site};
 use crate::plugin;
 use crate::project::{Project, Reach};
+use crate::prompt::{self, Block, Told};
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
@@ -327,12 +328,19 @@ fn voiced(voicing: &Config) -> Voiced {
     (plugin::is_on(voicing, "voice"), seats, voicing.kokoro.clone())
 }
 
-/// A seat taking part: where its replies come from, or why they cannot, the names of the
-/// MCP servers it may use and of the projects it may read, and whether it may look further back.
+/// A seat taking part: where its replies come from, or why they cannot, and what it may use.
 struct Seated {
     who: Who,
     backend: Result<Arc<dyn Backend>, String>,
+    open: Open,
+}
+
+/// What is open to a seat, as it is told.
+#[derive(Clone)]
+struct Open {
+    /// The names of the MCP servers it may use.
     connectors: Vec<String>,
+    /// The names of the projects it may read.
     projects: Vec<String>,
     /// Whether it may look things up in the other conversations.
     past: bool,
@@ -379,6 +387,11 @@ impl Tables<'_> {
         self.past.is_some() && !self.toolless(seat)
     }
 
+    /// All of it, for what the seat is told.
+    fn opened(&self, seat: &Seat) -> Open {
+        Open { connectors: self.allowed(seat), projects: self.readable(seat), past: self.looks_back(seat) }
+    }
+
     /// Names of the MCP servers a seat could use: those with a table for it, on or not.
     fn open(&self, seat: &Seat) -> Vec<String> {
         if self.toolless(seat) {
@@ -391,14 +404,13 @@ impl Tables<'_> {
 fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
         let mcp = tables.connectors.for_seat(seat, tables.on);
-        let (connectors, projects, past) = (tables.allowed(seat), tables.readable(seat), tables.looks_back(seat));
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
             let (projects, plugins) = (tables.projects.to_vec(), plugin::for_seats(config));
             let reach = Reach { projects, plugins, past: tables.past.clone() };
             let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
-        Seated { who: seat.who(), connectors, projects, past, backend }
+        Seated { who: seat.who(), open: tables.opened(seat), backend }
     };
     roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
 }
@@ -738,8 +750,8 @@ impl Engine {
             self.keep();
         }
         let seat = self.here.seated.iter().find(|seat| seat.who == who);
-        let (backend, connectors, projects, past) = match seat.map(|seat| (&seat.backend, seat)) {
-            Some((Ok(backend), seat)) => (backend.clone(), &seat.connectors, &seat.projects, seat.past),
+        let (backend, open) = match seat.map(|seat| (&seat.backend, seat)) {
+            Some((Ok(backend), seat)) => (backend.clone(), seat.open.clone()),
             Some((Err(why), _)) => {
                 let _ =
                     self.send.send(Event::Reply { key: self.here.key, id, result: Err(why.clone()), used: Vec::new() });
@@ -751,29 +763,8 @@ impl Engine {
                 return;
             }
         };
-        let others: Vec<Who> = self.here.turns.seats().iter().copied().filter(|w| *w != who).collect();
-        let system = backend::system_prompt(
-            who,
-            &backend::Told {
-                human: self.here.turns.me(),
-                others: &others,
-                solo,
-                goes_on: self.here.turns.until_tagged,
-                language: &self.config.reply_language,
-                about: &self.config.about,
-                connectors,
-                projects,
-                past,
-                handoff: plugin::is_on(&self.config, "handoff"),
-                brief: self.here.turns.brief(),
-                extra: &self.instructions_for(who),
-                character: self.here.character,
-                actions: self.here.turns.actions,
-                whispers: self.whispers(),
-                files: self.seat_of(who).is_some_and(|seat| seat.files),
-                groups: &self.here.turns.groups(),
-            },
-        );
+        let seat = self.seat_of(who).cloned().unwrap_or_default();
+        let system = self.telling(&seat, who, solo, &open, prompt::system_prompt);
         let mut prompt = Prompt::of(&self.here.turns, who);
         let reads = self.seat_of(who).is_some_and(|seat| seat.files);
         let names = self.here.turns.files_for(who, attach::MAX_SENT, reads);
@@ -1474,47 +1465,39 @@ impl Engine {
         self.seat_of(who).map_or([200, 200, 200], |seat| seat.colour)
     }
 
-    /// What You wrote for every model, then what you wrote for this seat in this conversation.
-    fn instructions_for(&self, who: Who) -> String {
-        self.instructions_with(self.seat_of(who))
-    }
-
-    fn instructions_with(&self, seat: Option<&Seat>) -> String {
-        [self.config.instructions.as_str(), seat.map_or("", |seat| &seat.instructions)]
-            .map(|text| text.trim())
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     /// What the seat at this place in the cast is told when nobody is named, with `draft` as
     /// its settings: the others are those in the conversation now, as in `ask`.
-    pub fn told(&self, place: usize, draft: &Seat) -> Option<String> {
+    pub fn told(&self, place: usize, draft: &Seat) -> Option<Vec<Block>> {
         let was = self.here.cast.get(place)?.who();
-        let others: Vec<Who> = self.here.turns.seats().iter().copied().filter(|w| *w != was).collect();
-        Some(backend::system_prompt(
-            draft.who(),
-            &backend::Told {
-                human: self.here.turns.me(),
-                others: &others,
-                goes_on: self.here.turns.until_tagged,
-                language: &self.config.reply_language,
-                about: &self.config.about,
-                connectors: &self.connectors_for(draft),
-                projects: &self.tables().readable(draft),
-                past: self.tables().looks_back(draft),
-                handoff: plugin::is_on(&self.config, "handoff"),
-                brief: self.here.turns.brief(),
-                extra: &self.instructions_with(Some(draft)),
-                character: self.here.character,
-                actions: self.here.turns.actions,
-                whispers: self.whispers(),
-                files: draft.files,
-                groups: &self.here.turns.groups(),
-                ..backend::Told::default()
-            },
-        ))
+        Some(self.telling(draft, was, false, &self.tables().opened(draft), prompt::blocks))
+    }
+
+    /// Put together what `seat` is told in the conversation being worked on, as `write` does it. `was` is
+    /// who it is at the table, which a draft of it may call otherwise.
+    fn telling<T>(&self, seat: &Seat, was: Who, solo: bool, open: &Open, write: fn(Who, &Told) -> T) -> T {
+        let turns = &self.here.turns;
+        let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != was).collect();
+        let told = Told {
+            human: turns.me(),
+            others: &others,
+            solo,
+            goes_on: turns.until_tagged,
+            language: &self.config.reply_language,
+            about: &self.config.about,
+            connectors: &open.connectors,
+            projects: &open.projects,
+            past: open.past,
+            handoff: plugin::is_on(&self.config, "handoff"),
+            brief: turns.brief(),
+            general: &self.config.instructions,
+            own: &seat.instructions,
+            character: self.here.character,
+            actions: turns.actions,
+            files: seat.files,
+            whispers: self.whispers(),
+            groups: &turns.groups(),
+        };
+        write(seat.who(), &told)
     }
 
     /// The notes the seat at this place in the cast works from, oldest first, as its prompt has them.
@@ -2877,7 +2860,7 @@ mod tests {
         let id = rig.here.current.unwrap();
         // Changed with nothing new said, it is written all the same.
         rig.set_actions(true);
-        assert!(rig.told(0, &draft).unwrap().contains("Actions: you may"));
+        assert!(prompt::written(&rig.told(0, &draft).unwrap()).contains("Actions: you may"));
         rig.keep();
         assert!(history::load(&rig.folder(), id).unwrap().actions);
         rig.new_like(id);
@@ -2921,8 +2904,8 @@ mod tests {
 
     /// The conversation a seat's look at the others leaves out, or None where it may not look.
     fn left_out(rig: &Rig) -> Option<Option<u64>> {
-        let told = rig.told(0, &rig.here.cast[0]).unwrap().contains("earlier conversations");
-        assert_eq!(told, rig.here.seated[0].past, "it is told what it has");
+        let told = prompt::written(&rig.told(0, &rig.here.cast[0]).unwrap()).contains("earlier conversations");
+        assert_eq!(told, rig.here.seated[0].open.past, "it is told what it has");
         rig.tables().past.map(|past| past.current)
     }
 
@@ -3128,7 +3111,7 @@ mod tests {
         let mut rig = rig();
         rig.add_all(&["Claude", "GPT"]);
         let draft = rig.here.cast[0].clone();
-        let told = |rig: &Rig| rig.told(0, &draft).unwrap().contains("Whispers:");
+        let told = |rig: &Rig| prompt::written(&rig.told(0, &draft).unwrap()).contains("Whispers:");
         assert!(!told(&rig));
         rig.config.whispers = true;
         assert!(told(&rig), "it follows the settings");
@@ -3450,8 +3433,8 @@ mod tests {
         assert_eq!(again.here.on, ["casino"]);
         assert_eq!(again.here.projects, projects);
         assert_eq!(again.here.turns.lines.iter().map(|l| (l.speaker, l.text.clone())).collect::<Vec<_>>(), lines);
-        assert_eq!(again.here.seated[0].connectors, ["casino"]);
-        assert_eq!(again.here.seated[0].projects, ["app"]);
+        assert_eq!(again.here.seated[0].open.connectors, ["casino"]);
+        assert_eq!(again.here.seated[0].open.projects, ["app"]);
         // Opened and left alone, it is not written again.
         assert!(again.written() == again.here.saved);
         // Open already: no second copy of it.

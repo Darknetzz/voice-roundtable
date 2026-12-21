@@ -30,6 +30,7 @@ pub mod mcp;
 pub mod place;
 pub mod plugin;
 pub mod project;
+pub mod prompt;
 pub mod remote;
 pub mod scenario;
 pub mod stt;

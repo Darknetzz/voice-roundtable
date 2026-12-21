@@ -5,8 +5,9 @@ use crate::{Call, locked, phone, said, zoom};
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::Engine;
 use roundtable::mcp::{self, Probed};
+use roundtable::prompt::{self, Block, Told};
 use roundtable::turns::Who;
-use roundtable::{api, appearance, audio, backend, check, plugin};
+use roundtable::{api, appearance, audio, check, plugin};
 use serde::Serialize;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -148,25 +149,26 @@ pub fn apply_settings(
 /// when you name nobody, in a call with every agent offered under Add a seat. No
 /// conversation's instructions: it is in none.
 #[tauri::command]
-pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: Config) -> Result<String, String> {
+pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: Config) -> Result<Vec<Block>, String> {
     config.tidy();
     let seat = config.seats.get(seat).ok_or("no such seat")?;
     let who = seat.who();
     let others: Vec<Who> = config.enabled().into_iter().filter(|w| *w != who).collect();
     let engine = call.lock(&window);
-    Ok(backend::system_prompt(
+    Ok(prompt::blocks(
         who,
-        &backend::Told {
+        &Told {
             human: &config.me(),
             others: &others,
             goes_on: config.until_tagged,
             language: &config.reply_language,
             about: &config.about,
             connectors: &engine.connectors_new(seat),
-            extra: &config.instructions_for(who),
+            general: &config.instructions,
+            own: &seat.instructions,
             files: seat.files,
             whispers: config.whispers,
-            ..backend::Told::default()
+            ..Told::default()
         },
     ))
 }

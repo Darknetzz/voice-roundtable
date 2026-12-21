@@ -3301,7 +3301,7 @@ function seatPage(i, own = -1) {
   box.ontoggle = async () => {
     if (!box.open) return;
     const asked = mine ? invoke("told_here", { seat: own, draft: seat }) : invoke("told", { seat: i, config: draft });
-    told.textContent = await asked.catch(String);
+    told.textContent = await asked.then((blocks) => blocks.map((block, i) => (i ? block.gap : "") + block.text).join(""), String);
   };
 
   if (mine) {

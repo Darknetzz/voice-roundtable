@@ -5,6 +5,7 @@ use crate::{Call, dialog, raise, said};
 use roundtable::config::{self, Seat};
 use roundtable::engine::Engine;
 use roundtable::project::{Coder, Session};
+use roundtable::prompt::Block;
 use roundtable::turns;
 use roundtable::{attach, history};
 use std::path::Path;
@@ -346,7 +347,7 @@ pub fn snippets(window: WebviewWindow, call: State<Call>) -> Vec<config::Snippet
 /// What the seat at this place in the conversation on screen is told, with `draft` as its
 /// settings, as asked when you name nobody.
 #[tauri::command]
-pub fn told_here(window: WebviewWindow, call: State<Call>, seat: usize, draft: Seat) -> Result<String, String> {
+pub fn told_here(window: WebviewWindow, call: State<Call>, seat: usize, draft: Seat) -> Result<Vec<Block>, String> {
     call.lock(&window).told(seat, &draft).ok_or_else(|| "no such seat".into())
 }
 
