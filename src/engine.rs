@@ -1489,7 +1489,9 @@ impl Engine {
         let listed = self.history.iter().find(|s| s.id == id);
         let (archived, withheld, muted) = listed.map_or((false, false, false), |s| (s.archived, s.withheld, s.muted));
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
-        let marks = history::Marks { archived, withheld, muted, name: name.as_deref() };
+        let (folder, tags) = listed.map(|s| (s.folder.clone(), s.tags.clone())).unwrap_or_default();
+        let (folder, tags) = (folder.as_deref(), &tags[..]);
+        let marks = history::Marks { archived, withheld, muted, folder, tags, name: name.as_deref() };
         let kept = history::Kept {
             lines: &self.here.turns.lines,
             seats: self.here.turns.seats(),
@@ -2083,11 +2085,12 @@ impl Engine {
     }
 
     /// Remove the conversation on screen from the list if nothing was said in it and it has no
-    /// name of its own, when the settings say not to keep those.
+    /// name, folder or tag of its own, when the settings say not to keep those.
     fn leave_empty(&mut self) {
         let Some(id) = self.here.current else { return };
-        let named = self.history.iter().any(|s| s.id == id && s.named);
-        if self.config.keep_empty || named || history::said(&self.here.turns.lines) {
+        let marked = |s: &history::Summary| s.named || s.folder.is_some() || !s.tags.is_empty();
+        let marked = self.history.iter().any(|s| s.id == id && marked(s));
+        if self.config.keep_empty || marked || history::said(&self.here.turns.lines) {
             return;
         }
         if history::delete(&self.folder(), id).is_ok() {
@@ -2187,6 +2190,57 @@ impl Engine {
         }
         if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
             listed.muted = muted;
+        }
+    }
+
+    /// Put a conversation in the folder of the list called this, or in none if it is empty. A folder
+    /// there already keeps its spelling, case ignored.
+    pub fn file_under(&mut self, id: u64, folder: &str) {
+        let folder = self.folder_called(folder);
+        self.put_under(id, folder.as_deref());
+    }
+
+    /// The folder meant by a typed name: one there already by that name, else a new one.
+    fn folder_called(&self, name: &str) -> Option<String> {
+        let name = config::folder(name)?;
+        let same = |there: &&String| there.to_lowercase() == name.to_lowercase();
+        Some(self.history.iter().filter_map(|s| s.folder.as_ref()).find(same).cloned().unwrap_or(name))
+    }
+
+    fn put_under(&mut self, id: u64, folder: Option<&str>) {
+        if let Err(e) = history::file_under(&self.folder(), id, folder) {
+            self.here.turns.note(&format!("{e:#}"));
+            return;
+        }
+        if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+            listed.folder = folder.map(str::to_string);
+        }
+    }
+
+    /// Give a folder of the list another name; with that of another folder, the two become one. With
+    /// an empty name it is taken apart: what was in it is in none.
+    pub fn rename_folder(&mut self, from: &str, to: &str) {
+        let is_from = |folder: &str| folder.to_lowercase() == from.to_lowercase();
+        let to = match config::folder(to) {
+            // Only its spelling changes.
+            Some(to) if is_from(&to) => Some(to),
+            _ => self.folder_called(to),
+        };
+        let inside = self.history.iter().filter(|s| s.folder.as_deref().is_some_and(is_from));
+        for id in inside.map(|s| s.id).collect::<Vec<_>>() {
+            self.put_under(id, to.as_deref());
+        }
+    }
+
+    /// Give a conversation these tags in place of those it has.
+    pub fn tag(&mut self, id: u64, tags: &[String]) {
+        let tags = config::tags(tags);
+        if let Err(e) = history::tag(&self.folder(), id, &tags) {
+            self.here.turns.note(&format!("{e:#}"));
+            return;
+        }
+        if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+            listed.tags = tags;
         }
     }
 
@@ -3495,6 +3549,58 @@ mod tests {
         assert_eq!(withheld(&rig), (true, true), "also once it is written again");
         rig.withhold(id, false);
         assert_eq!(withheld(&rig), (false, false));
+    }
+
+    #[test]
+    fn a_conversation_stays_in_its_folder_with_its_tags() {
+        let mut rig = rig();
+        let talk = |rig: &mut Rig| {
+            rig.new_listed();
+            rig.add("Claude");
+            rig.say("hello");
+            rig.settle();
+            rig.keep();
+            rig.here.current.unwrap()
+        };
+        let (first, second) = (talk(&mut rig), talk(&mut rig));
+        rig.file_under(second, " Work ");
+        rig.file_under(first, "work");
+        rig.tag(second, &["a, b".into(), "A".into()]);
+        rig.say("more");
+        rig.settle();
+        rig.keep();
+        let folders = |rig: &Rig| {
+            let there = history::list(&rig.folder());
+            assert_eq!(there, rig.history, "the list is as the files are");
+            [first, second].map(|id| there.iter().find(|s| s.id == id).unwrap().folder.clone().unwrap_or_default())
+        };
+        assert_eq!(folders(&rig), ["Work", "Work"], "in one folder, also once written again");
+        assert_eq!(rig.history.iter().find(|s| s.id == second).unwrap().tags, ["a", "b"]);
+        rig.rename_folder("Work", "WORK");
+        assert_eq!(folders(&rig), ["WORK", "WORK"]);
+        // By the name of another folder, the two become one.
+        rig.file_under(first, "Play");
+        rig.rename_folder("work", "play");
+        assert_eq!(folders(&rig), ["Play", "Play"]);
+        rig.rename_folder("Play", " ");
+        assert_eq!(folders(&rig), ["", ""]);
+    }
+
+    #[test]
+    fn an_empty_conversation_with_a_folder_or_a_tag_is_kept() {
+        let mut rig = rig();
+        rig.config.keep_empty = false;
+        for mark in [None, Some("folder"), Some("tag")] {
+            rig.new_listed();
+            let id = rig.here.current.unwrap();
+            match mark {
+                Some("folder") => rig.file_under(id, "Work"),
+                Some(_) => rig.tag(id, &["a".into()]),
+                None => {}
+            }
+            rig.leave_empty();
+            assert_eq!(rig.history.iter().any(|s| s.id == id), mark.is_some(), "{mark:?}");
+        }
     }
 
     #[test]

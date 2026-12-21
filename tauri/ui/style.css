@@ -1260,6 +1260,38 @@ button.danger:hover:not(:disabled) {
   margin: 8px 0;
 }
 
+/* One thing to type, over the window: a folder's name, a conversation's tags. */
+#ask .type-box {
+  width: 380px;
+  max-width: calc(100vw - 24px);
+}
+
+.type-box h3 {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.type-box input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.type-box input:focus {
+  border-color: var(--accent);
+}
+
+.type-box p {
+  margin: 8px 0 12px;
+}
+
 /* The Memories page. */
 .memory-tools {
   display: flex;
@@ -4176,6 +4208,66 @@ body.update :is(#foot #about, #open-settings)::after {
 
 .kept .title .dots:empty {
   display: none;
+}
+
+/* A folder of conversations, and those in it. */
+.kept.folder .title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kept.folder .title {
+  color: var(--weak);
+}
+
+.kept.folder:hover .title,
+.kept.folder.unread .title {
+  color: var(--text);
+}
+
+.kept.folder .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.kept .title .called {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kept.folder .count {
+  flex: none;
+  font-size: 0.85em;
+  font-weight: normal;
+}
+
+.kept.inside {
+  margin-left: 12px;
+}
+
+/* Its tags: on one line, cut off where the list ends. */
+.kept .tagline {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  margin-left: 0;
+}
+
+/* Where a row is the title alone. */
+.kept .called + .tagline {
+  margin-top: 2px;
+}
+
+.kept .badge {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
 }
 
 #kept .fold {

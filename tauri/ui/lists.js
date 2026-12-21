@@ -1,5 +1,5 @@
 // How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, on
-// the page and in the settings alike.
+// the page and in the settings alike; and how conversations are put in folders.
 
 /// Items by their tags: `loose`, those with none, and `groups`, each tag (case ignored, its
 /// first spelling shown) with every item that has it, in alphabetical order.
@@ -19,6 +19,14 @@ function tagged(items) {
   return { loose, groups };
 }
 
+/// Conversations by their folder: `folders`, each a name and what is in it, in alphabetical order,
+/// and `loose`, those in none. All keep the order they came in.
+function foldered(items) {
+  const { loose, groups } = tagged(items.map((item) => ({ item, tags: item.folder ? [item.folder] : [] })));
+  const held = (list) => list.map(({ item }) => item);
+  return { folders: groups.map(([name, list]) => [name, held(list)]), loose: held(loose) };
+}
+
 /// The hue a tag is drawn in, 0 to 359, worked out from its name (case ignored) so that it is the
 /// same everywhere with nothing to keep.
 function tagHue(tag) {
@@ -35,6 +43,47 @@ function tinted(node, tag) {
 const tagBadge = (tag) => tinted(make("span", "badge", tag), tag);
 /// An item's tags, shown after its name.
 const tagBadges = (tags) => make("span", "tagline", ...tags.map(tagBadge));
+/// Tags as typed, comma between them; the app tidies them when it saves.
+const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
+/// A tags box with the tags already in use under it: those matching the one being typed and not
+/// yet in the box. Clicking one puts it in. `known`
+/// gives those in use, `fixed` are tags it has without their being typed. `refill` offers them again.
+function tagInput(input, known, fixed = []) {
+  const offer = el("div", { className: "tags offer" });
+  const fill = () => {
+    const used = known();
+    const typed = input.value.split(",");
+    const part = typed.pop().trim().toLowerCase();
+    const have = new Set(typed.map((tag) => tag.trim().toLowerCase()).filter(Boolean));
+    // A tag typed out in full counts as in the box: the others are offered after it.
+    const whole = used.some((tag) => tag.toLowerCase() === part);
+    if (whole) have.add(part);
+    const fits = used.filter((tag) => !have.has(tag.toLowerCase()) && (whole || tag.toLowerCase().includes(part)));
+    offer.replaceChildren(
+      ...fits.slice(0, 16).map((tag) => {
+        const button = tinted(el("button", { className: "tag", type: "button", title: `Add the tag ${tag}` }, tag), tag);
+        button.onmousedown = (e) => e.preventDefault(); // keep the box focused
+        button.onclick = () => {
+          const kept = typed.map((t) => t.trim()).filter(Boolean);
+          if (whole) kept.push(input.value.split(",").pop().trim());
+          input.value = [...kept, tag].join(", ") + ", ";
+          input.dispatchEvent(new Event("input"));
+          input.focus();
+        };
+        return button;
+      }),
+    );
+    offer.hidden = !fits.length;
+  };
+  input.addEventListener("input", fill);
+  fill();
+  const line = fixed.length
+    ? el("div", { className: "tag-line" }, ...fixed.map((tag) => el("span", { className: "tag fixed", title: "Added by itself" }, tag)), input)
+    : input;
+  const box = el("div", { className: "tall tag-input" }, line, offer);
+  box.refill = fill;
+  return box;
+}
 /// What narrows a list by tag: a menu of every tag its items have, any number to be picked, and after
 /// it those that are, each taken away by a click. `picked` is a set of them in lower case, kept by the
 /// caller; `changed` is told when it changed. Null when there are no tags; one no longer in use is let go.

@@ -18,6 +18,7 @@ message_sound = true         # a short sound when a seat's message comes that is
 zoom = 100                   # size of text and controls, percent (75-200)
 colour_messages = false      # true colours a whole message, not only the name
 list_dots = true             # coloured dots in the conversation list for who took part
+list_tags = "badges"         # a conversation's tags in the list: "badges", "hover" (when pointed at) or "hidden"
 list_last = true             # the list shows the last message and its sender; false, the first words
 past_conversations = false   # true lets the seats of new conversations search and read earlier ones
 check_updates = true         # looks for a newer version on GitHub at start and once a day; never installs by itself

@@ -298,6 +298,20 @@ impl Host for Door {
                 let _ = call.wake.send(());
                 Ok(done(()))
             }
+            "set_folder" | "set_tags" => {
+                let id = arg(&args, "id")?;
+                let call = self.call();
+                let mut engine = locked(&call.engine);
+                known(&engine, id)?;
+                if what == "set_folder" {
+                    engine.file_under(id, &arg::<String>(&args, "folder")?);
+                } else {
+                    engine.tag(id, &arg::<Vec<String>>(&args, "tags")?);
+                }
+                drop(engine);
+                let _ = call.wake.send(());
+                Ok(done(()))
+            }
             "snippets" => {
                 let snippets = locked(&self.call().engine).config.snippets.clone();
                 Ok(Answer::Value(serde_json::to_value(snippets).unwrap_or_default()))

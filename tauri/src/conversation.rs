@@ -341,6 +341,24 @@ pub fn mute_conversation(window: WebviewWindow, call: State<Call>, id: u64, mute
     call.with(&window, |engine| engine.mute(id, muted))
 }
 
+/// Put a conversation in the folder of the list called this, or in none if it is empty.
+#[tauri::command]
+pub fn file_conversation(window: WebviewWindow, call: State<Call>, id: u64, folder: String) {
+    call.with(&window, |engine| engine.file_under(id, &folder))
+}
+
+/// Give a folder of the list another name, or take it apart with an empty one.
+#[tauri::command]
+pub fn rename_folder(window: WebviewWindow, call: State<Call>, from: String, to: String) {
+    call.with(&window, |engine| engine.rename_folder(&from, &to))
+}
+
+/// Give a conversation these tags in place of those it has.
+#[tauri::command]
+pub fn tag_conversation(window: WebviewWindow, call: State<Call>, id: u64, tags: Vec<String>) {
+    call.with(&window, |engine| engine.tag(id, &tags))
+}
+
 /// Let the seats in the conversation on screen look things up in the other ones, or not.
 #[tauri::command]
 pub fn set_past(window: WebviewWindow, call: State<Call>, on: bool) {

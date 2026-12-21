@@ -864,8 +864,8 @@ let found = null;
 let searches = 0;
 let searchedAt = "";
 let searchSoon = null;
-const filters = { seats: new Set(), agents: new Set(), projects: false, scene: "all", archived: false };
-const filtered = () => filters.seats.size || filters.agents.size || filters.projects || filters.scene !== "all" || filters.archived;
+const filters = { seats: new Set(), agents: new Set(), tags: new Set(), projects: false, scene: "all", archived: false };
+const filtered = () => filters.seats.size || filters.agents.size || filters.tags.size || filters.projects || filters.scene !== "all" || filters.archived;
 
 /// Ask the app which conversations have every word typed. An answer to an older search is dropped.
 async function search() {
@@ -908,6 +908,7 @@ function shows(c) {
   if (filters.scene === "none" && c.character) return false;
   if (filters.seats.size && !c.cast.some(([name]) => filters.seats.has(name))) return false;
   if (filters.agents.size && !c.agents.some((agent) => filters.agents.has(agent))) return false;
+  if (!hasTags(c, filters.tags)) return false;
   return !finding || !found || found.has(c.id);
 }
 
@@ -922,10 +923,12 @@ function filterMenu(at) {
   const toggle = (set, value) => flip(() => (set.has(value) ? set.delete(value) : set.add(value)));
   const seats = [...new Set(view.history.flatMap((c) => c.cast.map(([name]) => name)))].sort((a, b) => a.localeCompare(b));
   const agents = [...new Set(view.history.flatMap((c) => c.agents))].sort((a, b) => a.localeCompare(b));
+  const tags = conversationTags();
   const scene = (value, label) => [label, flip(() => (filters.scene = value)), false, check(filters.scene === value)];
   popup(at, [
     ...(seats.length ? [["Seats", seats.map((name) => [name, toggle(filters.seats, name), false, check(filters.seats.has(name))]), false, "users"]] : []),
     ...(agents.length ? [["Agents", agents.map((name) => [name, toggle(filters.agents, name), false, check(filters.agents.has(name))]), false, "lucide/bot"]] : []),
+    ...(tags.length ? [["Tags", tags.map((tag) => [tag, toggle(filters.tags, tag.toLowerCase()), false, check(filters.tags.has(tag.toLowerCase()))]), false, "lucide/tag"]] : []),
     ["Scenarios", [scene("all", "All"), scene("only", "Only scenarios"), scene("none", "No scenarios")], false, "lucide/drama"],
     ["With projects", flip(() => (filters.projects = !filters.projects)), false, check(filters.projects) ?? "folder-code"],
     ["Archived too", flip(() => (filters.archived = !filters.archived)), false, check(filters.archived) ?? "archive"],
@@ -937,6 +940,7 @@ function filterMenu(at) {
             flip(() => {
               filters.seats.clear();
               filters.agents.clear();
+              filters.tags.clear();
               Object.assign(filters, { projects: false, scene: "all", archived: false });
             }),
             false,
@@ -964,6 +968,110 @@ function rowButton(name, title, act) {
     act(e);
   };
   return button;
+}
+
+/// Every tag the conversations have, each once, sorted.
+const conversationTags = () => tagged(view.history).groups.map(([tag]) => tag);
+
+/// The folders of the list that are folded, by name in lower case. Kept in `localStorage`, which the
+/// windows share.
+function foldedFolders() {
+  try {
+    const kept = JSON.parse(localStorage.getItem("folded-folders"));
+    return new Set(Array.isArray(kept) ? kept : []);
+  } catch {
+    return new Set();
+  }
+}
+/// Fold a folder or open it. One that is gone is forgotten.
+function foldFolder(name, folded) {
+  const there = new Set(view.history.flatMap((c) => (c.folder ? [c.folder.toLowerCase()] : [])));
+  const kept = new Set([...foldedFolders()].filter((one) => there.has(one)));
+  if (folded) kept.add(name.toLowerCase());
+  else kept.delete(name.toLowerCase());
+  localStorage.setItem("folded-folders", JSON.stringify([...kept]));
+}
+
+/// A folder's heading in the list. Folded, it shows what goes on in it as a conversation does.
+function folderRow(name, inside, folded) {
+  const row = make("div", "kept folder");
+  if (folded) {
+    row.classList.toggle("on", inside.some((c) => c.id === view.current));
+    row.classList.toggle("calling", inside.some((c) => c.calling));
+    row.classList.toggle("working", inside.some((c) => c.working && !c.calling) && !inside.some((c) => c.calling));
+    row.classList.toggle("unread", inside.some((c) => unread.has(c.id)));
+  }
+  const open = el("button", { className: "title", title: folded ? "Open the folder" : "Fold the folder" });
+  open.ariaExpanded = `${!folded}`;
+  open.append(symbol(folded ? "lucide/folder" : "lucide/folder-open"), make("span", "called", name), make("span", "count", `${inside.length}`));
+  open.onclick = () => {
+    foldFolder(name, !folded);
+    conversations();
+  };
+  const menu = (at) =>
+    popup(at, [
+      ["Rename folder…", () => folderBox("Rename the folder", name, "Rename", (to) => renameFolder(name, to)), false, "pencil"],
+      ["Take apart", () => invoke("rename_folder", { from: name, to: "" }), false, "lucide/folder-minus", null, "Its conversations go back to the list. None is deleted."],
+    ]);
+  row.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    menu(e);
+  };
+  const more = rowButton("ellipsis-vertical", "More", (e) => {
+    const at = e.currentTarget.getBoundingClientRect();
+    menu({ clientX: at.left, clientY: at.bottom });
+  });
+  row.append(open, more);
+  return row;
+}
+
+/// Give a folder another name. It stays folded if it was; made one with another, it is as that one is.
+function renameFolder(from, to) {
+  const folds = foldedFolders();
+  const name = to.trim().replace(/\s+/g, " ").toLowerCase();
+  const there = view.history.some((c) => c.folder?.toLowerCase() === name);
+  // Before the app is told, so that the list is never drawn with it open.
+  if (folds.has(from.toLowerCase()) && !there) localStorage.setItem("folded-folders", JSON.stringify([...folds, name]));
+  return invoke("rename_folder", { from, to });
+}
+/// Put a conversation in a folder, which is opened so that it is not lost from sight.
+function fileUnder(id, folder) {
+  if (folder) foldFolder(folder, false);
+  return invoke("file_conversation", { id, folder });
+}
+
+/// A small box over the window with one thing to type: Enter or the button hands it to `save`.
+/// `ready` says whether it can be saved.
+function typeBox(title, typed, field, verb, save, ready = () => true) {
+  const keep = el("button", {}, verb);
+  const look = () => (keep.disabled = !ready(typed.value));
+  keep.onclick = () => {
+    unask();
+    save(typed.value);
+  };
+  typed.addEventListener("input", look);
+  typed.onkeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    if (!keep.disabled) keep.click();
+  };
+  look();
+  overlay(make("section", "type-box", el("h3", {}, title), field, make("div", "buttons", el("button", { onclick: unask }, "Cancel"), keep)));
+  typed.focus();
+}
+/// Ask for a folder's name.
+function folderBox(title, name, verb, save) {
+  const typed = el("input", { type: "text", value: name, maxLength: 30, spellcheck: false, ariaLabel: "Folder" });
+  typeBox(title, typed, typed, verb, save, (value) => value.trim());
+  typed.select();
+}
+/// Change a conversation's tags.
+function tagsOfConversation({ id, title, tags }) {
+  const typed = el("input", { type: "text", value: tags.length ? `${tags.join(", ")}, ` : "", spellcheck: false, placeholder: "work, ideas", ariaLabel: "Tags, comma between them" });
+  const about = make("p", "weak", "Comma between tags. The list can be filtered by them.");
+  typeBox(`Tags of “${title}”`, typed, make("div", "", tagInput(typed, conversationTags), about), "Save", (value) =>
+    invoke("tag_conversation", { id, tags: tagsOf(value) }));
 }
 
 /// Who is in a conversation, as dots in their colours.
@@ -1000,7 +1108,7 @@ function avatars(cast) {
 /// A conversation as a chat app lists it: who took part, who said the last message (or the
 /// title it was given) and how long ago, and below, the start of that message. With no
 /// message yet, its title over an empty line.
-function lastMessage(open, { title, named, ago, last, cast }) {
+function lastMessage(open, { title, named, ago, last, cast, tags }) {
   open.classList.add("two");
   const text = document.createElement("span");
   text.className = "text";
@@ -1018,11 +1126,12 @@ function lastMessage(open, { title, named, ago, last, cast }) {
   snippet.className = "snippet";
   snippet.textContent = last ? last[1] : "\u00a0";
   text.append(top, snippet);
+  if (tags.length && view.list_tags === "badges") text.append(tagBadges(tags));
   open.append(avatars(cast), text);
 }
 
 function row(conversation) {
-  const { id, title, age, archived, withheld, muted, cast, last } = conversation;
+  const { id, title, age, archived, withheld, muted, cast, last, tags } = conversation;
   // The one on screen may have projects it has not been saved with yet.
   const projects = id === view.current ? view.projects.map((p) => p.name) : conversation.projects;
   const character = id === view.current ? view.character : conversation.character;
@@ -1040,11 +1149,13 @@ function row(conversation) {
   const hit = finding && found?.get(id);
   if (two) lastMessage(open, hit ? { ...conversation, named: true, last: [conversation.last?.[0] ?? ["", null], hit] } : conversation);
   else {
-    if (view.dots) open.append(dots(cast));
-    open.append(title);
+    const line = make("span", "called", view.dots ? dots(cast) : "", title);
+    open.append(line);
+    if (tags.length && view.list_tags === "badges") open.append(tagBadges(tags));
   }
   open.title = cast.length ? `${age} · ${cast.map(([name]) => name).join(", ")}` : age;
   if (hit && !two) open.title = `${hit}\n${open.title}`;
+  if (tags.length && view.list_tags !== "hidden") open.title += `\nTags: ${tags.join(", ")}`;
   open.onclick = (e) => {
     if (e.ctrlKey) return invoke("open_window", { id });
     // One shown in another window brings that window forward.
@@ -1238,11 +1349,26 @@ function deleting(id, title) {
 }
 
 /// The menu a conversation's ⋮ button or a right click on it opens.
-function menu(at, { id, title, archived, withheld, muted, character }) {
+function menu(at, { id, title, archived, withheld, muted, character, folder, tags }) {
+  const isIn = (name) => folder?.toLowerCase() === name.toLowerCase();
+  const folders = foldered(view.history).folders.map(([name]) => [name, () => fileUnder(id, name), false, isIn(name) ? "check" : "lucide/folder"]);
   popup(at, [
     ["Rename", () => (renaming = id), false, "pencil"],
     ["Settings", () => conversationSettings(id), false, "settings"],
     ["Open in new window", () => invoke("open_window", { id }), false, "lucide/app-window"],
+    null,
+    [
+      "Folder",
+      [
+        ...folders,
+        ...(folders.length ? [null] : []),
+        ...(folder ? [["No folder", () => fileUnder(id, ""), false, "lucide/folder-minus"]] : []),
+        ["New folder…", () => folderBox("New folder", "", "Create", (name) => fileUnder(id, name)), false, "lucide/folder-plus"],
+      ],
+      false,
+      "lucide/folder",
+    ],
+    ["Tags…", () => tagsOfConversation({ id, title, tags }), false, "lucide/tag"],
     null,
     [
       "New conversation, same seats",
@@ -1321,7 +1447,7 @@ function unseen() {
 }
 let unread = new Set();
 // Another window saw one.
-addEventListener("storage", (e) => e.key === "seen" && view && conversations());
+addEventListener("storage", (e) => ["seen", "folded-folders"].includes(e.key) && view && conversations());
 
 function conversations() {
   unread = unseen();
@@ -1333,9 +1459,13 @@ function conversations() {
     clearTimeout(searchSoon);
     searchSoon = setTimeout(search, 200);
   }
+  // A tag no conversation has any more is let go, or nothing would show and nothing be there to untick.
+  const used = new Set(conversationTags().map((tag) => tag.toLowerCase()));
+  for (const tag of [...filters.tags]) if (!used.has(tag)) filters.tags.delete(tag);
+  const folded = foldedFolders();
   $("filter-conv").classList.toggle("on", !!filtered());
   const narrowed = !!finding || filtered();
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents]]);
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, view.list_tags, [...folded], renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents], [...filters.tags]]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
@@ -1356,7 +1486,14 @@ function conversations() {
     } else renaming = null;
     return;
   }
-  const rows = view.history.filter((c) => !c.archived).map(row);
+  const { folders, loose } = foldered(view.history.filter((c) => !c.archived));
+  const rows = folders.flatMap(([name, inside]) => {
+    const shut = folded.has(name.toLowerCase());
+    const within = shut ? [] : inside.map(row);
+    for (const one of within) one.classList.add("inside");
+    return [folderRow(name, inside, shut), ...within];
+  });
+  rows.push(...loose.map(row));
   if (!rows.length) {
     const none = document.createElement("p");
     none.textContent = "Conversations are kept here.";

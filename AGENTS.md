@@ -95,7 +95,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
-| `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
+| `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; conversations by folder (`foldered`); the box tags are typed in (`tagInput`); tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
@@ -221,6 +221,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - What a seat is given of another conversation goes through `history::shareable` (`shared_text`): never private
   messages, notes, reasoning, tool lines or briefs, nor a title taken from one. It stays under
   `attach::MAX_TEXT_CHARS`, past which `attach::written` leaves a file out whole. The page names the conversation by id.
+- A conversation's folder and tags are the user's: no seat is told of them. `history::search` looks through them, not
+  `found`, which `Past` uses too. A folder is only the name its conversations hold (`Engine::file_under` keeps one spelling).
 - Seats look things up in other conversations through `history::Past` alone (`project::PAST_TOOLS`, on the `project`
   server, with a project or without): by id, never by path, and both its functions ask `Past::readable`, which leaves out
   the current one, scenarios and those `withheld`. It is on by `Conversation::past`, which is copied from

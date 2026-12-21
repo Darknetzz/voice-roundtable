@@ -1,7 +1,7 @@
 //! What the page is sent of the conversation its window shows, and how it is built.
 
 use crate::{Call, elsewhere, locked};
-use roundtable::config::{self, Seat};
+use roundtable::config::{self, ListTags, Seat};
 use roundtable::engine::{Engine, Key, Mic, Reached};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::{attach, history, plugin, scenario};
@@ -65,6 +65,8 @@ pub struct View {
     full: bool,
     /// Dots in the conversation list for who took part.
     dots: bool,
+    /// How that list shows a conversation's tags.
+    list_tags: ListTags,
     /// The conversation list shows the last message and who said it.
     last: bool,
     /// The conversation on screen, once it has been given a file.
@@ -159,6 +161,9 @@ pub struct Listed {
     withheld: bool,
     /// Its messages come without a sound.
     muted: bool,
+    /// The folder of the list it is in.
+    folder: Option<String>,
+    tags: Vec<String>,
     /// The models that spoke in it, and their colours.
     cast: Vec<Cast>,
     /// The title was typed in.
@@ -270,6 +275,8 @@ pub fn listed(engine: &Engine, elsewhere: &[Key]) -> Vec<Listed> {
             archived: s.archived,
             withheld: s.withheld,
             muted: s.muted,
+            folder: s.folder.clone(),
+            tags: s.tags.clone(),
             cast: s.who.iter().map(one).collect(),
             named: s.named,
             ago: history::short_age(s.changed, now),
@@ -468,6 +475,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         templates: config.seats.iter().filter(|seat| engine.offered(seat)).map(drawn).collect(),
         full: seated.len() >= config.max_seats,
         dots: config.list_dots,
+        list_tags: config.list_tags,
         last: config.list_last,
         current: engine.here.current,
         key: engine.here.key,

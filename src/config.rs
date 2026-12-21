@@ -45,6 +45,8 @@ pub struct Config {
     pub colour_messages: bool,
     /// Coloured dots in the conversation list for the models that took part.
     pub list_dots: bool,
+    /// How the conversation list shows a conversation's tags.
+    pub list_tags: ListTags,
     /// The conversation list shows who said the last message and its start, not the first words.
     pub list_last: bool,
     /// Whether the seats of a new conversation may look things up in the earlier ones
@@ -352,6 +354,19 @@ pub enum Dock {
     Wide,
 }
 
+/// How the conversation list shows tags.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ListTags {
+    /// On each conversation.
+    #[default]
+    Badges,
+    /// In the text shown while a conversation is pointed at.
+    Hover,
+    /// Not at all: the filter still has them.
+    Hidden,
+}
+
 /// Whose instructions a preset is for: only the boxes it fits offer it.
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -435,6 +450,14 @@ pub fn tags<S: AsRef<str>>(list: &[S]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The name of a folder of conversations made fit to keep: on one line, trimmed and cut to
+/// `MAX_TAG_CHARS`. None if nothing is left.
+pub fn folder(name: &str) -> Option<String> {
+    let plain: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let name: String = plain.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TAG_CHARS).collect();
+    Some(name.trim().to_string()).filter(|name| !name.is_empty())
 }
 
 /// The snippets the settings start with: small experiments to run with the seats.
@@ -1828,6 +1851,7 @@ impl Default for Config {
             appearance: crate::appearance::Appearance::default(),
             colour_messages: false,
             list_dots: true,
+            list_tags: ListTags::default(),
             list_last: true,
             past_conversations: false,
             check_updates: true,
@@ -2331,6 +2355,7 @@ mod tests {
         config.seats[1].colour = [4, 5, 6];
         config.colour_messages = true;
         config.list_dots = false;
+        config.list_tags = ListTags::Hover;
         config.list_last = false;
         config.reply_quote = false;
         config.show_thinking = true;
@@ -2926,6 +2951,9 @@ mod tests {
         assert_eq!(tags(&["x".repeat(40)])[0].chars().count(), MAX_TAG_CHARS);
         let many: Vec<String> = (0..20).map(|i| i.to_string()).collect();
         assert_eq!(tags(&many).len(), MAX_TAGS);
+        assert_eq!(folder("  Work,\n at  home ").as_deref(), Some("Work, at home"));
+        assert_eq!(folder(&"x".repeat(40)).unwrap().chars().count(), MAX_TAG_CHARS);
+        assert_eq!(folder(" \t"), None);
     }
 
     #[test]
@@ -2936,7 +2964,7 @@ mod tests {
         own.tidy();
         assert_eq!(own.snippets[0].tags, vec!["games", "fun"]);
         let written = toml::to_string(&Config::default()).unwrap();
-        assert!(!written.contains("tags"));
+        assert!(!written.contains("\ntags"));
     }
 
     #[test]

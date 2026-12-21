@@ -75,6 +75,9 @@ The window is a webview (Tauri).
 - Conversations are kept in the `conversations` folder and listed down the left side. Click
   one to read it; Start call then picks it up where it left off. **Mute** in its ⋮ menu turns off
   the sound of its messages; a call in it is still heard.
+- **Folder** in that menu puts a conversation in a folder of the list, and **Tags…** gives it tags
+  to filter the list and search by. A folder is there while something is in it; its own ⋮ menu
+  renames it or takes it apart. The seats are told of neither.
 - Messages may hold markdown: links, bare addresses, `**bold**`, `*italic*`, `` `code` ``,
   lists, tables and code blocks. Links open in your browser (hover shows the address); the
   voice reads a link's label and never the address. Pictures are not shown.

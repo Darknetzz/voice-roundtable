@@ -99,8 +99,6 @@ const pageOff = (key) => {
   // Closed while something was still on its way, there are no settings to go by.
   return !!owner && !!draft && !pluginSet(owner);
 };
-/// Tags as typed, comma between them; the app tidies them when it saves.
-const tagsOf = (typed) => typed.split(",").map((tag) => tag.trim()).filter(Boolean);
 /// The scenarios as last listed, for their tags: `scenes` is emptied on every page change.
 let listedScenes = null;
 /// Every tag in use in presets, snippets, agents and scenarios but `own` (the one being edited,
@@ -112,43 +110,12 @@ function knownTags(own) {
   const all = [...kept, ...listed].flatMap((item) => item.tags ?? []);
   return tagged(all.map((tag) => ({ tags: [tag] }))).groups.map(([tag]) => tag);
 }
-/// A tags box with the tags already in use under it: those matching the one being typed and not
-/// yet in the box. Clicking one puts it in. `fixed` are tags it has without their being typed.
-function tagInput(input, own, fixed = []) {
-  const offer = el("div", { className: "tags offer" });
-  const fill = () => {
-    const known = knownTags(own);
-    const typed = input.value.split(",");
-    const part = typed.pop().trim().toLowerCase();
-    const have = new Set(typed.map((tag) => tag.trim().toLowerCase()).filter(Boolean));
-    // A tag typed out in full counts as in the box: the others are offered after it.
-    const whole = known.some((tag) => tag.toLowerCase() === part);
-    if (whole) have.add(part);
-    const fits = known.filter((tag) => !have.has(tag.toLowerCase()) && (whole || tag.toLowerCase().includes(part)));
-    offer.replaceChildren(
-      ...fits.slice(0, 16).map((tag) => {
-        const button = tinted(el("button", { className: "tag", type: "button", title: `Add the tag ${tag}` }, tag), tag);
-        button.onmousedown = (e) => e.preventDefault(); // keep the box focused
-        button.onclick = () => {
-          const kept = typed.map((t) => t.trim()).filter(Boolean);
-          if (whole) kept.push(input.value.split(",").pop().trim());
-          input.value = [...kept, tag].join(", ") + ", ";
-          input.dispatchEvent(new Event("input"));
-          input.focus();
-        };
-        return button;
-      }),
-    );
-    offer.hidden = !fits.length;
-  };
-  input.addEventListener("input", fill);
-  fill();
+/// A tags box (`tagInput`) for a preset, snippet, agent or scenario, offering the tags of the others.
+function tagsBox(input, own, fixed) {
+  const box = tagInput(input, () => knownTags(own), fixed);
   if (listedScenes === null)
-    invoke("scenarios").then((list) => ((listedScenes = list), input.isConnected && fill()), () => {});
-  const line = fixed.length
-    ? el("div", { className: "tag-line" }, ...fixed.map((tag) => el("span", { className: "tag fixed", title: "Added by itself" }, tag)), input)
-    : input;
-  return el("div", { className: "tall tag-input" }, line, offer);
+    invoke("scenarios").then((list) => ((listedScenes = list), input.isConnected && box.refill()), () => {});
+  return box;
 }
 /// The tags picked to narrow a list by, in lower case, per list ("agent", "preset", "snippet",
 /// "scenario"), and the filter last drawn for each.
@@ -1407,6 +1374,11 @@ const pages = {
         "",
         check(...bind(draft, "list_last"), "Last message and who sent it"),
         "Off shows the first words instead.",
+      ],
+      [
+        "Tags of conversations",
+        choice(...bind(draft, "list_tags"), [["badges", "Shown in the list"], ["hover", "When pointed at"], ["hidden", "Hidden"]]),
+        "Give a conversation tags with Tags… in its ⋮ menu. The list can be filtered by them either way.",
       ],
     ),
   ];
@@ -3642,7 +3614,7 @@ function seatPage(i, own = -1) {
           ]]
         : [[
             "Tags",
-            tagInput(text(() => (seat.tags ?? []).join(", "), (v) => (seat.tags = tagsOf(v)), "fast, local"), seat, [serverTag(seat)]),
+            tagsBox(text(() => (seat.tags ?? []).join(", "), (v) => (seat.tags = tagsOf(v)), "fast, local"), seat, [serverTag(seat)]),
             "Comma between tags. The Agents list and Add a seat group by them. The server's is added by itself.",
           ]]),
     ),
@@ -3836,7 +3808,7 @@ function keptPage(kind, i) {
   const name = text(() => item.name, (v) => ((item.name = v), (heading.textContent = keptName(item))), "Name");
   const words = area(...bind(item, "text"), placeholder);
   words.rows = 10;
-  const tags = tagInput(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
+  const tags = tagsBox(text(() => (item.tags ?? []).join(", "), (v) => (item.tags = tagsOf(v)), "games, debug"), item);
   const type = kind === "preset" ? [["Type", choice(() => presetKind(item), (v) => (item.kind = v), PRESET_KINDS), "Where it is offered: Group for a conversation's instructions and those every model gets, Personality for an agent's own, Any for both."]] : [];
   const back = backTo(title, () => up(list));
   const remove = el("button", { className: "danger" }, symbol("trash"), `Remove ${kind}`);
@@ -4070,7 +4042,7 @@ function scenarioPage(id) {
   const heading = el("span", {}, data.title || "Untitled");
   const title = sceneText(() => data.title, (v) => ((data.title = v), (heading.textContent = v || "Untitled")), "Title");
   const summary = sceneArea(...bind(data, "summary"), "A line or two on what it is", 2);
-  const tags = tagInput(sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short"), { id });
+  const tags = tagsBox(sceneText(() => (data.tags ?? []).join(", "), (v) => (data.tags = tagsOf(v)), "mystery, short"), { id });
   const actions = el("input", { type: "checkbox", checked: !!data.actions });
   actions.onchange = () => ((data.actions = actions.checked), sceneEdited());
   const shared = sceneArea(...bind(data, "shared"), "The setting and the rules of play", 6);

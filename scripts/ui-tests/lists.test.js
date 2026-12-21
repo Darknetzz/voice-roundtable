@@ -37,6 +37,31 @@ test("presets are grouped by type in a fixed order, and only they can be", () =>
   assert.deepEqual(["preset", "snippet", "agent"].map((kind) => page.arrangement(kind).group), ["kind", "none", "none"]);
 });
 
+test("conversations are put in their folders, case ignored, and those in none come after", () => {
+  const { folders, loose } = page.foldered([{ id: 1, folder: "work" }, { id: 2, folder: null }, { id: 3, folder: "Art" }, { id: 4, folder: "Work" }]);
+  const ids = (list) => list.map(({ id }) => id);
+  assert.equal(JSON.stringify(folders.map(([name, inside]) => [name, ids(inside)])), '[["Art",[3]],["work",[1,4]]]');
+  assert.equal(JSON.stringify(ids(loose)), "[2]");
+});
+
+test("a tags box offers the tags in use that are not in it, and puts one in at a click", () => {
+  const listeners = [];
+  page.el = (tag, props = {}, ...children) => ({
+    ...make(tag, props.className ?? "", ...children),
+    replaceChildren(...now) {
+      this.children = now;
+    },
+  });
+  page.Event = class {};
+  const input = { value: "work, id", addEventListener: (_, run) => listeners.push(run), dispatchEvent: () => listeners.forEach((run) => run()), focus() {} };
+  const [, offer] = page.tagInput(input, () => ["Ideas", "Idle", "Work"]).children;
+  const offered = () => offer.children.map((button) => button.children[0]);
+  assert.deepEqual(offered(), ["Ideas", "Idle"]);
+  offer.children[0].onclick();
+  assert.equal(input.value, "work, Ideas, ");
+  assert.deepEqual(offered(), ["Idle"]);
+});
+
 test("a heading is a badge only when it is a tag", () => {
   const items = [{ tags: ["Debate", "group"] }];
   assert.equal(page.groupHeading(null, items).length, 0);

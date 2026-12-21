@@ -48,6 +48,12 @@ struct Conversation {
     /// Its messages come without a sound (`Config::message_sound`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     muted: bool,
+    /// The folder of the list it is in, if any: one is there while a conversation names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
+    /// The user's tags for it. No seat is told of these or of the folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
     /// The title was typed in, so saving leaves it alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     named: bool,
@@ -94,6 +100,8 @@ impl Conversation {
             archived: self.archived,
             withheld: self.withheld,
             muted: self.muted,
+            folder: self.folder.clone(),
+            tags: self.tags.clone(),
             named: self.named,
             who: self.seats.clone().unwrap_or_else(|| participants(&self.lines)),
             cast: self.cast.clone().unwrap_or_default(),
@@ -117,6 +125,9 @@ pub struct Summary {
     pub withheld: bool,
     /// Its messages come without a sound.
     pub muted: bool,
+    /// The folder of the list it is in, if any.
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
     /// The title was typed in, not taken from what was said.
     pub named: bool,
     /// Who is in it, in seating order; for files from before it kept them, the models that
@@ -221,7 +232,7 @@ pub struct Hit {
 const SNIPPET_CHARS: usize = 80;
 
 /// The saved conversations with every word typed, case ignored, in their title, their seats'
-/// names or what was said in them; newest first. Not tools' lines, briefs or reasoning.
+/// names, their tags and folder or what was said in them; newest first. Not tools' lines, briefs or reasoning.
 pub fn search(dir: &Path, typed: &str) -> Vec<Hit> {
     let words: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
@@ -229,7 +240,12 @@ pub fn search(dir: &Path, typed: &str) -> Vec<Hit> {
     }
     // Not tools' lines and briefs.
     let looked = |line: &&Line| !matches!(line.speaker, Speaker::Tool { .. } | Speaker::Brief);
-    let hit = |one: Conversation| found(&one, &one.title, one.lines.iter().filter(looked), &words);
+    // The tags and the folder are looked through here and not in `found`, which the seats' search uses too.
+    let labelled = |one: &Conversation| {
+        let marks = one.folder.iter().chain(&one.tags);
+        marks.fold(one.title.clone(), |all, mark| all + "\n" + mark)
+    };
+    let hit = |one: Conversation| found(&one, &labelled(&one), one.lines.iter().filter(looked), &words);
     let mut hits: Vec<Hit> = saved(dir).filter_map(hit).collect();
     hits.sort_by_key(|hit| std::cmp::Reverse(hit.id));
     hits
@@ -381,12 +397,15 @@ pub struct Kept<'a> {
 }
 
 /// What the list knows of a conversation that its file is written with: whether it is archived,
-/// whether it is kept from other conversations, whether it is muted, and the title typed in for it, if one was.
+/// whether it is kept from other conversations, whether it is muted, its folder and tags, and the title
+/// typed in for it, if one was.
 #[derive(Clone, Copy, Default)]
 pub struct Marks<'a> {
     pub archived: bool,
     pub withheld: bool,
     pub muted: bool,
+    pub folder: Option<&'a str>,
+    pub tags: &'a [String],
     pub name: Option<&'a str>,
 }
 
@@ -411,12 +430,15 @@ fn blank(id: u64) -> Conversation {
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
     let (withheld, muted, character, actions, past) = (false, false, false, false, false);
     let (own, prompt) = (Own::default(), OwnWordings::new());
+    let (folder, tags) = (None, Vec::new());
     Conversation {
         id,
         title,
         archived,
         withheld,
         muted,
+        folder,
+        tags,
         named,
         seats,
         cast,
@@ -436,7 +458,8 @@ fn blank(id: u64) -> Conversation {
 /// by the first thing the user said otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything, unless it is listed already (`create`): then it is `UNTITLED`.
 pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summary>> {
-    let Marks { archived, withheld, muted, name } = marks;
+    let Marks { archived, withheld, muted, folder, tags, name } = marks;
+    let (folder, tags) = (folder.map(str::to_string), tags.to_vec());
     let lines: Vec<Line> = kept.lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
     let path = file(dir, id);
     let listed = || path.exists().then(|| UNTITLED.to_string());
@@ -458,6 +481,8 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
         archived,
         withheld,
         muted,
+        folder,
+        tags,
         named,
         seats,
         cast,
@@ -508,6 +533,22 @@ pub fn mute(dir: &Path, id: u64, muted: bool) -> Result<()> {
     let path = file(dir, id);
     let mut conversation = read(&path)?;
     conversation.muted = muted;
+    write(&path, &conversation)
+}
+
+/// Put a conversation in a folder of the list, or in none.
+pub fn file_under(dir: &Path, id: u64, folder: Option<&str>) -> Result<()> {
+    let path = file(dir, id);
+    let mut conversation = read(&path)?;
+    conversation.folder = folder.map(str::to_string);
+    write(&path, &conversation)
+}
+
+/// Give a conversation these tags in place of those it has.
+pub fn tag(dir: &Path, id: u64, tags: &[String]) -> Result<()> {
+    let path = file(dir, id);
+    let mut conversation = read(&path)?;
+    conversation.tags = tags.to_vec();
     write(&path, &conversation)
 }
 
@@ -954,6 +995,8 @@ impl Imported {
         conversation.past = false;
         // Nor to the memories here.
         conversation.own.memories = Some(false);
+        conversation.folder = conversation.folder.as_deref().and_then(crate::config::folder);
+        conversation.tags = crate::config::tags(&conversation.tags);
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
             let own = Own { memories: Some(false), ..there.own };
@@ -1691,6 +1734,52 @@ mod tests {
         assert!(found.starts_with("129 ·") && found.contains("… and older ones"));
         assert_eq!(found.matches("Many").count(), MAX_PAST);
         std::fs::remove_dir_all(&past.folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_and_tags_are_kept_and_no_seat_finds_by_them() {
+        let dir = std::env::temp_dir().join(format!("roundtable-folders-{}", now()));
+        let said = [line(Speaker::Human, "Hello")];
+        save(&dir, 1, &said, &[], &[], false, None).unwrap();
+        file_under(&dir, 1, Some("Harbour")).unwrap();
+        tag(&dir, 1, &["Lantern".into()]).unwrap();
+        let labels = || {
+            let one = list(&dir).remove(0);
+            (one.folder, one.tags)
+        };
+        let both = (Some("Harbour".to_string()), vec!["Lantern".to_string()]);
+        assert_eq!(labels(), both);
+        rename(&dir, 1, "Mine").unwrap();
+        archive(&dir, 1, true).unwrap();
+        assert_eq!(labels(), both);
+        // The user finds it by them; a seat of another conversation does not, nor reads them.
+        for typed in ["harbour", "lantern hello"] {
+            assert_eq!(search(&dir, typed).len(), 1, "{typed}");
+        }
+        let past = Past { folder: dir.clone(), current: Some(9), me: "Kim".into() };
+        assert!(past.search("hello").contains("Mine"));
+        for typed in ["hello", "harbour", "lantern"] {
+            let told = past.search(typed);
+            assert!(!told.contains("Mine") || typed == "hello", "{typed}");
+            assert!(!told.contains("Harbour") && !told.contains("Lantern"), "{told}");
+        }
+        let (_, text) = shared_text(&dir, 1, "Kim").unwrap().unwrap();
+        assert!(!text.contains("Harbour") && !text.contains("Lantern"));
+        // One from elsewhere comes with them, made fit to keep.
+        let mut wild = read(&file(&dir, 1)).unwrap();
+        (wild.folder, wild.tags) = (Some(" a\n b ".into()), vec!["x, y".into(), "X".into(), " ".into()]);
+        let into = dir.join("into");
+        std::fs::create_dir_all(&into).unwrap();
+        let text = serde_json::to_string(&wild).unwrap();
+        let mut imported = Imported::default();
+        imported.take(&into, &text);
+        imported.take(&into, &text);
+        assert_eq!((imported.added, imported.skipped), (1, 1));
+        let there = list(&into).remove(0);
+        assert_eq!((there.folder.as_deref(), there.tags), (Some("a b"), vec!["x".to_string(), "y".to_string()]));
+        file_under(&dir, 1, None).unwrap();
+        assert_eq!(labels().0, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
