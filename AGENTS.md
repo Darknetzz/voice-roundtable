@@ -376,6 +376,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   or dismissed here is not proposed again (`Turns::known`, set by the engine). In a private answer it is always the seat's own.
 - `Own::memories` is only ever `None` or `Some(false)`: used unless turned off, and off in an imported conversation. The
   pinned ones take their length from the room for the user's wordings, since the prompt is on a command line.
+- Where the blocks of memories stand matters to small models: right after Notes. Last in the prompt they had one leave
+  out its closing tag, and before Notes it wrote needless ones. Measure a move with `--probe <seat> --memories`.
 - Keep the projects' tools read-only: what the user does to the files (`workspace.rs`) is no
   tool of a seat. A new one goes in `project::tools` and `project::call`
   (both the MCP server and `api.rs` use them) and in `project::TOOLS`, which the CLIs are

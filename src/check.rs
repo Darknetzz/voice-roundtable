@@ -667,7 +667,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     let sentence = regex::Regex::new(r"[.!?]+(\s|$)")?;
     let never = AtomicBool::new(false);
     // As a seat that takes no tools is told of them, so nothing is looked for that is not there.
-    let pinned = ["Kim has a dog called Pixel.", "Kim's boat is painted green."].map(String::from).to_vec();
+    let pinned = ["Kim has a sister called Nora.", "Kim's boat is painted green."].map(String::from).to_vec();
     let recalled = memories.then_some(prompt::Recalled { pinned, search: false });
     println!("{} ({}), {runs} of each scene", who.name(), seat.model);
     let mut table = Vec::new();
