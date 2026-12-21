@@ -3472,6 +3472,21 @@ details pre {
   border-top: 1px solid var(--edge);
 }
 
+/* Who a note is from or for, before its text. */
+.notes .whom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 8px;
+  color: var(--weak);
+  vertical-align: bottom;
+}
+
+.notes .named {
+  gap: 5px;
+  font-weight: 600;
+}
+
 #foot {
   display: flex;
   align-items: center;

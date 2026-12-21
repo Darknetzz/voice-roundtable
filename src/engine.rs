@@ -1690,9 +1690,9 @@ impl Engine {
         Some(self.here.turns.pieces(self.here.cast.get(place)?.who()))
     }
 
-    /// The notes the seat at this place in the cast works from, oldest first, as its prompt has them.
-    pub fn notes(&self, place: usize) -> Option<Vec<String>> {
-        Some(self.here.turns.asides(self.here.cast.get(place)?.who()))
+    /// The notes the seat at this place in the cast works from, oldest first, those its prompt has.
+    pub fn notes(&self, place: usize) -> Option<Vec<turns::Note>> {
+        Some(self.here.turns.notes(self.here.cast.get(place)?.who()))
     }
 
     /// Give the conversation on screen a seat of its own, copied from the one of this name in
@@ -3788,8 +3788,12 @@ mod tests {
         rig.say("hello");
         let key = rig.here.key;
         rig.handle(reply(key, 1, "Hi. <note>I am W1</note><note to=\"gpt\">you are B2</note> @me"));
-        assert_eq!(rig.notes(0).unwrap(), ["I am W1", "(to GPT) you are B2"]);
-        assert_eq!(rig.notes(1).unwrap(), ["(from Claude) you are B2"]);
+        let notes = |place| serde_json::to_value(rig.notes(place)).unwrap();
+        assert_eq!(
+            notes(0),
+            serde_json::json!([{ "other": null, "text": "I am W1" }, { "other": ["to", "GPT"], "text": "you are B2" }])
+        );
+        assert_eq!(notes(1), serde_json::json!([{ "other": ["from", "Claude"], "text": "you are B2" }]));
         assert_eq!(rig.notes(2), None);
     }
 

@@ -6,7 +6,7 @@ use roundtable::config::{self, Seat};
 use roundtable::engine::Engine;
 use roundtable::project::{Coder, Session};
 use roundtable::prompt::Block;
-use roundtable::turns::{self, Who};
+use roundtable::turns::{self, Note, Who};
 use roundtable::{attach, history};
 use std::path::Path;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -419,7 +419,7 @@ pub fn set_wording(window: WebviewWindow, call: State<Call>, key: String, whose:
 
 /// The notes the seat at this place in the conversation on screen works from, oldest first.
 #[tauri::command]
-pub fn notes_here(window: WebviewWindow, call: State<Call>, seat: usize) -> Result<Vec<String>, String> {
+pub fn notes_here(window: WebviewWindow, call: State<Call>, seat: usize) -> Result<Vec<Note>, String> {
     call.lock(&window).notes(seat).ok_or_else(|| "no such seat".into())
 }
 

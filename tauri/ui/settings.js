@@ -3255,6 +3255,17 @@ function notesBox(own) {
   return box;
 }
 
+/// One of them: a pencil for its own, or `from` or `to` and the other seat, in its colour with its
+/// icon. Someone the conversation has no seat for, such as a group, has only a name.
+function noteRow({ other, text }) {
+  if (!other) return el("p", {}, el("span", { className: "whom", title: "Its own note" }, symbol("pencil")), text);
+  const [way, name] = other;
+  const seat = cast.find((each) => each.name === name);
+  const who = el("span", { className: "named" }, seat ? symbol(iconOf(seat)) : "", name);
+  if (seat) who.style.color = rgb(seat.colour);
+  return el("p", {}, el("span", { className: "whom" }, way, who), text);
+}
+
 /// Fill the notes box on show, when a note was written or taken back since it last was.
 async function fillNotes(view) {
   const it = noted;
@@ -3269,7 +3280,7 @@ async function fillNotes(view) {
   if (typeof notes === "string") return list.replaceChildren(el("p", { className: "bad" }, notes));
   it.count.textContent = notes.length ? `Notes (${notes.length})` : "Notes";
   const none = el("p", { className: "weak" }, "No notes yet.");
-  list.replaceChildren(...(notes.length ? notes.map((note) => el("p", {}, note)) : [none]));
+  list.replaceChildren(...(notes.length ? notes.map(noteRow) : [none]));
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
 

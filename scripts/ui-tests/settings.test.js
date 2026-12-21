@@ -444,20 +444,23 @@ test("a seat's page lists its notes as text and follows new ones", async () => {
   const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "" };
   ui.view.cast = [["Ada"]];
   ui.view.lines = [{ kind: "aside", name: "Ada notes", text: "<b>W1</b>" }];
-  ui.notes.now = ["<b>W1</b>"];
+  ui.notes.now = [{ other: null, text: "<b>W1</b>" }];
   const open = ui.window.settingsOpen("seat:Ada");
   await settled();
-  ui.asked.splice(0)[0].answer({ cast: [seat], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
+  ui.asked.splice(0)[0].answer({ cast: [seat, { ...seat, name: "Bob", icon: "lucide/star", colour: [4, 5, 6] }], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
   await open;
   await settled();
   shows(ui, "conversation", "cast-0");
   assert.ok(holds(ui.elements.page, "<b>W1</b>"));
   const { drawn } = ui.elements.page;
   ui.view.lines.push({ kind: "aside", name: "Bob notes for Ada", text: "B2" });
-  ui.notes.now = ["<b>W1</b>", "(from Bob) B2"];
+  ui.notes.now = [{ other: null, text: "<b>W1</b>" }, { other: ["from", "Bob"], text: "B2" }, { other: ["to", "Eve"], text: "C3" }];
   ui.window.settingsSeen(ui.view);
   await settled();
-  assert.ok(holds(ui.elements.page, "(from Bob) B2"));
+  assert.ok(holds(ui.elements.page, "B2"));
+  const [bob, eve] = all(pick(ui.elements.page, (node) => node.className === "notes"), (node) => node.className === "named");
+  assert.equal(bob.style.color, "4,5,6", "the other seat is in its colour");
+  assert.ok(holds(eve, "Eve") && !eve.style.color, "one with no seat here has only a name");
   assert.equal(ui.elements.page.drawn, drawn, "the page itself is not drawn again");
 });
 

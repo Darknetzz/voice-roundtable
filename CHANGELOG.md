@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Changed
 
 - A message shows only Reply, or Edit on your own, when you point at it. Copy, Reply privately, Remember this and Delete are in the ⋮ menu beside it, and Delete is red in every menu
+- The notes on a seat's page show who each is from or for in that seat's colour, with its icon, and a pencil on the seat's own
 
 ## [0.19.0] - 2026-12-21
 

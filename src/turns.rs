@@ -9,6 +9,23 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{LazyLock, Mutex};
 
+/// A note as one seat has it: `from` or `to` and the other seat, or neither for one of its own.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Note {
+    pub other: Option<(&'static str, Who)>,
+    pub text: String,
+}
+
+impl Note {
+    /// As the seat's prompt has it.
+    fn shown(&self) -> String {
+        match self.other {
+            Some((way, other)) => format!("({way} {}) {}", other.name(), self.text),
+            None => self.text.clone(),
+        }
+    }
+}
+
 /// A seat at the table, known by its name: two seats may run the same model under different
 /// names. Names are kept for as long as the program runs, so a `Who` is cheap to copy.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
@@ -2178,22 +2195,26 @@ impl Turns {
     /// it wrote down for another, so it knows what it passed on. Bounded in characters. What
     /// it and the user wrote to each other is not among them: see `private`.
     pub fn asides(&self, who: Who) -> Vec<String> {
+        self.notes(who).iter().map(Note::shown).collect()
+    }
+
+    /// The same, each with who it is from or for told apart from its text, for the window.
+    pub fn notes(&self, who: Who) -> Vec<Note> {
         let mut chars = 0;
-        let mut kept: Vec<String> = self
+        let mut kept: Vec<Note> = self
             .lines
             .iter()
             .rev()
             .filter_map(|line| match line.speaker {
                 Speaker::Aside { from, .. } if from == HUMAN => None,
-                Speaker::Aside { from, to } if to == who && from == who => Some(line.text.clone()),
-                Speaker::Aside { from, to } if to == who => Some(format!("(from {}) {}", from.name(), line.text)),
-                Speaker::Aside { from, to } if from == who && to != HUMAN => {
-                    Some(format!("(to {}) {}", to.name(), line.text))
-                }
+                Speaker::Aside { from, to } if to == who && from == who => Some((None, line)),
+                Speaker::Aside { from, to } if to == who => Some((Some(("from", from)), line)),
+                Speaker::Aside { from, to } if from == who && to != HUMAN => Some((Some(("to", to)), line)),
                 _ => None,
             })
+            .map(|(other, line)| Note { other, text: line.text.clone() })
             .take_while(|note| {
-                chars += note.len();
+                chars += note.shown().len();
                 chars <= MAX_ASIDES_CHARS
             })
             .collect();
