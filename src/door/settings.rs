@@ -4,7 +4,7 @@
 //! A phone sends only what it changes, by name, and each name must be on a list here. So it never
 //! sees or sets where a seat's replies come from, keys, folders, plugins or the phones themselves.
 
-use crate::config::{self, Agent, Config, Format, Preset, Seat, Snippet};
+use crate::config::{self, Agent, Config, Format, Preset, Seat, Server, Snippet};
 use crate::engine::Engine;
 use crate::plugin;
 use serde::de::DeserializeOwned;
@@ -317,9 +317,59 @@ pub fn change_app(engine: &mut Engine, what: &str, args: Value) -> Result<Option
     new.base = config.base.clone();
     new.tidy();
     if !engine.apply(new) {
-        return Err("it is in effect, but could not be saved on the computer".into());
+        return Err("it is in effect, but could not be saved".into());
     }
     Ok(edited.map(|at| engine.config.seats[at].name.clone()))
+}
+
+/// Change the servers and which agents there are, for a phone's own user. Returns the name of an agent added.
+pub fn set_up(engine: &mut Engine, what: &str, args: &Value) -> Result<Option<String>, String> {
+    let word = |name: &str| args[name].as_str().ok_or_else(|| format!("{name} is missing or wrong"));
+    let mut new = engine.config.clone();
+    match what {
+        "save_server" => {
+            let server: Server =
+                serde_json::from_value(args["server"].clone()).map_err(|_| "server is missing or wrong")?;
+            // The key itself is kept encrypted, by Android: it must not end up in the file.
+            if !server.names_secrets() {
+                return Err("a key is saved by its name only".into());
+            }
+            let mut servers = engine.servers();
+            match servers.iter_mut().find(|other| !server.was.is_empty() && other.table == server.was) {
+                Some(there) => *there = server,
+                None if server.was.is_empty() => servers.push(server),
+                None => return Err("that server is not there any more".into()),
+            }
+            return engine.save_servers(&servers).map(|()| None);
+        }
+        "delete_server" => {
+            let table = word("table")?;
+            let mut servers = engine.servers();
+            servers.retain(|server| server.table != table);
+            engine.save_servers(&servers)?;
+            new.seats.retain(|seat| seat.provider != table);
+        }
+        "add_agent" => {
+            let table = word("server")?;
+            let fresh = engine.fresh_seats();
+            let of = fresh.iter().find(|seat| seat.provider == table);
+            // One called as an agent is, such as [gemini], is that agent's.
+            let seat = of.or_else(|| fresh.iter().find(|seat| seat.agent.key() == table));
+            if !engine.servers().iter().any(|server| server.table == table) {
+                return Err("that server is not there any more".into());
+            }
+            new.seats.push(Seat { provider: table.into(), ..seat.ok_or("no agent can be made for it")?.clone() });
+        }
+        "delete_agent" => {
+            let name = word("name")?;
+            new.seats.retain(|seat| seat.name != name);
+        }
+        _ => return Err(format!("a phone cannot do that ({what})")),
+    }
+    if !engine.apply(new) {
+        return Err("it is in effect, but could not be saved".into());
+    }
+    Ok((what == "add_agent").then(|| engine.config.seats.last().map(|seat| seat.name.clone())).flatten())
 }
 
 /// The seat a phone asks the models of: one in the conversation, or an agent in the settings. What

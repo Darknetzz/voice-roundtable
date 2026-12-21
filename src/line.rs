@@ -73,6 +73,9 @@ pub struct Phone {
     pub tasks: bool,
     /// It may change the app's settings.
     pub settings: bool,
+    /// The engine is on this very phone, whose user it belongs to: they may do what is done at the computer
+    /// else, such as set up servers. Never so for one that connects.
+    pub owner: bool,
 }
 
 /// What takes messages to one phone: a connection, or the app itself where the engine is on the phone.
@@ -132,8 +135,12 @@ pub fn sound_out(sound: Out) -> Option<Vec<u8>> {
 /// The first message to a phone: who it talks to, and what it may do there.
 pub fn welcome(pc: &str, phone: &Phone) -> Value {
     let version = env!("CARGO_PKG_VERSION");
-    let Phone { tasks, settings, .. } = phone;
-    json!({ "welcome": { "pc": pc, "tasks": tasks, "settings": settings, "version": version } })
+    let Phone { tasks, settings, owner, .. } = phone;
+    // Its own engine has no voices or ears.
+    let calls = !owner;
+    json!({ "welcome": {
+        "pc": pc, "tasks": tasks, "settings": settings, "version": version, "calls": calls, "owner": owner,
+    } })
 }
 
 /// `{"id": 1, "do": "say", "args": {...}}`: answered with the same id.

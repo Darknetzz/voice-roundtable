@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -1395,6 +1396,14 @@ fn capital(word: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+impl Server {
+    /// Whether what it brings to be written is no secret itself, only the name of one (`${NAME}`).
+    pub fn names_secrets(&self) -> bool {
+        let named = |value: &Option<String>| value.as_ref().is_none_or(|v| v.is_empty() || variable(v).is_some());
+        named(&self.key) && self.headers.iter().all(|header| named(&header.value))
+    }
+}
+
 impl Provider {
     /// Ollama on this machine, as it comes: no key. The model is the seat's.
     fn ollama() -> Provider {
@@ -1629,10 +1638,24 @@ pub fn expand(text: &str) -> Result<String> {
     Ok(out + rest)
 }
 
-/// An environment variable: the app's own, or else the one saved for the user or the system,
+/// Secrets the program was handed, by the name `${NAME}` has them by: on a phone, where the file with them
+/// is encrypted and only Android can read it.
+static HANDED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Have `${name}` be this secret from here on, before any environment variable; none forgets it.
+pub fn hand(name: &str, secret: Option<String>) {
+    let mut handed = HANDED.lock().unwrap_or_else(PoisonError::into_inner);
+    match secret {
+        Some(secret) => handed.insert(name.into(), secret),
+        None => handed.remove(name),
+    };
+}
+
+/// An environment variable: one handed over (`hand`), the app's own, or else the one saved for the user or the system,
 /// which the app does not have when whatever started it was started before it was set.
 fn env_var(name: &str) -> Option<String> {
-    std::env::var(name).ok().or_else(|| saved_var(name))
+    let handed = HANDED.lock().unwrap_or_else(PoisonError::into_inner).get(name).cloned();
+    handed.or_else(|| std::env::var(name).ok()).or_else(|| saved_var(name))
 }
 
 #[cfg(windows)]
@@ -2021,6 +2044,11 @@ impl Config {
             .find(|p| p.join("roundtable.toml").is_file() || p.join("models").is_dir())
             .cloned()
             .unwrap_or_else(|| places[0].clone());
+        Config::load_from(base)
+    }
+
+    /// The settings in `base`, or the defaults where it has none.
+    pub fn load_from(base: PathBuf) -> Result<Config> {
         let file = base.join("roundtable.toml");
         let mut config = if file.is_file() {
             let text = std::fs::read_to_string(&file)?;
@@ -2033,6 +2061,17 @@ impl Config {
         config.zoom = config.zoom.clamp(*ZOOM.start(), *ZOOM.end());
         config.base = base;
         Ok(config)
+    }
+
+    /// The settings of the engine on a phone, in `base`. It begins with no agents, since there are no CLIs,
+    /// and without the parts that need a computer.
+    pub fn load_own(base: PathBuf) -> Result<Config> {
+        if !base.join("roundtable.toml").is_file() {
+            let mut config = Config { base: base.clone(), seats: Vec::new(), ..Config::default() };
+            config.plugins.values_mut().for_each(|on| *on = false);
+            config.save()?;
+        }
+        Config::load_from(base)
     }
 
     /// Reads settings. What the text leaves out is the default for its own place: a seat

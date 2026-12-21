@@ -2917,7 +2917,7 @@ fn play(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::place::Out;
     use anyhow::{Result, bail};
@@ -3001,6 +3001,15 @@ mod tests {
     }
 
     fn start(config: Config) -> (Engine, Receiver<Voicing>) {
+        start_woken(config, Arc::new(|| {}))
+    }
+
+    /// An engine whose seats answer what they are asked, for tests of what is around it.
+    pub(crate) fn stubbed(config: Config, wake: Wake) -> Engine {
+        start_woken(config, wake).0
+    }
+
+    fn start_woken(config: Config, wake: Wake) -> (Engine, Receiver<Voicing>) {
         let wires = Wires::new(&config);
         let (voicing, jobs) = mpsc::channel();
         // Listens to nothing until it is let go.
@@ -3014,7 +3023,7 @@ mod tests {
         });
         let stub = |seat: &Seat, timeout| Arc::new(Echo { seat: seat.clone(), timeout }) as Arc<dyn Backend>;
         let sources = Agent::ALL.map(|_| Ok(Source::Stub(stub)));
-        (Engine::wired(config, Arc::new(|| {}), wires, ears, voicing, sources), jobs)
+        (Engine::wired(config, wake, wires, ears, voicing, sources), jobs)
     }
 
     impl Rig {

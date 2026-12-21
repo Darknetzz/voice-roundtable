@@ -6,6 +6,7 @@
 //! screen here too. What it may ask for is the list in `asked`, and nothing else: no files,
 //! terminals or keys, and of the settings what `settings` lists.
 
+pub mod own;
 mod settings;
 
 use crate::config::{Agent, Provider, Seat};
@@ -180,6 +181,9 @@ impl Told {
     }
 }
 
+/// What only the phone's own user may ask for (`Phone::owner`): servers, agents, and deleting.
+const OWNERS: &[&str] = &["servers", "save_server", "delete_server", "add_agent", "delete_agent", "delete"];
+
 /// An argument of a request.
 fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T, String> {
     serde_json::from_value(args[name].clone()).map_err(|_| format!("{name} is missing or wrong"))
@@ -288,7 +292,27 @@ impl Host for Door {
         if settings::needs_leave(what, &args) && !phone.settings {
             return Err("this phone may not change settings: allow it on the computer, under Settings, Phone".into());
         }
+        if OWNERS.contains(&what) && !phone.owner {
+            return Err(format!("a phone cannot do that ({what})"));
+        }
         match what {
+            "servers" => Ok(Answer::Value(json!(locked(&self.engine).servers()))),
+            "save_server" | "delete_server" | "add_agent" | "delete_agent" => {
+                let changed = settings::set_up(&mut locked(&self.engine), what, &args);
+                let _ = self.wake.send(());
+                (self.told)(Changed::Settings);
+                changed.map(|name| Answer::Value(json!(name)))
+            }
+            "delete" => {
+                let id = arg(&args, "id")?;
+                let mut engine = locked(&self.engine);
+                known(&engine, id)?;
+                engine.delete(id);
+                let gone = known(&engine, id).is_err();
+                drop(engine);
+                let _ = self.wake.send(());
+                gone.then(|| done(())).ok_or_else(|| "it could not be deleted".into())
+            }
             // The list.
             "open" => {
                 let id = arg(&args, "id")?;

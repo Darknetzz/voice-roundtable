@@ -113,7 +113,7 @@ struct Known {
 
 impl Known {
     fn phone(&self) -> Phone {
-        Phone { id: self.id, name: self.name.clone(), tasks: self.tasks, settings: self.settings }
+        Phone { id: self.id, name: self.name.clone(), tasks: self.tasks, settings: self.settings, owner: false }
     }
 }
 
@@ -739,7 +739,7 @@ mod tests {
         let book = Book { certificate: String::new(), key: String::new(), phones: vec![known(1, "mine")] };
         let mut state = State { book: Some(book), ..State::default() };
         let admitted = |state: &mut State, list: &[_]| admit(state, &headers(list));
-        let pixel = Phone { id: 1, name: "Pixel".into(), tasks: false, settings: false };
+        let pixel = Phone { id: 1, name: "Pixel".into(), tasks: false, settings: false, owner: false };
         assert_eq!(admitted(&mut state, &[("authorization", "Bearer mine")]), Ok(Caller::Known(pixel)));
         let hash = format!("Bearer {}", hashed("mine"));
         for wrong in ["Bearer other", "mine", "Bearer ", &hash] {
