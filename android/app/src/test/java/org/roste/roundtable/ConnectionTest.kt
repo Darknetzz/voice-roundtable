@@ -1,8 +1,10 @@
 package org.roste.roundtable
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -24,6 +26,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -128,6 +132,47 @@ class ConnectionTest {
             sending.join()
         }
         assertArrayEquals(fileMessage(3, "a.txt", byteArrayOf(1)), after.files.single())
+    }
+
+    @Test
+    fun whatComesLateOverAStoppedLineIsNotTakenForTheNext() {
+        val (before, after) = Pc() to Pc()
+        server.enqueue(upgrade(before))
+        server.enqueue(upgrade(after))
+        // One thread, held below: the line stopped is not closed yet, and still brings what was sent.
+        val thread = Executors.newSingleThreadExecutor()
+        val own = CoroutineScope(thread.asCoroutineDispatcher() + SupervisorJob())
+        val phone = Connection(own, "Pixel", { kept.add(it) })
+        val hushed = LinkedBlockingQueue<Int>()
+        phone.speaker = object : Speaker {
+            override fun play(run: Int, pcm: ByteArray) = Unit
+
+            override fun hush(run: Int) = hushed.put(run)
+        }
+        val held = CountDownLatch(1)
+        try {
+            phone.connect(computer())
+            soon { phone.status.first { it is Status.On } }
+            soon { phone.open(7) }
+            soon { phone.table.first { it.current == 7L } }
+            thread.execute { held.await() }
+            phone.stop()
+            before.line.send("""{"state":{"status":"late"}}""")
+            before.line.send("""{"hush":1}""")
+            assertEquals("the late state has come", 1, hushed.poll(10, TimeUnit.SECONDS))
+            soon {
+                val sending = launch(start = CoroutineStart.UNDISPATCHED) { phone.attach("a.txt", byteArrayOf(1)) }
+                phone.connect(computer())
+                held.countDown()
+                sending.join()
+            }
+            assertArrayEquals(fileMessage(3, "a.txt", byteArrayOf(1)), after.files.single())
+        } finally {
+            held.countDown()
+            phone.stop()
+            own.cancel()
+            thread.shutdown()
+        }
     }
 
     @Test

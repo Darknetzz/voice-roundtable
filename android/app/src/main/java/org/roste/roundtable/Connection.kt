@@ -243,7 +243,7 @@ class Connection(
             }
             if (message.has("level")) _level.value = message.optJSONObject("level")?.optDouble("height", 0.0)?.toFloat() ?: 0f
             if (message.has("hush")) speaker?.hush(message.getInt("hush"))
-            message.optJSONObject("state")?.let(::told)
+            message.optJSONObject("state")?.let { told(webSocket, it) }
             if (message.has("id")) {
                 val error = message.text("error")
                 answered(message.getInt("id"), if (error != null) Result.failure(Refusal(error)) else Result.success(message.opt("ok")))
@@ -293,7 +293,9 @@ class Connection(
         if (again != null) scope.launch { quietly { open(again) } }
     }
 
-    private fun told(changed: JSONObject): Unit = synchronized(this) {
+    private fun told(web: WebSocket, changed: JSONObject): Unit = synchronized(this) {
+        // Late, over a line let go of: nothing is open over the next one yet.
+        if (socket !== web) return
         sent = sent.after(changed)
         val want = wanted
         here.value = want != null && want.isIn(sent)

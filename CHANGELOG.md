@@ -14,6 +14,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Fixed
 
 - A submenu, such as a tag's snippets, is no longer cut off by the bottom of the window, and keeps its names on one line
+- On the phone, attaching a file just as the connection was let go no longer fails now and then: it waits for the connection to be back
 
 ## [0.16.0] - 2026-12-21
 
