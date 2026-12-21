@@ -70,7 +70,15 @@ fn look(app: &AppHandle, unasked: bool) -> bool {
         std::mem::replace(&mut held.status, Status::Checking)
     };
     tell(app, Status::Checking);
-    let found = update::check();
+    // Asked again if the setting changed meanwhile: what the other one finds is not told.
+    let channel = || locked(&app.state::<Call>().engine).config.update_channel;
+    let found = loop {
+        let asked = channel();
+        let found = update::check(asked);
+        if channel() == asked {
+            break found;
+        }
+    };
     let done = found.is_ok();
     let status = match found {
         Ok(Some(release)) => {
@@ -84,6 +92,27 @@ fn look(app: &AppHandle, unasked: bool) -> bool {
     };
     tell(app, status);
     done
+}
+
+/// Other versions are wanted now: what was found is forgotten, and looked for again where the app
+/// looks by itself. A download goes on, and an update in place stays.
+pub fn changed(app: &AppHandle) {
+    {
+        let updates = app.state::<Updates>();
+        let mut held = locked(&updates.0);
+        if matches!(held.status, Status::Checking | Status::Downloading { .. } | Status::Ready { .. }) {
+            return;
+        }
+        held.release = None;
+    }
+    tell(app, Status::Idle);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let on = locked(&app.state::<Call>().engine).config.check_updates;
+        if on {
+            look(&app, true);
+        }
+    });
 }
 
 /// Clear away what the last update left, then look for the next one at start and once a day, while

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Puts the files of dist/ on the `dev-rolling` pre-release on GitHub in place of those there, and
 # moves its tag to this commit: on GitHub first, then on GitLab, so the mirror finds both the same.
+# The apps update themselves from it (src/update.rs, Update.kt): they go by the tag, the names of the
+# files and the time of the tag's commit, and show the title as the version and the notes from
+# "## Since" on.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -35,7 +38,7 @@ notes=$(mktemp)
   sed -n '/^## \[Unreleased\]/,/^## \[[0-9]/{/^## /d;p}' CHANGELOG.md
 } >"$notes"
 
-about=(--title "Development build" --notes-file "$notes" --prerelease)
+about=(--title "$version-dev+$short" --notes-file "$notes" --prerelease)
 if gh release view "$tag" >/dev/null 2>&1; then
   gh release upload "$tag" "${files[@]}" --clobber
   gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$sha" -F force=true --jq .object.sha

@@ -133,10 +133,10 @@ fun Toggle(name: String, on: Boolean, under: String? = null, enabled: Boolean = 
 
 /** One of some values, picked from a list. */
 @Composable
-fun <T> Choice(name: String, now: T, options: List<Pair<T, String>>, under: String? = null, set: (T) -> Unit) {
+fun <T> Choice(name: String, now: T, options: List<Pair<T, String>>, under: String? = null, enabled: Boolean = true, set: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val label = options.find { it.first == now }?.second ?: now.toString()
-    Setting(name, listOfNotNull(label, under).joinToString("\n"), Modifier.clickable { open = true })
+    Setting(name, listOfNotNull(label, under).joinToString("\n"), Modifier.clickable(enabled) { open = true })
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(name) },
@@ -167,7 +167,7 @@ fun <T> Options(now: T, options: List<Pair<T, String>>, pick: (T) -> Unit) = Laz
 /** On, off, or as the app's settings say, which are `app` now. */
 @Composable
 fun Follows(name: String, now: Boolean?, app: Boolean, under: String? = null, set: (Boolean?) -> Unit) =
-    Choice(name, now, listOf(null to "As in Settings (${if (app) "on" else "off"})", true to "On", false to "Off"), under, set)
+    Choice(name, now, listOf(null to "As in Settings (${if (app) "on" else "off"})", true to "On", false to "Off"), under, set = set)
 
 /** A number, set when it is let go. */
 @Composable

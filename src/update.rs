@@ -5,6 +5,7 @@
 //! have the SHA-256 GitHub lists for it.
 
 use crate::api;
+use crate::config::Channel;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -18,6 +19,11 @@ const RELEASES: &str = "https://api.github.com/repos/Darknetzz/voice-roundtable/
 const FILES: &str = "https://github.com/Darknetzz/voice-roundtable/releases/download/";
 /// How `scripts/release.ps1` ends the notes it publishes: the same for each version.
 const FOOT: &str = "\n\nWindows x64. Needs the models";
+/// The release with the latest build of `dev`, and its exe, as `scripts/ci/publish-dev.sh` puts them there.
+const ROLLING: &str = "dev-rolling";
+const ROLLING_EXE: &str = "roundtable-dev-windows-x64.exe";
+/// Where its notes begin to say what is new.
+const SINCE: &str = "## Since ";
 /// How long GitHub has to answer with the list, and to send the exe.
 const ANSWER: Duration = Duration::from_secs(15);
 const DOWNLOAD: Duration = Duration::from_secs(60 * 60);
@@ -26,6 +32,8 @@ const MAX_SIZE: u64 = 1 << 30;
 
 /// The version that runs now.
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// When the commit it was built from was made. Empty if that was not known.
+const COMMITTED: &str = env!("BUILD_COMMITTED");
 
 /// A version to update to.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +50,9 @@ pub struct Release {
 #[derive(Deserialize)]
 struct Listed {
     tag_name: String,
+    name: Option<String>,
+    /// When the commit its tag is on was made, not when it was published.
+    created_at: String,
     draft: bool,
     prerelease: bool,
     body: Option<String>,
@@ -63,18 +74,60 @@ fn number(version: &str) -> Option<[u32; 3]> {
     parts.try_into().ok()
 }
 
-/// The newest release in GitHub's list that is newer than `current` and has the app in it.
-fn newest(list: &str, current: &str) -> Result<Option<Release>> {
+/// Whether a commit was made after another, by their times as GitHub writes them, such as
+/// `2026-12-21T21:50:09Z`: in that form the later one is the greater text.
+fn later(time: &str, than: &str) -> bool {
+    let written = |time: &str| time.len() == 20 && time.ends_with('Z');
+    written(time) && written(than) && time > than
+}
+
+/// A release's file, once what GitHub says of it can be right.
+fn checked(version: String, notes: String, asset: &Asset) -> Result<Release> {
+    let sha256 = asset.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:")).unwrap_or_default();
+    ensure!(
+        sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+        "GitHub lists no checksum for {version}: download it by hand"
+    );
+    ensure!(asset.browser_download_url.starts_with(FILES), "{version} is not where the app's releases are");
+    ensure!((1..=MAX_SIZE).contains(&asset.size), "{version} has a size that cannot be right");
+    let (url, sha256) = (asset.browser_download_url.clone(), sha256.to_ascii_lowercase());
+    Ok(Release { version, notes, url, size: asset.size, sha256 })
+}
+
+/// What in GitHub's list is newer than `current`, built from a commit made at `committed`, and has
+/// the app in it. Numbered versions go by their number. A development build has the number of the
+/// version before it, so it goes by its commit; where none is newer, a numbered version may be.
+fn newest(list: &str, current: &str, committed: &str, channel: Channel) -> Result<Option<Release>> {
     let listed: Vec<Listed> = serde_json::from_str(list).context("GitHub's list of releases cannot be read")?;
     let now = number(current).context("this version has no number")?;
-    let mut newer: Vec<([u32; 3], Listed)> = listed
+    let (rolling, numbered): (Vec<_>, Vec<_>) =
+        listed.into_iter().filter(|release| !release.draft).partition(|release| release.tag_name == ROLLING);
+    let mut newer: Vec<([u32; 3], Listed)> = numbered
         .into_iter()
-        .filter(|release| !release.draft && !release.prerelease)
+        .filter(|release| !release.prerelease)
         .filter_map(|release| Some((number(&release.tag_name)?, release)))
         .filter(|(number, _)| *number > now)
         .collect();
     newer.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
     let named = |[a, b, c]: [u32; 3]| format!("{a}.{b}.{c}");
+    let body = |release: &Listed| release.body.as_deref().unwrap_or_default().replace("\r\n", "\n");
+    let notes = |newer: &[([u32; 3], Listed)]| -> Vec<String> {
+        let each = newer.iter().map(|(number, release)| {
+            format!("## {}\n\n{}", named(*number), body(release).split(FOOT).next().unwrap_or_default().trim())
+        });
+        each.collect()
+    };
+    if channel == Channel::Dev {
+        let build = rolling.iter().find(|release| later(&release.created_at, committed));
+        let exe = |release: &&Listed| release.assets.iter().position(|asset| asset.name == ROLLING_EXE);
+        if let Some((release, at)) = build.and_then(|release| Some((release, exe(&release)?))) {
+            let version = release.name.clone().filter(|name| !name.is_empty()).unwrap_or_else(|| ROLLING.into());
+            let body = body(release);
+            let since = body.find(SINCE).map_or("", |at| body[at..].trim());
+            let all: Vec<String> = [since.to_string()].into_iter().chain(notes(&newer)).collect();
+            return checked(version, all.join("\n\n").trim().to_string(), &release.assets[at]).map(Some);
+        }
+    }
     // The name `scripts/release.ps1` gives the exe.
     let exe = |(number, release): &([u32; 3], Listed)| {
         let name = format!("roundtable-{}-windows-x64.exe", named(*number));
@@ -85,29 +138,11 @@ fn newest(list: &str, current: &str) -> Result<Option<Release>> {
     };
     let newer = &newer[at..];
     let (number, release) = &newer[0];
-    let (version, asset) = (named(*number), &release.assets[asset]);
-    let sha256 = asset.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:")).unwrap_or_default();
-    ensure!(
-        sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()),
-        "GitHub lists no checksum for {version}: download it by hand"
-    );
-    ensure!(asset.browser_download_url.starts_with(FILES), "{version} is not where the app's releases are");
-    ensure!((1..=MAX_SIZE).contains(&asset.size), "{version} has a size that cannot be right");
-    let notes = newer.iter().map(|(number, release)| {
-        let body = release.body.as_deref().unwrap_or_default().replace("\r\n", "\n");
-        format!("## {}\n\n{}", named(*number), body.split(FOOT).next().unwrap_or_default().trim())
-    });
-    Ok(Some(Release {
-        notes: notes.collect::<Vec<_>>().join("\n\n"),
-        url: asset.browser_download_url.clone(),
-        size: asset.size,
-        sha256: sha256.to_ascii_lowercase(),
-        version,
-    }))
+    checked(named(*number), notes(newer).join("\n\n"), &release.assets[asset]).map(Some)
 }
 
 /// Ask GitHub for a version newer than this one.
-pub fn check() -> Result<Option<Release>> {
+pub fn check(channel: Channel) -> Result<Option<Release>> {
     let mut answer = api::agent(ANSWER)
         .get(RELEASES)
         .header("Accept", "application/vnd.github+json")
@@ -116,7 +151,7 @@ pub fn check() -> Result<Option<Release>> {
         .context("GitHub could not be asked")?;
     let status = answer.status().as_u16();
     ensure!(status == 200, "GitHub answered with {status}: try again later");
-    newest(&answer.body_mut().read_to_string().map_err(api::plain)?, CURRENT)
+    newest(&answer.body_mut().read_to_string().map_err(api::plain)?, CURRENT, COMMITTED, channel)
 }
 
 /// `roundtable.exe` with more after it: a file of the update, beside the exe.
@@ -233,7 +268,7 @@ mod tests {
     fn release(version: &str) -> Value {
         let exe = format!("roundtable-{version}-windows-x64.exe");
         json!({
-            "tag_name": format!("v{version}"), "draft": false, "prerelease": false,
+            "tag_name": format!("v{version}"), "name": version, "created_at": "2026-12-01T00:00:00Z", "draft": false, "prerelease": false,
             "body": format!("- News of {version}\r\n\r\nWindows x64. Needs the models in `models/`."),
             "assets": [
                 { "name": "roundtable-android.apk", "browser_download_url": "x", "size": 1, "digest": null },
@@ -245,8 +280,56 @@ mod tests {
         })
     }
 
+    /// The build of `dev`, of a commit made at this time.
+    fn rolling(committed: &str) -> Value {
+        json!({
+            "tag_name": ROLLING, "name": "0.9.0-dev+abc1234", "created_at": committed, "draft": false, "prerelease": true,
+            "body": "The latest build of `dev`.\r\n\r\n## Since 0.9.0\r\n\r\n### Added\r\n\r\n- More\r\n",
+            "assets": [{
+                "name": ROLLING_EXE, "browser_download_url": format!("{FILES}{ROLLING}/{ROLLING_EXE}"),
+                "size": 5, "digest": format!("sha256:{}", "b".repeat(64)),
+            }],
+        })
+    }
+
+    const THEN: &str = "2026-12-21T21:50:09Z";
+    const NEXT: &str = "2026-12-21T21:50:10Z";
+
     fn found(list: Value, current: &str) -> Option<Release> {
-        newest(&list.to_string(), current).unwrap()
+        newest(&list.to_string(), current, THEN, Channel::Stable).unwrap()
+    }
+
+    fn found_dev(list: Value, current: &str, committed: &str) -> Option<Release> {
+        newest(&list.to_string(), current, committed, Channel::Dev).unwrap()
+    }
+
+    #[test]
+    fn a_development_build_is_found_by_its_commit_where_those_are_wanted() {
+        let list = json!([rolling(NEXT), release("0.9.0"), release("0.8.0")]);
+        assert_eq!(found(list.clone(), "0.9.0"), None);
+        let new = found_dev(list.clone(), "0.9.0", THEN).unwrap();
+        assert_eq!(
+            (new.version.as_str(), new.notes.as_str()),
+            ("0.9.0-dev+abc1234", "## Since 0.9.0\n\n### Added\n\n- More")
+        );
+        assert_eq!(new.sha256, "b".repeat(64));
+        // From an older version, with what that one lacks as well.
+        let new = found_dev(list.clone(), "0.8.0", THEN).unwrap();
+        assert!(new.notes.ends_with("- More\n\n## 0.9.0\n\n- News of 0.9.0"), "{}", new.notes);
+        // This very build, one made after it, and one that does not know its commit.
+        for committed in [NEXT, "2027-01-01T00:00:00Z", ""] {
+            assert_eq!(found_dev(list.clone(), "0.9.0", committed), None, "{committed}");
+        }
+    }
+
+    #[test]
+    fn a_numbered_version_is_found_where_no_development_build_is_newer() {
+        let (mut draft, mut bare) = (rolling(NEXT), rolling(NEXT));
+        draft["draft"] = true.into();
+        bare["assets"] = json!([]);
+        for build in [rolling(THEN), draft, bare] {
+            assert_eq!(found_dev(json!([build, release("0.10.0")]), "0.9.0", THEN).unwrap().version, "0.10.0");
+        }
     }
 
     #[test]
@@ -281,11 +364,14 @@ mod tests {
             ("browser_download_url", "https://github.com/someone/else/releases/download/v0.9.0/x.exe".into()),
             ("size", 0.into()),
         ] {
-            let mut bad = release("0.9.0");
-            bad["assets"][1][field] = value;
-            assert!(newest(&json!([bad]).to_string(), "0.8.0").is_err(), "{field}");
+            let (mut bad, mut build) = (release("0.9.0"), rolling(NEXT));
+            bad["assets"][1][field] = value.clone();
+            build["assets"][0][field] = value;
+            for list in [json!([bad]), json!([build])] {
+                assert!(newest(&list.to_string(), "0.8.0", THEN, Channel::Dev).is_err(), "{field}");
+            }
         }
-        assert!(newest("{}", "0.8.0").is_err());
+        assert!(newest("{}", "0.8.0", THEN, Channel::Stable).is_err());
     }
 
     fn folder(name: &str) -> PathBuf {

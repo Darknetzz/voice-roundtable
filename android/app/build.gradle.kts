@@ -16,6 +16,12 @@ val appVersion = Regex("(?m)^version = \"([^\"]+)\"")
     .groupValues[1]
 val (major, minor, patch) = appVersion.substringBefore('-').split('.').map(String::toInt)
 
+// The commit this is built from. The checkout may be another user's in CI, which git refuses else.
+fun git(vararg args: String) = providers.exec {
+    commandLine("git", "-c", "safe.directory=*", *args)
+    environment("TZ", "UTC")
+}.standardOutput.asText.get().trim()
+
 android {
     namespace = "org.roste.roundtable"
     compileSdk {
@@ -28,6 +34,10 @@ android {
         targetSdk = 37
         versionCode = major * 10000 + minor * 100 + patch
         versionName = appVersion
+        buildConfigField("String", "COMMIT", "\"${git("rev-parse", "--short", "HEAD")}\"")
+        // As GitHub writes the time of a release's commit: what tells development builds apart.
+        val committed = git("log", "-1", "--format=%cd", "--date=format-local:%Y-%m-%dT%H:%M:%SZ")
+        buildConfigField("String", "COMMITTED", "\"$committed\"")
     }
 
     signingConfigs {

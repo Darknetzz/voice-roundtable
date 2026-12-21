@@ -30,6 +30,9 @@ class Prefs(context: Context) {
     /** Newer versions of this app are looked for without being asked. */
     var updates: Boolean by Switched("updates", true)
 
+    /** Those are the latest builds of the `dev` branch as well, not only the versions with a number. */
+    var devBuilds: Boolean by Switched("dev-builds", false)
+
     private var over by mutableStateOf(kept.getString("passed", null))
 
     /** The version whose note was closed. */

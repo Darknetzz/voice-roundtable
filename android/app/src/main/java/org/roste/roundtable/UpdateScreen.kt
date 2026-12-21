@@ -45,7 +45,7 @@ fun UpdatePage(app: App) {
     BackHandler(onBack = back)
     Page("Updates", back) {
         val release = updater.found
-        Hint("This is version ${BuildConfig.VERSION_NAME}." + if (release != null) " Version ${release.version} is out." else "")
+        Hint("This is version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.COMMIT}." + if (release != null) " Version ${release.version} is out." else "")
         when (val step = updater.step) {
             Step.Looking -> Hint("Looking…")
             Step.Newest -> Hint("There is no newer version.")
@@ -62,6 +62,13 @@ fun UpdatePage(app: App) {
         if (release != null) Button({ updater.install() }, button, enabled = !updater.busy && call == null) { Labelled(R.drawable.ic_download, "Update") }
         else Button({ updater.look() }, button, enabled = !updater.busy) { Labelled(R.drawable.ic_search, "Look for an update") }
         Toggle("Look by itself", app.prefs.updates, "At start and once a day, on GitHub") { app.prefs.updates = it }
+        Choice(
+            "Versions",
+            app.prefs.devBuilds,
+            listOf(false to "Stable", true to "Development builds"),
+            "A development build comes with every change, and may be broken. From one, Stable waits for the next version.",
+            enabled = !updater.busy,
+        ) { updater.follow(it) }
         if (release != null) {
             Heading("What is new")
             Prose(release.notes, emptyMap(), Modifier.padding(20.dp, 4.dp))

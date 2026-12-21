@@ -242,7 +242,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   reply's line (`Turns::replied_with`). Their text goes back to the seat that wrote them and to
   seats with `files` on (`Turns::files_for`'s `reads`); the others see the name alone.
 - The app updates itself (`update.rs`) only when the user presses Update, only from this repository's GitHub releases over
-  HTTPS, and only with a file that has the SHA-256 GitHub lists. The page names no version, address or file, and a phone
+  HTTPS, and only with a file that has the SHA-256 GitHub lists. `update_channel` says which: numbered versions by their number,
+  or `dev-rolling` as well, by the time of its commit (`created_at` against `BUILD_COMMITTED`), never an older one. The page names no version, address or file, and a phone
   can neither check nor update. The exe is found by the name `scripts/release.ps1` gives it: keep the two together.
 - The Android app updates itself by the same rules (`Update.kt`: keep `newest` in step with `update.rs`), only when its user
   presses Update and never during a call, since Android ends the app to install. The file goes straight into Android's
@@ -624,8 +625,8 @@ only publishes what is missing. A release is published: ask before running it.
 
 Every push to `dev` is built by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`): the exe on the Windows runner, the
 Android app in Docker, and both replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
-`dev` there and on GitLab. The file names stay the same. The app's updater passes it over: it is a pre-release and its tag
-is no version. `windows-tools.ps1` installs what the runner lacks: keep its folders and `.cargo/config.toml`'s the same.
+`dev` there and on GitLab. The file names stay the same. The apps offer it only where Development builds are picked, and read
+its title, file names and notes: keep `publish-dev.sh` in step with `update.rs` and `Update.kt`. `windows-tools.ps1` installs what the runner lacks: keep its folders and `.cargo/config.toml`'s the same.
 The other GitLab the repository is mirrored to must build nothing (`workflow` in `.gitlab-ci.yml`).
 
 ## Git

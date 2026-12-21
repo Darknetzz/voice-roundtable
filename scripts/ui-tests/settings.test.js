@@ -1300,6 +1300,18 @@ test("the About page shows how far an update is, with the button for the next st
   assert.equal(buttons().length, 0);
 });
 
+test("which versions to update to is picked on the General page", async () => {
+  const ui = start();
+  await opened(ui, "general");
+  const [versions] = all(ui.elements.page, (node) => node.tagName === "SELECT" && holds(node, "Development builds"));
+  versions.value = "dev";
+  versions.onchange();
+  ui.window.settingsClose();
+  await settled();
+  const sent = ui.said.filter(([command]) => command === "apply_settings").at(-1);
+  assert.equal(sent[1].config.update_channel, "dev");
+});
+
 test("a late answer on updates does not take back what the app has told since", () => {
   // Failed, when nobody asked, is told as idle: that counts as told too.
   for (const told of ["newest", "idle"]) {

@@ -1031,6 +1031,11 @@ const pages = {
         check(...bind(draft, "check_updates"), "Look for a new version at start and once a day"),
         "The app asks GitHub which versions there are. It downloads nothing until you press Update on the About page, where you can also look yourself.",
       ],
+      [
+        "Versions",
+        choice(...bind(draft, "update_channel"), [["stable", "Stable"], ["dev", "Development builds"]]),
+        "Which versions the app updates to. A development build comes with every change, and may be broken. Going back to Stable changes nothing at once: the next stable version is offered when it is out.",
+      ],
     ),
   ],
 

@@ -22,12 +22,43 @@ class UpdateTest {
         val file = JSONObject().put("name", name).put("size", 5).put("digest", "sha256:" + "A".repeat(64))
             .put("browser_download_url", "https://github.com/Darknetzz/voice-roundtable/releases/download/v$version/$name").apply(asset)
         val exe = JSONObject().put("name", "roundtable-$version-windows-x64.exe")
-        return JSONObject().put("tag_name", "v$version").put("draft", false).put("prerelease", false)
+        return JSONObject().put("tag_name", "v$version").put("created_at", "2026-12-01T00:00:00Z").put("draft", false).put("prerelease", false)
             .put("body", "- News of $version\r\n\r\nWindows x64. Needs the models in `models/`.")
             .put("assets", JSONArray(listOf(exe, file))).apply(change)
     }
 
-    private fun found(current: String, vararg releases: JSONObject) = newest(JSONArray(releases.toList()).toString(), current)
+    private fun found(current: String, vararg releases: JSONObject) = newest(JSONArray(releases.toList()).toString(), current, THEN, dev = false)
+
+    /** The build of `dev`, of a commit made at this time. */
+    private fun rolling(committed: String, asset: JSONObject.() -> Unit = {}): JSONObject {
+        val name = "roundtable-dev-android.apk"
+        val file = JSONObject().put("name", name).put("size", 5).put("digest", "sha256:" + "b".repeat(64))
+            .put("browser_download_url", "https://github.com/Darknetzz/voice-roundtable/releases/download/dev-rolling/$name").apply(asset)
+        return JSONObject().put("tag_name", "dev-rolling").put("name", "0.9.0-dev+abc1234").put("created_at", committed)
+            .put("draft", false).put("prerelease", true)
+            .put("body", "The latest build of `dev`.\r\n\r\n## Since 0.9.0\r\n\r\n- More\r\n").put("assets", JSONArray(listOf(file)))
+    }
+
+    private fun foundDev(current: String, committed: String, vararg releases: JSONObject) =
+        newest(JSONArray(releases.toList()).toString(), current, committed, dev = true)
+
+    @Test
+    fun aDevelopmentBuildIsFoundByItsCommitWhereThoseAreWanted() {
+        val list = arrayOf(rolling(NEXT), release("0.9.0"), release("0.8.0"))
+        assertNull(found("0.9.0", *list))
+        val new = foundDev("0.9.0", THEN, *list)!!
+        assertEquals("0.9.0-dev+abc1234" to "## Since 0.9.0\n\n- More", new.version to new.notes)
+        // From an older version, with what that one lacks as well.
+        assertEquals("## Since 0.9.0\n\n- More\n\n## 0.9.0\n\n- News of 0.9.0", foundDev("0.8.0", THEN, *list)!!.notes)
+        // This very build, one made after it, and one that does not know its commit.
+        for (committed in listOf(NEXT, "2027-01-01T00:00:00Z", "")) assertNull(committed, foundDev("0.9.0", committed, *list))
+    }
+
+    @Test
+    fun aNumberedVersionIsFoundWhereNoDevelopmentBuildIsNewer() {
+        val none = listOf(rolling(THEN), rolling(NEXT).put("draft", true), rolling(NEXT).put("assets", JSONArray()))
+        for (build in none) assertEquals("0.10.0", foundDev("0.9.0", THEN, build, release("0.10.0"))?.version)
+    }
 
     @Test
     fun theNewestIsFoundByNumberWithAllThatIsNew() {
@@ -64,7 +95,8 @@ class UpdateTest {
             { put("size", 0) },
         )
         for (asset in bad) assertThrows(IOException::class.java) { found("0.8.0", release("0.9.0", asset = asset)) }
-        assertThrows(IOException::class.java) { newest("{}", "0.8.0") }
+        for (asset in bad) assertThrows(IOException::class.java) { foundDev("0.9.0", THEN, rolling(NEXT, asset)) }
+        assertThrows(IOException::class.java) { newest("{}", "0.8.0", THEN, dev = false) }
     }
 
     @Test
@@ -87,5 +119,10 @@ class UpdateTest {
         val (bytes, percents) = got("hello", 5)
         assertArrayEquals("hello".toByteArray(), bytes)
         assertEquals(100, percents.last())
+    }
+
+    private companion object {
+        const val THEN = "2026-12-21T21:50:09Z"
+        const val NEXT = "2026-12-21T21:50:10Z"
     }
 }

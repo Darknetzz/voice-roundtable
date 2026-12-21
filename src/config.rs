@@ -54,6 +54,8 @@ pub struct Config {
     pub past_conversations: bool,
     /// The app looks for a newer version of itself on GitHub, at start and once a day.
     pub check_updates: bool,
+    /// Which versions it looks for.
+    pub update_channel: Channel,
     /// A conversation left with nothing said in it stays in the list.
     pub keep_empty: bool,
     /// A reply from a message's Reply buttons quotes it, not only names who it is for.
@@ -365,6 +367,17 @@ pub enum ListTags {
     Hover,
     /// Not at all: the filter still has them.
     Hidden,
+}
+
+/// Which versions of itself the app updates to.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    /// Those released with a number.
+    #[default]
+    Stable,
+    /// The latest build of the `dev` branch as well.
+    Dev,
 }
 
 /// Whose instructions a preset is for: only the boxes it fits offer it.
@@ -1855,6 +1868,7 @@ impl Default for Config {
             list_last: true,
             past_conversations: false,
             check_updates: true,
+            update_channel: Channel::default(),
             keep_empty: true,
             reply_quote: true,
             show_thinking: false,

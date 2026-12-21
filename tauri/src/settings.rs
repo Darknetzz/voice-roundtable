@@ -141,13 +141,18 @@ pub fn apply_settings(
             let _ = other.emit_to(&label, "look", &config.appearance);
         }
     }
+    let mut other_versions = false;
     let applied = call.with(&window, |engine| {
+        other_versions = engine.config.update_channel != config.update_channel;
         // The page never sees the folder the settings live in.
         config.base = engine.config.base.clone();
         let saved = engine.apply(config);
         Applied { saved, kept, names: engine.config.seats.iter().map(|seat| seat.name.clone()).collect() }
     });
     phone::follow(&app);
+    if other_versions {
+        crate::update::changed(&app);
+    }
     Ok(applied)
 }
 

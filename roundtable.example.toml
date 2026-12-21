@@ -22,6 +22,7 @@ list_tags = "badges"         # a conversation's tags in the list: "badges", "hov
 list_last = true             # the list shows the last message and its sender; false, the first words
 past_conversations = false   # true lets the seats of new conversations search and read earlier ones
 check_updates = true         # looks for a newer version on GitHub at start and once a day; never installs by itself
+update_channel = "stable"    # which versions it looks for: "stable", or "dev" for the latest build of each change, which may be broken
 keep_empty = true            # false removes a conversation left with nothing said in it
 reply_quote = true           # a message's Reply buttons quote it; false only names who it is for
 show_thinking = false        # true shows a seat's reasoning above its reply, folded
