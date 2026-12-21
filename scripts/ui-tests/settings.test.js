@@ -1299,3 +1299,20 @@ test("the About page shows how far an update is, with the button for the next st
   ui.window.updateChanged({ is: "downloading", version: "9.0.0", percent: 40 });
   assert.equal(buttons().length, 0);
 });
+
+test("a late answer on updates does not take back what the app has told since", () => {
+  // Failed, when nobody asked, is told as idle: that counts as told too.
+  for (const told of ["newest", "idle"]) {
+    const ui = start();
+    const shown = () => ui.elements.updates.children.at(-1).children.at(-1);
+    ui.elements.updates = new Element();
+    ui.window.updateAnswered({ is: "checking" });
+    assert.equal(shown(), "Checking…", "with nothing told, the answer is shown");
+
+    const late = start();
+    late.elements.updates = new Element();
+    late.window.updateChanged({ is: told });
+    late.window.updateAnswered({ is: "checking" });
+    assert.notEqual(late.elements.updates.children.at(-1).children.at(-1), "Checking…");
+  }
+});

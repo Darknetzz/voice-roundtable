@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Fixed
+
+- About no longer stays at "Checking…" when the check for updates at start was done before the window was
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

@@ -1679,8 +1679,16 @@ async function restart() {
   if (lost.length) ask(`Restart now? ${lost.join(" ")}`, [["Restart", () => go(true).catch(toast), true], ["Not now"]]);
 }
 
+let updateTold = false; // the app has told of updates since the page was loaded
+/// What `update_status` answered as the page was loaded. Its answer may come after an event sent
+/// later, and is then out of date: "checking" would stay on show.
+function updateAnswered(now) {
+  if (!updateTold) updateChanged(now);
+}
+
 /// A newer version was looked for, was found, or is on its way.
 function updateChanged(now) {
+  updateTold = true;
   update = now;
   document.body.classList.toggle("update", ["found", "ready"].includes(now.is));
   $("updates")?.replaceChildren(...updateBox());
@@ -4701,5 +4709,6 @@ window.settingsOpen = async (to) => {
 window.settingsClose = () => settingsClose();
 window.phonesChanged = phonesChanged;
 window.updateChanged = updateChanged;
+window.updateAnswered = updateAnswered;
 window.settingsChanged = reread;
 })();

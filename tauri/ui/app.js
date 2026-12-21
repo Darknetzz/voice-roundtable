@@ -2593,7 +2593,7 @@ document.addEventListener("contextmenu", (e) => {
     moveBars();
   });
   draw(await invoke("state"));
-  invoke("update_status").then(window.updateChanged);
+  invoke("update_status").then(window.updateAnswered);
   moveBars();
   $("typed").focus();
 })();
