@@ -21,6 +21,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Fixed
 
+- Somebody added in the middle of a conversation can be renamed until they have spoken or been spoken to. Renaming them no longer cuts off who is talking
 - Terminals under the conversation can be dragged higher, not only lower
 
 ## [0.12.0] - 2026-12-19

@@ -117,7 +117,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   line, and changes to a seat through `Engine::edit`. Their order (who answers first when
   nobody is named) changes through `Engine::order`, which leaves no line, cuts nobody off and
   keeps `Engine::cast` in its order, since the settings know a seat's page by its place there. A seat that a line names
-  (`Turns::names`) keeps its name, since lines know seats by name.
+  (`Turns::names`) keeps its name, since lines know seats by name. That it joined or left does not hold it:
+  `Turns::rename` renames those lines with it.
 - New model, speech-to-text or voice engines go behind the existing traits (`Backend`,
   `Transcriber`, `Voice`), not into either `main.rs`.
 - What the call does goes in `engine.rs`. The window only draws the engine's state and

@@ -586,18 +586,51 @@ impl Turns {
         true
     }
 
+    /// Give a seat another name, on the lines of its coming and going too. Only for one that
+    /// `names` does not hold to its own. Nobody else is interrupted; a reply of its own is dropped.
+    pub fn rename(&mut self, from: Who, to: Who) -> Vec<Action> {
+        if from == to {
+            return Vec::new();
+        }
+        let swap = |who: &mut Who| {
+            if *who == from {
+                *who = to;
+            }
+        };
+        self.seats.iter_mut().for_each(swap);
+        self.queue.iter_mut().for_each(swap);
+        self.asked.iter_mut().for_each(swap);
+        self.reporting.iter_mut().for_each(swap);
+        self.retrying.iter_mut().for_each(swap);
+        self.handed_back.iter_mut().for_each(swap);
+        for line in &mut self.lines {
+            if let Speaker::Joined(who) | Speaker::Left(who) = &mut line.speaker {
+                swap(who);
+            }
+        }
+        match self.current.as_mut() {
+            Some(cur) if cur.who == from => {
+                cur.who = to;
+                self.cut()
+            }
+            Some(cur) => {
+                cur.hands_to.iter_mut().for_each(swap);
+                Vec::new()
+            }
+            None => Vec::new(),
+        }
+    }
+
     /// Whether the conversation has a line by, to or about this model: its name is then part
-    /// of what was said, and stays.
+    /// of what was said, and stays. That it came or went is not: those lines follow its name (`rename`).
     pub fn names(&self, who: Who) -> bool {
         self.lines.iter().any(|line| {
             line.to == Some(who)
                 || match line.speaker {
-                    Speaker::Model(named) | Speaker::Joined(named) | Speaker::Left(named) | Speaker::Failed(named) => {
-                        named == who
-                    }
+                    Speaker::Model(named) | Speaker::Failed(named) => named == who,
                     Speaker::Aside { from, to } => from == who || to == who,
                     Speaker::Tool { by, .. } | Speaker::Task { by, .. } | Speaker::Worked(by) => by == who,
-                    Speaker::Human | Speaker::Note | Speaker::Brief => false,
+                    Speaker::Human | Speaker::Note | Speaker::Brief | Speaker::Joined(_) | Speaker::Left(_) => false,
                 }
         })
     }

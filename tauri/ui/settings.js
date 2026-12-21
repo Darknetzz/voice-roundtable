@@ -3013,7 +3013,7 @@ async function fillNotes(view) {
 
 /// One seat's page: whether it takes part, its name, agent, voice, speed, model, colour and
 /// instructions. `own` is the place of one of the conversation's own seats instead: it has
-/// no switch and is not removed here, and its name stays once a line names it.
+/// no switch and is not removed here, and its name stays once it has spoken or been spoken to.
 function seatPage(i, own = -1) {
   const mine = own >= 0;
   const key = mine ? castKey(own) : seatKey(i);
@@ -3165,7 +3165,7 @@ function seatPage(i, own = -1) {
       "Name",
       named,
       fixed
-        ? "It is named in this conversation, so its name stays."
+        ? "It has spoken or been spoken to in this conversation, so its name stays."
         : "What you and the other models call it. Letters, digits and spaces; no two seats share one.",
     ],
     ["Agent", el("div", { className: "stack" }, agents, where), "Where its replies come from: a CLI, or a server in providers.toml. Servers are added under Servers."],

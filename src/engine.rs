@@ -1496,10 +1496,10 @@ impl Engine {
     }
 
     /// Change the seats of the conversation on screen: `seats` is its cast, edited, in the same
-    /// order. A seat that a line names keeps its name. Returns the names as they now are.
+    /// order. A seat that a line names (`Turns::names`) keeps its name. Returns the names as they now are.
     pub fn edit(&mut self, seats: Vec<Seat>) -> Vec<String> {
         let was = self.here.turns.seats().to_vec();
-        let mut roster = was.clone();
+        let mut actions = Vec::new();
         if seats.len() == self.here.cast.len() {
             for (i, new) in seats.into_iter().enumerate() {
                 let old = self.here.cast[i].who();
@@ -1510,9 +1510,8 @@ impl Engine {
                 let name = if free && !self.here.turns.names(old) { name } else { self.here.cast[i].name.clone() };
                 self.here.cast[i] = Seat { name, enabled: true, groups: config::tags(&new.groups), ..new };
                 let now = self.here.cast[i].who();
-                roster.iter_mut().filter(|who| **who == old).for_each(|who| *who = now);
+                actions.extend(self.here.turns.rename(old, now));
             }
-            let actions = self.here.turns.set_seats(roster);
             self.act(actions);
             // Also when nobody was renamed: a model or a voice may have changed.
             self.reseat(&was);
@@ -3045,6 +3044,33 @@ mod tests {
         // Another number of seats is not an edit.
         rig.edit(Vec::new());
         assert_eq!(rig.cast(), ["Iris", "GPT"]);
+    }
+
+    #[test]
+    fn a_seat_that_only_came_or_went_can_be_renamed_and_cuts_nobody_off() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        rig.here.cast[0].model = "slow".into();
+        rig.reseat(&[]);
+        rig.say("@claude hello");
+        rig.add("Grok");
+        let came = |rig: &Rig, name: &str| {
+            rig.here.turns.lines.iter().any(|line| line.speaker == Speaker::Joined(Who::new(name)))
+        };
+        assert!(came(&rig, "Grok"));
+        let mut cast = rig.here.cast.clone();
+        cast[2].name = "Vera".into();
+        assert_eq!(rig.edit(cast), ["Claude", "GPT", "Vera"]);
+        assert_eq!(rig.seats(), ["Claude", "GPT", "Vera"]);
+        assert!(came(&rig, "Vera") && !came(&rig, "Grok"));
+        assert_ne!(rig.here.turns.phase(), Phase::Idle, "Claude's reply carries on");
+        // Gone, it can still be renamed, and does not come back by it.
+        rig.leave("Vera");
+        let mut cast = rig.here.cast.clone();
+        cast[2].name = "Iris".into();
+        assert_eq!(rig.edit(cast), ["Claude", "GPT", "Iris"]);
+        assert_eq!(rig.seats(), ["Claude", "GPT"]);
+        assert!(rig.here.turns.lines.iter().any(|line| line.speaker == Speaker::Left(Who::new("Iris"))));
     }
 
     #[test]
