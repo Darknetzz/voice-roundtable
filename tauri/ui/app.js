@@ -1514,7 +1514,7 @@ function scenarioPicker(list) {
     top.append(el("span", {}, title), el("span", { className: "weak" }, plural(characters, "character")));
     pick.append(top);
     if (summary) pick.append(el("span", { className: "summary weak" }, summary));
-    if (tags.length) pick.append(el("span", { className: "tagline weak" }, tags.join(" · ")));
+    if (tags.length) pick.append(tagBadges(tags));
     pick.title = `Start ${title}`;
     pick.onclick = () => {
       // Back shows this same list again, as it was searched, narrowed and scrolled.
@@ -1539,7 +1539,7 @@ function scenarioPicker(list) {
     const how = arrangement("scenario");
     const groups = arranged(shown, picked.size ? { ...how, group: "none" } : how, (scene) => scene.title);
     items.replaceChildren(
-      ...groups.flatMap(([heading, scenes]) => [...(heading === null ? [] : [el("div", { className: "group weak" }, heading)]), ...scenes.map(card)]),
+      ...groups.flatMap(([heading, scenes]) => [...groupHeading(heading, scenes), ...scenes.map(card)]),
     );
     none.hidden = shown.length > 0;
   };
@@ -1552,7 +1552,7 @@ function scenarioPicker(list) {
   };
   const chips = el("div", { className: "tags" });
   for (const [tag] of tagged(list).groups) {
-    const chip = el("button", { className: "tag" }, tag);
+    const chip = tinted(el("button", { className: "tag" }, tag), tag);
     chip.onclick = () => {
       const key = tag.toLowerCase();
       picked.has(key) ? picked.delete(key) : picked.add(key);

@@ -125,7 +125,7 @@ function tagInput(input, own, fixed = []) {
     const fits = known.filter((tag) => !have.has(tag.toLowerCase()) && (whole || tag.toLowerCase().includes(part)));
     offer.replaceChildren(
       ...fits.slice(0, 16).map((tag) => {
-        const button = el("button", { className: "tag", type: "button", title: `Add the tag ${tag}` }, tag);
+        const button = tinted(el("button", { className: "tag", type: "button", title: `Add the tag ${tag}` }, tag), tag);
         button.onmousedown = (e) => e.preventDefault(); // keep the box focused
         button.onclick = () => {
           const kept = typed.map((t) => t.trim()).filter(Boolean);
@@ -163,7 +163,7 @@ function tagRow(kind, items, redraw, menus = arrangeMenus(kind, items, redraw)) 
     button.onclick = () => ((narrowed[kind] = key), redraw());
     return button;
   };
-  return el("div", { className: "tags" }, chip("All", ""), ...tags.map((tag) => chip(tag, tag.toLowerCase())), menus);
+  return el("div", { className: "tags" }, chip("All", ""), ...tags.map((tag) => tinted(chip(tag, tag.toLowerCase()), tag)), menus);
 }
 /// The items shown of a list, as `arranged` gives them. Under one picked tag there are no others
 /// to group by.
@@ -171,8 +171,6 @@ function laidOut(kind, items, nameOf) {
   const how = arrangement(kind);
   return arranged(items, narrowed[kind] && how.group === "tag" ? { ...how, group: "none" } : how, nameOf);
 }
-/// A group's heading in a list, if it has one.
-const groupHead = (heading) => (heading === null ? [] : [el("div", { className: "group weak" }, heading)]);
 /// Whether an item shows under the tag picked for its list.
 const shownFor = (kind, item) => !narrowed[kind] || hasTags(item, [narrowed[kind]]);
 
@@ -1517,7 +1515,7 @@ const pages = {
       const label = el("span", { className: "named" }, symbol(iconOf(seat)), seat.name);
       if (seat.enabled) label.style.color = rgb(seat.colour);
       else label.classList.add("weak");
-      if (seat.tags?.length) label.append(el("span", { className: "tagline weak" }, seat.tags.join(" · ")));
+      if (seat.tags?.length) label.append(tagBadges(seat.tags));
       const more = el("button", { title: `Name, voice and model for ${seat.name}` }, symbol("settings"), "Settings");
       more.onclick = () => ((page = seatKey(i)), show());
       const drop = confirming(`Remove ${seat.name} from the table`, () => dropAgent(seat), () => {
@@ -1541,7 +1539,7 @@ const pages = {
       );
     };
     for (const [heading, items] of groups) {
-      rows.append(...groupHead(heading));
+      rows.append(...groupHeading(heading, items));
       items.forEach(row);
     }
     // The same agent can sit more than once: each seat has its own name, voice and model.
@@ -3657,7 +3655,7 @@ function keptList(kind) {
   const list = el("div", { className: "grid presets" });
   const row = ({ item, i }) => {
     const open = el("button", { className: "plain", title: `Edit ${keptName(item)}` }, keptName(item));
-    if (item.tags?.length) open.append(el("span", { className: "tagline weak" }, item.tags.join(" · ")));
+    if (item.tags?.length) open.append(tagBadges(item.tags));
     open.onclick = () => ((page = keptKey(kind, i)), show());
     const drop = confirming(`Remove the ${kind} ${keptName(item)}`, () => dropKept(kind, item), () => {
       items.splice(i, 1);
@@ -3669,7 +3667,7 @@ function keptList(kind) {
   // Each with its place in the settings, which its page and its removal go by.
   const shown = items.map((item, i) => ({ item, i, tags: item.tags })).filter(({ item }) => shownFor(kind, item));
   for (const [heading, group] of laidOut(kind, shown, ({ item }) => keptName(item))) {
-    list.append(...groupHead(heading));
+    list.append(...groupHeading(heading, group));
     group.forEach(row);
   }
   const add = el("button", {}, symbol("plus"), `Add a ${kind}`);
@@ -3869,7 +3867,7 @@ function scenariosPage() {
   const row = (listed) => {
     const { id, title, summary, characters, tags = [] } = listed;
     const open = el("button", { className: "plain", title: summary ? `${summary}\n\nEdit ${title}` : `Edit ${title}` }, title);
-    if (tags.length) open.append(el("span", { className: "tagline weak" }, tags.join(" · ")));
+    if (tags.length) open.append(tagBadges(tags));
     open.onclick = () => toScene(id);
     const count = el("span", { className: "weak" }, characters === 1 ? "1 character" : `${characters} characters`);
     const start = el("button", { title: `Start a conversation from ${title}` }, symbol("play"), "Start");
@@ -3886,7 +3884,7 @@ function scenariosPage() {
   };
   const shown = (scenes ?? []).filter((listed) => shownFor("scenario", listed));
   for (const [heading, group] of laidOut("scenario", shown, (listed) => listed.title)) {
-    list.append(...groupHead(heading));
+    list.append(...groupHeading(heading, group));
     group.forEach(row);
   }
   const add = el("button", {}, symbol("plus"), "New scenario");

@@ -5797,6 +5797,38 @@ button.tag.on {
   color: var(--back);
 }
 
+/* A tag of a preset, snippet, scenario or agent, in the colour worked out from its name (`tagHue`
+   in lists.js), darkened on light themes as a seat's colour is. Its text is nearer the theme's own,
+   to be read this small. */
+.hued {
+  --tag: color-mix(in oklab, oklch(0.72 0.14 var(--hue)), black var(--seat-dim));
+}
+
+.badge,
+button.tag.hued {
+  background: color-mix(in srgb, var(--tag) 20%, transparent);
+  color: color-mix(in oklab, var(--tag) 65%, var(--text));
+}
+
+button.tag.hued:hover {
+  background: color-mix(in srgb, var(--tag) 34%, transparent);
+}
+
+button.tag.hued.on {
+  background: var(--tag);
+  color: var(--back);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 /* Tags in use, offered under a tags box. */
 .tag-input {
   display: flex;
@@ -5834,8 +5866,11 @@ span.tag.fixed {
 }
 
 .tagline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
   margin-left: 8px;
-  font-size: 0.85em;
+  vertical-align: middle;
 }
 
 #ask .scenario .tagline {

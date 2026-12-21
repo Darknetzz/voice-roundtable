@@ -19,6 +19,29 @@ function tagged(items) {
   return { loose, groups };
 }
 
+/// The hue a tag is drawn in, 0 to 359, worked out from its name (case ignored) so that it is the
+/// same everywhere with nothing to keep.
+function tagHue(tag) {
+  let hash = 0;
+  for (const c of tag.toLowerCase()) hash = (Math.imul(hash, 131) + c.codePointAt(0)) >>> 0;
+  return hash % 360;
+}
+/// An element drawn in a tag's colour (`.hued` in style.css).
+function tinted(node, tag) {
+  node.classList.add("hued");
+  node.style.setProperty("--hue", tagHue(tag));
+  return node;
+}
+const tagBadge = (tag) => tinted(make("span", "badge", tag), tag);
+/// An item's tags, shown after its name.
+const tagBadges = (tags) => make("span", "tagline", ...tags.map(tagBadge));
+/// A group's heading in a list, if it has one: a badge when it is a tag of the items under it.
+function groupHeading(heading, items) {
+  if (heading === null) return [];
+  const isTag = items.length > 0 && hasTags(items[0], [heading.toLowerCase()]);
+  return [make("div", "group weak", isTag ? tagBadge(heading) : heading)];
+}
+
 /// What a preset or snippet is listed as, here and in the menus: its name, or its first words when
 /// it has none.
 const keptName = (item) => item.name.trim() || item.text.trim().slice(0, 40) || "Unnamed";
