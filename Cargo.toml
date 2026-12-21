@@ -1,6 +1,6 @@
 [package]
 name = "roundtable"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 description = "Spoken group chat between you, Claude, GPT and Grok"
 

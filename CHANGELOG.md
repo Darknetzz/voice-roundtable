@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
 ### Added
 
 - The Model box of a Claude, GPT or Grok seat, and of a project's code agent, lists the models its CLI has. Another… takes a name it does not list
@@ -371,7 +373,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.14.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.15.0...tauri
+[0.15.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.15.0
 [0.14.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.14.0
 [0.13.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.13.0
 [0.12.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.12.0
