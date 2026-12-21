@@ -823,6 +823,14 @@ The exes land in `D:/Temp/rt/release`. They look for `roundtable.toml` and `mode
 working folder, then beside the exe and up to three folders above it, then in the folder
 they were built from.
 
+### Updating
+
+The app looks for a newer version among the [releases on GitHub](https://github.com/Darknetzz/voice-roundtable/releases)
+at start and once a day, unless `check_updates` (Settings, General) is off. **Update** on the About page downloads the
+exe beside the one that runs, checks it against the SHA-256 GitHub lists for it, and puts it in place;
+the version before is kept as `roundtable.exe.old` until the new one has started. The app must be in a folder you may write in.
+The models are not part of an update.
+
 ## Checks
 
 The checks are a program of their own, `roundtable-check`, and open no window.

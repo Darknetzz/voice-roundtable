@@ -2435,12 +2435,14 @@ document.addEventListener("contextmenu", (e) => {
   await listen("look", (e) => window.appearance(e.payload));
   await listen("phones", () => window.phonesChanged());
   await listen("settings-changed", () => window.settingsChanged());
+  await listen("update", (e) => window.updateChanged(e.payload));
   await listen("level", (e) => {
     level = e.payload;
     $("bars").style.color = tone(level.tone);
     moveBars();
   });
   draw(await invoke("state"));
+  invoke("update_status").then(window.updateChanged);
   moveBars();
   $("typed").focus();
 })();

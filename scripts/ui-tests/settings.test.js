@@ -1265,3 +1265,34 @@ test("a conversation's wording that is still being typed is sent when its settin
   box.onblur();
   assert.equal(sent(), 1);
 });
+
+test("the About page shows how far an update is, with the button for the next step", async () => {
+  const ui = start();
+  ui.elements.updates = new Element("div");
+  ui.document.body.append = (...notes) => notes.forEach((note) => note.id && (ui.elements[note.id] = note));
+  ui.document.body.appendChild = (note) => (ui.elements[note.id] = note);
+  Object.assign(ui.elements, { typed: Object.assign(new Element("textarea"), { value: "half a" }) });
+  ui.context.drafts = { any: () => false };
+  ui.context.setTimeout = () => 0; // the toast stays: nothing waits for it to go
+  ui.held.update_restart = null; // not answered
+  const buttons = () => ui.elements.updates.children.filter((node) => node.tagName === "BUTTON");
+  const steps = [
+    [{ is: "idle" }, "Check for updates", "update_check"],
+    [{ is: "failed", why: "timed out" }, "Try again", "update_check"],
+    [{ is: "found", version: "9.0.0", notes: "- New", unasked: true }, "Update to 9.0.0", "update_install"],
+    [{ is: "ready", version: "9.0.0" }, "Restart now", "update_restart"],
+  ];
+  for (const [status, label, command] of steps) {
+    ui.window.updateChanged(status);
+    assert.equal(buttons().length, 1);
+    assert.equal(buttons()[0].children.at(-1), label);
+    ui.said.length = 0;
+    buttons()[0].onclick();
+    assert.equal(ui.said[0][0], command);
+    assert.ok(!JSON.stringify(ui.said[0][1] ?? {}).includes("9.0.0"), "the page names no version");
+  }
+  assert.deepEqual({ ...ui.said[0][1] }, { typed: true, sure: false });
+  assert.equal(ui.stored["told-of"], "9.0.0");
+  ui.window.updateChanged({ is: "downloading", version: "9.0.0", percent: 40 });
+  assert.equal(buttons().length, 0);
+});

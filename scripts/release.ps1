@@ -18,6 +18,7 @@ $Project = 'claude/voice-roundtable'
 $GitHub = 'Darknetzz/voice-roundtable'
 # Set CARGO_TARGET_DIR to release while the app is open: its exe cannot be replaced.
 $Exe = "$($env:CARGO_TARGET_DIR ?? 'D:/Temp/rt')/release/roundtable.exe"
+# The app updates itself from the file with this name (src/update.rs): do not rename it.
 $Asset = "D:/Temp/rt/dist/roundtable-$Version-windows-x64.exe"
 $App = "D:/Temp/rt/dist/roundtable-$Version-android.apk"
 $Signed = Test-Path android/keystore.properties
@@ -90,6 +91,7 @@ if ($Signed) {
 if (-not (git ls-remote origin "refs/tags/$Tag")) { git push origin tauri $Tag }
 
 $notes = Join-Path $env:TEMP "roundtable-$Version-notes.md"
+# src/update.rs leaves this line out of the notes it shows, by how it begins.
 $intro = "Windows x64. Needs the models in ``models/`` and eSpeak NG on PATH: see the README's Build section."
 Write-Utf8 (New-Item $notes -Force) "$(Get-Notes)`n`n$intro`n"
 

@@ -1059,6 +1059,11 @@ const pages = {
         check(...bind(draft, "past_conversations"), "Seats in new conversations can search and read them"),
         `What was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Conversations you have now stay as they are; each has its own switch under Instructions.`,
       ],
+      [
+        "Updates",
+        check(...bind(draft, "check_updates"), "Look for a new version at start and once a day"),
+        "The app asks GitHub which versions there are. It downloads nothing until you press Update on the About page, where you can also look yourself.",
+      ],
     ),
   ],
 
@@ -1492,6 +1497,7 @@ const pages = {
         el("h2", {}, "Voice Roundtable"),
         el("p", { className: "weak" }, "Version " + meta.build.replace(/^Voice Roundtable /, "")),
         el("p", { className: "weak" }, "Built " + new Date(Number(meta.built) * 1000).toLocaleString()),
+        el("div", { id: "updates" }, ...updateBox()),
         el("p", {}, "One spoken call with Claude, GPT, Grok, Gemini and DeepSeek."),
         el(
           "div",
@@ -1658,6 +1664,58 @@ async function askPhones() {
   clearTimeout(codeEnds);
   if (told.link) codeEnds = setTimeout(askPhones, (told.seconds + 1) * 1000);
   if (!same && draft && page === "phone") $("phones")?.replaceChildren(...phonesBox());
+}
+
+let update = { is: "idle" }; // what the app last said of a newer version
+/// The About page's part on updates: what is known, and the button for what can be done about it.
+function updateBox() {
+  const { is, version } = update;
+  const line = (text, className = "") => el("p", { className }, text);
+  const button = (iconName, label, act, disabled = false) => {
+    const out = el("button", { disabled }, symbol(iconName), label);
+    out.onclick = act;
+    return out;
+  };
+  const look = (label, off) => button("refresh-cw", label, () => invoke("update_check").catch(toast), off);
+  switch (is) {
+    case "checking":
+      return [look("Checking…", true)];
+    case "newest":
+      return [line("You have the newest version."), look("Check again")];
+    case "failed":
+      return [line(update.why, "bad"), look("Try again")];
+    case "found":
+      return [
+        line(`Version ${version} is out.`),
+        button("download", `Update to ${version}`, () => invoke("update_install").catch(toast)),
+        el("details", { open: true }, el("summary", {}, "What is new"), el("div", { className: "text", innerHTML: markdown(update.notes) })),
+      ];
+    case "downloading":
+      return [line(`Downloading ${version}: ${update.percent}%`), el("progress", { max: 100, value: update.percent, ariaLabel: "Download" })];
+    case "ready":
+      return [line(`Version ${version} is installed. It runs from the next start.`), button("refresh-cw", "Restart now", restart)];
+    default:
+      return [look("Check for updates")];
+  }
+}
+
+/// Start again as the new version, asked first where something would be lost.
+async function restart() {
+  const typed = !!$("typed").value.trim() || drafts.any();
+  const go = (sure) => invoke("update_restart", { typed, sure });
+  const lost = await go(false).catch((e) => (toast(e), []));
+  if (lost.length) ask(`Restart now? ${lost.join(" ")}`, [["Restart", () => go(true).catch(toast), true], ["Not now"]]);
+}
+
+/// A newer version was looked for, was found, or is on its way.
+function updateChanged(now) {
+  update = now;
+  document.body.classList.toggle("update", ["found", "ready"].includes(now.is));
+  $("updates")?.replaceChildren(...updateBox());
+  // Said once for each version. The mark on the settings stays.
+  if (now.is !== "found" || !now.unasked || localStorage.getItem("told-of") === now.version) return;
+  localStorage.setItem("told-of", now.version);
+  toast(`Version ${now.version} is out: see About in the settings`);
 }
 
 let knocking = false; // the box that asks about a phone is open
@@ -4659,5 +4717,6 @@ window.settingsOpen = async (to) => {
 };
 window.settingsClose = () => settingsClose();
 window.phonesChanged = phonesChanged;
+window.updateChanged = updateChanged;
 window.settingsChanged = reread;
 })();

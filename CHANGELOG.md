@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- The app can update itself. It looks for a new version on GitHub at start and once a day, and marks Settings and its About page when there is one: Update there downloads it, checks it and puts it in place, and Restart now starts it. **Updates** under Settings, General turns the looking off, and About has a button for it. Nothing is downloaded before you press Update
+
 ### Fixed
 
 - Sound comes back by itself when a headset or speaker is connected again, or another one becomes the default, also in the middle of a reply. Before, the app had to be restarted

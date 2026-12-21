@@ -693,6 +693,11 @@ impl Engine {
         (self.live() && key != 0).then_some(key)
     }
 
+    /// Whether anything goes on in a conversation that is open: a reply, a turn, a task.
+    pub fn busy(&self) -> bool {
+        !self.here.idle() || self.parked.iter().any(|c| !c.idle())
+    }
+
     /// Whether the conversation being worked on is the one in the call.
     pub fn calling(&self) -> bool {
         self.call_key() == Some(self.here.key)

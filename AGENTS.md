@@ -77,9 +77,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/remote/client.rs` | A phone made of code, for the tests and `--phone` |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`, `--handoff`, `--probe`; what the app needs and whether it is there (`setup`), for an empty conversation |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
+| `src/update.rs` | A newer version of the app: found among the GitHub releases, downloaded beside the exe, checked, swapped in; what is left tidied at the next start |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri windows: owns the `Engine` (`Call`), ticks it and sends each window `state` and `level` for its conversation (`pump`), makes windows, registers the commands; `said` makes an error the text the page shows |
+| `tauri/src/update.rs` | The `update_*` commands, the check at start and once a day, and the restart |
 | `tauri/src/view.rs` | What `state` holds (`View`) and how it is built |
 | `tauri/src/conversation.rs` | Commands about the conversation in a window: call, messages, attached files, seats, projects and tasks, the list of saved ones |
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
@@ -235,6 +237,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
   reply's line (`Turns::replied_with`). Their text goes back to the seat that wrote them and to
   seats with `files` on (`Turns::files_for`'s `reads`); the others see the name alone.
+- The app updates itself (`update.rs`) only when the user presses Update, only from this repository's GitHub releases over
+  HTTPS, and only with a file that has the SHA-256 GitHub lists. The page names no version, address or file, and a phone
+  can neither check nor update. The exe is found by the name `scripts/release.ps1` gives it: keep the two together.
 
 ## Traps
 
@@ -586,6 +591,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The page's scripts share one scope, and of two functions with one name the last wins without a word: look for a
   name before giving it to a new function outside a script's own `(() => {`.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
+- An update renames the running exe (`.old`) and puts the new one in its place, so until the restart what the app starts
+  from its own path, such as the project server, is the new version already.
+- The settings file is refused with a name in it that the app does not know (`deny_unknown_fields`), and the app then ends
+  without a word. Updates bring old files to new versions: a setting that is removed or renamed must still be read.
 - Windows cannot replace an exe that is running. Close the app before building, and when
   testing stop only the instance you started, by process id: the user may have one open.
 - A second Tauri instance started with other WebView2 arguments (a debug port, say) fails

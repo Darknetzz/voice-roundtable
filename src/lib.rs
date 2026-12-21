@@ -38,4 +38,5 @@ pub mod stt;
 pub mod terminal;
 pub mod tts;
 pub mod turns;
+pub mod update;
 pub mod workspace;

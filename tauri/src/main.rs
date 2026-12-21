@@ -11,6 +11,7 @@ mod export;
 mod phone;
 mod scenarios;
 mod settings;
+mod update;
 mod view;
 mod workspace;
 
@@ -322,6 +323,7 @@ fn main() -> anyhow::Result<()> {
         .manage(Unsaved::default())
         .manage(Terminals::default())
         .manage(Owners::default())
+        .manage(update::Updates::default())
         .on_window_event(|window, event| match event {
             // Files with unsaved changes: the page asks what to do with them, then closes.
             tauri::WindowEvent::CloseRequested { api, .. }
@@ -354,6 +356,7 @@ fn main() -> anyhow::Result<()> {
             if may_ring {
                 phone::follow(&app);
             }
+            update::follow(&app);
             std::thread::spawn(move || pump(app, pumped, shown, woken, again, ringing));
             Ok(())
         })
@@ -417,6 +420,10 @@ fn main() -> anyhow::Result<()> {
             settings::connector_tools,
             settings::apply_settings,
             settings::set_volume,
+            update::update_status,
+            update::update_check,
+            update::update_install,
+            update::update_restart,
             phone::phones,
             phone::phone_pair,
             phone::phone_allow,
@@ -480,6 +487,8 @@ fn main() -> anyhow::Result<()> {
                 app.state::<Terminals>().close_all();
                 // Ollama would hold the models for minutes after the window is gone.
                 roundtable::api::unload();
+                // Started again after an update, the app opens the same port.
+                app.state::<Remote>().serve(None);
             }
         });
     Ok(())

@@ -41,6 +41,8 @@ window.drafts = (() => {
     file: (one, draft) => put(name(one), draft),
     /// The draft filed for a conversation, if any.
     filed: (one) => kept.get(name(one)),
+    /// Whether any is kept, besides what is in the box.
+    any: () => kept.size > 0,
     /// Conversation `id` is deleted.
     forget: (id) => kept.delete(`id ${id}`),
   };
