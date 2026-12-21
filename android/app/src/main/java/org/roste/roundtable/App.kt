@@ -34,6 +34,12 @@ class App : Application() {
     /** By the conversation's number, or less than nothing while it has none. */
     val drafts = HashMap<Long, Draft>()
 
+    /** Settings that were typed and could not be saved, by where they are. */
+    val unsaved = HashMap<String, String>()
+
+    /** This phone's own settings. */
+    val prefs by lazy { Prefs(this) }
+
     private val seen by lazy { getSharedPreferences("seen", MODE_PRIVATE) }
     private val read = mutableStateMapOf<Long, Long>()
     private var leaving: Job? = null
@@ -102,6 +108,11 @@ class App : Application() {
         if (!visible) hidden()
     }
 
+    /** For what goes on when the screen it was asked on is left. */
+    fun launch(what: suspend () -> Unit) {
+        scope.launch { what() }
+    }
+
     /** The code this phone was paired with last. */
     val used get() = seen.getString(USED, null)
 
@@ -117,6 +128,7 @@ class App : Application() {
         store.save(null)
         computer = null
         drafts.clear()
+        unsaved.clear()
         read.clear()
         seen.edit { clear().putLong(SINCE, System.currentTimeMillis()) }
         read[0] = System.currentTimeMillis()

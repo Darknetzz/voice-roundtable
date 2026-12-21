@@ -1,0 +1,160 @@
+package org.roste.roundtable
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+// What the computer says of the settings, as `tauri/src/phone/settings.rs` writes it.
+
+/** A seat of the conversation, or an agent new seats are copied from. */
+data class SeatSettings(
+    val name: String,
+    val agent: String,
+    val colour: Int?,
+    val model: String,
+    val thinking: String,
+    val voice: String,
+    val speed: Double,
+    val instructions: String,
+    /** The levels of thinking its model can be told: "" is the model's own. */
+    val levels: List<String>,
+    /** What answers for it now, such as "Claude · opus". */
+    val plays: String,
+    /** It has spoken or been spoken to, so its name stays. */
+    val fixed: Boolean,
+    /** Offered under Add a seat. */
+    val enabled: Boolean,
+)
+
+/** Text kept under a name. */
+data class Kept(
+    val name: String,
+    val text: String,
+    /** Where a preset is offered: `any`, `group` or `personality`. */
+    val kind: String,
+    val tags: List<String>,
+    /** As the computer sent it: it goes back to say which one is meant. */
+    val raw: JSONObject,
+)
+
+/** How turns run, where a conversation does not follow the app's settings. */
+data class Flow(val untilTagged: Boolean, val nextBy: String)
+
+/** What the settings of the conversation shown need besides its state. */
+data class TalkSettings(
+    val seats: List<SeatSettings>,
+    val voices: List<String>,
+    /** The Voice part of the app is on. */
+    val voice: Boolean,
+    val memories: Boolean,
+    val presets: List<Kept>,
+    val flow: Flow,
+    val fair: Boolean,
+    val whispers: Boolean,
+    val tagSpace: Boolean,
+)
+
+/** The app's settings, as far as a phone may change them. */
+data class AppSettings(
+    /** By the names in `roundtable.toml`. */
+    val app: JSONObject,
+    /** What you are called while your name is empty. */
+    val account: String,
+    val maxReplyCap: Int,
+    val maxSeats: Int,
+    val agents: List<SeatSettings>,
+    val voices: List<String>,
+    val voice: Boolean,
+    val presets: List<Kept>,
+    val snippets: List<Kept>,
+)
+
+/** The models a seat can be given, each with what it is shown as, and which it has when it names none. */
+data class Models(val default: String?, val models: List<Pair<String, String>>)
+
+fun talkSettings(all: JSONObject): TalkSettings {
+    val app = all.getJSONObject("app")
+    return TalkSettings(
+        seats = all.optJSONArray("seats").objects().map(::seatSettings),
+        voices = all.optJSONArray("voices").strings(),
+        voice = all.optBoolean("voice"),
+        memories = all.optBoolean("memories"),
+        presets = all.optJSONArray("presets").objects().map(::kept),
+        flow = flow(app),
+        fair = app.optBoolean("fair"),
+        whispers = app.optBoolean("whispers"),
+        tagSpace = app.optBoolean("tag_space"),
+    )
+}
+
+fun appSettings(all: JSONObject) = AppSettings(
+    app = all.getJSONObject("app"),
+    account = all.optString("account"),
+    maxReplyCap = all.getInt("max_reply_cap"),
+    maxSeats = all.getInt("max_seats_limit"),
+    agents = all.optJSONArray("agents").objects().map(::seatSettings),
+    voices = all.optJSONArray("voices").strings(),
+    voice = all.optBoolean("voice"),
+    presets = all.optJSONArray("presets").objects().map(::kept),
+    snippets = all.optJSONArray("snippets").objects().map(::kept),
+)
+
+fun models(all: JSONObject) =
+    Models(all.text("default"), all.optJSONArray("models").objects().map { it.getString("id") to it.getString("label") })
+
+fun flow(it: JSONObject) = Flow(it.optBoolean("until_tagged"), it.optString("next_by", "order"))
+
+private fun seatSettings(it: JSONObject) = SeatSettings(
+    name = it.getString("name"),
+    agent = it.optString("agent"),
+    colour = colour(it.optJSONArray("colour")),
+    model = it.optString("model"),
+    thinking = it.optString("thinking"),
+    voice = it.optString("voice"),
+    speed = it.optDouble("speed", 1.0),
+    instructions = it.optString("instructions"),
+    levels = it.optJSONArray("levels").strings(),
+    plays = it.optString("plays"),
+    fixed = it.optBoolean("fixed"),
+    enabled = it.optBoolean("enabled", true),
+)
+
+fun kept(it: JSONObject) =
+    Kept(it.optString("name"), it.optString("text"), it.optString("kind", "any"), it.optJSONArray("tags").strings(), it)
+
+/** The presets offered for a box: those of its kind, and those of none. */
+fun List<Kept>.offeredFor(kind: String) = filter { it.kind == "any" || it.kind == kind }
+
+/** A preset's text put after what is there. */
+fun withPreset(text: String, preset: String) = if (text.isBlank()) preset else text.trimEnd() + "\n" + preset
+
+/** Only what is changed is sent, by name. */
+fun changes(name: String, value: Any): JSONObject =
+    JSONObject().put("changes", JSONObject().put(name, if (value is List<*>) JSONArray(value) else value))
+
+fun channels(rgb: Int): List<Int> = listOf(rgb shr 16 and 255, rgb shr 8 and 255, rgb and 255)
+
+private val HEX = Regex("#?([0-9A-Fa-f]{6})")
+
+/** "#5AAAFF" or "5aaaff" as a colour. */
+fun hexColour(text: String): Int? = HEX.matchEntire(text.trim())?.groupValues?.get(1)?.toInt(16)
+
+/** Tags as they are typed, a comma between them. */
+fun tagsOf(typed: String) = typed.split(',').map(String::trim).filter(String::isNotEmpty)
+
+/** "bf_emma" as "Emma · British female", as the window has it. */
+fun voiceLabel(voice: String): String {
+    val (kind, name) = voice.split('_').takeIf { it.size == 2 } ?: return voice
+    val accent = mapOf('a' to "American", 'b' to "British")[kind.getOrNull(0)] ?: return voice
+    val gender = mapOf('f' to "female", 'm' to "male")[kind.getOrNull(1)] ?: return voice
+    return "${name.replaceFirstChar(Char::uppercase)} · $accent $gender"
+}
+
+fun levelLabel(level: String) = when (level) {
+    "" -> "The model's default"
+    "none" -> "None: answers at once"
+    "xhigh" -> "Extra high"
+    else -> level.replaceFirstChar(Char::uppercase)
+}
+
+val NEXT_BY = listOf("order" to "Next in seating order", "quietest" to "Whoever spoke least lately")
+val PRESET_KINDS = listOf("any" to "Any", "group" to "Group", "personality" to "Personality")

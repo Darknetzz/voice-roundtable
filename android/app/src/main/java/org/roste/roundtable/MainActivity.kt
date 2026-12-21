@@ -1,6 +1,7 @@
 package org.roste.roundtable
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -29,6 +30,12 @@ class MainActivity : ComponentActivity() {
 
     /** What waits for the user's answer: without it Android lets every try to connect run out. */
     private var after = {}
+
+    /** Drawn as this phone's own settings say. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        applyOverrideConfiguration(Prefs(base).over(base.resources.configuration))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

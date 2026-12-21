@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -36,9 +37,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -55,7 +58,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     val table by app.connection.table.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    var brief by remember { mutableStateOf(false) }
+    var settings by rememberSaveable(opened.number) { mutableStateOf(false) }
     var ending by remember { mutableStateOf(false) }
     val call = rememberCalling(doing)
     // The call is in the conversation on screen: leaving that ends it.
@@ -64,6 +67,14 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     val listed = table.history.find { it.id == table.current }
     val title = listed?.title ?: if (opened.ready) "New conversation" else ""
     LaunchedEffect(listed?.changed, opened.ready) { if (opened.ready) listed?.let(app::saw) }
+
+    val view = LocalView.current
+    val awake = app.prefs.awake
+    DisposableEffect(view, awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
+    if (settings) return TalkSettingsScreen(app, opened, table, status, doing) { settings = false }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
@@ -92,13 +103,13 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
                         close()
                         adding = true
                     })
-                    if (table.brief.isNotBlank()) DropdownMenuItem({ Text("Instructions") }, {
-                        close()
-                        brief = true
-                    })
                     if (listed != null) DropdownMenuItem({ Text("Rename") }, {
                         close()
                         renaming = true
+                    })
+                    DropdownMenuItem({ Text("Conversation settings") }, {
+                        close()
+                        settings = true
                     })
                 }
             },
@@ -124,12 +135,6 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     if (renaming && listed != null) Rename(listed.title, { renaming = false }) { name ->
         doing { ask("rename", JSONObject().put("id", listed.id).put("title", name)) }
     }
-    if (brief) AlertDialog(
-        onDismissRequest = { brief = false },
-        title = { Text("Instructions") },
-        text = { Text(table.brief, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(onClick = { brief = false }) { Text("Close") } },
-    )
     if (adding) AddSeat(table, { adding = false }) { doing { ask("add_seat", JSONObject().put("name", it)) } }
 }
 
@@ -209,7 +214,7 @@ private fun Empty(table: Table, status: Status, add: () -> Unit) {
 }
 
 @Composable
-private fun AddSeat(table: Table, close: () -> Unit, add: (String) -> Unit) {
+fun AddSeat(table: Table, close: () -> Unit, add: (String) -> Unit) {
     // Those who left come back as they were.
     val offers = table.absent + table.templates.filter { t -> table.absent.none { it.name == t.name } }
     AlertDialog(

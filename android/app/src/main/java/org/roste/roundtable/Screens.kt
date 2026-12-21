@@ -1,6 +1,5 @@
 package org.roste.roundtable
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +53,15 @@ class Doing(private val app: App, private val bar: SnackbarHostState) {
         }
     }
 
+    /** The same, waited for: whether the computer did it. */
+    suspend fun did(what: suspend Connection.() -> Unit): Boolean = try {
+        app.connection.what()
+        true
+    } catch (e: Refusal) {
+        say(e.message.orEmpty())
+        false
+    }
+
     fun say(text: String) {
         bar.currentSnackbarData?.dismiss()
         app.scope.launch { bar.showSnackbar(text) }
@@ -86,10 +94,7 @@ fun Screens(
             val now = opened
             when {
                 app.computer == null -> PairScreen(app, status, nearby, again, offer)
-                settings -> {
-                    BackHandler { settings = false }
-                    SettingsScreen(app, status) { settings = false }
-                }
+                settings -> SettingsScreen(app, status, doing) { settings = false }
                 now != null -> TalkScreen(app, now, status, doing)
                 else -> ListScreen(app, status, nearby, again, doing) { settings = true }
             }
@@ -195,47 +200,6 @@ fun NearbyNote(ask: () -> Unit) {
             Modifier.padding(16.dp),
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsScreen(app: App, status: Status, back: () -> Unit) {
-    var asking by remember { mutableStateOf(false) }
-    val computer = app.computer ?: return
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Settings") }, navigationIcon = { BackButton(back) })
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Computer", style = MaterialTheme.typography.titleMedium)
-            Text(computer.name)
-            Text(
-                when (status) {
-                    is Status.On -> if (status.tasks) "Connected. This phone may run code work." else "Connected."
-                    is Status.Lost -> status.why
-                    is Status.Refused -> status.why
-                    else -> "Connecting…"
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(onClick = { asking = true }) { Text("Unpair") }
-            Text("About", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-            Text("Roundtable ${BuildConfig.VERSION_NAME}")
-        }
-    }
-    if (asking) AlertDialog(
-        onDismissRequest = { asking = false },
-        title = { Text("Unpair from ${computer.name}?") },
-        text = { Text("You will need a new code from the computer to come back. Your conversations stay there.") },
-        confirmButton = {
-            TextButton(onClick = {
-                back()
-                app.forget()
-            }) { Text("Unpair") }
-        },
-        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
-    )
 }
 
 @Composable

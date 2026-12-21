@@ -43,6 +43,9 @@ data class Listed(
     val calling: Boolean,
 )
 
+/** A connector: whether it is on in the conversation, and who there may use it. */
+data class Plug(val name: String, val on: Boolean, val seats: List<String>)
+
 data class Attached(val name: String, val size: String)
 
 /** What the computer sent: the list, and the conversation the phone shows if it shows one. */
@@ -79,6 +82,15 @@ data class Table(
     val brief: String = "",
     val character: Boolean = false,
     val spaced: Boolean = true,
+    val actions: Boolean = false,
+    val past: Boolean = false,
+    val memories: Boolean = false,
+    /** Where the conversation does not follow the app's settings: null where it does. */
+    val flow: Flow? = null,
+    val whispers: Boolean? = null,
+    val fair: Boolean? = null,
+    val tagSpace: Boolean? = null,
+    val connectors: List<Plug> = emptyList(),
 ) {
     /** The state after `changed`: fields that are new, null for those that went. */
     fun after(changed: JSONObject): Table {
@@ -131,13 +143,26 @@ data class Table(
         "brief" -> copy(brief = all.optString(name))
         "character" -> copy(character = all.optBoolean(name))
         "spaced" -> copy(spaced = all.optBoolean(name, true))
+        "actions" -> copy(actions = all.optBoolean(name))
+        "past" -> copy(past = all.optBoolean(name))
+        "memories" -> copy(memories = all.optBoolean(name))
+        "flow" -> copy(flow = all.optJSONObject(name)?.let(::flow))
+        "whispers" -> copy(whispers = all.flag(name))
+        "fair" -> copy(fair = all.flag(name))
+        "tag_space" -> copy(tagSpace = all.flag(name))
+        "connectors" -> copy(connectors = all.optJSONArray(name).objects().map(::plug))
         else -> this
     }
 }
 
 /** A colour as `[r, g, b]`. */
-private fun colour(rgb: JSONArray?): Int? =
+fun colour(rgb: JSONArray?): Int? =
     rgb?.takeIf { it.length() == 3 }?.let { (it.getInt(0) shl 16) or (it.getInt(1) shl 8) or it.getInt(2) }
+
+private fun JSONObject.flag(name: String): Boolean? = if (isNull(name)) null else getBoolean(name)
+
+private fun plug(it: JSONObject) =
+    Plug(it.getString("name"), it.optBoolean("on"), it.optJSONArray("seats").arrays().map { seat -> seat.getString(0) })
 
 /** `[name, colour, ...]`. */
 private fun named(pair: JSONArray) = Named(pair.getString(0), colour(pair.optJSONArray(1)))

@@ -6,6 +6,12 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- The phone has the settings of the conversation you are in: its instructions, who is there and in what order, each seat's model, thinking, voice and instructions, connectors on or off, and how turns go
+- The phone can change the app's settings too: you, turns and limits, agents, presets and snippets. Each phone needs **May change settings** ticked for it on the Phone page first
+- The Android app has a theme and a text size of its own, and can keep the screen on while a conversation is open
+
 ## [0.17.1] - 2026-12-21
 
 ### Fixed

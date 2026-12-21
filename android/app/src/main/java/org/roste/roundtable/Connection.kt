@@ -28,7 +28,12 @@ sealed interface Status {
 
     /** Somebody at the computer has to let the phone in. */
     data object Asking : Status
-    data class On(val pc: String, val tasks: Boolean) : Status
+    data class On(
+        val pc: String,
+        val tasks: Boolean,
+        /** Whether this phone may change the app's settings: null where the computer is too old to say. */
+        val settings: Boolean? = null,
+    ) : Status
 
     /** Cannot be reached for now, and tried again. */
     data class Lost(val why: String) : Status
@@ -241,6 +246,9 @@ class Connection(
             if (message.has("tasks")) (_status.value as? Status.On)?.let {
                 _status.value = it.copy(tasks = message.getBoolean("tasks"))
             }
+            if (message.has("settings")) (_status.value as? Status.On)?.let {
+                _status.value = it.copy(settings = message.getBoolean("settings"))
+            }
             if (message.has("level")) _level.value = message.optJSONObject("level")?.optDouble("height", 0.0)?.toFloat() ?: 0f
             if (message.has("hush")) speaker?.hush(message.getInt("hush"))
             message.optJSONObject("state")?.let { told(webSocket, it) }
@@ -289,7 +297,11 @@ class Connection(
             wanted = wanted?.let { Wanted(it.what, it.args, it.id, null) }
             wanted
         }
-        _status.value = Status.On(welcome.optString("pc"), welcome.optBoolean("tasks"))
+        _status.value = Status.On(
+            welcome.optString("pc"),
+            welcome.optBoolean("tasks"),
+            if (welcome.has("settings")) welcome.getBoolean("settings") else null,
+        )
         if (again != null) scope.launch { quietly { open(again) } }
     }
 

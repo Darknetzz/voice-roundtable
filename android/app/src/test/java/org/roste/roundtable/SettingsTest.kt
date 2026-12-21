@@ -1,0 +1,69 @@
+package org.roste.roundtable
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SettingsTest {
+    private val seat = """{"name":"Ada","agent":"Claude","colour":[1,2,3],"model":"opus","thinking":"high","voice":"bf_emma",
+        "speed":1.1,"instructions":"Be brief.","levels":["","high"],"plays":"Claude · opus","fixed":true}"""
+    private val presets = """[{"name":"Debate","text":"Argue.","kind":"group"},{"name":"Sceptic","text":"Doubt.","kind":"personality"},
+        {"name":"Brief","text":"Short.","kind":"any","tags":["style"]}]"""
+
+    @Test
+    fun aConversationsSettingsAreRead() {
+        val read = talkSettings(
+            JSONObject(
+                """{"seats":[$seat],"voices":["bf_emma"],"voice":true,"memories":false,"presets":$presets,
+                    "app":{"until_tagged":true,"next_by":"quietest","fair":true,"whispers":false,"tag_space":true}}""",
+            ),
+        )
+        val ada = read.seats.single()
+        assertEquals(listOf("Ada", "opus", "high", "Be brief."), listOf(ada.name, ada.model, ada.thinking, ada.instructions))
+        assertEquals(0x010203, ada.colour)
+        assertEquals(true to true, ada.fixed to ada.enabled)
+        assertEquals(Flow(true, "quietest"), read.flow)
+        assertEquals(listOf("Debate", "Brief"), read.presets.offeredFor("group").map { it.name })
+        assertEquals(listOf("Sceptic", "Brief"), read.presets.offeredFor("personality").map { it.name })
+        assertEquals(listOf("style"), read.presets[2].tags)
+    }
+
+    @Test
+    fun theAppsSettingsAreRead() {
+        val read = appSettings(
+            JSONObject(
+                """{"app":{"name":"","reply_cap":5},"account":"Kim","max_reply_cap":300,"max_seats_limit":16,
+                    "agents":[${seat.replace("\"fixed\":true", "\"enabled\":false")}],"voices":[],"voice":false,"presets":$presets,"snippets":[]}""",
+            ),
+        )
+        assertEquals("Kim" to 5, read.account to read.app.getInt("reply_cap"))
+        assertEquals(false, read.agents.single().enabled)
+        // What says which preset is meant is what the computer sent, whole.
+        assertEquals("personality", read.presets[1].raw.getString("kind"))
+    }
+
+    @Test
+    fun onlyWhatIsChangedIsSent() {
+        assertEquals("""{"changes":{"model":"opus"}}""", changes("model", "opus").toString())
+        assertEquals("""{"changes":{"colour":[1,2,255]}}""", changes("colour", channels(0x0102FF)).toString())
+    }
+
+    @Test
+    fun modelsAreReadWithOrWithoutADefault() {
+        val read = models(JSONObject("""{"default":null,"models":[{"id":"a","label":"A"}]}"""))
+        assertNull(read.default)
+        assertEquals(listOf("a" to "A"), read.models)
+    }
+
+    @Test
+    fun coloursTagsAndNamesAreReadAsTyped() {
+        assertEquals(0x5AAAFF, hexColour(" #5aaaff"))
+        for (wrong in listOf("", "5AAAF", "5AAAFFF", "-5AAAF", "GGGGGG")) assertNull(wrong, hexColour(wrong))
+        assertEquals(listOf("a b", "c"), tagsOf(" a b,, c ,"))
+        assertEquals("Emma · British female", voiceLabel("bf_emma"))
+        assertEquals("blend", voiceLabel("blend"))
+        assertEquals("Be nice.\nArgue.", withPreset("Be nice.\n", "Argue."))
+        assertEquals("Argue.", withPreset(" ", "Argue."))
+    }
+}

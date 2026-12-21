@@ -1,0 +1,49 @@
+package org.roste.roundtable
+
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+
+/** How the app looks on this phone, kept here alone: the computer is not told. */
+class Prefs(context: Context) {
+    private val kept = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+
+    /** `system`, `dark` or `light`. */
+    var theme: String
+        get() = kept.getString("theme", null) ?: "system"
+        set(value) = kept.edit { putString("theme", value) }
+
+    /** In percent, on top of the size set in Android. */
+    var textSize: Int
+        get() = kept.getInt("text", 100).coerceIn(TEXT_SIZES)
+        set(value) = kept.edit { putInt("text", value) }
+
+    /** The screen stays on while a conversation is shown. */
+    var awake: Boolean by object {
+        var now by mutableStateOf(kept.getBoolean("awake", false))
+        operator fun getValue(prefs: Any?, name: Any?) = now
+        operator fun setValue(prefs: Any?, name: Any?, value: Boolean) {
+            now = value
+            kept.edit { putBoolean("awake", value) }
+        }
+    }
+
+    /**
+     * What the screens are drawn with in place of `system`. Set for the whole activity, so dialogs and
+     * the bars of the system follow too: a change shows once it is made again.
+     */
+    fun over(system: Configuration) = Configuration().apply {
+        fontScale = system.fontScale * textSize / 100f
+        val night = when (theme) {
+            "dark" -> Configuration.UI_MODE_NIGHT_YES
+            "light" -> Configuration.UI_MODE_NIGHT_NO
+            else -> return@apply
+        }
+        uiMode = system.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or night
+    }
+}
+
+val TEXT_SIZES = 80..150

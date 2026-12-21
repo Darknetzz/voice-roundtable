@@ -715,7 +715,11 @@ OpenAI TTS means one new `Voice` implementation and one new arm in `tts::voices`
 `android/` is an app for the phone that talks to the app on your computer: read and write in your
 conversations, attach pictures and files, and hold a call with the phone as microphone and loudspeaker,
 also with the screen off. The seats, the speech recognition and the voices stay on the computer, which
-has to be on with the app open. Settings, project files, terminals and Git are not on the phone.
+has to be on with the app open. Keys, servers, plugins, project files, terminals and Git are not on the phone.
+
+A conversation's menu has its settings: instructions, people and what each of them is set to, connectors on or off,
+and how turns go. The app's own Settings hold the phone's theme, text size and screen, and with
+**May change settings** also the computer's: you, turns and limits, agents, presets and snippets.
 
 It works on your home network and over your own VPN. Nothing is reachable from the internet, and no
 port is open until you turn it on.
@@ -725,7 +729,8 @@ port is open until you turn it on.
 2. The Phone page is now in the settings. For a VPN, type the computer's VPN address there, under Another address.
 3. Press Pair a phone, open the code with the phone's camera, and press Allow on the computer.
 
-**May run code tasks**, off for each phone at first, lets it press Run on work a seat hands to a code agent. A phone
+**May run code tasks**, off for each phone at first, lets it press Run on work a seat hands to a code agent.
+**May change settings**, off as well, lets it change the settings of the app on the computer. A phone
 that is lost is removed on the same page, which disconnects it at once.
 
 A call is on one device at a time. Start it on the phone, or take one over from the computer with
