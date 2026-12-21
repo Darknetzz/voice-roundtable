@@ -1153,7 +1153,7 @@ function entries(box, list) {
   }
 }
 
-/// A menu at the pointer. Submenus open to the right, or to the left when there is no room.
+/// A menu at the pointer, kept inside the window with its submenus (`fit`).
 /// With `search`, a box on top: what is typed there shows `search(typed)` in place of `list`.
 function popup(at, list, search) {
   unmenu();
@@ -1166,6 +1166,7 @@ function popup(at, list, search) {
     find.oninput = () => {
       body.replaceChildren();
       entries(body, find.value.trim() ? search(find.value.trim()) : list);
+      fit(box);
     };
     // Enter takes the first match.
     find.onkeydown = (e) => {
@@ -1180,14 +1181,25 @@ function popup(at, list, search) {
   }
   document.body.append(box);
   box.style.left = `${Math.min(at.clientX, innerWidth - box.offsetWidth - 4)}px`;
-  box.style.top = `${Math.min(at.clientY, innerHeight - box.offsetHeight - 4)}px`;
+  box.style.top = `${at.clientY}px`;
+  fit(box);
+  box.querySelector("input.find")?.focus();
+}
+
+/// Move a menu up until it ends inside the window. Its submenus open to the right, or to the left
+/// when there is no room, and as far up as they need; one taller than the window scrolls.
+function fit(box) {
+  box.style.top = `${Math.max(4, Math.min(parseFloat(box.style.top), innerHeight - box.offsetHeight - 4))}px`;
   const right = box.getBoundingClientRect().right;
   for (const sub of box.querySelectorAll(".submenu")) {
     sub.style.display = "flex";
-    if (right + sub.offsetWidth > innerWidth - 4) sub.classList.add("left");
+    sub.classList.toggle("left", right + sub.offsetWidth > innerWidth - 4);
+    sub.classList.toggle("tall", sub.offsetHeight > innerHeight - 8);
+    const { top, bottom } = sub.getBoundingClientRect();
+    const over = Math.min(bottom - (innerHeight - 4), top - 4);
+    if (over > 0) sub.style.top = `${sub.offsetTop - over}px`;
     sub.style.display = "";
   }
-  box.querySelector("input.find")?.focus();
 }
 
 /// What an export can be saved as, for a menu: `act` gets the one chosen.

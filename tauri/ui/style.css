@@ -4039,7 +4039,9 @@ details pre {
   left: calc(100% + 4px);
   display: none;
   flex-direction: column;
+  width: max-content;
   min-width: 130px;
+  max-width: 280px;
   padding: 4px;
   border: 1px solid var(--edge);
   border-radius: 6px;
@@ -4050,6 +4052,22 @@ details pre {
 #menu .submenu.left {
   left: auto;
   right: calc(100% + 4px);
+}
+
+/* Scrolling cuts off the bridge below, so there is no gap to cross. */
+#menu .submenu.tall {
+  left: 100%;
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+}
+
+#menu .submenu.tall.left {
+  left: auto;
+  right: 100%;
+}
+
+#menu .submenu.tall > * {
+  flex: none;
 }
 
 /* A bridge over the gap, so the pointer can cross it without the submenu closing. */

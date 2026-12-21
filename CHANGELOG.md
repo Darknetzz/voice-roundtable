@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Fixed
+
+- A submenu, such as a tag's snippets, is no longer cut off by the bottom of the window, and keeps its names on one line
+
 ## [0.16.0] - 2026-12-21
 
 ### Added
