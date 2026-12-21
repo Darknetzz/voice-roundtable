@@ -6,6 +6,8 @@
 //! folder, for the work handed to it (`handoff.rs`) to go on in.
 
 use crate::history::Past;
+use crate::memories::Known;
+use crate::plugin::memories as remembering;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,6 +28,8 @@ const PLUGIN_FLAG: &str = "--plugin";
 /// What comes there before the conversations' folder, the current one's id (0 for none) and what
 /// the user is called.
 const PAST_FLAG: &str = "--conversations";
+/// Before the memories' file and the agent whose private ones it may know, `-` for none.
+const MEMORIES_FLAG: &str = "--memories";
 
 const PROTOCOL: &str = "2025-06-18";
 /// The most a tool's answer holds, in characters.
@@ -72,12 +76,14 @@ pub struct Reach {
     pub plugins: Vec<String>,
     /// The other conversations, where they are open to it.
     pub past: Option<Past>,
+    /// The memories, as its agent knows them, where they are used.
+    pub memories: Option<Known>,
 }
 
 impl Reach {
     /// Nothing to look at, so no tools: the plugins' look at projects.
     pub fn is_empty(&self) -> bool {
-        self.projects.is_empty() && self.past.is_none()
+        self.projects.is_empty() && self.past.is_none() && self.memories.is_none()
     }
 }
 
@@ -405,6 +411,9 @@ pub fn tools(reach: &Reach) -> Vec<(String, &'static str, Value)> {
     if reach.past.is_some() {
         all.extend(past_tools().into_iter().map(named));
     }
+    if reach.memories.is_some() {
+        all.extend(crate::plugin::tools(&[remembering::ID.to_string()]));
+    }
     all
 }
 
@@ -474,6 +483,11 @@ pub fn call(reach: &Reach, tool: &str, arguments: &Value) -> Result<String> {
             return past.read(id.context("id is the number conversations_search gave")?, number("from", 1));
         }
     }
+    if let Some(known) = &reach.memories
+        && tool == remembering::TOOL
+    {
+        return Ok(cut(known.search(&text("query"))?));
+    }
     let projects = &reach.projects;
     anyhow::ensure!(!projects.is_empty(), "there is no tool {tool}");
     if let Some(done) = crate::plugin::call(projects, &reach.plugins, tool, arguments) {
@@ -499,6 +513,10 @@ pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
         let folder = past.folder.to_string_lossy().into_owned();
         args.extend([PAST_FLAG.to_string(), folder, past.current.unwrap_or(0).to_string(), past.me.clone()]);
     }
+    if let Some(known) = &reach.memories {
+        let agent = known.agent.clone().unwrap_or_else(|| "-".into());
+        args.extend([MEMORIES_FLAG.to_string(), known.file.to_string_lossy().into_owned(), agent]);
+    }
     for project in &reach.projects {
         args.push(project.name.clone());
         args.push(project.path.to_string_lossy().into_owned());
@@ -506,7 +524,7 @@ pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
     Ok((exe, args))
 }
 
-/// The reach a command line after `FLAG` gives: the plugins that are on, the conversations, then
+/// The reach a command line after `FLAG` gives: the plugins that are on, the conversations, the memories, then
 /// each project's name and folder. None if it cannot be read.
 fn parsed(mut args: &[String]) -> Option<Reach> {
     let mut reach = Reach::default();
@@ -523,6 +541,13 @@ fn parsed(mut args: &[String]) -> Option<Reach> {
         // Without knowing which one the seat is in, none is served.
         let current: u64 = current.parse().ok()?;
         reach.past = Some(Past { folder: folder.into(), current: Some(current).filter(|id| *id != 0), me: me.clone() });
+        args = more;
+    }
+    if let [flag, more @ ..] = args
+        && flag == MEMORIES_FLAG
+    {
+        let [file, agent, more @ ..] = more else { return None };
+        reach.memories = Some(Known { file: file.into(), agent: Some(agent.clone()).filter(|id| id != "-") });
         args = more;
     }
     reach.projects = args.as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
@@ -752,10 +777,10 @@ mod tests {
         }
         let past = Some(Past { folder: kept, current: Some(2), me: "Ada".into() });
         let plugins = vec!["git".to_string()];
-        let alone = Reach { projects: Vec::new(), plugins: plugins.clone(), past: past.clone() };
+        let alone = Reach { projects: Vec::new(), plugins: plugins.clone(), past: past.clone(), ..Reach::default() };
         assert_eq!(tool_names(&alone), PAST_TOOLS);
         assert!(!alone.is_empty() && Reach { past: None, ..alone.clone() }.is_empty());
-        let shut = Reach { projects: projects.clone(), plugins: plugins.clone(), past: None };
+        let shut = Reach { projects: projects.clone(), plugins: plugins.clone(), ..Reach::default() };
         assert!(tool_names(&shut).iter().all(|name| !name.starts_with("conversations")));
 
         let found = call(&alone, "conversations_search", &json!({ "query": "float" })).unwrap();
@@ -772,12 +797,46 @@ mod tests {
         assert!(call(&shut, "conversations_read", &json!({ "id": 1 })).is_err());
 
         // What goes on the command line comes back from it.
-        for reach in [alone, shut, Reach { projects, plugins, past }] {
+        for reach in [alone, shut, Reach { projects, plugins, past, memories: None }] {
             let again = parsed(&command(&reach).unwrap().1[1..]).unwrap();
             assert_eq!((again.projects, again.plugins), (reach.projects, reach.plugins));
             assert_eq!(again.past, reach.past);
         }
         assert!(parsed(&["--conversations".into(), "x".into(), "y".into(), "z".into()]).is_none());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_seat_searches_the_memories_as_its_agent_alone() {
+        use crate::memories::{self, New, Owner};
+        let (base, projects) = folder();
+        for whose in ["ada", "bo", ""] {
+            let owner = (!whose.is_empty()).then(|| Owner { id: whose.into(), name: whose.into() });
+            memories::add(&base, New { text: format!("Told by {whose}!"), owner, ..New::default() }).unwrap();
+        }
+        let of = |agent: &str| Reach { memories: Some(Known::of(&base, agent)), ..Reach::default() };
+        assert_eq!(tool_names(&of("ada")), [remembering::TOOL]);
+        // Over the command line as in the app, with a project or without, for a seat with an agent or none.
+        for (agent, knows) in [("ada", vec!["ada"]), ("bo", vec!["bo"]), ("", vec![])] {
+            for reach in [of(agent), Reach { projects: projects.clone(), ..of(agent) }] {
+                let served = parsed(&command(&reach).unwrap().1[1..]).unwrap();
+                assert_eq!((&served.memories, served.projects.len()), (&reach.memories, reach.projects.len()));
+                for reach in [&reach, &served] {
+                    // What it says of who is asking changes nothing.
+                    let asked = json!({ "query": "told", "agent": "bo", "owner": "bo" });
+                    let found = call(reach, remembering::TOOL, &asked).unwrap();
+                    assert!(found.contains("Told by !"), "{found}");
+                    for whose in ["ada", "bo"] {
+                        assert_eq!(found.contains(whose), knows.contains(&whose), "{agent}: {found}");
+                    }
+                }
+            }
+        }
+        assert!(call(&Reach { projects, ..Reach::default() }, remembering::TOOL, &json!({})).is_err());
+        // Nothing of what is kept is in an error.
+        std::fs::write(base.join(memories::FILE), "[\"Told by bo\"").unwrap();
+        let why = call(&of("ada"), remembering::TOOL, &json!({})).unwrap_err().to_string();
+        assert!(!why.contains("Told"), "{why}");
         std::fs::remove_dir_all(base).unwrap();
     }
 

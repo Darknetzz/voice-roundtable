@@ -11,6 +11,7 @@ use serde_json::Value;
 
 pub mod diagnostics;
 pub mod git;
+pub mod memories;
 pub mod parts;
 pub mod todos;
 
@@ -41,6 +42,11 @@ pub trait Plugin: Send + Sync {
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> {
         Vec::new()
     }
+    /// Whether its tools look at projects, and are offered with theirs. One whose tools do not is
+    /// offered them in a way of its own (`project::Reach`).
+    fn with_projects(&self) -> bool {
+        true
+    }
     /// Run one of its tools for a seat. An error is the tool's answer.
     fn call(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<String> {
         let _ = (projects, arguments);
@@ -54,7 +60,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 9] {
+pub fn all() -> [&'static dyn Plugin; 10] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -65,6 +71,7 @@ pub fn all() -> [&'static dyn Plugin; 9] {
         &git::Git,
         &diagnostics::Diagnostics,
         &todos::Todos,
+        &memories::Memories,
     ]
 }
 
@@ -83,9 +90,11 @@ pub fn on(config: &Config) -> Vec<String> {
     all().iter().map(|p| p.id()).filter(|id| is_on(config, id)).map(String::from).collect()
 }
 
-/// The ids of those that are on and have tools for seats: all a seat's backend is to know of.
+/// The ids of those that are on and have tools for seats that look at projects: all a seat's
+/// backend is to know of.
 pub fn for_seats(config: &Config) -> Vec<String> {
-    on(config).into_iter().filter(|id| by_id(id).is_some_and(|plugin| !plugin.tools().is_empty())).collect()
+    let offers = |plugin: &dyn Plugin| plugin.with_projects() && !plugin.tools().is_empty();
+    on(config).into_iter().filter(|id| by_id(id).is_some_and(offers)).collect()
 }
 
 /// A plugin as the settings show it.
@@ -105,6 +114,8 @@ pub struct Listed {
     pub version: &'static str,
     /// Whether it is on until the user says otherwise.
     pub by_default: bool,
+    /// Whether its tools need a project in the conversation.
+    pub with_projects: bool,
     /// The tools seats get from it: `<id>_<tool>`, and what each does.
     pub tools: Vec<(String, &'static str)>,
 }
@@ -125,6 +136,7 @@ pub fn listed() -> Vec<Listed> {
             features: p.features(),
             version: env!("CARGO_PKG_VERSION"),
             by_default: defaults.iter().any(|id| id == p.id()),
+            with_projects: p.with_projects(),
             tools: tools(&[p.id().to_string()]).into_iter().map(|(name, about, _)| (name, about)).collect(),
         })
         .collect()
@@ -165,8 +177,10 @@ mod tests {
     fn the_parts_there_always_were_are_on_by_default() {
         let config = Config::default();
         assert_eq!(on(&config), ["voice", "scenarios", "workspace", "terminal", "handoff", "git"]);
-        // Only those with tools are named to a seat's backend.
+        // Only those with tools for projects are named to a seat's backend.
         assert_eq!(for_seats(&config), ["git"]);
+        let config = Config { plugins: [("git".into(), true), (memories::ID.into(), true)].into(), ..config };
+        assert_eq!((on(&config).len(), for_seats(&config)), (2, vec!["git".to_string()]));
     }
 
     #[test]

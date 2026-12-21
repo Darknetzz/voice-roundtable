@@ -1085,7 +1085,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("roundtable-flags-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let past = crate::history::Past { folder: "D:/kept".into(), current: Some(7), me: "Ada".into() };
-        let code = Reach { projects: projects.to_vec(), plugins: vec!["git".into()], past: None };
+        let code = Reach { projects: projects.to_vec(), plugins: vec!["git".into()], ..Reach::default() };
         let cli = |kind, reach: &Reach| Cli {
             exe: PathBuf::from("x.exe"),
             args: Vec::new(),

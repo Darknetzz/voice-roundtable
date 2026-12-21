@@ -10,6 +10,8 @@ scenarios/*
 connectors.toml
 providers.toml
 phones.toml
+memories.json
+memories.json.new
 tauri/gen/
 roundtable.toml
 saved-conversations/*

@@ -155,6 +155,13 @@ pub enum Speaker {
     /// What the code agent said when it was done, for `by`, who handed it the work, to tell.
     /// Shown in the window and to the models, never spoken.
     Worked(Who),
+    /// Something a model proposes to remember in later conversations, for everyone or for itself
+    /// alone, and what the user made of it. Theirs to see: never spoken, and in no prompt.
+    Remember {
+        by: Who,
+        shared: bool,
+        fate: Fate,
+    },
 }
 
 impl Speaker {
@@ -164,10 +171,21 @@ impl Speaker {
             Speaker::Model(who)
             | Speaker::Aside { from: who, .. }
             | Speaker::Failed(who)
-            | Speaker::Task { by: who, .. } => Some(who),
+            | Speaker::Task { by: who, .. }
+            | Speaker::Remember { by: who, .. } => Some(who),
             _ => None,
         }
     }
+}
+
+/// What became of a memory a model proposed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fate {
+    /// Waiting for the user.
+    Asked,
+    Kept,
+    Dismissed,
 }
 
 /// What a line of the user's is, said aloud or to one model alone.
@@ -391,6 +409,9 @@ pub struct Turns {
     pub exempt: Vec<Who>,
     /// The groups the seats are in, with members who may have left: `groups()` has those that count.
     pub groups: Vec<Group>,
+    /// Where memories are used, those the model that has the floor knows already, each as
+    /// `memories::key` has it and whether it is a shared one. None where they are not.
+    pub known: Option<Vec<(bool, String)>>,
     /// What a reply has between single asterisks is what its character does: shown, not spoken.
     pub actions: bool,
     left: u32,
@@ -434,6 +455,8 @@ const OUT_OF_CHARACTER: &str = "Step out of the scene for this one reply: answer
 const MAX_BRIEF_CHARS: usize = 8_000;
 const MAX_TASK_CHARS: usize = 4_000;
 const MAX_REPORT_CHARS: usize = 4_000;
+/// The most memories one reply may propose.
+const MAX_REMEMBERS: usize = 2;
 
 impl Job {
     /// How the models are told how far it got.
@@ -508,6 +531,7 @@ impl Turns {
             next_by: Next::Order,
             fair: false,
             exempt: Vec::new(),
+            known: None,
             groups: Vec::new(),
             actions: false,
             left: 0,
@@ -629,7 +653,10 @@ impl Turns {
                 || match line.speaker {
                     Speaker::Model(named) | Speaker::Failed(named) => named == who,
                     Speaker::Aside { from, to } => from == who || to == who,
-                    Speaker::Tool { by, .. } | Speaker::Task { by, .. } | Speaker::Worked(by) => by == who,
+                    Speaker::Tool { by, .. }
+                    | Speaker::Task { by, .. }
+                    | Speaker::Worked(by)
+                    | Speaker::Remember { by, .. } => by == who,
                     Speaker::Human | Speaker::Note | Speaker::Brief | Speaker::Joined(_) | Speaker::Left(_) => false,
                 }
         })
@@ -1047,7 +1074,9 @@ impl Turns {
         if let Some(i) = model.or(aside) {
             new[i].thought = thought.trim().to_string();
         }
-        let other = || new.iter().position(|l| matches!(l.speaker, Speaker::Task { .. } | Speaker::Failed(_)));
+        let other =
+            |l: &Line| matches!(l.speaker, Speaker::Task { .. } | Speaker::Remember { .. } | Speaker::Failed(_));
+        let other = || new.iter().position(other);
         if let Some(i) = model.or(aside).or_else(other) {
             (new[i].usage, new[i].held) = (took.usage, took.held);
         }
@@ -1061,7 +1090,14 @@ impl Turns {
         };
         let (who, private) = (cur.who, cur.private);
         let groups = self.groups();
-        let (raw, mut asides) = take_asides(raw, who, &self.seats, &self.me);
+        // Taken out also where nothing is remembered, so none is ever read aloud.
+        let (raw, remembers) = take_remembers(raw);
+        // What is written to the user alone is no fact for everyone.
+        let remembers: Vec<(bool, String)> =
+            remembers.into_iter().map(|(shared, text)| (shared && !private, text)).collect();
+        let proposed = self.known.is_some() && !remembers.is_empty();
+        let remembers = self.unknown(who, remembers);
+        let (raw, mut asides) = take_asides(&raw, who, &self.seats, &self.me);
         let (raw, tasks) = take_tasks(&raw);
         // Only a private answer may hold a part for the table; elsewhere the whole reply is.
         let (raw, chat) = if private { take_chat(&raw) } else { (raw, None) };
@@ -1077,8 +1113,8 @@ impl Turns {
         // To the user alone it ended on their tag, but opened by speaking to a seat: that seat answers.
         let hands_to = hands_to.or_else(|| self.solo.then(|| opened_to(&text, who, &self.seats)).flatten());
         let passes = !tagged && hands_to.is_none();
-        // Handing work off counts as an answer, like writing to the user alone.
-        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty();
+        // Handing work off counts as an answer, like writing to the user alone or proposing a memory.
+        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty() || proposed;
         // What it wrote down is kept even if it then said nothing.
         self.lines.extend(asides.into_iter().map(|(to, text)| Line {
             speaker: Speaker::Aside { from: who, to },
@@ -1100,6 +1136,20 @@ impl Turns {
             to: None,
             at: None,
             project: Some(project),
+            files: Vec::new(),
+            thought: String::new(),
+            deed: Deed::Said,
+            usage: None,
+            held: None,
+            by: String::new(),
+        }));
+        // Nothing is remembered before the user says so.
+        self.lines.extend(remembers.into_iter().map(|(shared, text)| Line {
+            speaker: Speaker::Remember { by: who, shared, fate: Fate::Asked },
+            text,
+            to: None,
+            at: None,
+            project: None,
             files: Vec::new(),
             thought: String::new(),
             deed: Deed::Said,
@@ -1168,6 +1218,58 @@ impl Turns {
             return self.after();
         }
         self.speak(id, who, text, hands_to, passes, files)
+    }
+
+    /// Of the memories `who` proposes, each with whether it is for everyone, those that are news: not
+    /// known to those it is for, nor waiting or dismissed here. None where nothing is remembered.
+    fn unknown(&self, who: Who, proposed: Vec<(bool, String)>) -> Vec<(bool, String)> {
+        let Some(known) = &self.known else { return Vec::new() };
+        let mut known = known.clone();
+        known.extend(self.lines.iter().filter_map(|line| match line.speaker {
+            Speaker::Remember { by, shared, fate: Fate::Asked | Fate::Dismissed } if shared || by == who => {
+                Some((shared, crate::memories::key(&line.text)))
+            }
+            _ => None,
+        }));
+        let mut news = Vec::new();
+        for (shared, text) in proposed {
+            let key = crate::memories::key(&text);
+            // One it knows by itself may still be proposed to everyone.
+            if news.len() < MAX_REMEMBERS && !known.iter().any(|(all, old)| *old == key && (*all || !shared)) {
+                known.push((shared, key));
+                news.push((shared, text));
+            }
+        }
+        news
+    }
+
+    /// The proposed memory at this line that waits for the user: who proposed it, whether for
+    /// everyone, and its text.
+    pub fn proposed(&self, index: usize) -> Option<(Who, bool, &str)> {
+        let line = self.lines.get(index)?;
+        match line.speaker {
+            Speaker::Remember { by, shared, fate: Fate::Asked } => Some((by, shared, &line.text)),
+            _ => None,
+        }
+    }
+
+    /// The user kept the memory at this line, as they worded it and for whom they said.
+    pub fn kept(&mut self, index: usize, words: &str, all: bool) {
+        if self.proposed(index).is_some()
+            && let Speaker::Remember { shared, fate, .. } = &mut self.lines[index].speaker
+        {
+            (*shared, *fate) = (all, Fate::Kept);
+            self.lines[index].text = words.to_string();
+        }
+    }
+
+    /// The user would not have the memory at this line kept.
+    pub fn dismissed(&mut self, index: usize) {
+        if self.proposed(index).is_some()
+            && let Speaker::Remember { fate, .. } = &mut self.lines[index].speaker
+        {
+            *fate = Fate::Dismissed;
+        }
     }
 
     /// The model in `current` says its reply to the table, handing the floor to `hands_to` after.
@@ -1578,7 +1680,10 @@ impl Turns {
                     let to = if by == HUMAN { self.me.as_str() } else { by.name() };
                     format!("(The code agent of {project} reported to {to}: {})", line.text)
                 }
-                Speaker::Note | Speaker::Aside { .. } | Speaker::Tool { private: true, .. } => continue,
+                Speaker::Note
+                | Speaker::Aside { .. }
+                | Speaker::Tool { private: true, .. }
+                | Speaker::Remember { .. } => continue,
             };
             chars += entry.len();
             if kept.len() == MAX_PROMPT_LINES || (chars > MAX_PROMPT_CHARS && !kept.is_empty()) {
@@ -2104,6 +2209,23 @@ fn take_tasks(raw: &str) -> (String, Vec<(String, String)>) {
     (TASK.replace_all(raw, " ").into_owned(), tasks)
 }
 
+static REMEMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<remember(\s[^<>]*)?>(.*?)(?:</(?:remember(?:\s[^<>]*)?)?>|$)").unwrap());
+
+/// Take the `<remember>` blocks out of a raw reply. Returns the rest, and each fact with whether it
+/// is for everyone. One left open runs to the end, as a note does.
+fn take_remembers(raw: &str) -> (String, Vec<(bool, String)>) {
+    let facts = REMEMBER
+        .captures_iter(raw)
+        .map(|c| {
+            let shared = c.get(1).is_some_and(|attributes| attributes.as_str().to_lowercase().contains("everyone"));
+            (shared, squash(&c[2]).chars().take(crate::memories::MAX_CHARS).collect::<String>())
+        })
+        .filter(|(_, text)| text.chars().any(char::is_alphanumeric))
+        .collect();
+    (REMEMBER.replace_all(raw, " ").into_owned(), facts)
+}
+
 static CHAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<chat\s*>(.*?)(?:</chat(?:\s[^<>]*)?>|$)").unwrap());
 
 /// Take the `<chat>` blocks out of a private answer: what it says to the table, run together.
@@ -2305,6 +2427,86 @@ mod tests {
             [Action::Speak { text, .. }] => text,
             other => panic!("expected speech, got {other:?}"),
         }
+    }
+
+    /// The memories proposed so far, each with whether it is for everyone.
+    fn proposals(t: &Turns) -> Vec<(bool, &str)> {
+        let of = |line: &'_ Line| match line.speaker {
+            Speaker::Remember { shared, .. } => Some(shared),
+            _ => None,
+        };
+        t.lines.iter().filter_map(|line| Some((of(line)?, line.text.as_str()))).collect()
+    }
+
+    #[test]
+    fn a_memory_is_proposed_to_the_user_alone_and_never_spoken() {
+        let raw = "Noted, Rust it is. <remember>Kim prefers\nRust.</remember> \
+                   <remember for=\"everyone\">Kim sings.</remember> <remember>A third.</remember> @gpt";
+        let mut t = two(4);
+        t.known = Some(Vec::new());
+        t.heard("Claude, I like Rust");
+        assert_eq!(early(&mut t, 1, raw), ["Noted, Rust it is."]);
+        assert_eq!(spoken_text(&t.replied(1, raw)), "", "the rest was said already");
+        assert_eq!(proposals(&t), [(false, "Kim prefers Rust."), (true, "Kim sings.")], "two a reply at most");
+        assert_eq!(t.lines.last().unwrap().text, "Noted, Rust it is.");
+        assert_eq!(t.spoken(1), ask(2, Gpt, false));
+        for who in [Claude, Gpt] {
+            let turned = t.parts(who).0.into_iter().map(|part| part.text).collect::<String>() + &t.parts(who).1;
+            assert!(!t.prompt(who).contains("sings") && !turned.contains("sings"));
+        }
+        // Where nothing is remembered the tag goes all the same, and leaves nothing.
+        let mut t = two(4);
+        t.heard("Claude, I like Rust");
+        assert_eq!(early(&mut t, 1, raw), ["Noted, Rust it is."]);
+        t.replied(1, raw);
+        assert!(proposals(&t).is_empty() && !t.lines.last().unwrap().text.contains("remember"));
+    }
+
+    #[test]
+    fn what_is_known_waiting_or_dismissed_is_not_proposed_again() {
+        let mut t = two(4);
+        let known = vec![(true, "kim sings".to_string()), (false, "kim dances".into())];
+        t.known = Some(known);
+        let mut id = 0;
+        let mut propose = |t: &mut Turns, raw: &str| {
+            t.heard("Claude, go on");
+            id += 1;
+            // Saying nothing else is an answer all the same.
+            let next = t.replied(id, raw);
+            assert!(next.is_empty() && !t.lines.iter().any(|l| matches!(l.speaker, Speaker::Failed(_))), "{next:?}");
+            proposals(t).len()
+        };
+        assert_eq!(propose(&mut t, "<remember>Kim SINGS!</remember><remember>kim dances</remember>"), 0);
+        // What it knows by itself may be for everyone to know.
+        assert_eq!(propose(&mut t, "<remember for=everyone>Kim dances</remember>"), 1);
+        assert_eq!(propose(&mut t, "<remember>Kim paints</remember><remember>Kim paints.</remember>"), 2);
+        let at = t.lines.len() - 1;
+        t.dismissed(at);
+        assert_eq!(propose(&mut t, "<remember>kim paints"), 2);
+        t.kept(at, "x", true);
+        assert_eq!((t.lines[at].text.as_str(), t.proposed(at)), ("Kim paints", None), "it is settled");
+        let at = t.lines.iter().position(|l| l.text == "Kim dances").unwrap();
+        t.kept(at, "Kim dances well", false);
+        assert_eq!(t.lines[at].speaker, Speaker::Remember { by: Claude, shared: false, fate: Fate::Kept });
+        assert_eq!(t.lines[at].text, "Kim dances well");
+        // An example copied as it stands is none, and neither is an empty one.
+        t.heard("Claude, go on");
+        assert_eq!(spoken_text(&t.replied(5, "<remember>...</remember> Fine <remember>")), "Fine");
+        assert_eq!(proposals(&t).len(), 2);
+    }
+
+    #[test]
+    fn what_is_told_in_private_is_proposed_for_the_seat_alone() {
+        let mut t = two(4);
+        t.known = Some(Vec::new());
+        t.heard("Claude, hello");
+        t.replied(1, "Hi. @me");
+        t.spoken(1);
+        t.tell(Claude, "I am moving to Oslo", true);
+        let id = t.current.as_ref().unwrap().id;
+        t.replied(id, "Good. <remember for=\"everyone\">Kim moves to Oslo.</remember>");
+        assert_eq!(proposals(&t), [(false, "Kim moves to Oslo.")]);
+        assert!(!t.prompt(Gpt).contains("Oslo"));
     }
 
     #[test]

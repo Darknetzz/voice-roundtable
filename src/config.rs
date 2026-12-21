@@ -683,6 +683,11 @@ pub struct Seat {
     /// What it is called: by you, by the other models and in the window. No two seats
     /// share a name.
     pub name: String,
+    /// What an agent in the settings is known by whatever it is called, for its private memories, and
+    /// the seats made from it carry. Empty until it is needed (`Engine::agent_id`); no two agents
+    /// share one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
     pub agent: Agent,
     /// Whether it is offered for a conversation. Off hides it without removing it.
     pub enabled: bool,
@@ -731,6 +736,12 @@ pub struct Seat {
     /// The groups it is in, each a tag for all of them at once (`Turns::groups`), as `@guards` is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<String>,
+}
+
+/// An id for an agent (`Seat::id`), which no other has.
+pub fn new_id() -> String {
+    let roll = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), crate::history::now());
+    format!("{:016x}", roll())
 }
 
 /// The groups these seats are in, each with its members: `Turns::groups`. Two spellings with one tag
@@ -1267,17 +1278,37 @@ impl Providers {
     /// server of one's own goes by that server's name. No model where none is set: a CLI's own
     /// default is not known here.
     pub fn played_by(&self, seat: &Seat) -> String {
-        // A CLI asks no server, whatever table has its name.
-        let server = if Agent::SEATED.contains(&seat.agent) { None } else { self.for_seat(seat) };
-        let named = server.as_ref().map_or("", |server| server.name.trim());
-        let agent = match seat.agent {
-            Agent::Custom if !named.is_empty() => named.to_string(),
-            Agent::Custom if !seat.provider.trim().is_empty() => capital(seat.provider.trim()),
-            agent => agent.name().to_string(),
-        };
+        let (server, agent) = (self.server_of(seat), self.sent_to(seat));
         let own = seat.model.trim();
         let model = if own.is_empty() { server.as_ref().map_or("", |server| server.model.trim()) } else { own };
         if model.is_empty() { agent } else { format!("{agent} · {model}") }
+    }
+
+    /// The server a seat's replies come from. A CLI asks none, whatever table has its name.
+    fn server_of(&self, seat: &Seat) -> Option<Provider> {
+        if Agent::SEATED.contains(&seat.agent) { None } else { self.for_seat(seat) }
+    }
+
+    /// Who is sent what a seat is told: its agent, or its server by name.
+    pub fn sent_to(&self, seat: &Seat) -> String {
+        let server = self.server_of(seat);
+        let named = server.as_ref().map_or("", |server| server.name.trim());
+        match seat.agent {
+            Agent::Custom if !named.is_empty() => named.to_string(),
+            Agent::Custom if !seat.provider.trim().is_empty() => capital(seat.provider.trim()),
+            agent => agent.name().to_string(),
+        }
+    }
+
+    /// The same for all of these, each once.
+    pub fn reached<'a>(&self, seats: impl Iterator<Item = &'a Seat>) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for to in seats.map(|seat| self.sent_to(seat)) {
+            if !all.contains(&to) {
+                all.push(to);
+            }
+        }
+        all
     }
 
     /// Whether a seat of the settings may be added: it is on, and its server is not off.
@@ -1796,6 +1827,7 @@ impl Default for Config {
                 ("git".into(), true),
                 ("diagnostics".into(), false),
                 ("todos".into(), false),
+                ("memories".into(), false),
             ]),
             git: Git::default(),
             diagnostics: Diagnostics::default(),
@@ -1861,6 +1893,7 @@ impl Seat {
         };
         Seat {
             name: agent.name().into(),
+            id: String::new(),
             agent,
             enabled: true,
             model: String::new(),
@@ -1993,7 +2026,12 @@ impl Config {
         self.presets.iter_mut().for_each(|preset| preset.tags = tags(&preset.tags));
         self.snippets.iter_mut().for_each(|snippet| snippet.tags = tags(&snippet.tags));
         let mut taken = turns::reserved(&self.me());
+        let mut ids = std::collections::BTreeSet::new();
         for seat in &mut self.seats {
+            // A copy of an agent is another one: it has none of its memories.
+            if !seat.id.is_empty() && !ids.insert(seat.id.clone()) {
+                seat.id.clear();
+            }
             let plain = plain_name(&seat.name);
             let base = if plain.is_empty() { seat.agent.name().to_string() } else { plain };
             seat.name = free_name(&base, &taken);

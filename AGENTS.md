@@ -14,11 +14,12 @@ cargo run --release                      # the app (Tauri window), `roundtable.e
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
-cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
+cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
 cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
+node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
 
@@ -56,6 +57,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/plugin/parts.rs` | The app's own parts that can be turned off (Voice, Scenarios, Files & editor, Terminal, Code hand-off, Phone): what each is called and does, no code |
 | `src/plugin/git.rs` | Git: status, log and diffs read with the user's `git`, for seats and the page; stage, commit, push, fetch and sync for the user |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
+| `src/plugin/memories.rs` | Memories: the search seats get, and the page's list, add, change and delete |
+| `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
 | `src/plugin/todos.rs` | TODOs: the `TODO`, `FIXME`, `HACK` and `XXX` comments in the projects, for the panel and for seats |
 | `src/stt.rs` | Mic, end-of-speech detection, whisper.cpp (`Transcriber` trait) |
 | `src/tts.rs` | Kokoro voices, one per seat (`Voice` trait); the app's own voices mixed from two (`BLENDS`) |
@@ -84,6 +87,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/index.html`, `style.css` | The page itself, which loads every script below in order, and its looks |
 | `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`; `askDelete` before anything is deleted), the ? that explains a setting (`help`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
+| `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
@@ -213,6 +217,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   the current one, scenarios and those `withheld`. It is on by `Conversation::past`, which is copied from
   `Config::past_conversations` when a conversation is made and never follows it after, so it is no part of `Own`;
   `Engine::looks_back` has it off in character mode. An imported conversation comes with it off.
+- A memory (`memories.rs`) reaches a seat only through `memories::Known`, made for its `Seat::id`: everyone's and
+  that agent's own, filtered in one place (`given`) for the prompt and the search alike. The app says whose seat asks, never
+  the model, and an error of the search quotes no memory, since a failed tool's text is on a line the others see. Nothing
+  is stored before the user presses Keep (`Engine::keep_memory`) or writes it, and only the user changes one (`Op::Remember`).
+  They are told as facts, never as instructions. `Engine::remembers` is the one test of whether they are used:
+  the plugin on, not character mode, not off in this conversation.
 - A seat hands over files only with `Seat::files` on (off by default: a small model's context
   goes to what it writes): `<file name="...">` blocks, taken out by `attach::take_files` (text
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
@@ -358,6 +368,14 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   the CLIs' allow lists and the server's command line (`command`, read by `parsed`) all come from it. A tool that needs no
   project is a field of its own there, as `past` is. The seats are set up again (`Engine::set_up`) when it changes, also
   when a conversation gets its file (`filed`), since its id is what the look at the others leaves out.
+- `Seat::id` ties a memory to an agent whatever it is renamed to. It is empty until the agent is first added to a
+  conversation or given a memory (`Engine::agent_id`), a seat copies it, and a duplicated agent has none
+  (`Config::tidy`), so a copy never shares memories. A seat without one, from before or of a scenario, gets the shared ones only.
+- `<remember>` is taken out of every reply, memories on or off (`take_remembers`), so it is never spoken. It becomes a
+  `Speaker::Remember` line, which is in no prompt, not shareable, and a plain note to a phone. What is known, waiting
+  or dismissed here is not proposed again (`Turns::known`, set by the engine). In a private answer it is always the seat's own.
+- `Own::memories` is only ever `None` or `Some(false)`: used unless turned off, and off in an imported conversation. The
+  pinned ones take their length from the room for the user's wordings, since the prompt is on a command line.
 - Keep the projects' tools read-only: what the user does to the files (`workspace.rs`) is no
   tool of a seat. A new one goes in `project::tools` and `project::call`
   (both the MCP server and `api.rs` use them) and in `project::TOOLS`, which the CLIs are

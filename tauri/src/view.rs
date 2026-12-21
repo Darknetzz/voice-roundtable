@@ -2,7 +2,7 @@
 
 use crate::{Call, elsewhere, locked};
 use roundtable::config::{self, Seat};
-use roundtable::engine::{Engine, Key, Mic};
+use roundtable::engine::{Engine, Key, Mic, Reached};
 use roundtable::turns::{self, HUMAN, Phase, Speaker, Who};
 use roundtable::{attach, history, plugin, scenario};
 use serde::Serialize;
@@ -75,6 +75,11 @@ pub struct View {
     character: bool,
     /// Its seats may look things up in the other conversations, but in character mode.
     past: bool,
+    /// Its seats know and propose memories where the plugin is on, but in character mode.
+    memories: bool,
+    /// Where they do: who is sent one for everyone, and each seat's name, whether it can have its
+    /// own, and who is sent those.
+    remembers: Option<Remembers>,
     /// Its own wordings of what its seats are told, by block: null for the app's.
     wordings: roundtable::prompt::OwnWordings,
     /// Its characters show what they do, between asterisks and not spoken.
@@ -179,6 +184,9 @@ pub struct Listed {
 /// A model by name, its colour, and its icon: none for one nobody knows.
 pub type Cast = (&'static str, [u8; 3], Option<String>);
 
+/// `Engine::reached`.
+type Remembers = (Vec<String>, Vec<Reached>);
+
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Shown {
     /// `me`, `model`, `aside`, `note`, `joined` or `left` for somebody coming or going,
@@ -210,6 +218,8 @@ pub struct Shown {
     /// For `task`, work handed to a project's code agent: how far it got (`asked`, `running`,
     /// `done`, `failed`, `dropped`). `worked` is what the code agent reported.
     job: Option<turns::Job>,
+    /// For `remember`, a memory a seat proposes: whether it is for everyone, and what became of it.
+    proposed: Option<(bool, turns::Fate)>,
     /// The project a task or report is about.
     project: Option<String>,
     /// The files attached to it, by name.
@@ -316,6 +326,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Remember { by, .. } => ("remember", by.name().to_string(), Some(colour_of(by))),
             Speaker::Worked(_) => ("worked", coder(line.project.as_ref()).to_string(), None),
             Speaker::Aside { from, .. } if from == HUMAN => ("me", "You".to_string(), Some(config.colour)),
             Speaker::Aside { from, to } if to == HUMAN => ("model", from.name().to_string(), Some(colour_of(from))),
@@ -332,6 +343,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
+            Speaker::Remember { by, .. } => agent(by),
             Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
@@ -353,11 +365,16 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         let seat = match line.speaker {
             Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) => Some(who.name()),
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
+            Speaker::Remember { by, .. } => Some(by.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
         let job = match line.speaker {
             Speaker::Task { job, .. } => Some(job),
+            _ => None,
+        };
+        let proposed = match line.speaker {
+            Speaker::Remember { shared, fate, .. } => Some((shared, fate)),
             _ => None,
         };
         let (project, files) = (line.project.clone(), line.files.clone());
@@ -382,6 +399,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             project,
             files,
             retry,
+            proposed,
             thought,
             usage: line.usage.filter(|_| config.show_usage),
         }
@@ -444,6 +462,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
         past: engine.here.past,
+        memories: engine.here.own.memories != Some(false),
+        remembers: engine.remembers().then(|| engine.reached()),
         wordings: engine.here.wordings.clone(),
         actions: engine.here.turns.actions,
         flow: engine.here.own.flow,

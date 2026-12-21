@@ -160,6 +160,11 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
     let who = seat.who();
     let others: Vec<Who> = config.enabled().into_iter().filter(|w| *w != who).collect();
     let engine = call.lock(&window);
+    // As in a new conversation, which uses them while the plugin is on.
+    let recalled = roundtable::plugin::is_on(&config, roundtable::plugin::memories::ID).then(|| {
+        let known = roundtable::memories::Known::of(&engine.config.base, &seat.id);
+        prompt::Recalled { pinned: known.pinned(), search: engine.takes_tools(seat) }
+    });
     Ok(prompt::blocks(
         who,
         &Told {
@@ -173,10 +178,17 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             own: &seat.instructions,
             files: seat.files,
             whispers: config.whispers,
+            memories: recalled.as_ref(),
             wordings: Some(&config.prompt),
             ..Told::default()
         },
     ))
+}
+
+/// The id of an agent, to give it a memory of its own: made now if it had none.
+#[tauri::command]
+pub fn agent_id(window: WebviewWindow, call: State<Call>, name: String) -> Result<String, String> {
+    call.with(&window, |engine| engine.agent_id(&name)).ok_or_else(|| format!("there is no agent {name}"))
 }
 
 /// Volume is heard while the slider moves, before the change is saved.

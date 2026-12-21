@@ -642,6 +642,21 @@ project is set up for, and shows what they find.
 - Every seat in a conversation with projects may read what the last check found, with
   `diagnostics_list`.
 
+### Memories
+
+Off by default. Seats remember short facts from one conversation to the next, such as "Kim is allergic to shrimp".
+
+- A seat proposes a memory while it answers, or you ask it to. A card shows it: **Keep**, **Edit** or **Dismiss**.
+  Nothing is stored before you keep it. **Remember this** on a message, or **Add a memory** on the page, makes one yourself.
+- A memory is for everyone or for one agent alone. The other seats never see a private one. The card and the page
+  say which providers get it. Agents removed from the settings keep theirs.
+- Pinned ones are always told to their seats, up to 4,000 characters. The rest are found with a search,
+  `memories_search`, by models that take tools.
+- **Settings → Memories** lists them by whom they are for, with a search: add, edit, pin, give to another, delete. What you
+  change counts from the next reply.
+- **Use memories**, under Instructions in a conversation's settings, turns them off there. Character mode never uses them.
+- They are kept in `memories.json` beside the settings, and are a part of Import/Export. Turning the plugin off deletes nothing.
+
 ### TODOs
 
 Off by default. It lists the comments left for later in a conversation's projects: `TODO`, `FIXME`, `HACK`
@@ -674,6 +689,7 @@ and `XXX`, in capitals and as whole words.
 | `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |
 | `src/plugin.rs` | Plugins built into the app, on or off: tools for seats, commands from the page | `Plugin` trait |
 | `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
+| `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo, tsc, eslint and ruff run for you; seats read the last report | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |

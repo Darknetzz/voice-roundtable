@@ -117,6 +117,7 @@ function actions(shown) {
     }
     span.append(rowButton("lock", `Reply to ${shown.who[0]} alone`, () => reply(shown, true)));
   }
+  if (view.remembers) span.append(rowButton("lucide/brain", "Remember this", () => rememberThis(shown)));
   return span;
 }
 
@@ -211,6 +212,7 @@ function line(shown, tags, whole, picture) {
     }
     return el;
   }
+  if (shown.kind === "remember") return memoryCard(el, shown);
   // What the code agent said when the work was done.
   if (shown.kind === "worked") {
     const head = document.createElement("div");
@@ -722,7 +724,7 @@ function draw(next) {
   const lines = $("lines");
   const tags = new Map(view.tags);
   // The colours are part of what a line was drawn from: a new setting redraws them all.
-  const style = JSON.stringify([view.tags, view.whole, view.picture, view.fold_notes, view.unfold_thinking]);
+  const style = JSON.stringify([view.tags, view.whole, view.picture, view.fold_notes, view.unfold_thinking, view.remembers]);
   forgetPictures();
   view.lines.forEach((shown, i) => {
     const key = JSON.stringify(shown) + style;

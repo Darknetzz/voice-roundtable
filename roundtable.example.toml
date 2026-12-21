@@ -224,6 +224,7 @@ diagnostics = false          # runs the projects' compiler and linters on save, 
                              # find; seats may read it. Checking runs the project's own code.
                              # Needs workspace
 todos = false                # TODO, FIXME, HACK and XXX comments listed in a panel; seats may list them
+memories = false             # short facts seats know in every conversation, each approved by you
 
 # The Git plugin.
 [git]

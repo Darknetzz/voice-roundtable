@@ -78,6 +78,7 @@ const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => 
 /// What is on a plugin's page below its switch, by plugin; one not here has no settings.
 const PLUGIN_PAGES = {
   scenarios: () => pageLink("scenarios", "Scenarios…"),
+  memories: () => pageLink("memories", "See and change them…"),
   workspace: () => pageLink("workspace", "Where the files sit…"),
   terminal: () => pageLink("workspace", "Where terminals sit, and the shell…"),
   phone: () => pageLink("phone", "Pair a phone, and the port…"),
@@ -90,7 +91,7 @@ const pluginSet = (id) => {
   return !!draft.plugins[id] && (!whole || pluginSet(whole));
 };
 /// The app's pages that are a plugin's, there only while it is on: page, then plugin.
-const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace", phone: "phone" };
+const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace", phone: "phone", memories: "memories" };
 const pageOff = (key) => {
   const owner = PLUGIN_OWNS[sceneOf(key) !== null ? "scenarios" : key];
   // Closed while something was still on its way, there are no settings to go by.
@@ -627,6 +628,7 @@ const PARTS = [
   ["servers", "Servers", "server"],
   ["connectors", "Connectors", "connector"],
   ["scenarios", "Scenarios", "scenario"],
+  ["memories", "Memories", "memory"],
   ["settings", "Other settings", ""],
 ];
 
@@ -634,7 +636,7 @@ const PARTS = [
 const partsOn = () => PARTS.filter(([key]) => !pageOff(key));
 
 /// What goes into an export. Not a setting: it lasts while the window is open.
-const outgoing = { conversations: true, presets: false, snippets: false, agents: false, settings: false, servers: false, connectors: false, scenarios: false, keys: false };
+const outgoing = { conversations: true, presets: false, snippets: false, agents: false, settings: false, servers: false, connectors: false, scenarios: false, memories: false, keys: false };
 
 /// A tick box for the page's own state, not the settings: ticking it saves nothing.
 function tick(get, set, label, disabled = false) {
@@ -649,7 +651,7 @@ const backup = () => partsOn().some(([key]) => key !== "conversations" && outgoi
 /// nothing is. The draft's choices go along, since they may not be saved yet.
 function exportButtons() {
   const keyed = outgoing.servers || outgoing.connectors;
-  const parts = { ...outgoing, scenarios: outgoing.scenarios && !pageOff("scenarios"), keys: keyed && outgoing.keys };
+  const parts = { ...outgoing, scenarios: outgoing.scenarios && !pageOff("scenarios"), memories: outgoing.memories && !pageOff("memories"), keys: keyed && outgoing.keys };
   const send = (format) => invoke("export_all", { format, ask: draft.ask_where, zip: draft.export_zip, parts });
   const nothing = !partsOn().some(([key]) => outgoing[key]) || (!backup() && !view?.history?.length);
   const button = (label, format) => el("button", { disabled: nothing, onclick: () => send(format) }, symbol("download"), label);
@@ -947,7 +949,10 @@ const pages = {
     const actions = el("input", { type: "checkbox", checked: !!view?.actions, disabled: !view?.character });
     const past = el("input", { type: "checkbox", checked: !!view?.past, disabled: !!view?.character });
     past.onchange = () => invoke("set_past", { on: past.checked });
+    const memories = el("input", { type: "checkbox", checked: view?.memories !== false, disabled: !!view?.character });
+    memories.onchange = () => invoke("set_memories", { on: memories.checked });
     character.onchange = () => {
+      memories.disabled = character.checked;
       actions.disabled = !character.checked;
       past.disabled = character.checked;
       if (!character.checked) actions.checked = false;
@@ -1002,6 +1007,16 @@ const pages = {
         el("label", { className: "check" }, past, "Seats can read previous conversations"),
         help("Seats can read previous conversations", `They can search your other conversations and read what was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Not in character mode. Counts from the next reply.`),
       ),
+      ...(pluginOn("memories")
+        ? [
+            el(
+              "div",
+              { className: "pick" },
+              el("label", { className: "check" }, memories, "Use memories"),
+              help("Use memories", "Seats know the memories you kept and may propose new ones. Off, they are neither told nor asked. Not in character mode. Counts from the next reply."),
+            ),
+          ]
+        : []),
       headed("h3", "Go on until tagged", "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
       el("div", { className: "buttons" }, until, nextBy),
       headed("h3", "Fair rotation", "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
@@ -1107,6 +1122,7 @@ const pages = {
   snippets: () => keptList("snippet"),
 
   scenarios: () => scenariosPage(),
+  memories: () => memoriesPage(headed),
 
   you: () => {
     const { card, redraw } = profile();
@@ -1162,7 +1178,7 @@ const pages = {
       grid([
         "From files",
         importBox(),
-        "JSON or zip files exported here. Presets, snippets, agents, servers, connectors and scenarios are added when none here has the name; other settings replace yours.",
+        "JSON or zip files exported here. Presets, snippets, agents, servers, connectors and scenarios are added when none here has the name, and memories when they are not here; other settings replace yours.",
       ]),
       el("h3", {}, "Reset"),
       grid(["Defaults", defaultsButton(), "Every setting and agent as it first was. Conversations and servers are kept."]),
@@ -1790,7 +1806,7 @@ function pluginPage(plugin) {
       ["Added in", fact(plugin.since)],
       ["By default", fact(plugin.by_default ? "On" : "Off")],
       ["Needs", fact(plugin.needs || "Nothing but the app"), plugin.needs && "Not part of the app: it uses the ones on this computer."],
-      ["Tools for seats", tools.length ? el("ul", { className: "tall plugin-tools" }, ...tools) : fact("None"), "What seats can call while it is on, in a conversation with projects. They only read."],
+      ["Tools for seats", tools.length ? el("ul", { className: "tall plugin-tools" }, ...tools) : fact("None"), `What seats can call while it is on${plugin.with_projects ? ", in a conversation with projects" : ""}. They only read.`],
     ),
   ];
 }
@@ -3080,6 +3096,7 @@ const SOURCES = {
   handoff: ["Code hand-off", "--git-changed", "plugin-handoff", "app:plugin-handoff"],
   past: ["Previous conversations", "--voice", "general", "brief"],
   files: ["Files", "--syn-string", "seat", "seat"],
+  memories: ["Memories", "--syn-function", "memories", "app:memories"],
   about: ["About you", "--good", "you", "app:you"],
   brief: ["This conversation's instructions", "--accent", "general", "brief"],
   general: ["Your instructions for all", "--warn", "general", "app:general"],
@@ -3952,7 +3969,7 @@ function dependencies(doc) {
 /// key, name and icon.
 const APP_PAGES = [
   ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"], ["phone", "Phone", "lucide/smartphone"]]],
-  ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["prompt", "Prompt", "lucide/text-initial"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
+  ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["prompt", "Prompt", "lucide/text-initial"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"], ["memories", "Memories", "lucide/brain"]]],
   [
     "Models",
     [["servers", "Servers", "custom"], ["agents", "Agents", "users"], ["seats", "New seats", "lucide/user-plus"], ["connectors", "Connectors", "plug"]],
@@ -3991,6 +4008,7 @@ function nav() {
 /// and the pages about one agent, server or connector ask for models, or are about nothing until
 /// one is picked. These lead to the list such a page is opened from. The themes are no row.
 const UNDRAWN = [
+  ["memories", "", "Short facts seats remember across conversations: shared or one agent's, pinned or not, added, changed and deleted."],
   ["scenarios", "", "Characters, the rules they share, modifiers and an opening to start a conversation from."],
   ["appearance", "Theme", "Dark or light, and the colours that go with it. Custom lets you set each colour yourself: background, panels, text, buttons."],
   ["agents", "Name", "On an agent's page: what you and the other models call it."],

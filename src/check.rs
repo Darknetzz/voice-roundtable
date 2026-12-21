@@ -77,7 +77,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--probe" if !args.is_empty() => probe(config, &args),
         "--phone" if !args.is_empty() => phone(&args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] | --phone link [\"text\"]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] | --phone link [\"text\"]]"
         ),
     }
 }
@@ -315,7 +315,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
         let mcp = connectors.for_seat(seat, &on);
         let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
         let source = Source::of(seat.agent)?;
-        let reach = Reach { projects: projects.clone(), plugins: crate::plugin::for_seats(config), past: None };
+        let reach = Reach { projects: projects.clone(), plugins: crate::plugin::for_seats(config), ..Reach::default() };
         let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, &providers)?;
         backends.insert(seat.who(), (backend, names));
     }
@@ -641,11 +641,12 @@ fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachmen
 fn probe(config: &Config, args: &[String]) -> Result<()> {
     let seat = config.seats.iter().find(|seat| seat.who().tag() == turns::tag(&args[0]));
     let seat = seat.with_context(|| format!("no seat {} in the settings", args[0]))?;
-    let (mut runs, mut show, mut alternate) = (3, false, None);
+    let (mut runs, mut show, mut alternate, mut memories) = (3, false, None, false);
     let mut rest = args[1..].iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
             "--show" => show = true,
+            "--memories" => memories = true,
             "--alternate" => alternate = Some(rest.next().is_some_and(|word| word == "on")),
             "--runs" => runs = rest.next().and_then(|n| n.parse().ok()).context("--runs takes a number")?,
             other => bail!("--probe does not know {other}"),
@@ -665,6 +666,9 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     let tagged = regex::Regex::new(r"(?i)@(\w+)[.!?]*$")?;
     let sentence = regex::Regex::new(r"[.!?]+(\s|$)")?;
     let never = AtomicBool::new(false);
+    // As a seat that takes no tools is told of them, so nothing is looked for that is not there.
+    let pinned = ["Kim has a dog called Pixel.", "Kim's boat is painted green."].map(String::from).to_vec();
+    let recalled = memories.then_some(prompt::Recalled { pinned, search: false });
     println!("{} ({}), {runs} of each scene", who.name(), seat.model);
     let mut table = Vec::new();
     for scene in scenes(who.name()) {
@@ -684,6 +688,8 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 brief: turns.brief(),
                 character: scene.character,
                 whispers: scene.whispers,
+                // None in character mode, as in the app.
+                memories: recalled.as_ref().filter(|_| !scene.character),
                 wordings: Some(&config.prompt),
                 ..prompt::Told::default()
             },
@@ -699,8 +705,8 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         let wants = scene.wants.map(regex::Regex::new).transpose()?;
         // Failed, began with a label, wrote for someone else, gave the turn back to Kim, gave it
         // to a seat nobody asked it to, wrote a note, wrote a link, spoke to the table from a
-        // private answer, right, too long.
-        let mut counts = [0usize; 10];
+        // private answer, right, too long, proposed a memory.
+        let mut counts = [0usize; 11];
         for run in 1..=runs {
             let started = Instant::now();
             let reply = backend.reply(&system, &prompt, &never, &backend::Uses::default());
@@ -728,6 +734,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 raw.contains("<chat"),
                 wants.as_ref().is_some_and(|w| w.is_match(&raw)),
                 sentence.find_iter(&raw).count() > 3,
+                raw.contains("<remember"),
             ];
             for (count, hit) in counts.iter_mut().zip(checks) {
                 *count += hit as usize;
@@ -737,7 +744,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         table.push((scene.name, wants.is_some(), counts));
     }
     if !show {
-        let heads = ["failed", "label", "script", "@kim", "@seat", "note", "link", "chat", "right", "long"];
+        let heads = ["failed", "label", "script", "@kim", "@seat", "note", "link", "chat", "right", "long", "keep"];
         println!("\n{:<10}{}", "scene", heads.map(|head| format!(" {head:>6}")).concat());
         for (name, graded, counts) in table {
             let cell = |(at, count): (usize, &usize)| match at {

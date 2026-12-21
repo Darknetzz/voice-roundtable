@@ -8,14 +8,17 @@ use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Own, Past, Summary};
+use crate::memories::{self, Known};
 use crate::place::{Far, Place, Site};
 use crate::plugin;
 use crate::project::{Project, Reach};
-use crate::prompt::{self, Block, OwnWordings, Told};
+use crate::prompt::{self, Block, OwnWordings, Recalled, Told};
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
+use crate::workspace::{Actor, Op};
 use crate::{audio, tts};
+use anyhow::Context;
 use serde::Serialize;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
@@ -352,6 +355,8 @@ struct Open {
     projects: Vec<String>,
     /// Whether it may look things up in the other conversations.
     past: bool,
+    /// The memories as it knows them, and whether it may search them.
+    memories: Option<(Known, bool)>,
 }
 
 /// What the seats' backends are made from.
@@ -364,6 +369,8 @@ struct Tables<'a> {
     projects: &'a [Project],
     /// The other conversations, where the seats may look things up in them.
     past: Option<Past>,
+    /// The folder of the memories, where the conversation uses them.
+    memories: Option<&'a std::path::Path>,
 }
 
 impl Tables<'_> {
@@ -395,9 +402,19 @@ impl Tables<'_> {
         self.past.is_some() && !self.toolless(seat)
     }
 
+    /// The memories as a seat knows them: the shared ones and its agent's own.
+    fn known(&self, seat: &Seat) -> Option<Known> {
+        self.memories.map(|base| Known::of(base, &seat.id))
+    }
+
     /// All of it, for what the seat is told.
     fn opened(&self, seat: &Seat) -> Open {
-        Open { connectors: self.allowed(seat), projects: self.readable(seat), past: self.looks_back(seat) }
+        Open {
+            connectors: self.allowed(seat),
+            projects: self.readable(seat),
+            past: self.looks_back(seat),
+            memories: self.known(seat).map(|known| (known, !self.toolless(seat))),
+        }
     }
 
     /// Names of the MCP servers a seat could use: those with a table for it, on or not.
@@ -414,7 +431,7 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
         let mcp = tables.connectors.for_seat(seat, tables.on);
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
             let (projects, plugins) = (tables.projects.to_vec(), plugin::for_seats(config));
-            let reach = Reach { projects, plugins, past: tables.past.clone() };
+            let reach = Reach { projects, plugins, past: tables.past.clone(), memories: tables.known(seat) };
             let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
@@ -495,6 +512,9 @@ impl Wires {
         voicing
     }
 }
+
+/// A seat, the seats that know its own memories, and who is sent those.
+pub type Reached = (&'static str, Vec<&'static str>, Vec<String>);
 
 impl Engine {
     pub fn new(config: Config, wake: Wake) -> Engine {
@@ -830,6 +850,9 @@ impl Engine {
                 self.here.turns.used(id, &used);
                 let (text, files, refused) = self.files_in(id, answer.text);
                 let before = self.here.turns.lines.len();
+                let seat = self.here.turns.asked(id).and_then(|who| self.seat_of(who));
+                let known = seat.and_then(|seat| self.tables().known(seat)).map(|known| known.keys());
+                self.here.turns.known = known;
                 let took = turns::Took { usage: answer.usage, held: answer.held };
                 let actions = self.here.turns.replied_thinking(id, &text, files, &answer.thought, took);
                 let start = before.min(self.here.turns.lines.len());
@@ -1391,7 +1414,47 @@ impl Engine {
         let (sources, connectors, providers) = (&self.sources, &self.connectors, &self.providers);
         let past = || Past { folder: self.folder(), current: self.here.current, me: self.config.me() };
         let past = self.looks_back().then(past);
-        Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects, past }
+        let memories = self.remembers().then_some(self.config.base.as_path());
+        Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects, past, memories }
+    }
+
+    /// Whether the seats in the conversation know and propose memories. Characters do not: what is
+    /// real stays out of their story, and their story out of the memories.
+    pub fn remembers(&self) -> bool {
+        plugin::is_on(&self.config, plugin::memories::ID)
+            && !self.here.character
+            && self.here.own.memories != Some(false)
+    }
+
+    /// Where a memory for everyone goes: whoever answers for the agents that may be added and for the
+    /// seats here. And each seat here, with those that know its agent's own memories (it and others of
+    /// that agent, or nobody if it can have none) and where they go.
+    pub fn reached(&self) -> (Vec<String>, Vec<Reached>) {
+        let here: Vec<&Seat> = self.here.turns.seats().iter().filter_map(|who| self.seat_of(*who)).collect();
+        let offered = self.config.seats.iter().filter(|seat| self.offered(seat));
+        let everyone = self.providers.reached(offered.chain(here.iter().copied()));
+        let seats = here.iter().map(|seat| {
+            let same: Vec<&Seat> =
+                here.iter().copied().filter(|other| !seat.id.is_empty() && other.id == seat.id).collect();
+            let names = same.iter().map(|other| other.who().name()).collect();
+            (seat.who().name(), names, self.providers.reached(same.into_iter()))
+        });
+        (everyone, seats.collect())
+    }
+
+    /// The id of an agent in the settings, given to it now if it had none.
+    pub fn agent_id(&mut self, name: &str) -> Option<String> {
+        let who = Who::new(name);
+        let seat = self.config.seats.iter_mut().find(|seat| seat.who() == who)?;
+        if seat.id.is_empty() {
+            seat.id = config::new_id();
+            let id = seat.id.clone();
+            if let Err(e) = self.config.save() {
+                self.here.turns.note(&format!("Settings are in effect but were not saved: {e:#}"));
+            }
+            return Some(id);
+        }
+        Some(seat.id.clone())
     }
 
     /// Whether the seats in the conversation may look things up in the other ones. Characters
@@ -1416,6 +1479,7 @@ impl Engine {
     /// Give the conversation being worked on what it has its own say on.
     fn owns(&mut self, (own, wordings): (Own, OwnWordings)) {
         self.here.wordings = wordings;
+        self.here.own.memories = own.memories;
         self.set_flow(own.flow);
         self.set_whispers(own.whispers);
         self.set_fair(own.fair);
@@ -1487,6 +1551,9 @@ impl Engine {
     fn telling<T>(&self, seat: &Seat, was: Who, solo: bool, open: &Open, write: fn(Who, &Told) -> T) -> T {
         let turns = &self.here.turns;
         let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != was).collect();
+        // Read each time: what the user changes counts from the next reply.
+        let recalled =
+            open.memories.as_ref().map(|(known, search)| Recalled { pinned: known.pinned(), search: *search });
         let told = Told {
             human: turns.me(),
             others: &others,
@@ -1497,6 +1564,7 @@ impl Engine {
             connectors: &open.connectors,
             projects: &open.projects,
             past: open.past,
+            memories: recalled.as_ref(),
             handoff: plugin::is_on(&self.config, "handoff"),
             brief: turns.brief(),
             general: &self.config.instructions,
@@ -1527,6 +1595,9 @@ impl Engine {
     /// the settings, unless that one is hidden. If the name is taken here it gets a number,
     /// "Claude 2", or the name and voice the settings say (`config::recast`).
     pub fn add(&mut self, name: &str) {
+        let offered = self.config.seat(Who::new(name)).is_some_and(|seat| self.providers.offered(seat));
+        // What makes the seat's private memories its agent's, whatever either is called later.
+        let _ = offered.then(|| self.agent_id(name));
         let Some(seat) = self.config.seat(Who::new(name)).filter(|seat| self.providers.offered(seat)).cloned() else {
             return;
         };
@@ -1553,7 +1624,9 @@ impl Engine {
                 let name = config::plain_name(&new.name);
                 let free = !name.is_empty() && !taken.contains(&crate::turns::tag(&name));
                 let name = if free && !self.here.turns.names(old) { name } else { self.here.cast[i].name.clone() };
-                self.here.cast[i] = Seat { name, enabled: true, groups: config::tags(&new.groups), ..new };
+                // Whose memories it knows is not the page's to say.
+                let id = self.here.cast[i].id.clone();
+                self.here.cast[i] = Seat { name, enabled: true, groups: config::tags(&new.groups), id, ..new };
                 let now = self.here.cast[i].who();
                 actions.extend(self.here.turns.rename(old, now));
             }
@@ -1632,6 +1705,13 @@ impl Engine {
     /// the next reply on. It leaves no line: the system prompt says that they can.
     pub fn set_past(&mut self, on: bool) {
         self.here.past = on;
+        self.set_up();
+    }
+
+    /// Have the seats in the conversation on screen know and propose memories or not, from the next
+    /// reply on. It leaves no line: the system prompt says what they know.
+    pub fn set_memories(&mut self, on: bool) {
+        self.here.own.memories = (!on).then_some(false);
         self.set_up();
     }
 
@@ -1811,7 +1891,9 @@ impl Engine {
             let colour = if self.config.auto.colour { config::random_colour(&here, roll) } else { seat.colour };
             let groups = config::tags(scenario.groups.get(i).map_or(&[][..], Vec::as_slice));
             let instructions = text.clone();
-            cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions, groups, ..seat });
+            // A character is not the agent that plays it: it has none of its memories.
+            let id = String::new();
+            cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions, groups, id, ..seat });
         }
         // The files know the user's character by its name, the lines know the user by theirs.
         let mine = plays.and_then(|i| scenario.characters.get(i));
@@ -2002,6 +2084,14 @@ impl Engine {
     /// Put edited settings into effect and write them to `roundtable.toml`. False if they
     /// could not be written.
     pub fn apply(&mut self, mut new: Config) -> bool {
+        // An agent may have been given its id since the page read the settings.
+        for old in self.config.seats.iter().filter(|old| !old.id.is_empty()) {
+            if !new.seats.iter().any(|seat| seat.id == old.id)
+                && let Some(seat) = new.seats.iter_mut().find(|seat| seat.id.is_empty() && seat.who() == old.who())
+            {
+                seat.id = old.id.clone();
+            }
+        }
         new.tidy();
         new.reply_cap = new.reply_cap.clamp(1, config::MAX_REPLY_CAP);
         new.stt.languages.retain(|l| !l.is_empty());
@@ -2040,6 +2130,11 @@ impl Engine {
     /// showing what it is told.
     pub fn connectors_for(&self, seat: &Seat) -> Vec<String> {
         self.tables().allowed(seat)
+    }
+
+    /// Whether a seat's replies come from a model that is offered tools.
+    pub fn takes_tools(&self, seat: &Seat) -> bool {
+        !self.tables().toolless(seat)
     }
 
     /// The same in a new conversation.
@@ -2091,6 +2186,36 @@ impl Engine {
             self.here.turns.note("Not run: Code hand-off is off. Turn it on under Settings, Plugins.");
         }
         may
+    }
+
+    /// Keep the memory proposed at this line, as you worded it: for everyone, or for the seat's agent
+    /// alone. It counts from the next reply.
+    pub fn keep_memory(&mut self, index: usize, text: &str, shared: bool, pinned: bool) -> anyhow::Result<()> {
+        let (by, ..) = self.here.turns.proposed(index).context("that is settled already")?;
+        self.remember(text, (!shared).then_some(by), pinned, by.name())?;
+        self.here.turns.kept(index, &memories::plain(text), shared);
+        Ok(())
+    }
+
+    /// Do not keep the memory proposed at this line. It is not proposed again here.
+    pub fn drop_memory(&mut self, index: usize) {
+        self.here.turns.dismissed(index);
+    }
+
+    /// Remember something for everyone, or for the agent of one seat in the conversation.
+    pub fn remember(&mut self, text: &str, whose: Option<Who>, pinned: bool, by: &str) -> anyhow::Result<()> {
+        crate::workspace::allowed(Actor::User, Op::Remember)?;
+        anyhow::ensure!(self.remembers(), "memories are not used in this conversation");
+        let owner = |who: Who| {
+            let seat = self.seat_of(who).filter(|seat| !seat.id.is_empty());
+            let seat = seat.with_context(|| format!("{} cannot have memories of its own here", who.name()))?;
+            // By its name in the settings, which the seat here need not have.
+            let agent = self.config.seats.iter().find(|agent| agent.id == seat.id).unwrap_or(seat);
+            anyhow::Ok(memories::Owner { id: seat.id.clone(), name: agent.name.clone() })
+        };
+        let owner = whose.map(owner).transpose()?;
+        let new = memories::New { text: text.into(), owner, pinned, by: by.into(), conversation: self.here.current };
+        memories::add(&self.config.base, new).map(|_| ())
     }
 
     /// Let the task at this line run, once you have read it.
@@ -2446,11 +2571,12 @@ fn written(
     (character, past): (bool, bool),
     (own, wordings): (Own, OwnWordings),
 ) -> Written {
-    let last = turns.lines.last().map_or(0, |line| {
-        let mut hash = DefaultHasher::new();
-        line.text.hash(&mut hash);
-        hash.finish()
-    });
+    let mut hash = DefaultHasher::new();
+    turns.lines.last().map(|line| &line.text).hash(&mut hash);
+    // What became of a proposal, wherever it stands: one settled is not to be asked again.
+    let proposed = turns.lines.iter().filter(|line| matches!(line.speaker, Speaker::Remember { .. }));
+    proposed.for_each(|line| format!("{:?}", line.speaker).hash(&mut hash));
+    let last = hash.finish();
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
     (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, past, own, wordings))
 }
@@ -2964,6 +3090,142 @@ mod tests {
         assert_eq!(links(&rig), "Links are fine, Claude.");
         rig.set_wording("links", None);
         assert_eq!(links(&rig), "No links.");
+    }
+
+    /// A rig with memories on, and Claude in the conversation.
+    fn remembering() -> Rig {
+        let mut rig = rig();
+        let mut config = rig.config.clone();
+        config.plugins.insert(plugin::memories::ID.into(), true);
+        rig.apply(config);
+        rig.new_listed();
+        rig.add("Claude");
+        rig
+    }
+
+    /// What the seat at this place in the cast is told of memories, and which it may search.
+    fn recalled(rig: &Rig, place: usize) -> (String, Option<String>) {
+        let told = rig.told(place, &rig.here.cast[place]).unwrap();
+        let told = told.into_iter().filter(|block| block.source == "memories").map(|block| block.text);
+        let known = rig.tables().known(&rig.here.cast[place]);
+        (told.collect::<Vec<_>>().join("\n"), known.map(|known| known.search("").unwrap()))
+    }
+
+    #[test]
+    fn a_private_memory_goes_with_its_agent_whatever_it_is_called() {
+        let mut rig = remembering();
+        rig.add("Claude");
+        rig.add("GPT");
+        let ids: Vec<String> = rig.here.cast.iter().map(|seat| seat.id.clone()).collect();
+        assert!(!ids[0].is_empty() && ids[0] == ids[1] && ids[0] != ids[2]);
+        rig.remember("Ada owns a boat.", Some(Who::new("Claude 2")), true, "Ada").unwrap();
+        rig.remember("Ada sings.", None, true, "Ada").unwrap();
+        for (place, boat) in [(0, true), (1, true), (2, false)] {
+            let (told, found) = recalled(&rig, place);
+            assert_eq!((told.contains("boat"), found.unwrap().contains("boat")), (boat, boat));
+            assert!(told.contains("Ada sings."));
+        }
+        // The page cannot give a seat another's.
+        let mut cast = rig.here.cast.clone();
+        cast[2].id = ids[0].clone();
+        cast[0].id.clear();
+        rig.edit(cast);
+        assert_eq!(rig.here.cast.iter().map(|seat| seat.id.clone()).collect::<Vec<_>>(), ids);
+
+        // Renamed in the settings, by a page that read them before it had an id: the same agent.
+        let mut config = rig.config.clone();
+        config.seats[0].id.clear();
+        rig.apply(config);
+        assert_eq!(rig.config.seats[0].id, ids[0]);
+        let mut config = rig.config.clone();
+        config.seats[0].name = "Clo".into();
+        // A copy of it is another.
+        config.seats.push(Seat { name: "Copy".into(), ..config.seats[0].clone() });
+        rig.apply(config);
+        rig.new_listed();
+        rig.new_conversation();
+        rig.add_all(&["Clo", "Copy"]);
+        assert!(recalled(&rig, 0).0.contains("boat") && !recalled(&rig, 1).0.contains("boat"));
+        assert_eq!(
+            Config::parse(&std::fs::read_to_string(rig.dir.join("roundtable.toml")).unwrap()).unwrap().seats[0].id,
+            ids[0]
+        );
+        // One from before there were ids gets the shared ones alone, and can have none of its own.
+        rig.here.cast[0].id.clear();
+        let (told, found) = recalled(&rig, 0);
+        assert!(told.contains("sings") && !told.contains("boat") && !found.unwrap().contains("boat"));
+        assert!(rig.remember("Ada skis.", Some(Who::new("Clo")), true, "Ada").is_err());
+    }
+
+    #[test]
+    fn nothing_is_remembered_where_it_is_turned_off() {
+        let mut rig = remembering();
+        rig.remember("Ada sings.", None, true, "Ada").unwrap();
+        let on = |rig: &Rig| {
+            let (told, found) = recalled(rig, 0);
+            let reach = rig.here.seated[0].open.memories.is_some();
+            assert!(
+                [told.contains("sings"), told.contains("<remember>"), found.is_some()].iter().all(|it| *it == reach)
+            );
+            reach
+        };
+        assert!(on(&rig));
+        rig.set_character(true);
+        assert!(!on(&rig) && rig.remember("Ada skis.", None, true, "Ada").is_err());
+        rig.set_character(false);
+        rig.set_memories(false);
+        assert!(!on(&rig));
+        rig.say("hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+        rig.new_like(id);
+        assert!(!on(&rig), "a copy is as the first was");
+        rig.open(id);
+        assert!(!on(&rig));
+        rig.set_memories(true);
+        assert!(on(&rig));
+        let mut config = rig.config.clone();
+        config.plugins.insert(plugin::memories::ID.into(), false);
+        rig.apply(config);
+        assert!(!on(&rig));
+        assert_eq!(memories::all(&rig.dir).unwrap().len(), 1, "nothing is deleted");
+    }
+
+    #[test]
+    fn a_proposed_memory_is_kept_only_when_the_user_says_so() {
+        let mut rig = remembering();
+        rig.add("GPT");
+        let propose = |rig: &mut Rig, text: &str| {
+            let known = rig.tables().known(&rig.here.cast[0]).map(|known| known.keys());
+            rig.here.turns.known = known;
+            rig.here.turns.heard("Claude, hi");
+            let id = (0..99).find(|id| rig.here.turns.asked(*id).is_some()).unwrap();
+            rig.here.turns.replied(id, &format!("<remember>{text}</remember>"));
+            rig.here.turns.lines.len() - 1
+        };
+        let at = propose(&mut rig, "Ada owns a boat");
+        assert!(rig.here.turns.proposed(at).is_some());
+        assert!(memories::all(&rig.dir).unwrap().is_empty(), "not before Keep");
+        assert!((0..2).all(|place| !recalled(&rig, place).0.contains("boat")));
+        assert!(rig.keep_memory(at, " ", false, true).is_err() && rig.here.turns.proposed(at).is_some());
+        rig.keep();
+        rig.keep_memory(at, "Ada owns two boats", false, true).unwrap();
+        assert!(rig.keep_memory(at, "Ada owns three", false, true).is_err(), "once");
+        assert!(recalled(&rig, 0).0.contains("two boats") && !recalled(&rig, 1).0.contains("boat"));
+        let kept = &memories::all(&rig.dir).unwrap()[0];
+        assert_eq!((kept.by.as_str(), kept.conversation), ("Claude", rig.here.current));
+        // It is settled in the file too.
+        rig.keep();
+        let loaded = history::load(&rig.folder(), rig.here.current.unwrap()).unwrap();
+        assert!(matches!(loaded.lines[at].speaker, Speaker::Remember { fate: turns::Fate::Kept, .. }));
+        let lines = rig.here.turns.lines.len();
+        propose(&mut rig, "ada owns two boats.");
+        assert_eq!(rig.here.turns.lines.len(), lines + 1, "only what the user said");
+        let at = propose(&mut rig, "Ada skis");
+        rig.drop_memory(at);
+        assert_eq!(memories::all(&rig.dir).unwrap().len(), 1);
     }
 
     /// The conversation a seat's look at the others leaves out, or None where it may not look.

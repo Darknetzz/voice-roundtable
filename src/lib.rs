@@ -27,6 +27,7 @@ pub mod handoff;
 pub mod history;
 pub mod markdown;
 pub mod mcp;
+pub mod memories;
 pub mod place;
 pub mod plugin;
 pub mod project;

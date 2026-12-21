@@ -6,7 +6,7 @@ use roundtable::config::{self, Seat};
 use roundtable::engine::Engine;
 use roundtable::project::{Coder, Session};
 use roundtable::prompt::Block;
-use roundtable::turns;
+use roundtable::turns::{self, Who};
 use roundtable::{attach, history};
 use std::path::Path;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -386,6 +386,47 @@ pub fn add_project(window: WebviewWindow) {
 #[tauri::command]
 pub fn remove_project(window: WebviewWindow, call: State<Call>, name: String) {
     call.with(&window, |engine| engine.remove_project(&name))
+}
+
+/// Keep the memory proposed at this line of the conversation on screen, as worded here.
+#[tauri::command]
+pub fn keep_memory(
+    window: WebviewWindow,
+    call: State<Call>,
+    index: usize,
+    text: String,
+    shared: bool,
+    pinned: bool,
+) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.keep_memory(index, &text, shared, pinned)))
+}
+
+/// Do not keep the memory proposed at this line.
+#[tauri::command]
+pub fn drop_memory(window: WebviewWindow, call: State<Call>, index: usize) {
+    call.with(&window, |engine| engine.drop_memory(index))
+}
+
+/// Remember something yourself: for everyone, or for one seat's agent alone.
+#[tauri::command]
+pub fn remember(
+    window: WebviewWindow,
+    call: State<Call>,
+    text: String,
+    whose: Option<String>,
+    pinned: bool,
+) -> Result<(), String> {
+    let whose = whose.map(|name| Who::new(&name));
+    said(call.with(&window, |engine| {
+        let me = engine.config.me();
+        engine.remember(&text, whose, pinned, &me)
+    }))
+}
+
+/// Have the seats in the conversation on screen know and propose memories, or not.
+#[tauri::command]
+pub fn set_memories(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_memories(on))
 }
 
 /// Let the task at this line of the conversation on screen run.

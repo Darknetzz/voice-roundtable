@@ -3,7 +3,7 @@
 use crate::config::Seat;
 use crate::project::{MAX_CHARS, Project};
 use crate::prompt::OwnWordings;
-use crate::turns::{Deed, Flow, HUMAN, Line, Speaker, Who};
+use crate::turns::{Deed, Fate, Flow, HUMAN, Line, Speaker, Who};
 use crate::{attach, markdown};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,10 @@ pub struct Own {
     /// Whether a tag picked in the message box gets a space after it (`Config::tag_space`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_space: Option<bool>,
+    /// Whether its seats know and propose memories: only ever `Some(false)`, since with the plugin
+    /// off there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memories: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -137,6 +141,7 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Brief
         | Speaker::Tool { .. }
         | Speaker::Task { .. }
+        | Speaker::Remember { .. }
         | Speaker::Worked(_) => false,
     })
 }
@@ -537,7 +542,7 @@ impl Format {
 }
 
 /// The day a conversation started, in UTC: `2026-12-13`.
-fn day(id: u64) -> String {
+pub fn day(id: u64) -> String {
     // Days since 1970 to a date, after Howard Hinnant's `civil_from_days`.
     let z = id / 86_400_000 + 719_468;
     let (era, doe) = (z / 146_097, z % 146_097);
@@ -630,6 +635,14 @@ fn entry(line: &Line, me: &str) -> Option<String> {
             let project = line.project.as_deref().unwrap_or("");
             format!("*{by} handed to the code agent of {project} ({job:?}):* {}", line.text)
         }
+        Speaker::Remember { by, fate, .. } => {
+            let fate = match fate {
+                Fate::Asked => "waiting",
+                Fate::Kept => "kept",
+                Fate::Dismissed => "dismissed",
+            };
+            format!("*{} proposed to remember ({fate}):* {}", by.name(), line.text)
+        }
         Speaker::Worked(_) => {
             format!("*The code agent of {} reported:* {}", line.project.as_deref().unwrap_or(""), line.text)
         }
@@ -639,7 +652,7 @@ fn entry(line: &Line, me: &str) -> Option<String> {
 }
 
 /// Whether a seat of another conversation may be given this line: what was said and done in the
-/// open. Never what was private or noted, tools, failures, or instructions meant for the seats
+/// open. Never what was private or noted, memories, tools, failures, or instructions meant for the seats
 /// that were there. Whatever hands a conversation to a seat goes through this.
 fn shareable(line: &Line) -> bool {
     match line.speaker {
@@ -649,7 +662,12 @@ fn shareable(line: &Line) -> bool {
         | Speaker::Left(_)
         | Speaker::Task { .. }
         | Speaker::Worked(_) => true,
-        Speaker::Aside { .. } | Speaker::Tool { .. } | Speaker::Failed(_) | Speaker::Note | Speaker::Brief => false,
+        Speaker::Aside { .. }
+        | Speaker::Tool { .. }
+        | Speaker::Failed(_)
+        | Speaker::Note
+        | Speaker::Remember { .. }
+        | Speaker::Brief => false,
     }
 }
 
@@ -917,9 +935,12 @@ impl Imported {
         conversation.projects.clear();
         // Nor into the conversations here.
         conversation.past = false;
+        // Nor to the memories here.
+        conversation.own.memories = Some(false);
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
-            Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, ..there }).ok())
+            let own = Own { memories: Some(false), ..there.own };
+            Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, own, ..there }).ok())
         };
         let mine = serde_json::to_value(&conversation).ok();
         while let Some(there) = same(conversation.id) {
@@ -1669,6 +1690,8 @@ mod tests {
         std::fs::create_dir_all(&into).unwrap();
         let mut imported = Imported::default();
         assert!(imported.take(&into, &text).is_some() && !load(&into, 1).unwrap().past);
+        assert_eq!(load(&into, 1).unwrap().own.memories, Some(false), "nor to the memories");
+
         assert!(imported.take(&into, &text).is_none());
         assert_eq!((imported.added, imported.skipped), (1, 1));
         std::fs::remove_dir_all(&dir).unwrap();

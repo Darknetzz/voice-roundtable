@@ -1198,15 +1198,99 @@ button.danger:hover:not(:disabled) {
 
 /* Work handed to a project's code agent, and what it reported. */
 .line.task,
+.line.remember,
 .line.worked {
   align-self: center;
   max-width: 85%;
   border-style: dashed;
 }
 
-.line.task .pick {
+.line.task .pick,
+.line.remember .pick {
   gap: 8px;
   margin-top: 6px;
+}
+
+.line.remember .weak {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+/* A memory being written or changed. */
+#ask .memory-box {
+  width: 420px;
+  max-width: calc(100vw - 24px);
+}
+
+.memory-box h3 {
+  margin: 0 0 8px;
+}
+
+.memory-box textarea,
+.memory-box select {
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.memory-box textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.memory-box textarea:focus,
+.memory-box select:focus {
+  border-color: var(--accent);
+}
+
+.memory-box input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.memory-box .pick {
+  gap: 14px;
+  margin: 8px 0;
+}
+
+/* The Memories page. */
+.memory-tools {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.memory-tools input {
+  flex: 1;
+}
+
+.memory-tools button {
+  flex: none;
+}
+
+.memory {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0;
+  border-top: 1px solid var(--edge);
+}
+
+.memory .stack {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory button:not(.on) .icon {
+  opacity: 0.7;
 }
 
 .job {

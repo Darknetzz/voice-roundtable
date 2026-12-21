@@ -85,6 +85,19 @@ pub fn shown(engine: &Engine, view: &View, id: u64) -> Value {
         fields.retain(|key, _| DRAWN.contains(&key.as_str()));
         // There is no such key.
         fields.insert("status".into(), view.status.replace(" · Esc cuts them off", "").into());
+        // What a seat proposes to remember is settled on the computer.
+        for line in fields.get_mut("lines").and_then(Value::as_array_mut).into_iter().flatten() {
+            if line["kind"] == "remember" {
+                let said = match line["proposed"][1].as_str() {
+                    Some("asked") => "Keep or dismiss it on the computer.",
+                    Some("kept") => "Kept.",
+                    _ => "Dismissed.",
+                };
+                let word = |key: &str| line[key].as_str().unwrap_or_default().to_string();
+                let text = format!("{} proposes to remember: {} {said}", word("name"), word("text"));
+                (line["kind"], line["text"]) = ("note".into(), text.into());
+            }
+        }
         let here = engine.calling() && engine.call_on(id);
         fields.insert("call_here".into(), here.into());
         fields.insert("mic_open".into(), (here && engine.mic_open()).into());

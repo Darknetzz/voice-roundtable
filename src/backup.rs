@@ -6,6 +6,7 @@
 use crate::attach;
 use crate::config::{self, Config, Connectors, Providers};
 use crate::history::{self, Format, Imported};
+use crate::memories;
 use crate::scenario;
 use crate::turns;
 use anyhow::{Context, Result};
@@ -28,6 +29,8 @@ pub struct Parts {
     pub connectors: bool,
     /// The app's own scenarios.
     pub scenarios: bool,
+    /// What seats remember across conversations.
+    pub memories: bool,
     /// Keys and header values of the servers and connectors.
     pub keys: bool,
 }
@@ -41,7 +44,8 @@ impl Parts {
             || self.settings
             || self.servers
             || self.connectors
-            || self.scenarios)
+            || self.scenarios
+            || self.memories)
     }
 }
 
@@ -100,6 +104,7 @@ pub struct Held {
     pub servers: usize,
     pub connectors: usize,
     pub scenarios: usize,
+    pub memories: usize,
 }
 
 const SETTINGS: &str = "roundtable.toml";
@@ -151,6 +156,10 @@ pub fn write(config: &Config, dir: &Path, to: &Path, parts: Parts, format: Forma
         let each = scenario::export(&config.path("scenarios".as_ref()));
         files.extend(each.into_iter().map(|(path, text)| (format!("{SCENARIOS}{path}"), text)));
     }
+    let memories = config.base.join(memories::FILE);
+    if parts.memories && memories.is_file() {
+        files.push((memories::FILE.into(), std::fs::read_to_string(&memories)?));
+    }
     for (wanted, name) in [(parts.servers, SERVERS), (parts.connectors, CONNECTORS)] {
         if let Some(text) = wanted.then(|| secret_file(&config.base, name, parts.keys)).transpose()?.flatten() {
             files.push((name.into(), text));
@@ -183,7 +192,7 @@ fn settings_files(paths: &[PathBuf]) -> Vec<(String, String)> {
         else {
             continue;
         };
-        for name in [SETTINGS, SERVERS, CONNECTORS] {
+        for name in [SETTINGS, SERVERS, CONNECTORS, memories::FILE] {
             let Ok(mut entry) = zip.by_name(name) else { continue };
             let mut text = String::new();
             if entry.read_to_string(&mut text).is_ok() {
@@ -262,6 +271,7 @@ pub fn peek(paths: &[PathBuf]) -> Held {
                 held.settings |= table.keys().any(|key| !own_part(key));
             }
             SERVERS => held.servers += config::tables_in(&text),
+            memories::FILE => held.memories += memories::held(&text),
             _ => held.connectors += config::tables_in(&text),
         }
     }
@@ -279,7 +289,9 @@ pub struct Taken {
     pub servers: usize,
     pub connectors: usize,
     pub scenarios: usize,
-    /// Presets, snippets, agents, servers, connectors and scenarios that were here already, by name.
+    pub memories: usize,
+    /// Presets, snippets, agents, servers, connectors and scenarios that were here already, by name, and
+    /// memories that were.
     pub there: usize,
     /// The settings as they now are, when they changed.
     pub config: Option<Config>,
@@ -306,6 +318,11 @@ impl Taken {
         .filter(|(n, _)| *n > 0)
         .map(|(n, one)| count(n, one))
         .collect();
+        match self.memories {
+            0 => {}
+            1 => got.push("1 memory".into()),
+            n => got.push(format!("{n} memories")),
+        }
         if self.settings {
             got.push("the settings".into());
         }
@@ -391,21 +408,27 @@ pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Re
         (taken.scenarios, taken.there) = (added, taken.there + there);
     }
     let mut config = current.clone();
-    for (name, text) in settings_files(paths) {
+    let files = settings_files(paths);
+    for (name, text) in &files {
         match name.as_str() {
             SETTINGS if parts.presets || parts.snippets || parts.agents || parts.settings => {
-                config = merged(&config, &text, parts, &mut taken)?;
+                config = merged(&config, text, parts, &mut taken)?;
             }
             SERVERS if parts.servers => {
-                let (added, there) = Providers::add(&current.base, &text)?;
+                let (added, there) = Providers::add(&current.base, text)?;
                 (taken.servers, taken.there) = (taken.servers + added, taken.there + there);
             }
             CONNECTORS if parts.connectors => {
-                let (added, there) = Connectors::add(&current.base, &text)?;
+                let (added, there) = Connectors::add(&current.base, text)?;
                 (taken.connectors, taken.there) = (taken.connectors + added, taken.there + there);
             }
             _ => {}
         }
+    }
+    // After the agents that came along, which some of them may belong to.
+    for (_, text) in files.iter().filter(|(name, _)| parts.memories && name == memories::FILE) {
+        let (added, there) = memories::adopt(&mut config, text)?;
+        (taken.memories, taken.there) = (taken.memories + added, taken.there + there);
     }
     if config != *current {
         taken.config = Some(config);
@@ -544,7 +567,7 @@ mod tests {
                 settings: false,
                 servers: 2,
                 connectors: 1,
-                scenarios: 0
+                ..Held::default()
             }
         );
 
@@ -598,6 +621,32 @@ mod tests {
         assert_eq!(scenario::load(&to.join("scenarios"), "Night-Shift").unwrap(), kept);
         let again = take(&here, &to.join("conversations"), std::slice::from_ref(&zip), parts).unwrap();
         assert_eq!(again.line(), "Nothing new imported. 1 was already here.");
+        std::fs::remove_dir_all(from).unwrap();
+        std::fs::remove_dir_all(to).unwrap();
+    }
+
+    #[test]
+    fn memories_go_into_a_backup_and_find_their_agent() {
+        let (from, to) = (folder("memories-from"), folder("memories-to"));
+        let ada = config::Seat { name: "Ada".into(), id: "a1".into(), ..config::Seat::default() };
+        let config = Config { base: from.clone(), seats: vec![ada], ..Config::default() };
+        let owner = Some(memories::Owner { id: "a1".into(), name: "Ada".into() });
+        for (text, owner) in [("Kim sings", None), ("Kim owns a boat", owner)] {
+            memories::add(&from, memories::New { text: text.into(), owner, ..Default::default() }).unwrap();
+        }
+        let zip = from.join("backup.zip");
+        let parts = Parts { memories: true, agents: true, ..Parts::default() };
+        assert!(!Parts { memories: true, ..Parts::default() }.conversations_only());
+        write(&config, &from, &zip, parts, Format::Json, "Kim").unwrap();
+        assert_eq!(peek(std::slice::from_ref(&zip)).memories, 2);
+        let here = Config { base: to.clone(), ..Config::default() };
+        let without = take(&here, &to, std::slice::from_ref(&zip), Parts { agents: true, ..Parts::default() }).unwrap();
+        assert!(without.memories == 0 && !to.join(memories::FILE).exists());
+        let taken = take(&here, &to, std::slice::from_ref(&zip), parts).unwrap();
+        assert_eq!(taken.line(), "Imported 1 agent, 2 memories.");
+        let ada = taken.config.unwrap().seats.pop().unwrap();
+        assert!(memories::Known::of(&to, &ada.id).search("boat").unwrap().contains("Kim"));
+        assert!(!memories::Known::of(&to, "").search("boat").unwrap().contains("Kim"));
         std::fs::remove_dir_all(from).unwrap();
         std::fs::remove_dir_all(to).unwrap();
     }

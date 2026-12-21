@@ -4,9 +4,10 @@ A plugin is a part of the app that can be turned off: Settings → Plugins has a
 and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-Three are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
-Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`), and TODOs
-(`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest.
+Four are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
+Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`), TODOs
+(`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest, and Memories (`src/plugin/memories.rs`,
+`tauri/ui/memories.js`), which is not about projects.
 
 The others are parts of the app that can be turned off (`src/plugin/parts.rs`): only their names and
 descriptions are there, and their code is where it always was. See [A part of the app](#a-part-of-the-app).
@@ -32,6 +33,7 @@ pub trait Plugin: Send + Sync {
     fn tags(&self) -> &'static [&'static str]; // its kind, such as "core"
     fn since(&self) -> &'static str;   // the app version it first came in
     fn needs(&self) -> &'static str { "" } // the programs it runs, which the app does not bring
+    fn with_projects(&self) -> bool { true } // false: its tools need no project, and it offers them by itself
     fn requires(&self) -> Option<&'static str> { None } // the plugin it is part of, by id
     fn features(&self) -> &'static [&'static str]; // what it does, a line each, on its page
     fn tools(&self) -> Vec<(&'static str, &'static str, Value)> { Vec::new() }
@@ -39,8 +41,8 @@ pub trait Plugin: Send + Sync {
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 8] {
-    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &diagnostics::Diagnostics, &todos::Todos]
+pub fn all() -> [&'static dyn Plugin; 10] {
+    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories]
 }
 ```
 
@@ -87,6 +89,9 @@ A plugin not listed there has none.
 `tools()` returns each tool's name (without the id), a one-line description for the model and
 the JSON Schema of its arguments. `call()` runs one. An `Err` is not a failure of the reply: its
 text is the tool's answer, for the model to read, so say what was wrong and what to try instead.
+
+A plugin whose tools are not about projects says so with `with_projects()`: `for_seats` leaves it out, and what
+its tools need goes in a field of `project::Reach`, as Memories does with `Reach::memories`.
 
 The tools are offered with the projects' own, only while the plugin is on and the conversation
 has projects, and never to a seat whose server has `tools = false`:
