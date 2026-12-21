@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Changed
+
+- A message shows only Reply, or Edit on your own, when you point at it. Copy, Reply privately, Remember this and Delete are in the ⋮ menu beside it, and Delete is red in every menu
+
 ## [0.19.0] - 2026-12-21
 
 ### Added

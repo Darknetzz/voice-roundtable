@@ -39,7 +39,7 @@ function start(lines, answer = () => null) {
   for (const name of ["drafts.js", "messages.js"]) vm.runInContext(fs.readFileSync(path.join(ui, name), "utf8"), context, { filename: name });
   context.drafts = window.drafts;
   window.drafts.show(context.view, { text: "", to: [] });
-  const press = (line, icon) => context.changing(line).find((button) => button.icon === icon).act();
+  const press = (line, icon) => (icon === "trash" ? context.deleteEntry(line)[1]() : context.editButton(line)[0].act());
   return { context, sent, asked, toasts, typed, press };
 }
 
@@ -100,8 +100,10 @@ test("an older message is changed in a box, and a reply can only be deleted", as
   parts.find((part) => part.tag === "textarea").value = "hello";
   await parts.find((part) => part.children?.[0] === "Save and ask again").onclick();
   assert.deepEqual(plain(page.sent), [["edit_message", { index: 0, edition: 5, text: "hello", again: true }]]);
-  assert.deepEqual(plain(page.context.changing(lines[1]).map(({ icon }) => icon)), ["trash"]);
-  assert.equal(page.context.changing({ kind: "task" }).length, 0);
+  assert.equal(page.context.editButton(lines[1]).length, 0);
+  assert.equal(page.context.deleteEntry(lines[1])[2], true);
+  assert.equal(page.context.editButton({ kind: "task" }).length, 0);
+  assert.equal(page.context.deleteEntry({ kind: "task" }), null);
 });
 
 test("the copies of a message to several seats are not counted as messages after it", () => {

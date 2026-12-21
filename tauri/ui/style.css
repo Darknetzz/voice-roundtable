@@ -4065,7 +4065,7 @@ body.update :is(#foot #about, #open-settings)::after {
 }
 
 #menu button.danger {
-  color: var(--muted);
+  color: var(--bad);
 }
 
 #menu .icon {

@@ -101,26 +101,30 @@ function coderOf(project) {
   return shelf?.coder === "codex" ? "Codex" : "Claude Code";
 }
 
-/// A message's buttons: Copy, Edit and Delete (`messages.js`), and Reply to everyone or privately to its seat while it is still here.
-/// A private message or a model's note is never replied to in front of everyone.
+/// A message's buttons: Reply to a seat still here, or Edit (`messages.js`), and a ⋮ with the rest in
+/// a menu. A private message or a model's note is never replied to in front of everyone.
 function actions(shown) {
   const span = document.createElement("span");
   span.className = "acts";
-  span.append(
-    rowButton("clipboard-copy", "Copy", () =>
-      navigator.clipboard.writeText(shown.text).catch((e) => console.error("Not copied:", e)),
-    ),
-  );
-  if (shown.who) {
-    if (shown.kind === "model" && !shown.locked) {
-      span.append(rowButton("reply", `Reply, naming ${shown.who[0]}`, () => reply(shown, false)));
-    }
-    span.append(rowButton("lock", `Reply to ${shown.who[0]} alone`, () => reply(shown, true)));
+  if (shown.who && shown.kind === "model" && !shown.locked) {
+    span.append(rowButton("reply", `Reply, naming ${shown.who[0]}`, () => reply(shown, false)));
   }
-  if (view.remembers) span.append(rowButton("lucide/brain", "Remember this", () => rememberThis(shown)));
-  span.append(...changing(shown));
+  const list = [["Copy", () => navigator.clipboard.writeText(shown.text).catch((e) => console.error("Not copied:", e)), false, "clipboard-copy"]];
+  if (shown.who) list.push([`Reply privately to ${shown.who[0]}`, () => reply(shown, true), false, "lock"]);
+  if (view.remembers) list.push(["Remember this", () => rememberThis(shown), false, "lucide/brain"]);
+  const gone = deleteEntry(shown);
+  if (gone) list.push(null, gone);
+  const more = rowButton("ellipsis-vertical", "More", () => {
+    const at = more.getBoundingClientRect();
+    popup({ clientX: at.left, clientY: at.bottom }, list);
+    menuLine = more;
+  });
+  more.setAttribute("aria-haspopup", "menu");
+  span.append(...editButton(shown), more);
   return span;
 }
+/// The ⋮ of the message whose menu is open, if one is.
+let menuLine = null;
 
 /// Start a reply to a message in the box, before what was typed there: to everyone with the
 /// seat's tag, or to that seat alone. With the setting on, the message is quoted.
@@ -740,6 +744,8 @@ function draw(next) {
   });
   while (lines.children.length > view.lines.length) lines.lastElementChild.remove();
   drawn.length = view.lines.length;
+  // The menu of a message drawn again or gone knows it by a place that may be another's now.
+  if (menuLine && !menuLine.isConnected) unmenu();
   queued();
   attachedChips();
   emptied();
@@ -1278,6 +1284,7 @@ function conversationSettings(id) {
 
 /// Close the menu. True if it was open.
 function unmenu() {
+  menuLine = null;
   const box = $("menu");
   box?.remove();
   return !!box;

@@ -1,17 +1,22 @@
 // Messages edited and deleted. One that was only just sent goes back in the message box, and its
 // answer stops; an older one is changed where it stands, or asked again in place of what came after.
 
-/// The buttons that edit and delete a line, for those that can be.
-function changing(shown) {
-  // Taken now: the line may be drawn from an older state by the time a button is pressed.
+// Both take the line's place as it is drawn: by the time they are pressed it may be drawn from an
+// older state.
+
+/// The button that edits a line, in a list: empty for one that is not yours.
+function editButton(shown) {
+  if (shown.kind !== "me") return [];
   const index = view.lines.indexOf(shown);
-  const buttons = [];
-  if (shown.kind === "me") {
-    const title = shown.fresh ? "Edit: stop the answer and take it back to the message box" : "Edit";
-    buttons.push(rowButton("pencil", title, () => (shown.fresh ? takeBack(index) : editBox(shown, index))));
-  }
-  if (["me", "model", "aside"].includes(shown.kind)) buttons.push(rowButton("trash", "Delete", () => deleteBox(shown, index)));
-  return buttons;
+  const title = shown.fresh ? "Edit: stop the answer and take it back to the message box" : "Edit";
+  return [rowButton("pencil", title, () => (shown.fresh ? takeBack(index) : editBox(shown, index)))];
+}
+
+/// The entry of a line's menu that deletes it, or null for one that cannot be.
+function deleteEntry(shown) {
+  if (!["me", "model", "aside"].includes(shown.kind)) return null;
+  const index = view.lines.indexOf(shown);
+  return ["Delete", () => deleteBox(shown, index), true, "trash"];
 }
 
 /// Take the message just sent back into the box, for those it was for. Not over something being
