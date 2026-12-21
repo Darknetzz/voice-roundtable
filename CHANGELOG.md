@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-21
+
 ### Added
 
 - **Mute** in a conversation's ⋮ menu: its messages come without a sound, and a crossed-out bell marks it in the list. A call in it is still heard
@@ -435,7 +437,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.19.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.20.0...tauri
+[0.20.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.20.0
 [0.19.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.19.0
 [0.18.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.18.0
 [0.17.1]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.1
