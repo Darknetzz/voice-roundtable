@@ -745,6 +745,11 @@ A call is on one device at a time. Start it on the phone, or take one over from 
 **Take it here**; the call button on the computer takes it back. A dropped connection has 20 seconds to come back
 before the call ends. An incoming phone call mutes it. Android 11 or newer.
 
+The app looks for a newer version of itself among the releases on GitHub at start and once a day, unless **Look by
+itself** (Settings, Updates) is off. **Update** there downloads it, checks it against the SHA-256 GitHub lists, and hands it to
+Android, which asks you to allow installs from the app the first time and takes no app signed with another key. Play
+Protect may ask about an app it has not seen. Development builds are not offered.
+
 ### Building it
 
 Needs a JDK (17 or newer) and the Android SDK. From `android/`:

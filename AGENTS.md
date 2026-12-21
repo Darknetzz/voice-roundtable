@@ -106,7 +106,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py`, and are in the Android app as well: its test `everyIconOfTheWindowIsDrawn` says when a new one uses more of SVG than `Icons.kt` reads |
-| `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, `Settings.kt` reads the settings and `Fields.kt` holds the rows they are made of (`Written` saves text when it is left, and keeps what could not be saved in `App.unsaved`), `Prefs.kt` is the phone's own look, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py`; seats' icons are the SVG files of `tauri/ui/icons`, taken in as assets and read by `Icons.kt` |
+| `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, `Settings.kt` reads the settings and `Fields.kt` holds the rows they are made of (`Written` saves text when it is left, and keeps what could not be saved in `App.unsaved`), `Prefs.kt` is the phone's own look, `Update.kt` finds and installs newer versions, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py`; seats' icons are the SVG files of `tauri/ui/icons`, taken in as assets and read by `Icons.kt` |
 | `.gitlab-ci.yml`, `scripts/ci/` | The build of every push to `dev`, published as `dev-rolling` |
 | `docs/phone.md` | What goes over the line between the app and a phone: change it with either end |
 | `docs/plugins.md` | How a plugin is made: the `Plugin` trait, seat tools, commands, settings, the page's `work` hooks, and Git as the worked example |
@@ -244,6 +244,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The app updates itself (`update.rs`) only when the user presses Update, only from this repository's GitHub releases over
   HTTPS, and only with a file that has the SHA-256 GitHub lists. The page names no version, address or file, and a phone
   can neither check nor update. The exe is found by the name `scripts/release.ps1` gives it: keep the two together.
+- The Android app updates itself by the same rules (`Update.kt`: keep `newest` in step with `update.rs`), only when its user
+  presses Update and never during a call, since Android ends the app to install. The file goes straight into Android's
+  install session, which is given up if the checksum differs. The debug build is another app to Android and has no updates.
 
 ## Traps
 

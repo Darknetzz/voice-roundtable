@@ -27,6 +27,19 @@ class Prefs(context: Context) {
     /** The list of conversations shows their tags. */
     var tags: Boolean by Switched("tags", true)
 
+    /** Newer versions of this app are looked for without being asked. */
+    var updates: Boolean by Switched("updates", true)
+
+    private var over by mutableStateOf(kept.getString("passed", null))
+
+    /** The version whose note was closed. */
+    var passed: String?
+        get() = over
+        set(value) {
+            over = value
+            kept.edit { putString("passed", value) }
+        }
+
     private var folds by mutableStateOf(kept.getStringSet("folded", null).orEmpty().toSet())
 
     /** Whether a folder of the list is folded. */

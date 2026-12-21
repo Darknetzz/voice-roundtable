@@ -145,7 +145,10 @@ private fun Main(app: App, status: Status, settings: AppSettings?, trouble: Stri
     )
     Button(onClick = { asking = true }, Modifier.padding(20.dp, 4.dp)) { Labelled(R.drawable.ic_unplug, "Unpair") }
     Heading("About")
-    Hint("Roundtable ${BuildConfig.VERSION_NAME}")
+    val now = "Roundtable ${BuildConfig.VERSION_NAME}"
+    if (Updater.POSSIBLE) Leads("Updates", app.updater.found?.let { "$now. Version ${it.version} is out" } ?: now, { Glyph(R.drawable.ic_download) }) {
+        app.updater.open = true
+    } else Hint(now)
 
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },

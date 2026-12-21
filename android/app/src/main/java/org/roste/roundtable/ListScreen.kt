@@ -130,6 +130,7 @@ fun ListScreen(
                 },
             ) else SearchBar(typed.orEmpty(), { typed = it }) { typed = null }
             Connected(app, status)
+            UpdateNote(app, Modifier.padding(16.dp, 8.dp))
             if (!nearby) Box(Modifier.padding(16.dp, 8.dp)) { NearbyNote(askNearby) }
             if (narrowed.isNotEmpty()) FlowRow(
                 Modifier.padding(16.dp, 4.dp),

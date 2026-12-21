@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FROM = ROOT / "tauri/ui/icons/lucide"
 TO = ROOT / "android/app/src/main/res/drawable"
 
-ICONS = """archive archive-arrow-up arrow-down arrow-left arrow-up bluetooth chevron-down chevron-right copy copy-plus ear
+ICONS = """archive archive-arrow-up arrow-down arrow-left arrow-up bluetooth chevron-down chevron-right copy copy-plus download ear
 ellipsis-vertical folder headphones lock messages-square mic mic-off octagon-x paperclip pencil phone phone-off play plus reply
 rotate-ccw scroll-text search send-horizontal settings smartphone square tag text-quote trash unplug user user-plus users volume-2
 volume-x x""".split()

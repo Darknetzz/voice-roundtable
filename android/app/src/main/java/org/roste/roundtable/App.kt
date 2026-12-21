@@ -40,6 +40,9 @@ class App : Application() {
     /** This phone's own settings. */
     val prefs by lazy { Prefs(this) }
 
+    /** Finds and installs newer versions of this app. */
+    val updater by lazy { Updater(this) }
+
     private val seen by lazy { getSharedPreferences("seen", MODE_PRIVATE) }
     private val read = mutableStateMapOf<Long, Long>()
     private var leaving: Job? = null
@@ -74,6 +77,7 @@ class App : Application() {
     fun shown() {
         visible = true
         leaving?.cancel()
+        updater.lookWhenDue()
         val known = computer ?: return
         if (connection.status.value == Status.Off) connection.connect(known) else connection.hurry()
     }

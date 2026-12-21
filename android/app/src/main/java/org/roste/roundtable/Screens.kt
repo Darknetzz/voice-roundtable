@@ -93,6 +93,7 @@ fun Screens(
         Box(Modifier.padding(room).fillMaxSize()) {
             val now = opened
             when {
+                app.updater.open -> UpdatePage(app)
                 app.computer == null -> PairScreen(app, status, nearby, again, offer)
                 settings -> SettingsScreen(app, status, doing) { settings = false }
                 now != null -> TalkScreen(app, now, status, doing)
@@ -145,6 +146,7 @@ private fun PairScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            UpdateNote(app)
             Text("Pair with your computer", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "This app is a way in to Voice Roundtable on your computer, which must be on with the app open.\n\n" +
