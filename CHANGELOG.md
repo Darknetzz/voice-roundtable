@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-21
+
 ### Fixed
 
 - Menus and their submenus stay inside the window again: in 0.17.0 one opened near the bottom, such as who a message is for, was cut off
@@ -400,7 +402,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.17.0...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.17.1...tauri
+[0.17.1]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.1
 [0.17.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.0
 [0.16.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.16.0
 [0.15.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.15.0
