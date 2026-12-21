@@ -1,7 +1,7 @@
 //! Commands of the settings window: the settings, voices, servers and connectors.
 
 use crate::workspace::Unsaved;
-use crate::{Call, locked, said, zoom};
+use crate::{Call, locked, phone, said, zoom};
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::engine::Engine;
 use roundtable::mcp::{self, Probed};
@@ -131,12 +131,14 @@ pub fn apply_settings(
             let _ = other.emit_to(&label, "look", &config.appearance);
         }
     }
-    Ok(call.with(&window, |engine| {
+    let applied = call.with(&window, |engine| {
         // The page never sees the folder the settings live in.
         config.base = engine.config.base.clone();
         let saved = engine.apply(config);
         Applied { saved, kept, names: engine.config.seats.iter().map(|seat| seat.name.clone()).collect() }
-    }))
+    });
+    phone::follow(&app);
+    Ok(applied)
 }
 
 /// What the agent at this place in the settings would be told with these settings, as asked

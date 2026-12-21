@@ -108,13 +108,13 @@ const CONNECTORS: &str = "connectors.toml";
 const SCENARIOS: &str = "scenarios/";
 
 /// Keys of `roundtable.toml` that are a part of their own. `mic` and `sound` are where the
-/// switches were left, not settings to carry over.
+/// switches were left, and `phone` opens this computer to phones: not settings to carry over.
 fn part_of(key: &str, parts: Parts) -> bool {
     match key {
         "seat" => parts.agents,
         "preset" => parts.presets,
         "snippet" => parts.snippets,
-        "mic" | "sound" => false,
+        "mic" | "sound" | "phone" => false,
         _ => parts.settings,
     }
 }
@@ -355,6 +355,7 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
             snippets: current.snippets.clone(),
             mic: current.mic,
             sound: current.sound,
+            phone: current.phone.clone(),
             base: current.base.clone(),
             ..read.clone()
         };

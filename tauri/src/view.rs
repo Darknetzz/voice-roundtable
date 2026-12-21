@@ -222,6 +222,59 @@ fn titled(name: &str, role: &str, by: &str, models: bool) -> Option<(String, Str
     (!title.is_empty()).then(|| (title, join(role, by)))
 }
 
+/// The saved conversations for the list. `elsewhere` are those other windows show.
+pub fn listed(engine: &Engine, elsewhere: &[Key]) -> Vec<Listed> {
+    let config = &engine.config;
+    let now = history::now();
+    let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
+    // Each conversation in the list is drawn with its own seats.
+    let listed = |s: &history::Summary| {
+        let one = |who: &Who| s.cast.iter().find(|seat| seat.who() == *who).or(config.seat(*who));
+        let one = |who: &Who| one(who).map_or((who.name(), [200, 200, 200], None), drawn);
+        let sender = |speaker| match speaker {
+            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => one(&who),
+            _ => ("You", config.colour, None),
+        };
+        Listed {
+            id: s.id,
+            title: s.title.clone(),
+            age: history::age(s.id, now),
+            archived: s.archived,
+            cast: s.who.iter().map(one).collect(),
+            named: s.named,
+            ago: history::short_age(s.changed, now),
+            last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
+            changed: s.changed,
+            from_seat: match s.last {
+                Some((Speaker::Model(_), _)) => true,
+                Some((Speaker::Aside { to, .. }, _)) => to == HUMAN,
+                _ => false,
+            },
+            projects: s.projects.clone(),
+            character: s.character,
+            agents: {
+                let mut agents: Vec<&'static str> = Vec::new();
+                for who in &s.who {
+                    let name = s
+                        .cast
+                        .iter()
+                        .find(|seat| seat.who() == *who)
+                        .or(config.seat(*who))
+                        .map(|seat| seat.agent.name());
+                    if let Some(name) = name.filter(|name| !agents.contains(name)) {
+                        agents.push(name);
+                    }
+                }
+                agents
+            },
+            working: engine.going(s.id).0,
+            calling: engine.going(s.id).1,
+            elsewhere: elsewhere.iter().any(|key| engine.conversation(*key).is_some_and(|c| c.current == Some(s.id))),
+        }
+    };
+    engine.history.iter().map(listed).collect()
+}
+
 /// The view of the conversation the engine is working on, for its window. `elsewhere` are the
 /// conversations other windows show.
 pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
@@ -322,54 +375,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             usage: line.usage.filter(|_| config.show_usage),
         }
     });
-    let now = history::now();
     let drawn = |seat: &Seat| (seat.who().name(), seat.colour, Some(seat.icon().to_owned()));
     let cast = |who: &[Who]| who.iter().map(|w| (w.name(), colour_of(*w), agent(*w))).collect::<Vec<_>>();
-    // Each conversation in the list is drawn with its own seats.
-    let listed = |s: &history::Summary| {
-        let one = |who: &Who| s.cast.iter().find(|seat| seat.who() == *who).or(config.seat(*who));
-        let one = |who: &Who| one(who).map_or((who.name(), [200, 200, 200], None), drawn);
-        let sender = |speaker| match speaker {
-            Speaker::Model(who) | Speaker::Aside { from: who, .. } if who != HUMAN => one(&who),
-            _ => ("You", config.colour, None),
-        };
-        Listed {
-            id: s.id,
-            title: s.title.clone(),
-            age: history::age(s.id, now),
-            archived: s.archived,
-            cast: s.who.iter().map(one).collect(),
-            named: s.named,
-            ago: history::short_age(s.changed, now),
-            last: s.last.as_ref().map(|(speaker, text)| (sender(*speaker), text.clone())),
-            changed: s.changed,
-            from_seat: match s.last {
-                Some((Speaker::Model(_), _)) => true,
-                Some((Speaker::Aside { to, .. }, _)) => to == HUMAN,
-                _ => false,
-            },
-            projects: s.projects.clone(),
-            character: s.character,
-            agents: {
-                let mut agents: Vec<&'static str> = Vec::new();
-                for who in &s.who {
-                    let name = s
-                        .cast
-                        .iter()
-                        .find(|seat| seat.who() == *who)
-                        .or(config.seat(*who))
-                        .map(|seat| seat.agent.name());
-                    if let Some(name) = name.filter(|name| !agents.contains(name)) {
-                        agents.push(name);
-                    }
-                }
-                agents
-            },
-            working: engine.going(s.id).0,
-            calling: engine.going(s.id).1,
-            elsewhere: elsewhere.iter().any(|key| engine.conversation(*key).is_some_and(|c| c.current == Some(s.id))),
-        }
-    };
     let seated = engine.here.turns.seats();
     let absent: Vec<Who> = engine.here.cast.iter().map(Seat::who).filter(|who| !seated.contains(who)).collect();
     let mut tags: Vec<_> = engine.here.cast.iter().map(|seat| (seat.who().tag(), Some(seat.colour))).collect();
@@ -412,7 +419,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             .iter()
             .map(|file| (file.name.clone(), file.kind.label(), attach::size(file.bytes.len() as u64)))
             .collect(),
-        history: engine.history.iter().map(listed).collect(),
+        history: listed(engine, elsewhere),
         cast: cast(seated),
         absent: cast(&absent),
         titles: seated.iter().filter_map(|who| Some((who.name(), title(*who, "")?.1))).collect(),

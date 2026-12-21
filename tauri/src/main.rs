@@ -8,17 +8,20 @@
 
 mod conversation;
 mod export;
+mod phone;
 mod scenarios;
 mod settings;
 mod view;
 mod workspace;
 
+use crate::phone::{Door, Phones, Told, is_phone};
 use crate::view::{View, view};
 use crate::workspace::{Owners, Unsaved};
 use roundtable::appearance::Appearance;
 use roundtable::config::Config;
 use roundtable::engine::{Activity, Engine, Key};
 use roundtable::plugin;
+use roundtable::remote::Remote;
 use roundtable::scenario::Scenario;
 use roundtable::terminal::Terminals;
 use roundtable::workspace::{Watch, watch};
@@ -34,7 +37,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 /// How often the activity bars are told the level, at most.
 const FRAME: Duration = Duration::from_millis(33);
 
-/// Which conversation each window shows, by the window's label.
+/// Which conversation each window shows, by the window's label, and each phone that shows one.
 type Windows = Arc<Mutex<HashMap<String, Key>>>;
 
 /// The engine, and the way to make the pump look at it again.
@@ -49,6 +52,7 @@ struct Call {
     picked: Mutex<Vec<PathBuf>>,
     /// The scenario read from the folder picked last, until the page says who plays whom.
     scenario: Mutex<Option<Scenario>>,
+    phones: Arc<Phones>,
 }
 
 impl Call {
@@ -102,9 +106,9 @@ struct Sent {
     watch: Option<Watch>,
 }
 
-/// The conversations shown in windows other than this one.
+/// The conversations shown in windows other than this one. A phone shows one beside a window.
 fn elsewhere(windows: &HashMap<String, Key>, label: &str) -> Vec<Key> {
-    windows.iter().filter(|(other, _)| *other != label).map(|(_, key)| *key).collect()
+    windows.iter().filter(|(other, _)| *other != label && !is_phone(other)).map(|(_, key)| *key).collect()
 }
 
 /// Say in a window's conversation which of its projects' folders are not watched, so a file
@@ -129,9 +133,17 @@ fn unwatched(engine: &Mutex<Engine>, windows: &Windows, label: &str, watch: &any
 
 /// Ticks the engine whenever something happened, and while the bars move, and sends the page
 /// what changed: `state` for the view, `level` for the activity bars (the loudness at the mic
-/// or the speaker).
-fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Receiver<()>, fresh: Arc<AtomicBool>) {
+/// or the speaker). A phone gets the same, less what it does not draw (`phone.rs`).
+fn pump(
+    app: AppHandle,
+    engine: Arc<Mutex<Engine>>,
+    windows: Windows,
+    woken: Receiver<()>,
+    fresh: Arc<AtomicBool>,
+    phones: Arc<Phones>,
+) {
     let mut sent: HashMap<String, Sent> = HashMap::new();
+    let mut told: HashMap<u64, Told> = HashMap::new();
     let (mut meter, mut metered) = (0.0, Instant::now());
     let mut wait = FRAME;
     loop {
@@ -142,7 +154,8 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Rec
         if fresh.swap(false, Ordering::Relaxed) {
             sent.values_mut().for_each(|s| (s.view, s.bars) = (None, None));
         }
-        let (frames, quiet, mut moving) = {
+        let connected = phones.connected();
+        let (frames, calls, quiet, mut moving) = {
             let mut engine = locked(&engine);
             let mut windows = locked(&windows);
             let shown: Vec<Key> = windows.values().copied().collect();
@@ -152,7 +165,18 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Rec
                 meter = engine.meter(meter);
                 metered = Instant::now();
             }
-            let labels: Vec<String> = windows.keys().cloned().collect();
+            // One deleted under a phone leaves it at its list; a window gets a new one.
+            windows.retain(|label, key| !is_phone(label) || engine.conversation(*key).is_some());
+            let mut calls = Vec::new();
+            for (id, link) in connected {
+                let Some(key) = windows.get(&phone::label(id)).copied() else {
+                    calls.push((id, link, phone::home(&engine), None));
+                    continue;
+                };
+                engine.show(key);
+                calls.push((id, link, phone::shown(&view(&engine, &[])), Some(engine.activity(meter))));
+            }
+            let labels: Vec<String> = windows.keys().filter(|label| !is_phone(label)).cloned().collect();
             let mut frames = Vec::new();
             for label in labels {
                 let key = engine.show(windows[&label]);
@@ -164,8 +188,13 @@ fn pump(app: AppHandle, engine: Arc<Mutex<Engine>>, windows: Windows, woken: Rec
                 let projects = if files { engine.here.projects.clone() } else { Vec::new() };
                 frames.push((label, view, activity, projects));
             }
-            (frames, quiet, engine.mic_open())
+            (frames, calls, quiet, engine.mic_open())
         };
+        told.retain(|id, _| calls.iter().any(|(there, ..)| there == id));
+        for (id, link, state, bars) in calls {
+            moving |= bars.is_some_and(|bars| bars.moving);
+            told.entry(id).or_default().tell(&link, state, bars);
+        }
         sent.retain(|label, _| frames.iter().any(|(shown, ..)| shown == label));
         for (label, view, activity, projects) in frames {
             moving |= activity.moving;
@@ -196,7 +225,9 @@ fn raise(window: &WebviewWindow, call: &Call, id: u64) -> bool {
     let engine = locked(&call.engine);
     let windows = locked(&call.windows);
     let shows = |key: &Key| engine.conversation(*key).is_some_and(|c| c.current == Some(id));
-    let Some(label) = windows.iter().find(|(_, key)| shows(key)).map(|(label, _)| label.clone()) else {
+    let Some(label) =
+        windows.iter().find(|(label, key)| !is_phone(label) && shows(key)).map(|(label, _)| label.clone())
+    else {
         return false;
     };
     if let Some(other) = window.get_webview_window(&label) {
@@ -279,9 +310,15 @@ fn main() -> anyhow::Result<()> {
     // The first window shows the conversation the engine starts with.
     let windows: Windows = Arc::new(Mutex::new(HashMap::from([("main".to_string(), locked(&engine).here.key)])));
     let (pumped, again, shown) = (engine.clone(), fresh.clone(), windows.clone());
+    let phones = Arc::new(Phones::default());
+    let ringing = phones.clone();
+    let (base, may_ring) = {
+        let engine = locked(&engine);
+        (engine.config.base.clone(), engine.config.phone.enabled)
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Call { engine, windows, wake, fresh, picked: Mutex::default(), scenario: Mutex::default() })
+        .manage(Call { engine, windows, wake, fresh, picked: Mutex::default(), scenario: Mutex::default(), phones })
         .manage(Unsaved::default())
         .manage(Terminals::default())
         .manage(Owners::default())
@@ -313,7 +350,11 @@ fn main() -> anyhow::Result<()> {
             make_window(app.handle(), "main", &appearance)?;
             let app = app.handle().clone();
             zoom(&app, size);
-            std::thread::spawn(move || pump(app, pumped, shown, woken, again));
+            app.manage(Remote::new(&base, Arc::new(Door(app.clone()))));
+            if may_ring {
+                phone::follow(&app);
+            }
+            std::thread::spawn(move || pump(app, pumped, shown, woken, again, ringing));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -370,6 +411,11 @@ fn main() -> anyhow::Result<()> {
             settings::connector_tools,
             settings::apply_settings,
             settings::set_volume,
+            phone::phones,
+            phone::phone_pair,
+            phone::phone_allow,
+            phone::phone_tasks,
+            phone::phone_forget,
             settings::preview,
             settings::hush,
             settings::told,

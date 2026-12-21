@@ -12,6 +12,8 @@
 //! `--probe <seat> [--runs N] [--show] [--alternate on|off]` sends one seat's model a few fixed
 //! scenes and counts how often its replies break the form; `--show` prints what it would be sent
 //! instead, and `--alternate` sets its server's `alternate` for the run.
+//! `--phone <link> ["..."]` pairs with the app as a phone would, by the link its Phone page
+//! copies, and lists the conversations; with words, it says them in a new one.
 
 use crate::attach;
 use crate::audio::MIC_RATE;
@@ -72,10 +74,56 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--handoff" if args.len() >= 3 => handoff(config, &args),
         "--hear" if !args.is_empty() => hear(config, &args),
         "--probe" if !args.is_empty() => probe(config, &args),
+        "--phone" if !args.is_empty() => phone(&args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] | --phone link [\"text\"]]"
         ),
     }
+}
+
+/// A phone at the app that is open: paired, it shows what it is sent.
+fn phone(args: &[String]) -> Result<()> {
+    use crate::remote::client::{Client, Paired};
+    let link = Paired::read(&args[0])?;
+    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+        let headers = [("roundtable-code", link.code.as_str()), ("roundtable-name", "roundtable-check")];
+        let mut phone = None;
+        for at in ["127.0.0.1"].into_iter().chain(link.at.iter().map(String::as_str)) {
+            match Client::connect(at, link.port, &link.key, &headers).await {
+                Ok(found) => {
+                    phone = Some(found);
+                    break;
+                }
+                Err(e) => println!("{at}: {e:#}"),
+            }
+        }
+        let mut phone = phone.context("no address of it answered")?;
+        println!("Connected: let it in on the computer");
+        ensure!(phone.next().await?["paired"].is_object(), "it was not let in");
+        println!("Paired");
+        let show = |what: serde_json::Value| {
+            for line in what["state"]["lines"]["lines"].as_array().into_iter().flatten() {
+                println!(
+                    "{}: {}",
+                    line["name"].as_str().unwrap_or_default(),
+                    line["text"].as_str().unwrap_or_default()
+                );
+            }
+        };
+        loop {
+            let next = phone.next().await?;
+            let Some(list) = next["state"]["history"].as_array() else { continue };
+            println!("{} conversations", list.len());
+            break;
+        }
+        let Some(text) = args.get(1) else { return Ok(()) };
+        phone.ask("new", serde_json::Value::Null, show).await?;
+        phone.ask("say", serde_json::json!({ "to": [], "text": text, "answer": true }), show).await?;
+        for _ in 0..5 {
+            show(phone.next().await?);
+        }
+        Ok(())
+    })
 }
 
 fn selftest(config: &Config) -> Result<()> {

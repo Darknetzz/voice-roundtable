@@ -4150,6 +4150,30 @@ details pre {
   }
 }
 
+/* The Phone page: its code, dark on white for any camera, and the paired phones. */
+.pair-code {
+  display: block;
+  width: 260px;
+  height: 260px;
+  margin: 10px 0;
+  border-radius: 5px;
+}
+
+.phone-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.phone-row > span {
+  flex: 1;
+}
+
+.phone-row small {
+  display: block;
+}
+
 /* A seat's icon, in its colour, and every icon it may pick from. */
 .icon-pick .icon {
   color: var(--seat, var(--text));

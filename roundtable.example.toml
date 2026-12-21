@@ -214,6 +214,14 @@ tsc = true                   # by tsconfig.json, with tsc in node_modules
 eslint = true                # by an eslint config, with eslint in node_modules
 ruff = true                  # by ruff.toml or [tool.ruff] in pyproject.toml, with ruff on PATH
 
+# Phones with the Android app, on this network or a VPN into it. They are paired on the Phone
+# page of the settings. phones.toml keeps which ones: never share it.
+[phone]
+enabled = false              # true opens the port below to phones
+port = 47110
+address = ""                 # a name or address the phone tries besides this computer's own,
+                             # such as one through a VPN
+
 # The name and voice of a seat when it is added to a conversation.
 [auto]
 when = "never"               # "never": its own, and a taken name gets a number ("Claude 2");

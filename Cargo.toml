@@ -18,14 +18,23 @@ path = "src/main.rs"
 anyhow = "1.0.105"
 base64 = "0.23.1"
 cpal = "0.18.2"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4.4"
+if-addrs = "0.16.0"
 ignore = "0.4.35"
 notify = "9.0.0"
 ort = "2.0.0-rc.15"
 pdf-extract = "0.12.1"
 portable-pty = "0.9.0"
+qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 toml = "1.2.3"
 toml_edit = "0.25.21"
 trash = "5.4.2"

@@ -21,14 +21,23 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `anyhow` | 1.0.105 | MIT or Apache-2.0 | Errors, with what was being done |
 | `base64` | 0.23.1 | MIT or Apache-2.0 | Attached files in requests |
 | `cpal` | 0.18.2 | Apache-2.0 | Microphone and speaker |
+| `futures-util` | 0.3.34 | MIT or Apache-2.0 | Reading and writing a phone's connection at once |
+| `getrandom` | 0.4.4 | MIT or Apache-2.0 | Pairing codes and phones' tokens |
+| `if-addrs` | 0.16.0 | MIT or BSD-3-Clause | This computer's addresses, for a phone |
 | `ignore` | 0.4.35 | Unlicense or MIT | Walking projects by their `.gitignore` |
 | `notify` | 9.0.0 | CC0-1.0 | Watching the projects' folders |
 | `ort` | 2.0.0-rc.15 | MIT or Apache-2.0 | ONNX Runtime, which runs the Kokoro voices. A release candidate |
 | `pdf-extract` | 0.12.1 | MIT | Text of attached PDFs |
 | `portable-pty` | 0.9.0 | MIT | The terminal's pseudo-terminal (ConPTY) |
+| `qrcode` | 0.15.0 | MIT or Apache-2.0 | The code a phone is paired with |
+| `rcgen` | 0.14.12 | MIT or Apache-2.0 | The certificate phones know the app by |
 | `regex` | 1.13.2 | MIT or Apache-2.0 | Text handling |
 | `serde` | 1.0.230 | MIT or Apache-2.0 | Reading and writing settings and conversations |
 | `serde_json` | 1.0.157 | MIT or Apache-2.0 | JSON: conversations, APIs, MCP, the CLIs' events |
+| `sha2` | 0.11.3 | MIT or Apache-2.0 | Fingerprint of that certificate, hashes of the tokens |
+| `tokio` | 1.55.0 | MIT | Runs the phones' server; nothing else uses it |
+| `tokio-rustls` | 0.26.6 | MIT or Apache-2.0 | TLS for it |
+| `tokio-tungstenite` | 0.30.0 | MIT | WebSockets for it |
 | `toml` | 1.2.3 | MIT or Apache-2.0 | Settings files |
 | `toml_edit` | 0.25.21 | MIT or Apache-2.0 | Rewriting `providers.toml` and `connectors.toml` with their comments kept |
 | `trash` | 5.4.2 | MIT | Deleting to the recycle bin |

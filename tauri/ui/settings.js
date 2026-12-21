@@ -1305,6 +1305,28 @@ const pages = {
     ...(pluginSet("voice") ? listening() : []),
   ],
 
+  phone: () => [
+    headed("h2", "Phone", "The Android app shows your conversations on a phone and writes in them, through this computer: it has to be on, with this app open."),
+    grid(
+      ["", check(...bind(draft.phone, "enabled"), "Let phones connect"), "Opens a port on this computer that answers paired phones only, from this network or a VPN into it. Windows may ask to let the app through its firewall: allow private networks."],
+      ...(draft.phone.enabled
+        ? [
+            [
+              "Port",
+              text(
+                () => draft.phone.port,
+                // One that is no port is left out until it is typed in full.
+                (v) => Number(v) >= 1024 && Number(v) <= 65535 && Number.isInteger(Number(v)) && (draft.phone.port = Number(v)),
+              ),
+              "From 1024 to 65535. A phone paired already has to be paired again after a change.",
+            ],
+            ["Another address", text(...bind(draft.phone, "address"), "None"), "A name or address the phone tries besides this computer's own, such as one a VPN gives it. Counts for phones paired after."],
+          ]
+        : []),
+    ),
+    el("div", { id: "phones" }, ...phonesBox()),
+  ],
+
   about: () => {
     const link = (iconName, label, url) => {
       const button = el("button", { title: url }, symbol(iconName), label);
@@ -1446,6 +1468,72 @@ const pages = {
 
 /// Who goes on when a reply tags nobody, as `turns::Next` names it.
 const NEXT_BY = [["order", "Next in seating order"], ["quietest", "Whoever spoke least lately"]];
+
+let phones = null; // what the app last said of the phones (`Remote::shown`)
+let codeEnds = null; // the timer of the pairing code on show
+
+/// The Phone page's pairing code and phones: drawn from `phones` alone, which `askPhones` gets.
+function phonesBox() {
+  if (!draft?.phone.enabled || !phones) return [];
+  if (phones.problem) return [el("p", { className: "bad", role: "alert" }, `Phones cannot connect: ${phones.problem}`)];
+  if (!phones.on) return [];
+  const pair = (on) => invoke("phone_pair", { on }).then(askPhones, toast);
+  const start = el("button", {}, symbol(phones.link ? "x" : "plus"), phones.link ? "Put the code away" : "Pair a phone");
+  start.onclick = () => pair(!phones.link);
+  const code = [];
+  if (phones.link) {
+    const picture = el("img", { className: "pair-code", alt: "The pairing code, as a QR code" });
+    const url = URL.createObjectURL(new Blob([phones.picture ?? ""], { type: "image/svg+xml" }));
+    picture.onload = picture.onerror = () => URL.revokeObjectURL(url);
+    picture.src = url;
+    const copy = el("button", {}, symbol("lucide/copy"), "Copy as a link");
+    copy.onclick = () => navigator.clipboard.writeText(phones.link).then(() => copy.lastChild.replaceWith("Copied"), toast);
+    code.push(el("p", {}, "Point the phone's camera at this, with the app installed. It works once, within two minutes."), picture, el("div", { className: "buttons" }, copy));
+  }
+  const rows = phones.phones.map((phone) => {
+    const { id, name } = phone;
+    const run = el("input", { type: "checkbox", checked: phone.tasks });
+    run.onchange = () => invoke("phone_tasks", { id, on: run.checked }).then(askPhones, toast);
+    const seen = phone.connected ? "Connected" : `Last here ${new Date(phone.seen).toLocaleString()}`;
+    const out = squareButton("trash", `Remove ${name}`, () =>
+      ask(`Remove ${name}? It is cut off now, and has to be paired again to connect.`, [["Remove", () => invoke("phone_forget", { id }).then(askPhones, toast), true], ["Keep it"]]),
+    );
+    return el("div", { className: "phone-row" }, symbol("lucide/smartphone"), el("span", {}, name, el("small", { className: "weak" }, seen)), el("label", { className: "check" }, run, "May run code tasks"), out);
+  });
+  return [
+    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. All of them can read your conversations and write in them."),
+    ...(rows.length ? rows : [el("p", { className: "weak" }, "None yet.")]),
+    el("div", { className: "buttons" }, start),
+    ...code,
+  ];
+}
+
+/// Ask what there is to show of the phones, and show it.
+async function askPhones() {
+  const told = await invoke("phones");
+  const same = JSON.stringify({ ...told, seconds: 0 }) === JSON.stringify({ ...phones, seconds: 0 });
+  phones = told;
+  clearTimeout(codeEnds);
+  if (told.link) codeEnds = setTimeout(askPhones, (told.seconds + 1) * 1000);
+  if (!same && draft && page === "phone") $("phones")?.replaceChildren(...phonesBox());
+}
+
+let knocking = false; // the box that asks about a phone is open
+/// A phone came, went or waits to be let in: that is asked in any window, settings open or not.
+async function phonesChanged() {
+  await askPhones();
+  if (!phones.waiting) {
+    // Answered in another window, or it gave up.
+    if (knocking) unask();
+    knocking = false;
+    return;
+  }
+  if (knocking) return;
+  knocking = true;
+  const [name, from] = phones.waiting;
+  const say = (yes) => () => ((knocking = false), invoke("phone_allow", { yes }));
+  ask(`Let the phone “${name}” (${from}) read your conversations and write in them?`, [["Let it in", say(true)], ["No", say(false)]]);
+}
 
 /// A select of [value, text] options. What is chosen can change the page, so it is drawn again.
 function choice(get, set, options) {
@@ -3452,7 +3540,7 @@ function versions(changelog) {
 /// The pages of the app's settings as the sidebar lists them: each heading with its pages, by
 /// key, name and icon.
 const APP_PAGES = [
-  ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"]]],
+  ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"], ["phone", "Phone", "lucide/smartphone"]]],
   ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"]]],
   [
     "Models",
@@ -3766,6 +3854,7 @@ function show() {
   $("page").replaceChildren(...drawn);
   if (moved) $("page").scrollTop = 0;
   if (held) refocus(held);
+  if (moved && page === "phone") askPhones();
   settingsSeen(view);
 }
 
@@ -3952,4 +4041,5 @@ window.settingsOpen = async (to) => {
   });
 };
 window.settingsClose = () => settingsClose();
+window.phonesChanged = phonesChanged;
 })();

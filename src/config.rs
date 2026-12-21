@@ -91,6 +91,8 @@ pub struct Config {
     pub git: Git,
     /// The Diagnostics plugin's own settings.
     pub diagnostics: Diagnostics,
+    /// Whether phones may connect, and where.
+    pub phone: Phone,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
     #[serde(rename = "seat")]
     pub seats: Vec<Seat>,
@@ -187,6 +189,22 @@ pub struct Diagnostics {
 impl Default for Diagnostics {
     fn default() -> Self {
         Diagnostics { on_save: true, clippy: false, cargo: true, tsc: true, eslint: true, ruff: true }
+    }
+}
+
+/// How phones with the Android app reach this computer (`remote.rs`).
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Phone {
+    pub enabled: bool,
+    pub port: u16,
+    /// A name or address the phone tries besides this computer's own, such as one through a VPN.
+    pub address: String,
+}
+
+impl Default for Phone {
+    fn default() -> Self {
+        Phone { enabled: false, port: 47110, address: String::new() }
     }
 }
 
@@ -1601,6 +1619,7 @@ impl Default for Config {
             ]),
             git: Git::default(),
             diagnostics: Diagnostics::default(),
+            phone: Phone::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS
                 .map(|(name, text)| Preset { name: name.into(), text: text.into(), tags: Vec::new() })
@@ -1771,6 +1790,8 @@ impl Config {
         self.volume = self.volume.min(100);
         self.appearance.tidy();
         self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);
+        self.phone.port = self.phone.port.max(1024);
+        self.phone.address = self.phone.address.trim().to_string();
         self.name = plain_name(&self.name);
         self.picture = self.picture.trim().chars().take(MAX_PICTURE_CHARS).collect();
         self.presets.retain(|preset| !preset.name.trim().is_empty() || !preset.text.trim().is_empty());

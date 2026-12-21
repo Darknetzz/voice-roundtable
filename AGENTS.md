@@ -15,6 +15,7 @@ cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text o
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show]   # fixed scenes to one seat's model: how its replies break the form
+cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
@@ -62,6 +63,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `src/history.rs` | Saved conversations, one JSON file each in `conversations/`, each with its own seats; `search` over all of them for the list |
 | `src/scenario.rs` | A scenario folder read: characters, shared rules, modifiers, opening (`Engine::scenario` makes the conversation); the app's own in `scenarios/`, listed, saved, copied, deleted and backed up by id |
 | `src/backup.rs` | Import/Export of the parts picked: conversations, presets, snippets, agents, settings, servers, connectors, in one zip |
+| `src/remote.rs` | The server phones connect to: TLS WebSocket, pairing, who may connect (`phones.toml`), what changed of a state (`changes`). What they may do is the `Host`'s |
+| `src/remote/client.rs` | A phone made of code, for the tests and `--phone` |
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`, `--handoff`, `--probe`; what the app needs and whether it is there (`setup`), for an empty conversation |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
@@ -70,6 +73,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/view.rs` | What `state` holds (`View`) and how it is built |
 | `tauri/src/conversation.rs` | Commands about the conversation in a window: call, messages, attached files, seats, projects and tasks, the list of saved ones |
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
+| `tauri/src/phone.rs` | What a phone may ask for (`asked`), the fields of `View` it is sent (`DRAWN`), and the Phone page's commands |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
@@ -179,6 +183,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   The next one waits for it (`deaf`), so two are never loaded at once, and `Event::Mic` carries the thread's number,
   so what an old one still says is dropped. The voice thread stays, for the sound of messages, with no voices.
 
+- A phone (`remote.rs`, `tauri/src/phone.rs`) may do what `asked` lists and nothing else: no settings, keys,
+  project files, terminals or Git, and `run_task` only where the user allowed that phone. A new command goes in
+  that list on purpose, never by passing names on to the Tauri commands. No port is open while `[phone]` is off,
+  and only near addresses are answered (`near`). `phones.toml` holds the certificate's key and hashes of the
+  tokens: git-ignored, in no backup, never shown or printed.
+
 - Attached files reach a seat only as bytes on stdin (Claude), a file in the reply's own temp
   folder (Codex `--image`), a `data:` URL in the request (`api.rs`), or text in the prompt; never
   through a flag that opens file access. `turns.rs` knows them by name only (`Line::files`,
@@ -196,6 +206,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 
 ## Traps
 
+- A phone is a label in `Windows` (`phone-<id>`) without a window: `elsewhere` and `raise` pass it over, and it
+  may show the conversation a window shows. It opens one with `open_aside` / `like_aside`, never by the
+  engine's own `open` or `new_like`, which leave the conversation worked on and take its call along.
+- `Remote::serve` waits for connections to end, which need the engine: call it through `phone::follow`, never
+  with the engine locked. Raise `remote::PROTOCOL` when an older app or phone would misread the other.
 - `roundtable.toml` is local settings, git-ignored; the Settings auto-save rewrites it
   without comments. `roundtable.example.toml` is the commented example, and the test
   `the_shipped_settings_file_is_the_defaults` checks it against the defaults: a new setting

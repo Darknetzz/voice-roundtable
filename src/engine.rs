@@ -564,6 +564,18 @@ impl Engine {
         key
     }
 
+    /// A new conversation like `id` (`new_like`), beside the one being worked on, as `open_aside`.
+    /// A call in either stays where it is.
+    pub fn like_aside(&mut self, id: u64) -> Key {
+        let back = self.here.key;
+        // An empty one takes the place that `new_like` starts from; it is closed as idle.
+        self.fresh();
+        self.new_like(id);
+        let key = self.here.key;
+        self.focus(back);
+        key
+    }
+
     /// The keys of every conversation open.
     pub fn keys(&self) -> Vec<Key> {
         std::iter::once(&self.here).chain(&self.parked).map(|c| c.key).collect()

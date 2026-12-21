@@ -9,6 +9,7 @@ scenarios/*
 !scenarios/The-Prison-Study/
 connectors.toml
 providers.toml
+phones.toml
 tauri/gen/
 roundtable.toml
 saved-conversations/*
