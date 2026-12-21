@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
 ### Added
 
 - The phone has the settings of the conversation you are in: its instructions, who is there and in what order, each seat's model, thinking, voice and instructions, connectors on or off, and how turns go
@@ -408,7 +410,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.17.1...tauri
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.18.0...tauri
+[0.18.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.18.0
 [0.17.1]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.1
 [0.17.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.17.0
 [0.16.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.16.0
