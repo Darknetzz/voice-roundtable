@@ -73,6 +73,8 @@ pub struct View {
     brief: String,
     /// Character mode: its seats play characters in a scene.
     character: bool,
+    /// Its seats may look things up in the other conversations, but in character mode.
+    past: bool,
     /// Its characters show what they do, between asterisks and not spoken.
     actions: bool,
     /// How its turns run, where it does not follow the settings.
@@ -144,6 +146,8 @@ pub struct Listed {
     /// How long ago it started.
     age: String,
     archived: bool,
+    /// Kept from the seats of other conversations.
+    withheld: bool,
     /// The models that spoke in it, and their colours.
     cast: Vec<Cast>,
     /// The title was typed in.
@@ -244,6 +248,7 @@ pub fn listed(engine: &Engine, elsewhere: &[Key]) -> Vec<Listed> {
             title: s.title.clone(),
             age: history::age(s.id, now),
             archived: s.archived,
+            withheld: s.withheld,
             cast: s.who.iter().map(one).collect(),
             named: s.named,
             ago: history::short_age(s.changed, now),
@@ -436,6 +441,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         key: engine.here.key,
         brief: engine.here.turns.brief().to_string(),
         character: engine.here.character,
+        past: engine.here.past,
         actions: engine.here.turns.actions,
         flow: engine.here.own.flow,
         whispers: engine.here.own.whispers,

@@ -1011,7 +1011,7 @@ function lastMessage(open, { title, named, ago, last, cast }) {
 }
 
 function row(conversation) {
-  const { id, title, age, archived, cast, last } = conversation;
+  const { id, title, age, archived, withheld, cast, last } = conversation;
   // The one on screen may have projects it has not been saved with yet.
   const projects = id === view.current ? view.projects.map((p) => p.name) : conversation.projects;
   const character = id === view.current ? view.character : conversation.character;
@@ -1046,7 +1046,7 @@ function row(conversation) {
   el.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    menu(e, { id, title, archived });
+    menu(e, conversation);
   };
   if (renaming === id) {
     el.append(naming(id, title));
@@ -1054,7 +1054,7 @@ function row(conversation) {
   }
   const more = rowButton("ellipsis-vertical", "More", (e) => {
     const at = e.currentTarget.getBoundingClientRect();
-    menu({ clientX: at.left, clientY: at.bottom }, { id, title, archived });
+    menu({ clientX: at.left, clientY: at.bottom }, conversation);
   });
   const marks = [];
   const mark = (name, tip, kind = "going-mark") => {
@@ -1068,6 +1068,7 @@ function row(conversation) {
   else if (conversation.working) mark("lucide/loader-circle", "Working");
   if (conversation.elsewhere) mark("lucide/app-window", "Open in another window");
   if (archived && filters.archived) mark("archive", "Archived", "project-mark");
+  if (withheld && !character) mark("lucide/eye-off", "Kept from other conversations", "project-mark");
   if (character) mark("lucide/drama", "A scenario: its seats play characters", "project-mark");
   if (projects.length) mark("folder-code", `Projects: ${projects.join(", ")}`, "project-mark");
   el.append(open, ...marks, more);
@@ -1212,7 +1213,7 @@ function deleting(id, title) {
 }
 
 /// The menu a conversation's ⋮ button or a right click on it opens.
-function menu(at, { id, title, archived }) {
+function menu(at, { id, title, archived, withheld, character }) {
   popup(at, [
     ["Rename", () => (renaming = id), false, "pencil"],
     ["Settings", () => conversationSettings(id), false, "settings"],
@@ -1233,6 +1234,15 @@ function menu(at, { id, title, archived }) {
       false,
       archived ? "archive-arrow-up" : "archive",
     ],
+    // A scenario is never open to other conversations.
+    ...(character
+      ? []
+      : [[
+          withheld ? "Let other conversations read it" : "Keep from other conversations",
+          () => invoke("withhold_conversation", { id, withheld: !withheld }),
+          false,
+          withheld ? "lucide/eye" : "lucide/eye-off",
+        ]]),
     ["Delete", () => deleting(id, title), true, "trash"],
   ]);
 }

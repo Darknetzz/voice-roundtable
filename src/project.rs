@@ -1,9 +1,11 @@
 //! A conversation's code projects, which its seats may read and never change: three tools
 //! (`list`, `read`, `search`) kept inside the projects' folders by `resolve`. `api.rs` calls
 //! them in this process; the CLIs reach them as an MCP server over stdio, the app's own exe run
-//! with `--serve-project` (`serve_if_asked`). Also lists Claude Code's sessions of a project's
+//! with `--serve-project` (`serve_if_asked`). The same server lets them look things up in the
+//! other conversations, where that is on (`history::Past`), with a project or without. Also lists Claude Code's sessions of a project's
 //! folder, for the work handed to it (`handoff.rs`) to go on in.
 
+use crate::history::Past;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,15 +16,20 @@ use std::path::{Component, Path, PathBuf};
 pub const SERVER: &str = "project";
 /// The flag that makes the exe serve the tools instead of opening a window.
 pub const FLAG: &str = "--serve-project";
-/// Its own tools, as the models are offered them. The plugins that are on add theirs
-/// (`tool_names`).
+/// Its own tools for the projects, as the models are offered them. The plugins that are on add
+/// theirs (`tool_names`).
 pub const TOOLS: [&str; 3] = ["list", "read", "search"];
+/// Its tools for the other conversations.
+pub const PAST_TOOLS: [&str; 2] = ["conversations_search", "conversations_read"];
 /// What comes before each id of a plugin that is on, on the server's command line.
 const PLUGIN_FLAG: &str = "--plugin";
+/// What comes there before the conversations' folder, the current one's id (0 for none) and what
+/// the user is called.
+const PAST_FLAG: &str = "--conversations";
 
 const PROTOCOL: &str = "2025-06-18";
 /// The most a tool's answer holds, in characters.
-const MAX_CHARS: usize = 20_000;
+pub(crate) const MAX_CHARS: usize = 20_000;
 const READ_LINES: usize = 400;
 const MAX_READ_LINES: usize = 2_000;
 const MAX_LISTED: usize = 400;
@@ -54,6 +61,24 @@ pub struct Project {
     /// The next hand-off starts a session of its own from `session`, leaving that one as it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fork: bool,
+}
+
+/// What a seat may look at, with the tools of this module: all of it only read.
+#[derive(Clone, Default)]
+pub struct Reach {
+    /// The code projects.
+    pub projects: Vec<Project>,
+    /// The plugins that are on, whose tools are offered with the projects'.
+    pub plugins: Vec<String>,
+    /// The other conversations, where they are open to it.
+    pub past: Option<Past>,
+}
+
+impl Reach {
+    /// Nothing to look at, so no tools: the plugins' look at projects.
+    pub fn is_empty(&self) -> bool {
+        self.projects.is_empty() && self.past.is_none()
+    }
 }
 
 /// The code agent work is handed to: a CLI that can change files.
@@ -362,16 +387,47 @@ fn search(projects: &[Project], query: &str, path: &str) -> Result<String> {
     Ok(if found.is_empty() { "Nothing found.".into() } else { cut(found.join("\n")) })
 }
 
-/// Every tool's name, with those of the plugins that are on.
-pub fn tool_names(plugins: &[String]) -> Vec<String> {
-    tools(plugins).into_iter().map(|(name, ..)| name).collect()
+/// The name of every tool there is for this reach.
+pub fn tool_names(reach: &Reach) -> Vec<String> {
+    tools(reach).into_iter().map(|(name, ..)| name).collect()
 }
 
-/// Each tool's description and JSON Schema of its arguments, with those of the plugins that
-/// are on (`plugin::tools`), which only read too.
-pub fn tools(plugins: &[String]) -> Vec<(String, &'static str, Value)> {
-    let own = own_tools().into_iter().map(|(name, about, schema)| (name.to_string(), about, schema));
-    own.chain(crate::plugin::tools(plugins)).collect()
+/// Each tool's description and JSON Schema of its arguments: the projects' and those of the
+/// plugins that are on (`plugin::tools`), which only read too, where there is a project, and the
+/// conversations' where they are open.
+pub fn tools(reach: &Reach) -> Vec<(String, &'static str, Value)> {
+    let named = |(name, about, schema): (&str, _, _)| (name.to_string(), about, schema);
+    let mut all = Vec::new();
+    if !reach.projects.is_empty() {
+        all.extend(own_tools().into_iter().map(named));
+        all.extend(crate::plugin::tools(&reach.plugins));
+    }
+    if reach.past.is_some() {
+        all.extend(past_tools().into_iter().map(named));
+    }
+    all
+}
+
+fn past_tools() -> Vec<(&'static str, &'static str, Value)> {
+    let [search, read] = PAST_TOOLS;
+    vec![
+        (
+            search,
+            "Finds earlier conversations that hold every word given, newest first: the id, day, title and people of \
+             each, and where the words are.",
+            json!({ "type": "object", "properties": {
+                "query": { "type": "string", "description": "One or two words to look for; empty for the newest conversations" },
+            } }),
+        ),
+        (
+            read,
+            "Reads what was said in an earlier conversation.",
+            json!({ "type": "object", "required": ["id"], "properties": {
+                "id": { "type": "integer", "description": "The conversation's id, from conversations_search" },
+                "from": { "type": "integer", "description": "First message, from 1" },
+            } }),
+        ),
+    ]
 }
 
 fn own_tools() -> Vec<(&'static str, &'static str, Value)> {
@@ -402,14 +458,27 @@ fn own_tools() -> Vec<(&'static str, &'static str, Value)> {
     ]
 }
 
-/// Run one of the tools, or of the plugins that are on. An error is the tool's answer, for
-/// the model to read.
-pub fn call(projects: &[Project], plugins: &[String], tool: &str, arguments: &Value) -> Result<String> {
-    if let Some(done) = crate::plugin::call(projects, plugins, tool, arguments) {
-        return done;
-    }
+/// Run one of the tools offered for this reach. An error is the tool's answer, for the model
+/// to read.
+pub fn call(reach: &Reach, tool: &str, arguments: &Value) -> Result<String> {
     let text = |key: &str| arguments[key].as_str().unwrap_or("").to_string();
     let number = |key: &str, or: usize| arguments[key].as_u64().map_or(or, |n| n as usize);
+    if let Some(past) = &reach.past {
+        let [search, read] = PAST_TOOLS;
+        if tool == search {
+            return Ok(cut(past.search(&text("query"))));
+        }
+        if tool == read {
+            // Some models send a long number as text.
+            let id = arguments["id"].as_u64().or_else(|| text("id").trim().parse().ok());
+            return past.read(id.context("id is the number conversations_search gave")?, number("from", 1));
+        }
+    }
+    let projects = &reach.projects;
+    anyhow::ensure!(!projects.is_empty(), "there is no tool {tool}");
+    if let Some(done) = crate::plugin::call(projects, &reach.plugins, tool, arguments) {
+        return done;
+    }
     match tool {
         "list" => list(projects, &text("path")),
         "read" => read(projects, &text("path"), number("offset", 1), number("limit", READ_LINES)),
@@ -418,19 +487,46 @@ pub fn call(projects: &[Project], plugins: &[String], tool: &str, arguments: &Va
     }
 }
 
-/// The command line that serves these projects' tools: the exe running now, with `FLAG`, the
-/// plugins that are on and each project's name and folder.
-pub fn command(projects: &[Project], plugins: &[String]) -> Result<(PathBuf, Vec<String>)> {
+/// The command line that serves the tools for this reach: the exe running now, with `FLAG` and
+/// what `parsed` reads.
+pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
     let exe = std::env::current_exe().context("finding the app's own exe")?;
     let mut args = vec![FLAG.to_string()];
-    for plugin in plugins {
+    for plugin in &reach.plugins {
         args.extend([PLUGIN_FLAG.to_string(), plugin.clone()]);
     }
-    for project in projects {
+    if let Some(past) = &reach.past {
+        let folder = past.folder.to_string_lossy().into_owned();
+        args.extend([PAST_FLAG.to_string(), folder, past.current.unwrap_or(0).to_string(), past.me.clone()]);
+    }
+    for project in &reach.projects {
         args.push(project.name.clone());
         args.push(project.path.to_string_lossy().into_owned());
     }
     Ok((exe, args))
+}
+
+/// The reach a command line after `FLAG` gives: the plugins that are on, the conversations, then
+/// each project's name and folder. None if it cannot be read.
+fn parsed(mut args: &[String]) -> Option<Reach> {
+    let mut reach = Reach::default();
+    while let [flag, plugin, more @ ..] = args
+        && flag == PLUGIN_FLAG
+    {
+        reach.plugins.push(plugin.clone());
+        args = more;
+    }
+    if let [flag, more @ ..] = args
+        && flag == PAST_FLAG
+    {
+        let [folder, current, me, more @ ..] = more else { return None };
+        // Without knowing which one the seat is in, none is served.
+        let current: u64 = current.parse().ok()?;
+        reach.past = Some(Past { folder: folder.into(), current: Some(current).filter(|id| *id != 0), me: me.clone() });
+        args = more;
+    }
+    reach.projects = args.as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
+    Some(reach)
 }
 
 /// If the exe was started with `FLAG`, serve the tools over stdio until stdin closes and say
@@ -440,20 +536,12 @@ pub fn serve_if_asked() -> bool {
     if args.first().map(String::as_str) != Some(FLAG) {
         return false;
     }
-    let (mut plugins, mut rest) = (Vec::new(), &args[1..]);
-    while let [flag, plugin, more @ ..] = rest
-        && flag == PLUGIN_FLAG
-    {
-        plugins.push(plugin.clone());
-        rest = more;
-    }
-    let projects: Vec<Project> =
-        rest.as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
+    let Some(reach) = parsed(&args[1..]) else { return true };
     let (stdin, mut stdout) = (std::io::stdin().lock(), std::io::stdout().lock());
     for line in stdin.lines() {
         let Ok(line) = line else { break };
         let Ok(request) = serde_json::from_str::<Value>(&line) else { continue };
-        if let Some(answer) = answer(&projects, &plugins, &request)
+        if let Some(answer) = answer(&reach, &request)
             && writeln!(stdout, "{answer}").and_then(|()| stdout.flush()).is_err()
         {
             break;
@@ -463,7 +551,7 @@ pub fn serve_if_asked() -> bool {
 }
 
 /// The server's answer to one message: none to a notification.
-fn answer(projects: &[Project], plugins: &[String], request: &Value) -> Option<Value> {
+fn answer(reach: &Reach, request: &Value) -> Option<Value> {
     let id = request.get("id")?.clone();
     let result = match request["method"].as_str().unwrap_or("") {
         "initialize" => json!({
@@ -473,7 +561,7 @@ fn answer(projects: &[Project], plugins: &[String], request: &Value) -> Option<V
         }),
         "ping" => json!({}),
         "tools/list" => {
-            let tools: Vec<Value> = tools(plugins)
+            let tools: Vec<Value> = tools(reach)
                 .into_iter()
                 .map(|(name, description, schema)| json!({ "name": name, "description": description, "inputSchema": schema }))
                 .collect();
@@ -481,7 +569,7 @@ fn answer(projects: &[Project], plugins: &[String], request: &Value) -> Option<V
         }
         "tools/call" => {
             let params = &request["params"];
-            let done = call(projects, plugins, params["name"].as_str().unwrap_or(""), &params["arguments"]);
+            let done = call(reach, params["name"].as_str().unwrap_or(""), &params["arguments"]);
             let (text, failed) = match done {
                 Ok(text) => (text, false),
                 Err(e) => (format!("{e:#}"), true),
@@ -654,10 +742,51 @@ mod tests {
     }
 
     #[test]
+    fn the_conversations_are_offered_without_a_project_and_only_where_they_are_open() {
+        let (base, projects) = folder();
+        let kept = base.join("conversations");
+        std::fs::create_dir_all(&kept).unwrap();
+        for id in [1, 2] {
+            let one = json!({ "id": id, "title": "Boats", "lines": [{ "speaker": "Human", "text": "Boats float." }] });
+            std::fs::write(kept.join(format!("{id}.json")), one.to_string()).unwrap();
+        }
+        let past = Some(Past { folder: kept, current: Some(2), me: "Ada".into() });
+        let plugins = vec!["git".to_string()];
+        let alone = Reach { projects: Vec::new(), plugins: plugins.clone(), past: past.clone() };
+        assert_eq!(tool_names(&alone), PAST_TOOLS);
+        assert!(!alone.is_empty() && Reach { past: None, ..alone.clone() }.is_empty());
+        let shut = Reach { projects: projects.clone(), plugins: plugins.clone(), past: None };
+        assert!(tool_names(&shut).iter().all(|name| !name.starts_with("conversations")));
+
+        let found = call(&alone, "conversations_search", &json!({ "query": "float" })).unwrap();
+        assert!(found.starts_with("1 · ") && !found.contains("\n2 · "), "{found}");
+        for id in [json!(1), json!("1")] {
+            assert!(
+                call(&alone, "conversations_read", &json!({ "id": id })).unwrap().contains("**Ada:** Boats float.")
+            );
+        }
+        assert!(call(&alone, "conversations_read", &json!({ "id": 2 })).is_err(), "the one the seat is in");
+        assert!(call(&alone, "conversations_read", &json!({ "id": "../1" })).is_err(), "no path");
+        assert!(call(&alone, "read", &json!({ "path": "app/src/main.rs" })).is_err(), "no project");
+        assert!(call(&alone, "git_status", &json!({})).is_err(), "no project");
+        assert!(call(&shut, "conversations_read", &json!({ "id": 1 })).is_err());
+
+        // What goes on the command line comes back from it.
+        for reach in [alone, shut, Reach { projects, plugins, past }] {
+            let again = parsed(&command(&reach).unwrap().1[1..]).unwrap();
+            assert_eq!((again.projects, again.plugins), (reach.projects, reach.plugins));
+            assert_eq!(again.past, reach.past);
+        }
+        assert!(parsed(&["--conversations".into(), "x".into(), "y".into(), "z".into()]).is_none());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn the_server_answers_as_mcp() {
         let (base, projects) = folder();
+        let reach = Reach { projects, ..Reach::default() };
         let ask = |method: &str, params: Value| {
-            answer(&projects, &[], &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            answer(&reach, &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
         };
         assert_eq!(
             ask("initialize", json!({ "protocolVersion": "2025-03-26" })).unwrap()["result"]["protocolVersion"],
@@ -666,10 +795,10 @@ mod tests {
         assert_eq!(ask("tools/list", json!({})).unwrap()["result"]["tools"][1]["name"], "read");
         let read = ask("tools/call", json!({ "name": "read", "arguments": { "path": "app/.env" } })).unwrap();
         assert_eq!(read["result"]["isError"], true);
-        assert!(answer(&projects, &[], &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+        assert!(answer(&reach, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
         assert!(ask("resources/list", json!({})).unwrap()["error"].is_object());
-        let with_git =
-            answer(&projects, &["git".into()], &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
+        let with_git = Reach { plugins: vec!["git".into()], ..reach.clone() };
+        let with_git = answer(&with_git, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
         assert_eq!(with_git.unwrap()["result"]["tools"][3]["name"], "git_status");
         std::fs::remove_dir_all(base).unwrap();
     }

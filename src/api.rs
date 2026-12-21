@@ -10,7 +10,7 @@ use crate::attach::{self, Attachment, Kind};
 use crate::backend::{Answer, Backend, Prompt, TOOL_TIMEOUT, Uses, base64, record};
 use crate::config::{Format, Mcp, Provider, Tools};
 use crate::mcp::Session;
-use crate::project::{self, Project};
+use crate::project::{self, Reach};
 use crate::turns::{Held, Part, Usage, Used};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -32,12 +32,10 @@ pub struct Api {
     /// Its seat's agent is Ollama: only then is its model unloaded when the app closes.
     ollama: bool,
     timeout: Duration,
-    /// The MCP servers this model may use. Empty, with no projects, means plain conversation.
+    /// The MCP servers this model may use. Empty, with nothing in `reach`, means plain conversation.
     connectors: Vec<Mcp>,
-    /// The code projects it may read, with the tools of `project.rs`.
-    projects: Vec<Project>,
-    /// The plugins that are on, whose tools it gets with the projects'.
-    plugins: Vec<String>,
+    /// What it may look at, with the tools of `project.rs`.
+    reach: Reach,
 }
 
 impl Api {
@@ -55,8 +53,7 @@ impl Api {
             ollama: false,
             timeout: Duration::from_secs(timeout_secs.max(5)),
             connectors,
-            projects: Vec::new(),
-            plugins: Vec::new(),
+            reach: Reach::default(),
         })
     }
 
@@ -78,10 +75,10 @@ impl Api {
         Api { thinking: if known { thinking } else { String::new() }, ..self }
     }
 
-    /// The same, able to read these projects; a server that takes no tools is not.
-    pub fn projects(self, projects: &[Project], plugins: &[String]) -> Api {
-        let projects = if self.provider.tools == Tools::None { Vec::new() } else { projects.to_vec() };
-        Api { projects, plugins: plugins.to_vec(), ..self }
+    /// The same, able to look at this; a server that takes no tools is not.
+    pub fn reach(self, reach: Reach) -> Api {
+        let reach = if self.provider.tools == Tools::None { Reach::default() } else { reach };
+        Api { reach, ..self }
     }
 
     /// Names of the MCP servers this model may use.
@@ -90,11 +87,7 @@ impl Api {
     }
 
     fn limit(&self) -> Duration {
-        if self.connectors.is_empty() && self.projects.is_empty() {
-            self.timeout
-        } else {
-            self.timeout.max(TOOL_TIMEOUT)
-        }
+        if self.connectors.is_empty() && self.reach.is_empty() { self.timeout } else { self.timeout.max(TOOL_TIMEOUT) }
     }
 
     /// What a request opens with, as `opening` has it, in the server's own format.
@@ -187,12 +180,10 @@ impl Api {
             }
             sessions.push(session);
         }
-        if !self.projects.is_empty() {
-            for (tool, description, schema) in project::tools(&self.plugins) {
-                let name = format!("{}__{tool}", project::SERVER);
-                tools.push(function(&name, description, schema));
-                offered.push((name, None, tool.to_string()));
-            }
+        for (tool, description, schema) in project::tools(&self.reach) {
+            let name = format!("{}__{tool}", project::SERVER);
+            tools.push(function(&name, description, schema));
+            offered.push((name, None, tool));
         }
         // A server that cannot take tools is told of them in words, and sent none.
         let text = self.provider.tools == Tools::Text && !tools.is_empty();
@@ -240,9 +231,7 @@ impl Api {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "cancelled");
                 let answer = match (offered.iter().find(|(offered, ..)| *offered == name), arguments) {
                     (Some((_, Some(session), tool)), Ok(arguments)) => sessions[*session].call(tool, arguments),
-                    (Some((_, None, tool)), Ok(arguments)) => {
-                        project::call(&self.projects, &self.plugins, tool, &arguments)
-                    }
+                    (Some((_, None, tool)), Ok(arguments)) => project::call(&self.reach, tool, &arguments),
                     (Some(_), Err(wrong)) => Err(anyhow::anyhow!("{wrong}")),
                     (None, _) => Err(anyhow::anyhow!("there is no tool {name}")),
                 };
@@ -1086,7 +1075,12 @@ mod tests {
         };
         let able: Provider = toml::from_str("url = \"https://x.example/v1\"\nmodel = \"m\"").unwrap();
         assert_eq!(Api::new(able.clone(), "", 60, vec![mcp()]).unwrap().connectors(), ["chess"]);
+        let past = crate::history::Past { folder: "x".into(), current: None, me: "Ada".into() };
+        let reach = Reach { past: Some(past), ..Reach::default() };
+        let looking = |provider: &Provider| Api::new(provider.clone(), "", 60, vec![]).unwrap().reach(reach.clone());
+        assert_eq!(project::tool_names(&looking(&able).reach), project::PAST_TOOLS);
         let unable = Provider { tools: Tools::None, ..able };
+        assert!(looking(&unable).reach.is_empty());
         assert!(Api::new(unable, "", 60, vec![mcp()]).unwrap().connectors().is_empty());
     }
 

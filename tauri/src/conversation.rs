@@ -280,6 +280,18 @@ pub fn set_brief(window: WebviewWindow, call: State<Call>, text: String) {
     call.with(&window, |engine| engine.brief(&text))
 }
 
+/// Keep a conversation from the seats of other ones, or let them look things up in it again.
+#[tauri::command]
+pub fn withhold_conversation(window: WebviewWindow, call: State<Call>, id: u64, withheld: bool) {
+    call.with(&window, |engine| engine.withhold(id, withheld))
+}
+
+/// Let the seats in the conversation on screen look things up in the other ones, or not.
+#[tauri::command]
+pub fn set_past(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_past(on))
+}
+
 /// Turn character mode on or off for the conversation on screen.
 #[tauri::command]
 pub fn set_character(window: WebviewWindow, call: State<Call>, on: bool) {

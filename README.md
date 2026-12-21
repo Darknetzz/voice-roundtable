@@ -266,6 +266,25 @@ was said and done in the open, not private messages, notes, reasoning, tool line
 is said there later does not change it. One over 90,000 characters (or 200 KB) keeps its end and says so. It goes
 to the provider of every seat the message goes to, whoever was in that conversation.
 
+## Earlier conversations
+
+Seats know only the conversation they are in. With **Seats can read previous conversations** ticked in a
+conversation's settings, under Instructions, they can look things up in the others, so that "what did we decide about X
+last week?" has an answer. It is off until you tick it; `past_conversations` (Settings, General) sets it for new
+conversations and changes none that are there.
+
+| Tool | Gives |
+|---|---|
+| `project conversations_search` | The conversations that have every word given, or the newest: id, day, title, who was in it and where the words are (up to 20) |
+| `project conversations_read` | What was said in one, by id, in pages |
+
+They get what was said and done in the open, as with an attached conversation, archived ones too. Never offered: the
+conversation they are in, scenarios, and any with **Keep from other conversations** picked in its menu. Characters in a
+scenario cannot look at all, nor a seat at a server with `tools = false`.
+
+What a seat reads is sent to its provider, also from a conversation you held with a local model alone. What it
+quotes becomes part of this conversation, and can be read from here.
+
 ## Scenarios
 
 A scenario, such as a roleplay, is a set of characters that becomes a new conversation. The
@@ -644,7 +663,7 @@ and `XXX`, in capitals and as whole words.
 | `src/remote.rs` | The server phones connect to | |
 | `android/` | The Android app | |
 | `src/mcp.rs` | MCP client for the seats that `api.rs` serves: lists and calls the listed tools | |
-| `src/project.rs` | A conversation's projects: list, read and search, kept inside them; their MCP server | |
+| `src/project.rs` | A conversation's projects: list, read and search, kept inside them; the MCP server for them and for earlier conversations | |
 | `src/handoff.rs` | Work handed to a project's code agent (Claude Code or Codex) | |
 | `src/terminal.rs` | Terminals in a project's folder: a shell on a pseudo-terminal, for you alone | |
 | `src/workspace.rs` | The projects' files as you work on them: list, read, write, create, rename, delete, behind one path check; the watch on their folders | |

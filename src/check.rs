@@ -20,7 +20,7 @@ use crate::audio::MIC_RATE;
 use crate::backend::{self, Source, quiet};
 use crate::command::Command;
 use crate::config::{Agent, Config, Connectors, Providers, Seat};
-use crate::project::Project;
+use crate::project::{Project, Reach};
 use crate::stt;
 use crate::tts::{self, Audio};
 use crate::turns::{self, Action, Deed, Speaker, Turns, Who};
@@ -314,8 +314,8 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
         let mcp = connectors.for_seat(seat, &on);
         let names: Vec<String> = mcp.iter().map(|c| c.name.clone()).collect();
         let source = Source::of(seat.agent)?;
-        let plugins = crate::plugin::for_seats(config);
-        let backend = source.for_seat(seat, config.request_timeout_secs, mcp, &projects, &plugins, &providers)?;
+        let reach = Reach { projects: projects.clone(), plugins: crate::plugin::for_seats(config), past: None };
+        let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, &providers)?;
         backends.insert(seat.who(), (backend, names));
     }
     let mut turns = Turns::new(config.reply_cap, config.enabled());
@@ -655,8 +655,8 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         Some(on) => providers.alternating(on),
         None => providers,
     };
-    let backend =
-        Source::of(seat.agent)?.for_seat(seat, config.request_timeout_secs, Vec::new(), &[], &[], &providers)?;
+    let (source, timeout) = (Source::of(seat.agent)?, config.request_timeout_secs);
+    let backend = source.for_seat(seat, timeout, Vec::new(), Reach::default(), &providers)?;
     let names = format!("{}|Ada|Bram|Kim", regex::escape(who.name()));
     let label = regex::Regex::new(&format!(r"(?i)^\s*[*_]*({names})[*_]*\s*:"))?;
     let tagged = regex::Regex::new(r"(?i)@(\w+)[.!?]*$")?;

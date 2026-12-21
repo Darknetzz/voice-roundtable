@@ -578,6 +578,10 @@ function checkUnder(needs, key, label) {
   return box;
 }
 
+/// Where what a seat reads in another conversation goes, and what stays out of it.
+const PAST_WHO =
+  "What a seat reads goes to its provider, such as Anthropic or OpenAI, also from a conversation you held with a local model alone. Scenarios are left out, and so is a conversation with Keep from other conversations in its menu.";
+
 const state = (on, off = "Off") =>
   el("span", { className: `state ${on ? "good" : "bad"}` }, on ? "On" : off);
 
@@ -920,8 +924,11 @@ const pages = {
     // Takes effect at once, from the next reply: it leaves no line.
     const character = el("input", { type: "checkbox", checked: !!view?.character });
     const actions = el("input", { type: "checkbox", checked: !!view?.actions, disabled: !view?.character });
+    const past = el("input", { type: "checkbox", checked: !!view?.past, disabled: !!view?.character });
+    past.onchange = () => invoke("set_past", { on: past.checked });
     character.onchange = () => {
       actions.disabled = !character.checked;
+      past.disabled = character.checked;
       if (!character.checked) actions.checked = false;
       invoke("set_character", { on: character.checked });
     };
@@ -968,6 +975,12 @@ const pages = {
         el("label", { className: "check" }, actions, "Actions"),
         help("Actions", "Characters may show what they do between asterisks, such as *takes a step back*. You see it in italics; the voice leaves it out. Needs character mode."),
       ),
+      el(
+        "div",
+        { className: "pick" },
+        el("label", { className: "check" }, past, "Seats can read previous conversations"),
+        help("Seats can read previous conversations", `They can search your other conversations and read what was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Not in character mode. Counts from the next reply.`),
+      ),
       headed("h3", "Go on until tagged", "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
       el("div", { className: "buttons" }, until, nextBy),
       headed("h3", "Fair rotation", "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
@@ -996,6 +1009,11 @@ const pages = {
         "Tags",
         check(...bind(draft, "tag_space"), "Add a space after a tag you pick"),
         "When you pick a seat or a group from the list that @ opens in the message box. A conversation can choose its own.",
+      ],
+      [
+        "Previous conversations",
+        check(...bind(draft, "past_conversations"), "Seats in new conversations can search and read them"),
+        `What was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Conversations you have now stay as they are; each has its own switch under Instructions.`,
       ],
     ),
   ],

@@ -1,7 +1,7 @@
 //! Saved conversations: one JSON file each in the `conversations` folder.
 
 use crate::config::Seat;
-use crate::project::Project;
+use crate::project::{MAX_CHARS, Project};
 use crate::turns::{Deed, Flow, HUMAN, Line, Speaker, Who};
 use crate::{attach, markdown};
 use anyhow::{Context, Result};
@@ -37,6 +37,9 @@ struct Conversation {
     title: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     archived: bool,
+    /// Kept from the seats of other conversations, which may otherwise look things up in it (`Past`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    withheld: bool,
     /// The title was typed in, so saving leaves it alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     named: bool,
@@ -59,6 +62,9 @@ struct Conversation {
     /// Its characters show what they do, between asterisks and not spoken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     actions: bool,
+    /// Its seats may look things up in the other conversations (`Past`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    past: bool,
     /// What it has its own say on, each beside the rest in the file.
     #[serde(flatten)]
     own: Own,
@@ -75,6 +81,7 @@ impl Conversation {
             id: self.id,
             title: self.title.clone(),
             archived: self.archived,
+            withheld: self.withheld,
             named: self.named,
             who: self.seats.clone().unwrap_or_else(|| participants(&self.lines)),
             cast: self.cast.clone().unwrap_or_default(),
@@ -94,6 +101,8 @@ pub struct Summary {
     pub title: String,
     /// Kept, but out of the main list.
     pub archived: bool,
+    /// Kept from the seats of other conversations.
+    pub withheld: bool,
     /// The title was typed in, not taken from what was said.
     pub named: bool,
     /// Who is in it, in seating order; for files from before it kept them, the models that
@@ -203,21 +212,27 @@ pub fn search(dir: &Path, typed: &str) -> Vec<Hit> {
     if words.is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<Hit> = saved(dir).filter_map(|conversation| found(&conversation, &words)).collect();
+    // Not tools' lines and briefs.
+    let looked = |line: &&Line| !matches!(line.speaker, Speaker::Tool { .. } | Speaker::Brief);
+    let hit = |one: Conversation| found(&one, &one.title, one.lines.iter().filter(looked), &words);
+    let mut hits: Vec<Hit> = saved(dir).filter_map(hit).collect();
     hits.sort_by_key(|hit| std::cmp::Reverse(hit.id));
     hits
 }
 
-fn found(conversation: &Conversation, words: &[String]) -> Option<Hit> {
-    let said: Vec<String> = conversation
-        .lines
-        .iter()
-        .filter(|line| !matches!(line.speaker, Speaker::Tool { .. } | Speaker::Brief))
+/// Whether every word is in this title, the seats' names or these lines of a conversation.
+fn found<'a>(
+    conversation: &Conversation,
+    title: &str,
+    lines: impl Iterator<Item = &'a Line>,
+    words: &[String],
+) -> Option<Hit> {
+    let said: Vec<String> = lines
         .map(|line| markdown::spoken(&line.text).replace('\n', " "))
         .filter(|text| !text.trim().is_empty())
         .collect();
     let lower: Vec<String> = said.iter().map(|text| text.to_lowercase()).collect();
-    let mut names = conversation.title.to_lowercase();
+    let mut names = title.to_lowercase();
     for seat in conversation.cast.iter().flatten() {
         names.push('\n');
         names.push_str(&seat.name.to_lowercase());
@@ -263,8 +278,8 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let seats = conversation.seats.clone().or_else(spoke);
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
-    let (character, actions) = (conversation.character, conversation.actions);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, own: conversation.own })
+    let (character, actions, past) = (conversation.character, conversation.actions, conversation.past);
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, past, own: conversation.own })
 }
 
 /// A conversation as it is opened.
@@ -279,6 +294,7 @@ pub struct Loaded {
     pub projects: Vec<Project>,
     pub character: bool,
     pub actions: bool,
+    pub past: bool,
     pub own: Own,
 }
 
@@ -339,8 +355,19 @@ pub struct Kept<'a> {
     pub character: bool,
     /// Its characters show what they do.
     pub actions: bool,
+    /// Its seats may look things up in the other conversations.
+    pub past: bool,
     /// What it has its own say on.
     pub own: Own,
+}
+
+/// What the list knows of a conversation that its file is written with: whether it is archived,
+/// whether it is kept from other conversations, and the title typed in for it, if one was.
+#[derive(Clone, Copy, Default)]
+pub struct Marks<'a> {
+    pub archived: bool,
+    pub withheld: bool,
+    pub name: Option<&'a str>,
 }
 
 /// Whether anything was said in these lines that would title a conversation.
@@ -355,18 +382,19 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
     if !path.exists() {
         write(&path, &Conversation { title: UNTITLED.into(), ..blank(id) })?;
     }
-    save(dir, id, kept, false, None)?.with_context(|| format!("writing {}", path.display()))
+    save(dir, id, kept, Marks::default())?.with_context(|| format!("writing {}", path.display()))
 }
 
 /// A conversation with nothing in it, for `create` to fill.
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (character, actions, own) = (false, false, Own::default());
+    let (withheld, character, actions, past, own) = (false, false, false, false, Own::default());
     Conversation {
         id,
         title,
         archived,
+        withheld,
         named,
         seats,
         cast,
@@ -374,16 +402,18 @@ fn blank(id: u64) -> Conversation {
         projects,
         character,
         actions,
+        past,
         own,
         changed,
         lines,
     }
 }
 
-/// Writes the conversation without the app's own notes. Titled `name` if it was given one, and
+/// Writes the conversation without the app's own notes. Titled `marks.name` if it was given one, and
 /// by the first thing the user said otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything, unless it is listed already (`create`): then it is `UNTITLED`.
-pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>) -> Result<Option<Summary>> {
+pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summary>> {
+    let Marks { archived, withheld, name } = marks;
     let lines: Vec<Line> = kept.lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
     let path = file(dir, id);
     let listed = || path.exists().then(|| UNTITLED.to_string());
@@ -397,12 +427,13 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
     let changed = before.map_or_else(now, |before| before.changed);
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
-    let (named, character, actions) = (name.is_some(), kept.character, kept.actions);
+    let (named, character, actions, past) = (name.is_some(), kept.character, kept.actions, kept.past);
     let own = kept.own;
     let conversation = Conversation {
         id,
         title,
         archived,
+        withheld,
         named,
         seats,
         cast,
@@ -410,6 +441,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, archived: bool, name: Option<&str>)
         projects,
         character,
         actions,
+        past,
         own,
         changed,
         lines,
@@ -435,6 +467,14 @@ pub fn archive(dir: &Path, id: u64, archived: bool) -> Result<()> {
     let path = file(dir, id);
     let mut conversation = read(&path)?;
     conversation.archived = archived;
+    write(&path, &conversation)
+}
+
+/// Keep a conversation from the seats of other ones, or let them look things up in it again.
+pub fn withhold(dir: &Path, id: u64, withheld: bool) -> Result<()> {
+    let path = file(dir, id);
+    let mut conversation = read(&path)?;
+    conversation.withheld = withheld;
     write(&path, &conversation)
 }
 
@@ -610,13 +650,21 @@ const _: () = assert!(SHARED_CHARS + 1_000 < attach::MAX_TEXT_CHARS);
 /// Said under the heading of a conversation that was too long to share whole.
 const CUT: &str = "*The start of this conversation was cut: only its end is here.*";
 
-/// What of a conversation a seat of another may read (`shareable`), as Markdown without any
-/// reasoning, and the file name it gets. A long one keeps its end. None if nobody spoke in the open.
-fn shared(conversation: &Conversation, me: &str) -> Option<(String, String)> {
+/// The lines of a conversation a seat of another may be given (`shareable`), and the title it has
+/// for that one. None if nobody spoke in the open.
+fn opened(conversation: &Conversation) -> Option<(Vec<Line>, String)> {
     let lines: Vec<Line> = conversation.lines.iter().filter(|line| shareable(line)).cloned().collect();
     // The title it gave itself may be from a private message: then it is another.
     let own = titled(&lines)?;
-    let title = if conversation.named { &conversation.title } else { &own };
+    let title = if conversation.named { conversation.title.clone() } else { own };
+    Some((lines, title))
+}
+
+/// What of a conversation a seat of another may read (`opened`), as Markdown without any
+/// reasoning, and the file name it gets. A long one keeps its end. None if nobody spoke in the open.
+fn shared(conversation: &Conversation, me: &str) -> Option<(String, String)> {
+    let (lines, title) = opened(conversation)?;
+    let title = title.as_str();
     let head = heading(conversation, title);
     let entries: Vec<String> = lines.iter().filter_map(|line| entry(line, me)).collect();
 
@@ -659,6 +707,95 @@ pub fn shared_text(dir: &Path, id: u64, me: &str) -> Result<Option<(String, Stri
 /// How many bytes `shared_text` gives for each saved conversation that has something to share.
 pub fn shared_sizes(dir: &Path, me: &str) -> Vec<(u64, u64)> {
     saved(dir).filter_map(|one| shared(&one, me).map(|(_, text)| (one.id, text.len() as u64))).collect()
+}
+
+/// The most conversations a seat's search lists.
+const MAX_PAST: usize = 20;
+
+/// The saved conversations as the seats of one may look things up in them: what was said in the
+/// open (`shareable`), never of those kept from others or of scenarios, which hold secrets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Past {
+    pub folder: PathBuf,
+    /// The conversation the seats are in, which is left out.
+    pub current: Option<u64>,
+    /// What the user is called.
+    pub me: String,
+}
+
+impl Past {
+    /// Whether these seats may know of a conversation. Both the search and the reading ask it.
+    fn readable(&self, conversation: &Conversation) -> bool {
+        Some(conversation.id) != self.current && !conversation.character && !conversation.withheld
+    }
+
+    /// The conversations with every word typed, newest first, or the newest ones for no words.
+    pub fn search(&self, typed: &str) -> String {
+        let words: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
+        let mut hits: Vec<(u64, String)> = saved(&self.folder)
+            .filter(|one| self.readable(one))
+            .filter_map(|one| {
+                let (lines, title) = opened(&one)?;
+                let hit = found(&one, &title, lines.iter(), &words)?;
+                let who = one.seats.clone().unwrap_or_else(|| participants(&one.lines));
+                let who = who.iter().map(|who| who.name()).collect::<Vec<_>>().join(", ");
+                let mut text = format!("{} · {} · {title}", one.id, day(one.id));
+                if !who.is_empty() {
+                    text += &format!(" · with {who}");
+                }
+                if one.archived {
+                    text += " (archived)";
+                }
+                if let Some(snippet) = hit.snippet {
+                    text += &format!("\n    {snippet}");
+                }
+                Some((one.id, text))
+            })
+            .collect();
+        if hits.is_empty() {
+            return "Nothing found.".into();
+        }
+        hits.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+        let more = hits.len() > MAX_PAST;
+        let mut out: Vec<String> = hits.into_iter().take(MAX_PAST).map(|(_, text)| text).collect();
+        if more {
+            out.push("… and older ones: search for more words".into());
+        }
+        out.join("\n")
+    }
+
+    /// What was said in one conversation, from message `from` (1 is the first) on, as much as a
+    /// tool's answer holds. One that may not be read is not told from one that is not there.
+    pub fn read(&self, id: u64, from: usize) -> Result<String> {
+        let one = read(&file(&self.folder, id)).ok().filter(|one| one.id == id && self.readable(one));
+        let open = one.and_then(|one| opened(&one).map(|open| (one, open)));
+        let (one, (lines, title)) = open.with_context(|| format!("there is no conversation {id}"))?;
+        let entries: Vec<String> = lines.iter().filter_map(|line| entry(line, &self.me)).collect();
+        let (from, total) = (from.max(1), entries.len());
+        anyhow::ensure!(from <= total, "it has only {total} messages");
+        let mut out = heading(&one, &title);
+        let mut left = MAX_CHARS.saturating_sub(out.chars().count());
+        let mut next = from;
+        for said in &entries[from - 1..] {
+            let long = said.chars().count();
+            if long > left && next > from {
+                break;
+            }
+            next += 1;
+            if long > left {
+                // This one alone is too long.
+                out.extend(said.chars().take(left));
+                out.push_str("… (this message is cut short)\n");
+                break;
+            }
+            out.push_str(said);
+            left -= long;
+        }
+        if next <= total {
+            out.push_str(&format!("\n… {total} messages in all: read on from message {next}\n"));
+        }
+        Ok(out)
+    }
 }
 
 fn exported(conversation: &Conversation, format: Format, me: &str) -> Result<String> {
@@ -767,9 +904,11 @@ impl Imported {
         }
         // A file from elsewhere does not let the seats into folders here.
         conversation.projects.clear();
+        // Nor into the conversations here.
+        conversation.past = false;
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
-            Some(serde_json::to_value(Conversation { projects: Vec::new(), ..there }).ok())
+            Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, ..there }).ok())
         };
         let mine = serde_json::to_value(&conversation).ok();
         while let Some(there) = same(conversation.id) {
@@ -902,10 +1041,10 @@ mod tests {
                 projects: &[],
                 character: false,
                 actions: false,
+                past: false,
                 own: Own::default(),
             },
-            archived,
-            name,
+            Marks { archived, name, ..Marks::default() },
         )
     }
 
@@ -1086,6 +1225,7 @@ mod tests {
                 projects: &[],
                 character: false,
                 actions: false,
+                past: false,
                 own: Own::default(),
             },
         )
@@ -1407,6 +1547,118 @@ mod tests {
             fits(&text);
             assert!(text.ends_with("the end\n"));
         }
+    }
+
+    /// A folder with these conversations in it, looked at from number 9.
+    fn past(name: &str, all: Vec<Conversation>) -> Past {
+        let folder = std::env::temp_dir().join(format!("roundtable-past-{name}-{}", now()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for one in all {
+            write(&file(&folder, one.id), &one).unwrap();
+        }
+        Past { folder, current: Some(9), me: "Kim".into() }
+    }
+
+    #[test]
+    fn a_seat_finds_and_reads_what_was_said_in_the_open_elsewhere() {
+        let ada = Who::new("Ada");
+        let mut thinking = line(Speaker::Model(ada), "SQLite it is.");
+        thinking.thought = "secret thought".into();
+        let lines = vec![
+            line(Speaker::Brief, "secret brief"),
+            line(Speaker::Aside { from: HUMAN, to: ada }, "secret question"),
+            line(Speaker::Human, "Which database?"),
+            thinking,
+            line(Speaker::Aside { from: ada, to: ada }, "secret note"),
+            line(Speaker::Tool { by: ada, private: false }, "secret tool"),
+        ];
+        let one = |id, title: &str| Conversation { id, seats: Some(vec![ada]), ..holding(title, false, lines.clone()) };
+        let past = past(
+            "open",
+            vec![
+                // Titled by the private message.
+                one(1, "secret question"),
+                Conversation { archived: true, ..one(2, "Which database?") },
+                Conversation { withheld: true, ..one(3, "Which database?") },
+                Conversation { character: true, ..one(4, "Which database?") },
+                Conversation { id: 5, ..holding("secret", false, lines[..2].to_vec()) },
+                one(9, "Which database?"),
+            ],
+        );
+        assert_eq!(
+            past.search("sqlite DATABASE"),
+            "2 · 1970-01-01 · Which database? · with Ada (archived)\n    SQLite it is.\n\
+             1 · 1970-01-01 · Which database? · with Ada\n    SQLite it is."
+        );
+        // No words: the newest.
+        assert_eq!(past.search(" ").lines().count(), 2);
+        for word in ["secret", "note", "nowhere"] {
+            assert_eq!(past.search(word), "Nothing found.", "{word}");
+        }
+        let text = past.read(1, 1).unwrap();
+        assert_eq!(
+            text,
+            "# Which database?\n\n1970-01-01 · Ada\n\n**Kim:** Which database?\n\n**Ada:** SQLite it is.\n"
+        );
+        // Kept from others, a scenario, nothing in the open, the current one, none: all alike.
+        for id in [3, 4, 5, 9, 77] {
+            assert_eq!(past.read(id, 1).unwrap_err().to_string(), format!("there is no conversation {id}"));
+        }
+        std::fs::remove_dir_all(&past.folder).unwrap();
+    }
+
+    #[test]
+    fn a_long_conversation_is_read_in_pages_and_a_long_list_is_cut() {
+        let lines = (1..=50).map(|n| line(Speaker::Human, &format!("{n}. {}", "語".repeat(1000)))).collect();
+        let mut all = vec![Conversation { id: 1, ..holding("Long", true, lines) }];
+        let huge = vec![line(Speaker::Human, &"a".repeat(MAX_CHARS * 2)), line(Speaker::Human, "After.")];
+        all.push(Conversation { id: 2, ..holding("Huge", true, huge) });
+        all.extend((100..130).map(|id| Conversation { id, ..holding("Many", true, vec![line(Speaker::Human, "x")]) }));
+        let past = past("long", all);
+        let (mut from, mut seen) = (1, 0);
+        loop {
+            let text = past.read(1, from).unwrap();
+            assert!(text.chars().count() < MAX_CHARS + 100);
+            assert!(text.contains(&format!("**Kim:** {from}. ")), "a page starts with a whole message");
+            seen += text.matches("**Kim:**").count();
+            let Some((_, next)) = text.split_once("read on from message ") else { break };
+            from = next.trim().parse().unwrap();
+        }
+        assert_eq!(seen, 50);
+        assert_eq!(past.read(1, 51).unwrap_err().to_string(), "it has only 50 messages");
+        let huge = past.read(2, 1).unwrap();
+        assert!(huge.contains("cut short") && huge.ends_with("read on from message 2\n"));
+        assert!(past.read(2, 2).unwrap().ends_with("**Kim:** After.\n"));
+        let found = past.search("many");
+        assert!(found.starts_with("129 ·") && found.contains("… and older ones"));
+        assert_eq!(found.matches("Many").count(), MAX_PAST);
+        std::fs::remove_dir_all(&past.folder).unwrap();
+    }
+
+    #[test]
+    fn what_opens_a_conversation_to_others_or_others_to_it_is_kept() {
+        let dir = std::env::temp_dir().join(format!("roundtable-withheld-{}", now()));
+        let said = [line(Speaker::Human, "Hello")];
+        assert!(!save(&dir, 1, &said, &[], &[], false, None).unwrap().unwrap().withheld);
+        withhold(&dir, 1, true).unwrap();
+        assert!(list(&dir)[0].withheld);
+        assert!(rename(&dir, 1, "Mine").unwrap().withheld);
+        archive(&dir, 1, true).unwrap();
+        assert!(list(&dir)[0].withheld);
+        // Files from before are off.
+        let old: Conversation = serde_json::from_str(r#"{"id":1,"title":"t","lines":[]}"#).unwrap();
+        assert!(!old.past && !old.withheld);
+        // An imported conversation's seats are not let into those here, and it is known again.
+        let mut open = read(&file(&dir, 1)).unwrap();
+        open.past = true;
+        let text = serde_json::to_string(&open).unwrap();
+        let into = dir.join("into");
+        std::fs::create_dir_all(&into).unwrap();
+        let mut imported = Imported::default();
+        assert!(imported.take(&into, &text).is_some() && !load(&into, 1).unwrap().past);
+        assert!(imported.take(&into, &text).is_none());
+        assert_eq!((imported.added, imported.skipped), (1, 1));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

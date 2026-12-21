@@ -92,8 +92,8 @@ The tools are offered with the projects' own, only while the plugin is on and th
 has projects, and never to a seat whose server has `tools = false`:
 
 - The CLIs (Claude, GPT, Grok) reach them through the project MCP server: the exe started with
-  `--serve-project`, a `--plugin <id>` for each plugin that is on, and the projects
-  (`project::command`). The CLIs are allowed the tools by name (`project::tool_names`), so a new
+  `--serve-project`, a `--plugin <id>` for each plugin that is on, the other conversations where
+  those are open to seats, and the projects (`project::command`). The CLIs are allowed the tools by name (`project::tool_names`), so a new
   tool needs no change in `backend.rs`.
 - The API seats (`api.rs`) get them from `project::tools` and run them through
   `project::call`, in the app itself.

@@ -148,7 +148,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The models run as CLI processes with no tools, no project files and no user config, or
   (`api.rs`) as chat requests whose only tools are the listed ones `mcp.rs` offers. Keep it that way: a new flag must not open file, shell or web access. Tools come only from
   `connectors.toml`, restricted to the listed tool names, and from `project.rs`: reading the
-  conversation's projects, never writing. A CLI's own file tools and shell stay off; it reads a
+  conversation's projects, and the other conversations where that is on, never writing. A CLI's own file tools and shell stay off; it reads a
   project only through the `project` MCP server. The one exception is `handoff.rs`: work a seat
   hands off runs in a CLI of its own, in the project's folder, with the user's own settings for
   it, and only after the user presses Run (`Engine::run_task`). Nothing else may start it.
@@ -207,6 +207,11 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - What a seat is given of another conversation goes through `history::shareable` (`shared_text`): never private
   messages, notes, reasoning, tool lines or briefs, nor a title taken from one. It stays under
   `attach::MAX_TEXT_CHARS`, past which `attach::written` leaves a file out whole. The page names the conversation by id.
+- Seats look things up in other conversations through `history::Past` alone (`project::PAST_TOOLS`, on the `project`
+  server, with a project or without): by id, never by path, and both its functions ask `Past::readable`, which leaves out
+  the current one, scenarios and those `withheld`. It is on by `Conversation::past`, which is copied from
+  `Config::past_conversations` when a conversation is made and never follows it after, so it is no part of `Own`;
+  `Engine::looks_back` has it off in character mode. An imported conversation comes with it off.
 - A seat hands over files only with `Seat::files` on (off by default: a small model's context
   goes to what it writes): `<file name="...">` blocks, taken out by `attach::take_files` (text
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
@@ -342,6 +347,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   not `denied`. The CLIs start the exe they run in (`current_exe`) with `--serve-project`, so
   both `main.rs` call `project::serve_if_asked` before anything else. The page never sends a
   folder: `add_project` picks it. An imported conversation is given no projects.
+- What a seat may look at is one value, `project::Reach` (projects, plugins, the other conversations): the tools offered,
+  the CLIs' allow lists and the server's command line (`command`, read by `parsed`) all come from it. A tool that needs no
+  project is a field of its own there, as `past` is. The seats are set up again (`Engine::set_up`) when it changes, also
+  when a conversation gets its file (`filed`), since its id is what the look at the others leaves out.
 - Keep the projects' tools read-only: what the user does to the files (`workspace.rs`) is no
   tool of a seat. A new one goes in `project::tools` and `project::call`
   (both the MCP server and `api.rs` use them) and in `project::TOOLS`, which the CLIs are

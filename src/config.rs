@@ -47,6 +47,9 @@ pub struct Config {
     pub list_dots: bool,
     /// The conversation list shows who said the last message and its start, not the first words.
     pub list_last: bool,
+    /// Whether the seats of a new conversation may look things up in the earlier ones
+    /// (`Conversation::past`). One there already is as it was.
+    pub past_conversations: bool,
     /// A conversation left with nothing said in it stays in the list.
     pub keep_empty: bool,
     /// A reply from a message's Reply buttons quotes it, not only names who it is for.
@@ -1744,6 +1747,7 @@ impl Default for Config {
             colour_messages: false,
             list_dots: true,
             list_last: true,
+            past_conversations: false,
             keep_empty: true,
             reply_quote: true,
             show_thinking: false,

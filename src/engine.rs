@@ -7,10 +7,10 @@ use crate::backend::{self, Answer, Backend, Prompt, Source, Uses};
 use crate::command::{self, Command};
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
-use crate::history::{self, Own, Summary};
+use crate::history::{self, Own, Past, Summary};
 use crate::place::{Far, Place, Site};
 use crate::plugin;
-use crate::project::Project;
+use crate::project::{Project, Reach};
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
@@ -157,6 +157,9 @@ pub struct Conversation {
     pub projects: Vec<Project>,
     /// Character mode: its seats play characters in a scene, not AI assistants in a call.
     pub character: bool,
+    /// Its seats may look things up in the other conversations: a new one starts as the settings
+    /// say, and is its own from then on. Not in character mode (`Engine::looks_back`).
+    pub past: bool,
     /// What it has its own say on, where it does not follow the settings.
     pub own: Own,
     /// The tasks running in the conversation, by line, and what stops each.
@@ -179,7 +182,8 @@ impl Conversation {
         turns.set_me(&config.me());
         turns.flow(config.flow());
         turns.fair = config.fair_rotation;
-        let saved = written(&turns, &[], &on, &[], false, Own::default());
+        let past = config.past_conversations;
+        let saved = written(&turns, &[], &on, &[], (false, past), Own::default());
         Conversation {
             key,
             turns,
@@ -189,6 +193,7 @@ impl Conversation {
             on,
             projects: Vec::new(),
             character: false,
+            past,
             own: Own::default(),
             running: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -290,7 +295,7 @@ type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send
 
 /// Lines, the last line's text as a hash, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
-type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, Own));
+type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, bool, Own));
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -323,12 +328,14 @@ fn voiced(voicing: &Config) -> Voiced {
 }
 
 /// A seat taking part: where its replies come from, or why they cannot, the names of the
-/// MCP servers it may use and of the projects it may read.
+/// MCP servers it may use and of the projects it may read, and whether it may look further back.
 struct Seated {
     who: Who,
     backend: Result<Arc<dyn Backend>, String>,
     connectors: Vec<String>,
     projects: Vec<String>,
+    /// Whether it may look things up in the other conversations.
+    past: bool,
 }
 
 /// What the seats' backends are made from.
@@ -339,6 +346,8 @@ struct Tables<'a> {
     /// The connectors that are on in the conversation.
     on: &'a [String],
     projects: &'a [Project],
+    /// The other conversations, where the seats may look things up in them.
+    past: Option<Past>,
 }
 
 impl Tables<'_> {
@@ -364,6 +373,12 @@ impl Tables<'_> {
         self.projects.iter().map(|p| p.name.clone()).collect()
     }
 
+    /// Whether a seat may look things up in the other conversations, and is told so: not at a
+    /// server that takes no tools.
+    fn looks_back(&self, seat: &Seat) -> bool {
+        self.past.is_some() && !self.toolless(seat)
+    }
+
     /// Names of the MCP servers a seat could use: those with a table for it, on or not.
     fn open(&self, seat: &Seat) -> Vec<String> {
         if self.toolless(seat) {
@@ -376,14 +391,14 @@ impl Tables<'_> {
 fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec<Seated> {
     let seat = |seat: &Seat| {
         let mcp = tables.connectors.for_seat(seat, tables.on);
-        let (connectors, projects) = (tables.allowed(seat), tables.readable(seat));
+        let (connectors, projects, past) = (tables.allowed(seat), tables.readable(seat), tables.looks_back(seat));
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
-            let plugins = plugin::for_seats(config);
-            let (timeout, projects) = (config.request_timeout_secs, tables.projects);
-            let backend = source.for_seat(seat, timeout, mcp, projects, &plugins, tables.providers);
+            let (projects, plugins) = (tables.projects.to_vec(), plugin::for_seats(config));
+            let reach = Reach { projects, plugins, past: tables.past.clone() };
+            let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
-        Seated { who: seat.who(), connectors, projects, backend }
+        Seated { who: seat.who(), connectors, projects, past, backend }
     };
     roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
 }
@@ -718,10 +733,14 @@ impl Engine {
     }
 
     fn ask(&mut self, id: u64, who: Who, solo: bool) {
+        if self.looks_back() && self.here.current.is_none() {
+            // Its file is what the seats' look at the others leaves out: it is to have one first.
+            self.keep();
+        }
         let seat = self.here.seated.iter().find(|seat| seat.who == who);
-        let (backend, connectors, projects) = match seat.map(|seat| (&seat.backend, &seat.connectors, &seat.projects)) {
-            Some((Ok(backend), connectors, projects)) => (backend.clone(), connectors, projects),
-            Some((Err(why), ..)) => {
+        let (backend, connectors, projects, past) = match seat.map(|seat| (&seat.backend, seat)) {
+            Some((Ok(backend), seat)) => (backend.clone(), &seat.connectors, &seat.projects, seat.past),
+            Some((Err(why), _)) => {
                 let _ =
                     self.send.send(Event::Reply { key: self.here.key, id, result: Err(why.clone()), used: Vec::new() });
                 return;
@@ -744,6 +763,7 @@ impl Engine {
                 about: &self.config.about,
                 connectors,
                 projects,
+                past,
                 handoff: plugin::is_on(&self.config, "handoff"),
                 brief: self.here.turns.brief(),
                 extra: &self.instructions_for(who),
@@ -1337,8 +1357,9 @@ impl Engine {
         self.here.saved = now;
         let id = self.here.current.unwrap_or_else(history::now);
         let listed = self.history.iter().find(|s| s.id == id);
-        let archived = listed.is_some_and(|s| s.archived);
+        let (archived, withheld) = listed.map_or((false, false), |s| (s.archived, s.withheld));
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
+        let marks = history::Marks { archived, withheld, name: name.as_deref() };
         let kept = history::Kept {
             lines: &self.here.turns.lines,
             seats: self.here.turns.seats(),
@@ -1347,11 +1368,12 @@ impl Engine {
             projects: &self.here.projects,
             character: self.here.character,
             actions: self.here.turns.actions,
+            past: self.here.past,
             own: self.here.own,
         };
-        match history::save(&self.folder(), id, kept, archived, name.as_deref()) {
+        match history::save(&self.folder(), id, kept, marks) {
             Ok(Some(summary)) => {
-                self.here.current = Some(id);
+                self.filed(id);
                 match self.history.iter_mut().find(|s| s.id == id) {
                     Some(listed) => *listed = summary,
                     None => self.history.insert(0, summary),
@@ -1367,7 +1389,28 @@ impl Engine {
 
     fn tables(&self) -> Tables<'_> {
         let (sources, connectors, providers) = (&self.sources, &self.connectors, &self.providers);
-        Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects }
+        let past = || Past { folder: self.folder(), current: self.here.current, me: self.config.me() };
+        let past = self.looks_back().then(past);
+        Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects, past }
+    }
+
+    /// Whether the seats in the conversation may look things up in the other ones. Characters
+    /// may not: they would know of what is outside their story.
+    fn looks_back(&self) -> bool {
+        self.here.past && !self.here.character
+    }
+
+    /// The conversation's file is the one of this id, which its seats' look at the others leaves out.
+    fn filed(&mut self, id: u64) {
+        if self.here.current.replace(id) != Some(id) && self.looks_back() {
+            self.set_up();
+        }
+    }
+
+    /// Set the seats up again as they are, after a change of what they may use.
+    fn set_up(&mut self) {
+        let seats = self.here.turns.seats().to_vec();
+        self.reseat(&seats);
     }
 
     /// Give the conversation being worked on what it has its own say on.
@@ -1380,7 +1423,7 @@ impl Engine {
 
     fn written(&self) -> Written {
         let here = &self.here;
-        written(&here.turns, &here.cast, &here.on, &here.projects, here.character, here.own)
+        written(&here.turns, &here.cast, &here.on, &here.projects, (here.character, here.past), here.own)
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -1460,6 +1503,7 @@ impl Engine {
                 about: &self.config.about,
                 connectors: &self.connectors_for(draft),
                 projects: &self.tables().readable(draft),
+                past: self.tables().looks_back(draft),
                 handoff: plugin::is_on(&self.config, "handoff"),
                 brief: self.here.turns.brief(),
                 extra: &self.instructions_with(Some(draft)),
@@ -1580,6 +1624,14 @@ impl Engine {
     pub fn set_character(&mut self, on: bool) {
         self.here.character = on;
         self.here.turns.actions &= on;
+        self.set_up();
+    }
+
+    /// Let the seats in the conversation on screen look things up in the other ones or not, from
+    /// the next reply on. It leaves no line: the system prompt says that they can.
+    pub fn set_past(&mut self, on: bool) {
+        self.here.past = on;
+        self.set_up();
     }
 
     /// Let the characters in the conversation on screen show what they do, between asterisks and
@@ -1652,7 +1704,7 @@ impl Engine {
     /// Start afresh with the seats that are in conversation `id` now, its instructions and its
     /// connectors, copied: nothing said in it comes along. A call that is running carries on.
     pub fn new_like(&mut self, id: u64) {
-        let (cast, seats, brief, on, projects, (character, actions, own)) = if self.here.current == Some(id) {
+        let (cast, seats, brief, on, projects, (character, actions, past, own)) = if self.here.current == Some(id) {
             let seats = self.here.turns.seats().to_vec();
             let brief = self.here.turns.brief().to_owned();
             (
@@ -1661,7 +1713,7 @@ impl Engine {
                 brief,
                 Some(self.here.on.clone()),
                 self.here.projects.clone(),
-                (self.here.character, self.here.turns.actions, self.here.own),
+                (self.here.character, self.here.turns.actions, self.here.past, self.here.own),
             )
         } else {
             match history::load(&self.folder(), id) {
@@ -1670,7 +1722,7 @@ impl Engine {
                     let _ = turns.load(loaded.lines);
                     let brief = turns.brief().to_owned();
                     let seats = loaded.seats.unwrap_or_default();
-                    let own = (loaded.character, loaded.actions, loaded.own);
+                    let own = (loaded.character, loaded.actions, loaded.past, loaded.own);
                     (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
                 }
                 Err(e) => return self.here.turns.note(&format!("{e:#}")),
@@ -1684,6 +1736,7 @@ impl Engine {
         }
         self.here.projects = projects;
         self.here.character = character;
+        self.here.past = past;
         self.set_actions(actions);
         self.owns(own);
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
@@ -1810,11 +1863,12 @@ impl Engine {
             projects: &self.here.projects,
             character: self.here.character,
             actions: self.here.turns.actions,
+            past: self.here.past,
             own: self.here.own,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
-                self.here.current = Some(id);
+                self.filed(id);
                 self.history.insert(0, summary);
                 self.here.saved = self.written();
             }
@@ -1865,12 +1919,13 @@ impl Engine {
                 // A file that does not say (an imported one) has what a new conversation has.
                 self.here.on = loaded.connectors.unwrap_or_else(|| self.connectors.defaults());
                 self.here.projects = loaded.projects;
+                self.here.current = Some(id);
                 self.here.character = loaded.character;
+                self.here.past = loaded.past;
                 self.set_actions(loaded.actions);
                 self.owns(loaded.own);
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
-                self.here.current = Some(id);
             }
             Err(e) => self.here.turns.note(&format!("{e:#}")),
         }
@@ -1903,6 +1958,17 @@ impl Engine {
         }
         if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
             listed.archived = archived;
+        }
+    }
+
+    /// Keep a conversation from the seats of other ones, or let them look things up in it again.
+    pub fn withhold(&mut self, id: u64, withheld: bool) {
+        if let Err(e) = history::withhold(&self.folder(), id, withheld) {
+            self.here.turns.note(&format!("{e:#}"));
+            return;
+        }
+        if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+            listed.withheld = withheld;
         }
     }
 
@@ -2357,14 +2423,21 @@ impl Engine {
 
 /// What `Engine::saved` compares: changes whenever a line is added, cut off or written over, somebody comes
 /// or goes, a connector is turned on or off, or a project is added or removed.
-fn written(turns: &Turns, cast: &[Seat], on: &[String], projects: &[Project], character: bool, own: Own) -> Written {
+fn written(
+    turns: &Turns,
+    cast: &[Seat],
+    on: &[String],
+    projects: &[Project],
+    (character, past): (bool, bool),
+    own: Own,
+) -> Written {
     let last = turns.lines.last().map_or(0, |line| {
         let mut hash = DefaultHasher::new();
         line.text.hash(&mut hash);
         hash.finish()
     });
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
-    (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, own))
+    (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, past, own))
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
@@ -2844,6 +2917,100 @@ mod tests {
         rig.scenario(&scene, &agents, &[], None, &[]);
         assert_eq!(rig.here.cast[0].voice, "af_heart");
         assert!(!rig.here.turns.brief().contains("is a "));
+    }
+
+    /// The conversation a seat's look at the others leaves out, or None where it may not look.
+    fn left_out(rig: &Rig) -> Option<Option<u64>> {
+        let told = rig.told(0, &rig.here.cast[0]).unwrap().contains("earlier conversations");
+        assert_eq!(told, rig.here.seated[0].past, "it is told what it has");
+        rig.tables().past.map(|past| past.current)
+    }
+
+    #[test]
+    fn seats_look_at_other_conversations_only_where_it_is_turned_on() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        assert_eq!(left_out(&rig), None, "off as shipped");
+        // The default is for new ones alone.
+        let config = Config { past_conversations: true, ..rig.config.clone() };
+        rig.apply(config);
+        assert_eq!(left_out(&rig), None);
+        let (first, first_key) = (rig.here.current.unwrap(), rig.here.key);
+        rig.set_past(true);
+        assert_eq!(left_out(&rig), Some(Some(first)));
+        rig.set_past(false);
+        rig.say("hello");
+        rig.settle();
+        rig.keep();
+
+        let second = rig.aside();
+        rig.focus(second);
+        rig.add("Claude");
+        let id = rig.here.current.unwrap();
+        assert_eq!(left_out(&rig), Some(Some(id)));
+        // Characters do not look outside their story.
+        rig.set_character(true);
+        assert_eq!(left_out(&rig), None);
+        rig.set_character(false);
+        assert_eq!(left_out(&rig), Some(Some(id)));
+        rig.say("hello");
+        rig.settle();
+        rig.keep();
+
+        // A later default changes neither, nor does opening them again; a copy is as the first was.
+        let config = Config { past_conversations: false, ..rig.config.clone() };
+        rig.apply(config);
+        assert_eq!(left_out(&rig), Some(Some(id)));
+        assert!(history::load(&rig.folder(), id).unwrap().past && !history::load(&rig.folder(), first).unwrap().past);
+        std::thread::sleep(Duration::from_millis(3));
+        rig.new_like(id);
+        let copy = rig.here.current.unwrap();
+        assert!(copy != id);
+        assert_eq!(left_out(&rig), Some(Some(copy)));
+        rig.focus(first_key);
+        assert_eq!(left_out(&rig), None);
+    }
+
+    #[test]
+    fn a_conversation_without_a_file_gets_one_before_its_seats_look_at_the_others() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.set_past(true);
+        assert_eq!((rig.here.current, left_out(&rig)), (None, Some(None)));
+        rig.say("hello");
+        assert!(rig.here.current.is_some(), "before the reply is in");
+        assert_eq!(left_out(&rig), Some(rig.here.current));
+        rig.settle();
+        // Opened again from its file.
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        rig.new_listed();
+        let key = rig.here.key;
+        let parked: Vec<Key> = rig.keys().into_iter().filter(|other| *other != key).collect();
+        rig.parked.retain(|c| !parked.contains(&c.key));
+        rig.open(id);
+        assert_eq!(left_out(&rig), Some(Some(id)));
+    }
+
+    #[test]
+    fn a_conversation_kept_from_the_others_stays_so() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        rig.say("hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        rig.withhold(id, true);
+        let withheld = |rig: &Rig| (rig.history[0].withheld, history::list(&rig.folder())[0].withheld);
+        assert_eq!(withheld(&rig), (true, true));
+        rig.say("more");
+        rig.settle();
+        rig.keep();
+        assert_eq!(withheld(&rig), (true, true), "also once it is written again");
+        rig.withhold(id, false);
+        assert_eq!(withheld(&rig), (false, false));
     }
 
     #[test]
