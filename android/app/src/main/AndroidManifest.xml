@@ -47,6 +47,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="roundtable" android:host="pair" />
             </intent-filter>
+            <!-- Android's Share: the user picks the conversation, and nothing is sent by itself -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
         </activity>
 
         <service

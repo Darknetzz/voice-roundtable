@@ -60,6 +60,12 @@ class App : Application() {
     /** Moves the call to another loudspeaker or headset. */
     var route: ((Route) -> Unit)? = null
 
+    /** What another app shared, until a conversation is picked for it. */
+    var shared by mutableStateOf<Shared?>(null)
+
+    /** The same once one is, until it is on screen. */
+    var placing by mutableStateOf<Placing?>(null)
+
     /** What went wrong where there is no screen to say it on. */
     val trouble = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
@@ -146,6 +152,27 @@ class App : Application() {
     /** For what goes on when the screen it was asked on is left. */
     fun launch(what: suspend () -> Unit) {
         scope.launch { what() }
+    }
+
+    /** Open a conversation by `what`, for what was shared if there is something. */
+    suspend fun openFor(what: suspend Connection.() -> Unit) {
+        val line = connection
+        val waits = shared ?: return line.what()
+        placing = Placing(waits, line.opened.value?.number ?: -1)
+        shared = null
+        try {
+            line.what()
+        } catch (e: Refusal) {
+            // Without a connection it is opened later; otherwise another can be picked.
+            if (line.opened.value == null) unplace()
+            throw e
+        }
+    }
+
+    /** What was shared found no conversation: ask again. */
+    fun unplace() {
+        placing?.let { shared = it.shared }
+        placing = null
     }
 
     /** The code this phone was paired with last. */

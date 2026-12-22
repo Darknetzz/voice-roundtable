@@ -751,6 +751,9 @@ port is open until you turn it on.
 **May change settings**, off as well, lets it change the settings of the app on the computer. A phone
 that is lost is removed on the same page, which disconnects it at once.
 
+Text, links, pictures and PDFs can be shared to it from other apps with Android's Share: pick a conversation, or start
+one, and they are put in its message box, sent only when you press Send. During a call they go to the conversation in it.
+
 A call is on one device at a time. Start it on the phone, or take one over from the computer with
 **Take it here**; the call button on the computer takes it back. A dropped connection has 20 seconds to come back
 before the call ends. An incoming phone call mutes it. Android 11 or newer.

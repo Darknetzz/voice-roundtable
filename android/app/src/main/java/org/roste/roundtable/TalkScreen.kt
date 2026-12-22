@@ -41,12 +41,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,6 +148,21 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
     val write = { new: Draft ->
         draft = new
         app.place.drafts[place] = new
+    }
+    val context = LocalContext.current
+    LaunchedEffect(opened.number, app.placing) {
+        val (shared, after) = app.placing ?: return@LaunchedEffect
+        // The one before this may still be drawn once more.
+        if (opened.number <= after) return@LaunchedEffect
+        app.placing = null
+        val text = joined(draft.text.text, shared.text)
+        write(draft.copy(text = TextFieldValue(text, TextRange(text.length))))
+        if (shared.files.isNotEmpty()) doing {
+            for (file in shared.files) {
+                val (name, bytes) = readPicked(context, file.toUri())
+                attach(name, bytes)
+            }
+        }
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()

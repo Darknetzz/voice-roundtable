@@ -101,6 +101,21 @@ private fun PlaceScreens(
 
     LaunchedEffect(Unit) { app.trouble.collect(doing::say) }
 
+    // Leaving the conversation in a call would end the call: what is shared goes there then.
+    val call by app.call.collectAsStateWithLifecycle()
+    val shared = app.shared
+    LaunchedEffect(shared, call != null, opened) {
+        if (shared == null) return@LaunchedEffect
+        settings = null
+        val now = opened
+        if (call != null && now != null) {
+            app.placing = Placing(shared, now.number - 1)
+            app.shared = null
+        }
+    }
+    // Left before it was there.
+    LaunchedEffect(opened == null) { if (opened == null) app.unplace() }
+
     Scaffold(
         snackbarHost = { SnackbarHost(bar) },
         // Each screen keeps clear of the bars itself.
@@ -113,7 +128,7 @@ private fun PlaceScreens(
                 app.updater.open -> UpdatePage(app)
                 app.computer == null && !app.place.own -> PairScreen(app, status, nearby, again, offer)
                 page != null -> SettingsScreen(app, status, doing, page, nearby, askNearby) { settings = null }
-                now != null -> TalkScreen(app, now, status, doing)
+                now != null && (shared == null || call != null) -> TalkScreen(app, now, status, doing)
                 else -> ListScreen(app, status, nearby, again, doing) { settings = it }
             }
         }

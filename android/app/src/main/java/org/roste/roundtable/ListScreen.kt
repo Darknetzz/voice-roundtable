@@ -106,6 +106,7 @@ fun ListScreen(
     val (filed, loose) = remember(shown, sought, archived, narrowed) {
         if (sought.isEmpty() && !archived && narrowed.isEmpty()) foldered(shown) else emptyList<Pair<String, List<Listed>>>() to shown
     }
+    val open = { what: suspend Connection.() -> Unit -> doing { app.openFor(what) } }
     val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -131,6 +132,7 @@ fun ListScreen(
                 },
             ) else SearchBar(typed.orEmpty(), { typed = it }) { typed = null }
             Connected(app, status)
+            app.shared?.let { SharedNote(it) { app.shared = null } }
             UpdateNote(app, Modifier.padding(16.dp, 8.dp))
             if (!nearby && !app.place.own) Box(Modifier.padding(16.dp, 8.dp)) { NearbyNote(askNearby) }
             if (narrowed.isNotEmpty()) FlowRow(
@@ -144,9 +146,9 @@ fun ListScreen(
                 filed.forEach { (name, inside) ->
                     val folded = app.prefs.isFolded(name)
                     item(key = "folder ${name.lowercase()}") { FolderHeading(app, name, inside, folded) }
-                    if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, filed = true) }
+                    if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, filed = true) }
                 }
-                items(loose, key = { it.id }) { Entry(app, it, found[it.id], folders, tags, doing) }
+                items(loose, key = { it.id }) { Entry(app, it, found[it.id], folders, tags, doing, open) }
                 if (shown.isEmpty()) item {
                     val none = when {
                         sought.isNotEmpty() -> "Nothing found."
@@ -161,7 +163,7 @@ fun ListScreen(
             }
         }
         if (status is Status.On && typed == null && !archived) FloatingActionButton(
-            onClick = { doing { new() } },
+            onClick = { open { new() } },
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = below + 20.dp),
         ) { Icon(painterResource(R.drawable.ic_plus), "New conversation") }
     }
@@ -320,6 +322,7 @@ private fun Entry(
     folders: List<String>,
     used: List<String>,
     doing: Doing,
+    show: (suspend Connection.() -> Unit) -> Unit,
     filed: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -332,7 +335,7 @@ private fun Entry(
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .combinedClickable(onLongClick = { menu = true }, onClick = { doing { open(it.id) } })
+                .combinedClickable(onLongClick = { menu = true }, onClick = { show { open(it.id) } })
                 .padding(if (filed) 32.dp else 16.dp, 10.dp, 16.dp, 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -384,7 +387,7 @@ private fun Entry(
             }, leadingIcon = { Glyph(R.drawable.ic_tag) })
             DropdownMenuItem({ Text("New with the same seats") }, {
                 menu = false
-                doing { newLike(it.id) }
+                show { newLike(it.id) }
             }, leadingIcon = { Glyph(R.drawable.ic_copy_plus) })
             DropdownMenuItem({ Text(if (it.archived) "Take out of the archive" else "Archive") }, {
                 menu = false
