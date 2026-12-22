@@ -569,7 +569,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   calls `quit`, which closes that window. The app ends with the last one.
 - Windows are `main` and `conv-<key>` (`open_window`, `make_window`), and the capability names
   both. What is for one window (`state`, `level`, `files`, `term`) goes with `emit_to` its
-  label; a terminal ends with its window (`Owners`).
+  label; a terminal ends with its window (`Owners`). A window outlives the conversation it is named after, so a
+  new label comes from `free_label` (`conv-<key>-2`). Opening the one on screen in a new window moves it there
+  (`show`): the window it leaves gets `Engine::blank_aside`, and what is typed goes along by `localStorage` (`inWindow`).
 - The workspace's pane (`#work`) goes left of the transcript by CSS `order`, and `row-reverse` (`turned`) puts the
   tree right of the editor: the grips in `workspace.js` count the other way then. The drawings on the Workspace
   page and its preview (`layoutAreas` in `settings.js`) repeat what `place()` does, so a new place goes in both.

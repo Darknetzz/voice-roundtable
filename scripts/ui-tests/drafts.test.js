@@ -59,6 +59,14 @@ test("an opening lands in its own conversation, whichever comes first", () => {
   same(d.show({ current: 30, key: 3 }, draft("")), draft("unsaved"));
 });
 
+test("a draft filed before anything is shown is in the box from the start", () => {
+  // As in a window made for a conversation that moved there.
+  const d = start();
+  d.file(A, draft("on its way", ["Ada"]));
+  same(d.show(A, draft("")), draft("on its way", ["Ada"]));
+  assert.equal(d.any(), false);
+});
+
 test("a deleted conversation's draft goes", () => {
   const d = start();
   d.show(A, draft(""));

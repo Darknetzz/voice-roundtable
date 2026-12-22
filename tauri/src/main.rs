@@ -215,35 +215,60 @@ fn raise(app: &AppHandle, call: &Call, id: u64) -> bool {
     true
 }
 
-/// Show conversation `id` in a window of its own, or with none a new conversation. One shown
-/// already brings its window forward. Async: a window made on the main thread would wait on
-/// it forever (Windows).
+/// Show conversation `id` in a window of its own, or with none a new conversation. The one in the
+/// window that asks moves to the new window; one shown in another brings that forward. Async: a
+/// window made on the main thread would wait on it forever (Windows).
 #[tauri::command(async)]
-fn open_window(app: AppHandle, id: Option<u64>) -> Result<(), String> {
-    show(&app, id)
+fn open_window(window: WebviewWindow, app: AppHandle, id: Option<u64>) -> Result<(), String> {
+    show(&app, id, Some(window.label()))
 }
 
-/// `open_window`, also for a notification that was clicked. Not on the main thread.
-fn show(app: &AppHandle, id: Option<u64>) -> Result<(), String> {
+/// `open_window`, asked for by the window `from`, or by none: a notification that was clicked.
+/// Not on the main thread.
+fn show(app: &AppHandle, id: Option<u64>, from: Option<&str>) -> Result<(), String> {
     let call = app.state::<Call>();
-    if id.is_some_and(|id| raise(app, &call, id)) {
+    let own = |engine: &Engine, windows: &HashMap<String, Key>| {
+        let key = *windows.get(from?)?;
+        (id.is_some() && engine.conversation(key)?.current == id).then_some(key)
+    };
+    let moving = own(&locked(&call.engine), &locked(&call.windows)).is_some();
+    if !moving && id.is_some_and(|id| raise(app, &call, id)) {
         return Ok(());
     }
-    let (label, appearance, size) = {
+    let (label, key, left, appearance, size) = {
         let mut engine = locked(&call.engine);
+        let mut windows = locked(&call.windows);
         let key = engine.open_aside(id);
+        // The window it leaves shows an empty one: a conversation is in one window at most.
+        let left = own(&engine, &windows).and(from);
+        if let Some(from) = left {
+            windows.insert(from.to_string(), engine.blank_aside());
+        }
         // Shown before the engine is let go, or the next tick would close it as idle.
-        let label = format!("conv-{key}");
-        locked(&call.windows).insert(label.clone(), key);
-        (label, engine.config.appearance.clone(), engine.config.zoom)
+        let label = free_label(&windows, key);
+        windows.insert(label.clone(), key);
+        (label, key, left, engine.config.appearance.clone(), engine.config.zoom)
     };
     let made = said(make_window(app, &label, &appearance));
     if made.is_err() {
-        locked(&call.windows).remove(&label);
+        let mut windows = locked(&call.windows);
+        windows.remove(&label);
+        // Back where it was, unless that window was closed meanwhile.
+        if let Some(shown) = left.and_then(|from| windows.get_mut(from)) {
+            *shown = key;
+        }
     }
     zoom(app, size);
     let _ = call.wake.send(());
     made
+}
+
+/// A label for a new window that shows conversation `key`. The window named after it may still be
+/// there, showing another by now.
+fn free_label(windows: &HashMap<String, Key>, key: Key) -> String {
+    let first = format!("conv-{key}");
+    let more = (2..).map(|n| format!("conv-{key}-{n}"));
+    std::iter::once(first).chain(more).find(|label| !windows.contains_key(label)).unwrap_or_default()
 }
 
 /// A window from the one in `tauri.conf.json`, drawn in the theme from the start, not dark
@@ -498,4 +523,19 @@ fn main() -> anyhow::Result<()> {
             }
         });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_window_never_takes_the_label_of_one_that_is_there() {
+        let mut windows = HashMap::from([("main".to_string(), 1)]);
+        for label in ["conv-5", "conv-5-2", "conv-5-3"] {
+            assert_eq!(free_label(&windows, 5), label);
+            // It has moved on to another conversation since.
+            windows.insert(label.to_string(), 9);
+        }
+    }
 }

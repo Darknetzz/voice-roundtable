@@ -676,6 +676,16 @@ impl Engine {
         key
     }
 
+    /// A new conversation beside the one being worked on, in no list until it is used: for a window
+    /// whose own moved to another. Returns its key.
+    pub fn blank_aside(&mut self) -> Key {
+        let back = self.here.key;
+        self.fresh();
+        let key = self.here.key;
+        self.focus(back);
+        key
+    }
+
     /// A new conversation like `id` (`new_like`), beside the one being worked on, as `open_aside`.
     /// A call in either stays where it is.
     pub fn like_aside(&mut self, id: u64) -> Key {
@@ -3777,6 +3787,22 @@ pub(crate) mod tests {
             let listed = |id| again.history.iter().any(|s| s.id == id);
             assert_eq!((listed(empty), listed(seated)), (keep_empty, true));
         }
+    }
+
+    #[test]
+    fn a_window_whose_conversation_moved_gets_an_unlisted_one() {
+        let mut rig = rig();
+        rig.new_listed();
+        let (moved, id, listed) = (rig.here.key, rig.here.current, rig.history.len());
+        let blank = rig.blank_aside();
+        assert_ne!(blank, moved);
+        assert_eq!((rig.here.key, rig.here.current), (moved, id));
+        assert_eq!(rig.conversation(blank).unwrap().current, None);
+        assert_eq!(rig.history.len(), listed);
+        // Each is shown in a window, so neither is closed.
+        rig.close_idle(&[moved, blank]);
+        assert_eq!(rig.open_aside(id), moved);
+        assert!(rig.focus(blank));
     }
 
     #[test]

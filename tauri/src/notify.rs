@@ -40,7 +40,7 @@ pub fn tell(app: &AppHandle, news: Vec<News>) {
         // On a thread of its own: Windows waits for the answer, and a window takes a while to make.
         let clicked = move |_| {
             let app = app.clone();
-            std::thread::spawn(move || id.map(|id| show(&app, Some(id))));
+            std::thread::spawn(move || id.map(|id| show(&app, Some(id), None)));
             Ok(())
         };
         if let Err(e) = toast.on_activated(clicked).show() {

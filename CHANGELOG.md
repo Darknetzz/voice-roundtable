@@ -14,6 +14,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - An open folder in the list is shaded, with a line down the side of the conversations in it, so that it is seen where it ends
 
+### Fixed
+
+- **Open in new window** did nothing for the conversation on screen. It now moves to the new window, with what you have typed, and the window it left shows an empty one
+
 ## [0.22.0] - 2026-12-22
 
 ### Added

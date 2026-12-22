@@ -666,6 +666,8 @@ document.addEventListener("drop", (e) => {
 });
 
 function draw(next) {
+  // The window's first: it may have been made for a conversation moved out of another.
+  if (!view) takeMoved(next);
   view = next;
   // Another conversation: what is typed stays with the one it was typed in.
   const draft = drafts.show(view, { text: $("typed").value, to: dm });
@@ -1167,7 +1169,7 @@ function row(conversation) {
   open.onmousedown = (e) => {
     if (e.button === 1 || e.shiftKey) e.preventDefault();
   };
-  open.onauxclick = (e) => e.button === 1 && invoke("open_window", { id });
+  open.onauxclick = (e) => e.button === 1 && inWindow(id);
   el.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1351,6 +1353,36 @@ function deleting(id, title) {
   });
 }
 
+/// Open a conversation in a window of its own. The one on screen moves there, with what is typed and
+/// not sent, and this window shows an empty one.
+function inWindow(id) {
+  if (id !== view.current) return invoke("open_window", { id });
+  leaving("Moving this conversation to a new window", async () => {
+    // Drafts are each window's own: the new one takes this from the storage the windows share.
+    const draft = { text: $("typed").value, to: dm };
+    const typed = draft.text || draft.to.length;
+    if (typed) localStorage.setItem(`moved-${id}`, JSON.stringify(draft));
+    try {
+      await invoke("open_window", { id });
+    } catch (e) {
+      localStorage.removeItem(`moved-${id}`);
+      return toast(`Not opened: ${e}`);
+    }
+    // It is in the box until this window has drawn the empty one, and filed after.
+    if (drafts.shown({ current: id })) fill({ text: "", to: [] });
+    drafts.forget(id);
+  });
+}
+
+/// What was typed in conversation `one` in the window it moved from, filed for this one to show.
+function takeMoved(one) {
+  const name = `moved-${one.current}`;
+  const draft = localStorage.getItem(name);
+  if (!draft) return;
+  localStorage.removeItem(name);
+  drafts.file(one, JSON.parse(draft));
+}
+
 /// The menu a conversation's ⋮ button or a right click on it opens.
 function menu(at, conversation) {
   const { id, title, archived, withheld, muted, character, tags } = conversation;
@@ -1359,7 +1391,7 @@ function menu(at, conversation) {
   popup(at, [
     ["Rename", () => (renaming = id), false, "pencil"],
     ["Settings", () => conversationSettings(id), false, "settings"],
-    ["Open in new window", () => invoke("open_window", { id }), false, "lucide/app-window"],
+    ["Open in new window", () => inWindow(id), false, "lucide/app-window"],
     [selection.has(id) ? "Unselect" : "Select", () => select(id), false, "lucide/square-check"],
     null,
     ["Folder", folderEntries([conversation]), false, "lucide/folder"],
