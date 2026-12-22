@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -50,15 +52,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,13 +105,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
             title = {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.tight)
-                    Text(
-                        table.cast.joinToString { it.name },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.tight,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Cast(table.cast)
                 }
             },
             actions = {
@@ -153,6 +156,32 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
         // Each is asked for at once, not after the other's answer: this conversation may be left meanwhile.
         for (name in names) doing { ask("add_seat", JSONObject().put("name", name)) }
     }
+}
+
+/** Who is at the table, on one line under the title: each by icon and name, in their colour. */
+@Composable
+private fun Cast(cast: List<Named>) {
+    val size = 18
+    val side = with(LocalDensity.current) { size.dp.toSp() }
+    val names = buildAnnotatedString {
+        cast.forEachIndexed { index, seat ->
+            if (index > 0) append(", ")
+            appendInlineContent("$index", " ")
+            append(" ")
+            withStyle(SpanStyle(seatColour(seat.colour), fontWeight = FontWeight.Medium)) { append(seat.name) }
+        }
+    }
+    val badges = cast.withIndex().associate { (index, seat) ->
+        "$index" to InlineTextContent(Placeholder(side, side, PlaceholderVerticalAlign.TextCenter)) { Badge(seat, size) }
+    }
+    Text(
+        names,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        inlineContent = badges,
+        style = MaterialTheme.typography.bodySmall.tight,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

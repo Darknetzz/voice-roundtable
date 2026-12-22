@@ -23,12 +23,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,6 +135,15 @@ private fun Fold(label: String, content: @Composable () -> Unit) {
             Icon(painterResource(R.drawable.ic_chevron_down), if (open) "Close" else "Open", Modifier.size(16.dp), weak)
         }
         if (open) content()
+    }
+}
+
+/** What a seat thought: weaker and smaller than what it said, its tags as well. */
+@Composable
+private fun Thought(text: String, tags: Map<String, Color>) {
+    val faint = remember(tags) { tags.mapValues { (_, colour) -> colour.copy(alpha = 0.7f) } }
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+        Prose(text, faint, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -278,7 +289,7 @@ private fun Message(
                 line.at?.let { Text(ago(it, now), color = weak, style = small) }
                 line.tokens?.let { Text("${short(it)} tokens", color = weak, style = small) }
             }
-            line.thought?.let { Fold("Thinking") { Prose(it, tags) } }
+            line.thought?.let { Fold("Thinking") { Thought(it, tags) } }
             val ending = line.to?.let { it.name to if (it.colour == null) colours.onSurface else seatColour(it.colour) }
             val style = when {
                 scene -> type.bodyLarge.copy(fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)

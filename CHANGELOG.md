@@ -9,6 +9,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Changed
 
 - Android app: who is thinking or speaking is shown in a strip over the message box, in the seat's colour, instead of in small text under the title
+- Android app: the seats under a conversation's title have their icons and colours, and what a seat thought is smaller and fainter than what it said
 
 ## [0.25.0] - 2026-12-22
 
