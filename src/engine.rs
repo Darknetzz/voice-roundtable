@@ -273,8 +273,9 @@ pub struct Engine {
     pub mic: Mic,
     /// Off means replies appear as text only.
     sound_on: Arc<AtomicBool>,
-    /// Speaker volume in percent, read by the player as it plays.
+    /// Volume of the voices in percent, read by the player as it plays, and of the app's own sounds.
     volume: Arc<AtomicU32>,
+    sound_volume: Arc<AtomicU32>,
     voices_ready: bool,
     /// Off while `each` goes through the conversations, so the voices are not loaded for each.
     revoicing: bool,
@@ -470,6 +471,7 @@ struct Wires {
     mic_over: Arc<AtomicBool>,
     sound_on: Arc<AtomicBool>,
     volume: Arc<AtomicU32>,
+    sound_volume: Arc<AtomicU32>,
     mic_level: Arc<AtomicU32>,
     out_level: Arc<AtomicU32>,
 }
@@ -487,6 +489,7 @@ impl Wires {
             mic_over: Arc::default(),
             sound_on: Arc::new(AtomicBool::new(config.sound)),
             volume: Arc::new(AtomicU32::new(config.volume)),
+            sound_volume: Arc::new(AtomicU32::new(config.sound_volume)),
             mic_level: Arc::new(AtomicU32::new(0)),
             out_level: Arc::new(AtomicU32::new(0)),
         }
@@ -514,7 +517,7 @@ impl Wires {
     fn speak(&self, config: &Config, wake: &Wake) -> Sender<Voicing> {
         let (voicing, jobs) = mpsc::channel();
         let (notify, woken, settings) = (self.send.clone(), wake.clone(), config.clone());
-        let (loudness, played) = (self.volume.clone(), self.out_level.clone());
+        let (loudness, played) = ([self.volume.clone(), self.sound_volume.clone()], self.out_level.clone());
         let (sound, on_call, in_call) = (self.sound_on.clone(), self.live.clone(), self.calling.clone());
         let site = self.site.clone();
         // Replies are heard only in the conversation in the call, with sound on and while the call
@@ -586,8 +589,8 @@ impl Engine {
         for problem in problems {
             here.turns.note(&problem);
         }
-        let Wires { send, events, live, calling, site, mic_open, mic_over, sound_on, volume, mic_level, out_level } =
-            wires;
+        let Wires { send, events, live, calling, site, mic_open, mic_over, sound_on, .. } = wires;
+        let Wires { volume, sound_volume, mic_level, out_level, .. } = wires;
         Engine {
             history: history::list(&folder),
             told: Vec::new(),
@@ -621,6 +624,7 @@ impl Engine {
             mic: Mic::Loading,
             sound_on,
             volume,
+            sound_volume,
             voices_ready: false,
             revoicing: true,
             voiced: voiced(&silenced(config.clone())),
@@ -1565,9 +1569,24 @@ impl Engine {
         self.remember_switches();
     }
 
-    /// Speaker volume in percent, heard at once and not saved.
-    pub fn set_volume(&self, percent: u32) {
-        self.volume.store(percent, Ordering::Relaxed);
+    /// Volume of the voices and of the app's own sounds in percent, heard at once and not saved.
+    pub fn set_volumes(&self, voices: u32, sounds: u32) {
+        self.volume.store(voices.min(100), Ordering::Relaxed);
+        self.sound_volume.store(sounds.min(100), Ordering::Relaxed);
+    }
+
+    /// `set_volumes`, saved.
+    pub fn keep_volumes(&mut self, voices: u32, sounds: u32) {
+        self.set_volumes(voices, sounds);
+        (self.config.volume, self.config.sound_volume) = (voices.min(100), sounds.min(100));
+        if let Err(e) = self.config.save() {
+            self.here.turns.note(&format!("The volume was not saved: {e:#}"));
+        }
+    }
+
+    /// Both volumes as saved. None while a call is on a phone, which has a volume of its own.
+    pub fn volumes(&self) -> Option<(u32, u32)> {
+        self.site.far().is_none().then_some((self.config.volume, self.config.sound_volume))
     }
 
     /// Play a sample of a voice as set up in the settings window, in place of any other
@@ -2412,6 +2431,7 @@ impl Engine {
         // The switches may have moved while the settings were open.
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
+        self.set_volumes(self.config.volume, self.config.sound_volume);
         // Before the voices are looked at again, which a call would keep as they are.
         self.listen();
         self.each(|engine| {
@@ -2920,12 +2940,12 @@ fn written(
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
 /// the whole reply is ready and can be dropped between sentences. When not `audible` (sound
-/// muted, or no call) a reply counts as spoken at once.
+/// muted, or no call) a reply counts as spoken at once. The volumes are the voices' and the app's sounds'.
 fn speak(
     mut config: Config,
     jobs: Receiver<Voicing>,
     audible: &dyn Fn(Key, u64) -> bool,
-    volume: Arc<AtomicU32>,
+    [volume, sound_volume]: [Arc<AtomicU32>; 2],
     level: Arc<AtomicU32>,
     report: impl Fn(Event),
 ) {
@@ -2937,6 +2957,8 @@ fn speak(
     };
     let mut voices = load(&mut engines, &config);
     let output = audio::Output::new(volume, level);
+    // With a level of its own: its silence would hide how loud a voice is.
+    let sounds = audio::Output::new(sound_volume, Arc::default());
     // The user was told that there is no speaker.
     let mut told = false;
     for job in jobs {
@@ -2950,7 +2972,7 @@ fn speak(
                 voices = load(&mut engines, &config);
             }
             Voicing::Chime(audio, place) => {
-                if let Ok(player) = speaker(&place, &output) {
+                if let Ok(player) = speaker(&place, &sounds) {
                     player.play(&audio);
                     while !player.idle() {
                         std::thread::sleep(Duration::from_millis(20));
@@ -4354,6 +4376,29 @@ pub(crate) mod tests {
     fn phone(id: u64) -> (Far, Receiver<Out>) {
         let (send, sent) = mpsc::channel();
         (Far::new(id, "Pixel", Box::new(move |out| drop(send.send(out)))), sent)
+    }
+
+    #[test]
+    fn the_voices_and_the_apps_sounds_have_a_volume_each() {
+        let mut rig = rig();
+        rig.add("Claude");
+        let heard = |rig: &Rig| (rig.volume.load(Ordering::Relaxed), rig.sound_volume.load(Ordering::Relaxed));
+        let saved = |rig: &Rig| {
+            let config = Config::load_from(rig.dir.clone()).unwrap();
+            (config.volume, config.sound_volume)
+        };
+        rig.keep_volumes(40, 700);
+        assert_eq!((heard(&rig), saved(&rig), rig.volumes()), ((40, 100), (40, 100), Some((40, 100))));
+        rig.set_volumes(10, 20);
+        assert_eq!((heard(&rig), saved(&rig), rig.volumes()), ((10, 20), (40, 100), Some((40, 100))));
+        let louder = Config { volume: 30, sound_volume: 60, ..rig.config.clone() };
+        rig.apply(louder);
+        assert_eq!((heard(&rig), saved(&rig)), ((30, 60), (30, 60)));
+
+        rig.start_call_on(phone(4).0, false);
+        assert_eq!(rig.volumes(), None, "the phone has its own");
+        rig.end_call();
+        assert_eq!(rig.volumes(), Some((30, 60)));
     }
 
     #[test]

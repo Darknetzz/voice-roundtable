@@ -344,6 +344,12 @@ function slider(get, set, { min, max, step = 1, show = (v) => v, log = false, on
   return el("div", { className: "slider" }, input, out);
 }
 
+/// Have the volumes of these settings heard, without saving them.
+const tryVolumes = ({ volume, sound_volume }) => invoke("set_volumes", { voices: volume, sounds: sound_volume });
+
+/// A slider for one of the two, heard while it moves, before the change is saved.
+const loudness = (key) => slider(...bind(draft, key), { min: 0, max: 100, show: (v) => `${v}%`, onInput: () => tryVolumes(draft) });
+
 function text(get, set, placeholder = "") {
   const input = el("input", { type: "text", placeholder, spellcheck: false });
   input.value = get();
@@ -723,7 +729,7 @@ function defaultsButton() {
     const defaults = await invoke("default_settings");
     if (!draft) return;
     draft = defaults;
-    invoke("set_volume", { percent: draft.volume });
+    tryVolumes(draft);
     edited();
     show();
   };
@@ -1406,15 +1412,10 @@ const pages = {
   call: () => [
     el("h2", {}, pluginSet("voice") ? "Call" : "Sound"),
     ...(pluginSet("voice") ? [el("h3", {}, "Sound")] : []),
-    grid([
-      "Volume",
-      slider(...bind(draft, "volume"), {
-        min: 0,
-        max: 100,
-        show: (v) => `${v}%`,
-        // Heard while the slider moves, before the change is saved.
-        onInput: (percent) => invoke("set_volume", { percent }),
-      }),
+    grid(...(pluginSet("voice") ? [["Call volume", loudness("volume"), "The seats' voices. The speaker button by your name has both volumes too."]] : []), [
+      "App sounds",
+      loudness("sound_volume"),
+      pluginSet("voice") ? "The sound when a message comes, and when a call starts or ends." : "The sound when a message comes.",
     ], [
       "Messages",
       check(...bind(draft, "message_sound"), "Sound when a message comes"),
@@ -4807,8 +4808,8 @@ function settingsClose(back = false) {
   settling = null;
   const last = pending ? apply() : Promise.resolve();
   applying = last.catch(() => {});
-  // A volume that was tried out but never saved goes back to what it was.
-  last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
+  // Volumes that were tried out but never saved go back to what they were.
+  last.then(async () => tryVolumes((await invoke("settings")).config));
   saveBrief();
   saveWording();
   if (scene) leaveScene();

@@ -206,10 +206,17 @@ pub fn agent_id(window: WebviewWindow, call: State<Call>, name: String) -> Resul
     call.with(&window, |engine| engine.agent_id(&name)).ok_or_else(|| format!("there is no agent {name}"))
 }
 
-/// Volume is heard while the slider moves, before the change is saved.
+/// The volumes are heard while a slider moves, before the change is saved.
 #[tauri::command]
-pub fn set_volume(window: WebviewWindow, call: State<Call>, percent: u32) {
-    call.lock(&window).set_volume(percent.min(100))
+pub fn set_volumes(window: WebviewWindow, call: State<Call>, voices: u32, sounds: u32) {
+    call.lock(&window).set_volumes(voices, sounds)
+}
+
+/// The volumes as set by the speaker button, saved. A window with its settings open takes them over.
+#[tauri::command]
+pub fn keep_volumes(window: WebviewWindow, call: State<Call>, voices: u32, sounds: u32) {
+    call.with(&window, |engine| engine.keep_volumes(voices, sounds));
+    let _ = window.app_handle().emit("settings-changed", ());
 }
 
 /// Play a sample of a voice as set up in the settings window.

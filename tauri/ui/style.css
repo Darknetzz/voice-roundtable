@@ -3724,7 +3724,7 @@ body.update :is(#foot #about, #open-settings)::after {
   color: var(--text);
 }
 
-/* You, by picture and name, then mic and sound while in a call, then settings; set off from
+/* You, by picture and name, then the mic while in a call, sound and settings; set off from
    the list by a line. */
 #me {
   flex: none;
@@ -4163,6 +4163,23 @@ body.update :is(#foot #about, #open-settings)::after {
   margin: 4px 2px;
   border: 0;
   border-top: 1px solid var(--edge);
+}
+
+/* The volumes, over the speaker button. */
+#menu.volumes {
+  width: 240px;
+}
+
+#menu.volumes label {
+  padding: 6px 10px 2px;
+}
+
+#menu.volumes .slider input {
+  min-width: 0;
+}
+
+#menu.volumes .slider output {
+  width: 42px;
 }
 
 /* A submenu opens beside its entry while the pointer is on it. */

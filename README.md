@@ -76,8 +76,10 @@ The window is a webview (Tauri).
 - A seat's reply that failed or timed out has **Try again** on its line: the seat is asked
   again once the floor is free.
 - You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
-- **Mic** mutes your microphone (typing still works). **Sound** mutes the voices: replies
-  then appear as text only. Muting sound mutes the mic too; you can unmute the mic alone,
+- **Mic** mutes your microphone (typing still works). The speaker button
+  beside it opens two volumes, **Call** for the voices (`volume`) and **App sounds** for messages that come and calls that
+  start or end (`sound_volume`), and **Mute**; a right click on it mutes at once. Muted, replies
+  appear as text only. Muting sound mutes the mic too; you can unmute the mic alone,
   and sound coming back unmutes the mic only if muting sound is what muted it.
 - The app opens with no call running and the microphone closed. **Start call** opens it;
   **End call** lets go of it again. Typing works either way.

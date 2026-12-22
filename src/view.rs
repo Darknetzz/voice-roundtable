@@ -15,6 +15,8 @@ pub struct View {
     call_place: Option<String>,
     mic_on: bool,
     sound_on: bool,
+    /// The volume of the voices and of the app's own sounds, while they are this computer's.
+    volumes: Option<(u32, u32)>,
     mic_broken: bool,
     mic_loading: bool,
     /// A model is thinking or speaking.
@@ -436,6 +438,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         call_place: engine.call_place(),
         mic_on: engine.mic_on,
         sound_on: engine.sound(),
+        volumes: engine.volumes(),
         mic_broken: engine.mic == Mic::Broken,
         mic_loading: engine.mic == Mic::Loading,
         busy: engine.here.turns.phase() != Phase::Idle,

@@ -33,6 +33,8 @@ pub struct Config {
     pub handoff_timeout_mins: u64,
     /// Loudness of the voices, in percent.
     pub volume: u32,
+    /// Loudness of the app's own sounds, in percent: a message that comes, a call that starts or ends.
+    pub sound_volume: u32,
     /// Microphone and sound switches, kept as they were left.
     pub mic: bool,
     pub sound: bool,
@@ -2045,6 +2047,7 @@ impl Default for Config {
             request_timeout_secs: 60,
             handoff_timeout_mins: 30,
             volume: 100,
+            sound_volume: 100,
             mic: true,
             sound: true,
             message_sound: true,
@@ -2226,6 +2229,7 @@ impl Config {
         };
         config.reply_cap = config.reply_cap.clamp(1, MAX_REPLY_CAP);
         config.volume = config.volume.min(100);
+        config.sound_volume = config.sound_volume.min(100);
         config.zoom = config.zoom.clamp(*ZOOM.start(), *ZOOM.end());
         config.base = base;
         Ok(config)
@@ -2280,6 +2284,10 @@ impl Config {
         {
             plugins.entry("phone").or_insert(on);
         }
+        // As written while one volume was for everything.
+        if let Some(volume) = file.get("volume").cloned() {
+            file.entry("sound_volume").or_insert(volume);
+        }
         let mut whole = toml::Table::try_from(Config::default())?;
         overlay(&mut whole, file);
         let mut config: Config = whole.try_into()?;
@@ -2293,6 +2301,7 @@ impl Config {
         self.max_seats = self.max_seats.clamp(1, MAX_SEATS_LIMIT);
         self.zoom = self.zoom.clamp(*ZOOM.start(), *ZOOM.end());
         self.volume = self.volume.min(100);
+        self.sound_volume = self.sound_volume.min(100);
         self.appearance.tidy();
         self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);
         self.editor.indent = self.editor.indent.clamp(INDENT.0, INDENT.1);
@@ -3230,6 +3239,19 @@ mod tests {
         config.tidy();
         assert_eq!((config.editor.indent, config.terminal.scrollback), (1, 50_000));
         assert_eq!(config.terminal.args, ["--login"]);
+    }
+
+    #[test]
+    fn the_apps_sounds_are_as_loud_as_the_one_volume_was() {
+        let volumes = |text: &str| {
+            let config = Config::parse(text).unwrap();
+            (config.volume, config.sound_volume)
+        };
+        assert_eq!(volumes(""), (100, 100));
+        assert_eq!(volumes("volume = 50"), (50, 50));
+        assert_eq!(volumes("volume = 50\nsound_volume = 20"), (50, 20));
+        assert_eq!(volumes("sound_volume = 20"), (100, 20));
+        assert_eq!(volumes("volume = 500\nsound_volume = 900"), (100, 100));
     }
 
     #[test]

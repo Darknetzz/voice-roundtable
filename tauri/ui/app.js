@@ -693,19 +693,19 @@ function draw(next) {
   call.classList.toggle("off", ends);
   call.disabled = !view.live && (view.mic_broken || empty);
 
-  // Mic and sound belong to a call: shown beside your name only while one is on.
+  // The mic belongs to a call: shown beside your name only while one is on.
   $("mic").hidden = !ends;
-  // Without calls it is there only to bring the sound of messages back.
   const voice = pluginOn("voice");
   $("call").hidden = !voice;
-  $("sound").hidden = !ends && (voice || view.sound_on);
+  // While a call is on a phone, sound is switched there.
+  $("sound").hidden = !view.volumes;
   toggle($("mic"), view.mic_on, ["mic", "Mute the microphone"], ["mic-off", "Microphone muted: unmute"]);
   $("mic").disabled = view.mic_broken;
   toggle(
     $("sound"),
     view.sound_on,
-    ["volume-2", "Mute the sound: replies appear as text only, and the microphone is muted too"],
-    ["volume-x", "Sound muted: unmute"],
+    ["volume-2", "Volume · right click mutes"],
+    ["volume-x", "Sound muted · right click unmutes"],
   );
   $("scenario").hidden = !pluginOn("scenarios");
   // You, by name and picture, on the settings button.
@@ -1448,6 +1448,48 @@ function unmenu() {
   const box = $("menu");
   box?.remove();
   return !!box;
+}
+
+const switchSound = () => invoke("set_sound", { on: !view.sound_on });
+
+/// The volumes set by the sliders and not yet saved, and the timer that saves them.
+let unsavedVolumes = null;
+let volumeTimer = 0;
+
+/// The volumes, over the speaker button: heard as a slider moves, saved once it rests.
+function volumeMenu() {
+  const now = unsavedVolumes ?? [...view.volumes];
+  const row = (label, which) => {
+    const out = el("output", {}, `${now[which]}%`);
+    const input = el("input", { type: "range", min: 0, max: 100, value: now[which], ariaLabel: `${label} volume` });
+    input.oninput = () => {
+      now[which] = Number(input.value);
+      out.textContent = `${now[which]}%`;
+      unsavedVolumes = now;
+      const [voices, sounds] = now;
+      invoke("set_volumes", { voices, sounds });
+      clearTimeout(volumeTimer);
+      volumeTimer = setTimeout(() => {
+        unsavedVolumes = null;
+        invoke("keep_volumes", { voices, sounds });
+      }, 300);
+    };
+    return el("label", {}, label, el("div", { className: "slider" }, input, out));
+  };
+  const mute = view.sound_on
+    ? ["Mute", switchSound, false, "volume-x", "", "Replies appear as text only. In a call the microphone is muted too."]
+    : ["Unmute", switchSound, false, "volume-2"];
+  const at = $("sound").getBoundingClientRect();
+  popup({ clientX: at.left, clientY: at.top }, [mute]);
+  const box = $("menu");
+  box.classList.add("volumes");
+  box.onclick = (e) => e.stopPropagation();
+  box.prepend(...(pluginOn("voice") ? [row("Call", 0)] : []), row("App sounds", 1), make("hr", "rule"));
+  // Its size is only known now.
+  box.style.left = `${Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4))}px`;
+  box.style.top = `${at.top - box.offsetHeight - 4}px`;
+  fitMenu(box);
+  box.querySelector("input").focus();
 }
 
 /// The conversations with a seat's message not yet seen. What was seen of each, by its
@@ -2460,7 +2502,13 @@ $("typed").addEventListener("input", sendable);
 
 $("call").onclick = () => invoke(view?.live && !view.call_place ? "end_call" : "start_call");
 $("mic").onclick = () => invoke("set_mic", { on: !view.mic_on });
-$("sound").onclick = () => invoke("set_sound", { on: !view.sound_on });
+$("sound").onclick = (e) => {
+  // The click that opens it would close it on its way up.
+  e.stopPropagation();
+  if ($("menu")?.classList.contains("volumes")) unmenu();
+  else volumeMenu();
+};
+$("sound").oncontextmenu = switchSound;
 $("cut").onclick = () => invoke("cut");
 $("send").onclick = () => send(true);
 $("tell").onclick = () => send(false);

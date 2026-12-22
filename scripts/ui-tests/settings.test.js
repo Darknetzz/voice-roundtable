@@ -50,7 +50,7 @@ class Element {
 
 /// What the app answers to `settings`, with only what the pages opened here read.
 const answer = () => ({
-  config: { volume: 100, prompt: {}, seat: [], preset: [], snippet: [], plugins: { voice: true, scenarios: true, workspace: true, terminal: true, handoff: true } },
+  config: { volume: 100, sound_volume: 80, prompt: {}, seat: [], preset: [], snippet: [], plugins: { voice: true, scenarios: true, workspace: true, terminal: true, handoff: true } },
   cast: [],
   wordings: [
     { key: "links", title: "Links", when: "Always", source: "app", app: "Links: as {human} sees them.", needs: "" },
@@ -1123,6 +1123,17 @@ async function versions(changelog) {
   });
 }
 
+test("closed, both volumes go back to what is saved", async () => {
+  const ui = start();
+  await opened(ui, "general");
+  ui.window.settingsClose();
+  await settled();
+  for (const each of ui.asked.splice(0)) each.answer();
+  await settled();
+  const sent = ui.said.filter(([command]) => command === "set_volumes").map(([, volumes]) => ({ ...volumes }));
+  assert.deepEqual(sent, [{ voices: 100, sounds: 80 }]);
+});
+
 test("what goes for every conversation is under Turns & limits, not under Call", async () => {
   // Every text on the page shown.
   const words = (node) => (typeof node === "string" ? [node] : (node?.children ?? []).flatMap(words));
@@ -1140,7 +1151,7 @@ test("what goes for every conversation is under Turns & limits, not under Call",
   const moved = ["Go on until tagged", "Next to speak", "Fair rotation", "Whispers", "Reply cap", "Seats in a conversation", "Give up on a reply after", "Stop handed-off work after"];
   for (const name of [...moved, "Empty conversations"]) assert.ok(turns.includes(name), `${name} is under Turns & limits`);
   for (const name of moved) assert.ok(!call.includes(name), `${name} is not under Call`);
-  for (const name of ["Volume", "Mic threshold"]) assert.ok(call.includes(name), `${name} is under Call`);
+  for (const name of ["Call volume", "App sounds", "Mic threshold"]) assert.ok(call.includes(name), `${name} is under Call`);
 });
 
 test("the changelog is read as versions, without its first lines, its links and what is empty", async () => {
