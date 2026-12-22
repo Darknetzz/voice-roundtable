@@ -105,6 +105,8 @@ pub struct Config {
     pub auto: Auto,
     /// Which of the plugins built into the app (`plugin::all`) are on, by id.
     pub plugins: BTreeMap<String, bool>,
+    /// Keys that work while another program has the focus.
+    pub hotkeys: Hotkeys,
     /// The Git plugin's own settings.
     pub git: Git,
     /// The Diagnostics plugin's own settings.
@@ -139,6 +141,18 @@ pub struct Stt {
     /// The mic stays open while a seat speaks in a call on this computer, and speech cuts it off. Without
     /// headphones the seats would hear themselves.
     pub talk_over: bool,
+}
+
+/// Such as `Ctrl+Shift+KeyM` or `F9`; empty for none, since a key taken here is gone from every other program.
+#[derive(Deserialize, Serialize, Clone, PartialEq, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hotkeys {
+    /// Cuts off whoever speaks.
+    pub cut: String,
+    /// Mutes the mic, and unmutes it.
+    pub mute: String,
+    /// While one is set, the mic is open in a call on this computer only as long as it is held down.
+    pub talk: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
@@ -1936,6 +1950,7 @@ impl Default for Config {
                 ("todos".into(), false),
                 ("memories".into(), false),
             ]),
+            hotkeys: Hotkeys::default(),
             git: Git::default(),
             diagnostics: Diagnostics::default(),
             phone: Phone::default(),

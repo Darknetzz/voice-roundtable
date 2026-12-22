@@ -3061,6 +3061,14 @@ label.check {
   gap: 8px;
 }
 
+/* A hotkey's box, what takes it away, and what is wrong with it. */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* A plugin's on/off: a checkbox drawn as a sliding switch. */
 label.switch {
   display: inline-flex;

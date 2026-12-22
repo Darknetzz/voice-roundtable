@@ -148,6 +148,13 @@ threads = 8
 talk_over = false            # true keeps the mic open while a seat speaks, and talking cuts it off:
                              # with headphones only, or the seats hear themselves
 
+# Keys that work while another program has the focus, such as "Ctrl+Shift+KeyM" or "F9". Empty for none:
+# one set here is gone from every other program.
+[hotkeys]
+cut = ""                     # cuts off whoever speaks
+mute = ""                    # mutes the mic, and unmutes it
+talk = ""                    # while one is set, the mic is open only as long as it is held down
+
 [kokoro]
 model = "models/kokoro.onnx"
 tokenizer = "models/tokenizer.json"

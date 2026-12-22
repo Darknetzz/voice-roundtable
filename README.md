@@ -64,6 +64,9 @@ The window is a webview (Tauri).
   **Talk over the seats** (`talk_over`, in Settings, Call): the mic stays open, and speaking cuts the seat off.
   The Android app has a switch of its own for calls on the phone, under Settings, This phone.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
+- **Hotkeys** (`[hotkeys]`, in Settings, Call) work while another program has the focus: one cuts off whoever speaks, one
+  mutes the mic, and with one for **Hold to talk** the mic is open only while it is held down, also over a seat that
+  speaks. None is set at first, since a key taken here is gone from every other program.
 - A message typed while a model is thinking or speaking waits until that reply ends.
   **Send now** on it cuts the model off and sends it at once.
 - A seat's reply that failed or timed out has **Try again** on its line: the seat is asked
@@ -918,7 +921,7 @@ cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md
 - `connectors.toml` and `providers.toml` edited by hand are read at start: such a change needs a
   restart. Changes made in the settings window take effect at once.
 - No echo cancellation on the computer: without headphones an assistant cannot be talked over. Use Esc.
-- Esc only works while the window has focus.
+- Esc only works while the window has focus. A hotkey works anywhere.
 - Projects are read with three plain tools, git's status, log and diffs while the Git plugin is
   on, and the last check's problems while Diagnostics is: no symbols or references. Search is a plain text match, not a regular
   expression.

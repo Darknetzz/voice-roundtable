@@ -103,6 +103,8 @@ pub struct Ear {
     /// Within a call, audio is thrown away while this is false, which is how the assistants are kept
     /// from hearing themselves.
     pub open: Arc<AtomicBool>,
+    /// Set as `open` goes because you let go of the talk key: what you were saying is over, not thrown away.
+    pub over: Arc<AtomicBool>,
     /// The loudness of the latest audio (the bits of an `f32`), for a meter.
     pub level: Arc<AtomicU32>,
 }
@@ -117,7 +119,7 @@ pub fn listen(
     before: Option<JoinHandle<()>>,
     report: impl Fn(Heard) + Send + 'static,
 ) -> JoinHandle<()> {
-    let (config, Ear { site, live, open, level }) = (config.clone(), ear);
+    let (config, Ear { site, live, open, over, level }) = (config.clone(), ear);
     std::thread::spawn(move || {
         let run = move |report: &dyn Fn(Heard)| -> Result<()> {
             if let Some(before) = before {
@@ -181,22 +183,22 @@ pub fn listen(
                     };
                     if !open.load(Ordering::Relaxed) {
                         level.store(0, Ordering::Relaxed);
+                        if over.swap(false, Ordering::Relaxed) {
+                            // The last of the word may be in this block.
+                            let ended = block.into_iter().filter_map(|sample| detector.push(sample)).last();
+                            let ended = ended.filter(|edge| matches!(edge, Edge::Ended(_)));
+                            if let Some(edge) = ended.or_else(|| detector.finish()) {
+                                tell(edge, &mut *whisper, &stt.languages, report)?;
+                            }
+                        }
                         detector.reset();
                         continue;
                     }
                     let loudness = (block.iter().map(|s| s * s).sum::<f32>() / block.len().max(1) as f32).sqrt();
                     level.store(loudness.to_bits(), Ordering::Relaxed);
                     for sample in block {
-                        match detector.push(sample) {
-                            Some(Edge::Started) => report(Heard::Speaking),
-                            Some(Edge::Sure) => report(Heard::Sure),
-                            Some(Edge::Dropped) => report(Heard::Nothing),
-                            Some(Edge::Ended(utterance)) => {
-                                report(Heard::Working);
-                                let text = whisper.transcribe(&utterance, &stt.languages)?;
-                                report(if text.is_empty() { Heard::Nothing } else { Heard::Text(text) });
-                            }
-                            None => {}
+                        if let Some(edge) = detector.push(sample) {
+                            tell(edge, &mut *whisper, &stt.languages, report)?;
                         }
                     }
                 }
@@ -209,6 +211,21 @@ pub fn listen(
             report(Heard::Failed(format!("{e:#}")));
         }
     })
+}
+
+/// Report what the detector found, with the words once there are some.
+fn tell(edge: Edge, by: &mut dyn Transcriber, languages: &[String], report: &dyn Fn(Heard)) -> Result<()> {
+    match edge {
+        Edge::Started => report(Heard::Speaking),
+        Edge::Sure => report(Heard::Sure),
+        Edge::Dropped => report(Heard::Nothing),
+        Edge::Ended(utterance) => {
+            report(Heard::Working);
+            let text = by.transcribe(&utterance, languages)?;
+            report(if text.is_empty() { Heard::Nothing } else { Heard::Text(text) });
+        }
+    }
+    Ok(())
 }
 
 /// Take in the settings sent since, waiting this long for the first. False once nothing can send
@@ -278,6 +295,12 @@ impl Detector {
         self.preroll.clear();
         self.utterance = None;
         (self.run, self.voiced, self.quiet) = (0, 0, 0);
+    }
+
+    /// End the utterance here, if there is one.
+    fn finish(&mut self) -> Option<Edge> {
+        let utterance = self.utterance.take()?;
+        Some(if self.voiced >= MIN_VOICED_FRAMES { Edge::Ended(utterance) } else { Edge::Dropped })
     }
 
     fn push(&mut self, sample: f32) -> Option<Edge> {
@@ -397,6 +420,19 @@ mod tests {
         let out = edges(&mut d, &tone(400, 0.001));
         assert_eq!(out.len(), 1);
         assert!(out[0].starts_with("ended 2"), "{out:?}");
+    }
+
+    #[test]
+    fn letting_go_of_the_key_ends_what_was_said() {
+        let mut d = Detector::new(&Stt::default());
+        assert!(d.finish().is_none(), "nothing was");
+        edges(&mut d, &tone(150, 0.2));
+        assert!(matches!(d.finish(), Some(Edge::Dropped)));
+        d.reset();
+        edges(&mut d, &tone(600, 0.2));
+        assert!(matches!(d.finish(), Some(Edge::Ended(said)) if said.len() == MIC_RATE as usize * 6 / 10));
+        d.reset();
+        assert!(d.finish().is_none(), "it is told once");
     }
 
     #[test]

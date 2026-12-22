@@ -54,6 +54,7 @@ Also uses `anyhow`, `serde` and `serde_json`, at the versions above.
 | Crate | Version | Licence | Used for |
 |---|---|---|---|
 | `tauri` | 2.13.1 | Apache-2.0 or MIT | The window and its commands |
+| `tauri-plugin-global-shortcut` | 2.4.1 | Apache-2.0 or MIT | Hotkeys that work in every program |
 | `tauri-plugin-opener` | 2.7.3 | Apache-2.0 or MIT | Opening links and folders outside the app |
 | `rfd` | 0.18.0 | MIT | File and folder dialogs |
 | `tauri-build` (build) | 2.8.1 | Apache-2.0 or MIT | Tauri's build step |

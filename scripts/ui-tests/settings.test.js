@@ -1126,7 +1126,7 @@ async function versions(changelog) {
 test("what goes for every conversation is under Turns & limits, not under Call", async () => {
   // Every text on the page shown.
   const words = (node) => (typeof node === "string" ? [node] : (node?.children ?? []).flatMap(words));
-  const config = { ...answer().config, stt: { languages: ["en"] } };
+  const config = { ...answer().config, hotkeys: { cut: "", mute: "", talk: "" }, stt: { languages: ["en"] } };
   const on = async (page) => {
     const ui = start();
     const open = ui.window.settingsOpen(page);

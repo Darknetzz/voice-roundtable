@@ -99,5 +99,6 @@ pub fn import_take(window: WebviewWindow, parts: Parts) -> Result<String, String
     let mut taken = said(taken.inspect_err(|_| call.with(&window, |engine| engine.restored(None))))?;
     let changed = taken.config.take();
     call.with(&window, |engine| engine.restored(changed));
+    crate::hotkeys::follow(window.app_handle());
     Ok(taken.line())
 }

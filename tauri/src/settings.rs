@@ -1,5 +1,6 @@
 //! Commands of the settings window: the settings, voices, servers and connectors.
 
+use crate::hotkeys::{self, Problems};
 use crate::workspace::Unsaved;
 use crate::{Call, locked, phone, said, zoom};
 use roundtable::backend::Offered;
@@ -57,6 +58,8 @@ pub struct Settings {
     /// Each block the seats are told, in the app's words, and how long one's own may be.
     wordings: &'static [prompt::Text],
     max_wording: usize,
+    /// Which of the hotkeys do not work, and why.
+    hotkeys: Problems,
 }
 
 #[tauri::command]
@@ -87,6 +90,7 @@ pub fn settings(window: WebviewWindow, call: State<Call>) -> Settings {
         plugins: plugin::listed(),
         wordings: &prompt::TEXTS,
         max_wording: prompt::MAX_WORDING_CHARS,
+        hotkeys: hotkeys::problems(window.app_handle()),
         config,
     }
 }
@@ -117,6 +121,8 @@ pub struct Applied {
     kept: bool,
     /// Each seat's name as it is now: a name that was taken has been given a number.
     names: Vec<String>,
+    /// Which of the hotkeys do not work, and why.
+    hotkeys: Problems,
 }
 
 /// Put edited settings into effect and write them to `roundtable.toml`.
@@ -143,14 +149,16 @@ pub fn apply_settings(
         }
     }
     let mut other_versions = false;
-    let applied = call.with(&window, |engine| {
+    let mut applied = call.with(&window, |engine| {
         other_versions = engine.config.update_channel != config.update_channel;
         // The page never sees the folder the settings live in.
         config.base = engine.config.base.clone();
         let saved = engine.apply(config);
-        Applied { saved, kept, names: engine.config.seats.iter().map(|seat| seat.name.clone()).collect() }
+        let names = engine.config.seats.iter().map(|seat| seat.name.clone()).collect();
+        Applied { saved, kept, names, hotkeys: Problems::new() }
     });
     phone::follow(&app);
+    applied.hotkeys = hotkeys::follow(&app);
     if other_versions {
         crate::update::changed(&app);
     }

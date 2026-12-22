@@ -8,6 +8,7 @@
 
 mod conversation;
 mod export;
+mod hotkeys;
 mod phone;
 mod scenarios;
 mod settings;
@@ -289,11 +290,13 @@ fn main() -> anyhow::Result<()> {
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Call { engine, windows, wake, fresh, picked: Mutex::default(), scenario: Mutex::default() })
         .manage(Unsaved::default())
         .manage(Terminals::default())
         .manage(Owners::default())
         .manage(update::Updates::default())
+        .manage(hotkeys::Hotkeys::default())
         .on_window_event(|window, event| match event {
             // Files with unsaved changes: the page asks what to do with them, then closes.
             tauri::WindowEvent::CloseRequested { api, .. }
@@ -334,6 +337,7 @@ fn main() -> anyhow::Result<()> {
                 phone::follow(&app);
             }
             update::follow(&app);
+            hotkeys::follow(&app);
             std::thread::spawn(move || pump(app, pumped, shown, woken, again, ringing));
             Ok(())
         })

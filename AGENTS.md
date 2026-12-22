@@ -92,6 +92,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/conversation.rs` | Commands about the conversation in a window: call, messages, attached files, seats, projects and tasks, the list of saved ones |
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
 | `tauri/src/phone.rs` | The Phone page's commands, and the phones' server kept as the settings say (`follow`) |
+| `tauri/src/hotkeys.rs` | The keys that work in every program (`[hotkeys]`): registered, and what they do |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
@@ -149,6 +150,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A model's text is untrusted in the page: it reaches the DOM only through `markdown()` in
   `app.js` (marked, then DOMPurify), or as `textContent`. No pictures from its text, no remote
   resources, and links only through the `open_link` command, which takes web addresses alone.
+- Hotkeys are registered from Rust alone (`hotkeys.rs`), never with the engine locked: the plugin waits for the main thread.
 - The page gets no more than `core:default` and the app's own commands. Do not add plugin
   permissions or loosen the content security policy to make something work.
 - A seat's `icon` reaches a CSS `url()`: `Seat::icon` (and `iconOf` in `settings.js`) let only
@@ -594,7 +596,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   list through `up(list)`, and an item removed by its page's key is told to `forget`.
 - The mic is closed while an assistant speaks (no echo cancellation), but where the user can talk over them: `Engine::talks_over`,
   by `[stt] talk_over` here and by what the phone sent with `start_call` there. `Heard::Sure` then cuts the seat off, never `Speaking`,
-  which a click is enough for. Anything that opens
+  which a click is enough for. With a talk key (`Engine::held`) the mic is open only while that is held: letting go sets `mic_over`
+  before the mic is shut, so that what was said is transcribed and not thrown away. Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`, which
   looks at the conversation in the call.
 - Sound devices come and go, and a stream never moves to another by itself: never keep a device, or that there was none.

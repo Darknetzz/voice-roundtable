@@ -283,6 +283,10 @@ pub struct Engine {
     quiet_until: Instant,
     /// The call on a phone was started there with talking over the seats on.
     phone_talks_over: bool,
+    /// Tells the thread that listens that the talk key was let go of.
+    mic_over: Arc<AtomicBool>,
+    /// Whether the talk key is held down; none while there is no such key.
+    held: Option<bool>,
     /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
     mic_level: Arc<AtomicU32>,
     /// Loudness of what the speaker plays, written by the player (the bits of an `f32`).
@@ -459,6 +463,7 @@ struct Wires {
     calling: Arc<AtomicU64>,
     site: Site,
     mic_open: Arc<AtomicBool>,
+    mic_over: Arc<AtomicBool>,
     sound_on: Arc<AtomicBool>,
     volume: Arc<AtomicU32>,
     mic_level: Arc<AtomicU32>,
@@ -475,6 +480,7 @@ impl Wires {
             calling: Arc::new(AtomicU64::new(0)),
             site: Site::default(),
             mic_open: Arc::new(AtomicBool::new(false)),
+            mic_over: Arc::default(),
             sound_on: Arc::new(AtomicBool::new(config.sound)),
             volume: Arc::new(AtomicU32::new(config.volume)),
             mic_level: Arc::new(AtomicU32::new(0)),
@@ -487,7 +493,8 @@ impl Wires {
         // A `Sender` is cloned for each thread, from under a lock: it is shared here.
         let (notify, wake) = (std::sync::Mutex::new(self.send.clone()), wake.clone());
         let (site, live) = (self.site.clone(), self.live.clone());
-        let ear = stt::Ear { site, live, open: self.mic_open.clone(), level: self.mic_level.clone() };
+        let (open, over) = (self.mic_open.clone(), self.mic_over.clone());
+        let ear = stt::Ear { site, live, open, over, level: self.mic_level.clone() };
         Arc::new(move |config, run, before| {
             let (changes, changed) = mpsc::channel();
             let (notify, woken) = (notify.lock().unwrap().clone(), wake.clone());
@@ -575,7 +582,8 @@ impl Engine {
         for problem in problems {
             here.turns.note(&problem);
         }
-        let Wires { send, events, live, calling, site, mic_open, sound_on, volume, mic_level, out_level } = wires;
+        let Wires { send, events, live, calling, site, mic_open, mic_over, sound_on, volume, mic_level, out_level } =
+            wires;
         Engine {
             history: history::list(&folder),
             here,
@@ -612,6 +620,8 @@ impl Engine {
             voiced: voiced(&silenced(config.clone())),
             quiet_until: Instant::now(),
             phone_talks_over: false,
+            mic_over,
+            held: None,
             mic_level,
             out_level,
             config,
@@ -979,7 +989,9 @@ impl Engine {
                 Heard::Text(text) => {
                     self.mic = Mic::Waiting;
                     // Checked again here: the mic may have been shut while this was transcribing.
-                    if self.mic_open.load(Ordering::Relaxed) && self.calling() {
+                    // What was said with the talk key held counts after it is let go of.
+                    let meant = self.key_held().is_some() && self.mic_on;
+                    if (meant || self.mic_open.load(Ordering::Relaxed)) && self.calling() {
                         let actions = self.here.turns.heard(&text);
                         self.act(actions);
                     }
@@ -1024,10 +1036,16 @@ impl Engine {
             && self.previewing.is_none()
             && self.chiming == 0
             && now >= self.quiet_until;
-        let open = live && self.mic_on && clear;
+        let let_go = self.key_held() == Some(false);
+        let open = live && self.mic_on && clear && !let_go;
+        // Said before it is shut, or the thread could throw away what it has.
+        let was = self.mic_open.load(Ordering::Relaxed);
+        if open || was && let_go && live && self.mic_on {
+            self.mic_over.store(!open, Ordering::Relaxed);
+        }
         self.mic_open.store(open, Ordering::Relaxed);
         // What was being heard is thrown away, without a word from the thread that listens.
-        if !open && matches!(self.mic, Mic::Hearing | Mic::Talking) {
+        if !open && !let_go && matches!(self.mic, Mic::Hearing | Mic::Talking) {
             self.mic = Mic::Waiting;
         }
         (now < self.quiet_until).then(|| self.quiet_until - now)
@@ -1036,12 +1054,33 @@ impl Engine {
     /// Whether the mic stays open while a seat speaks in the call: as the settings say here, and as the
     /// phone said on one.
     fn talks_over(&self) -> bool {
-        if self.site.far().is_some() { self.phone_talks_over } else { self.config.stt.talk_over }
+        // Who holds the talk key means it, headphones or not.
+        if self.site.far().is_some() { self.phone_talks_over } else { self.config.stt.talk_over || self.held.is_some() }
+    }
+
+    /// Whether the talk key is held, where it counts: a phone's microphone knows nothing of it.
+    fn key_held(&self) -> Option<bool> {
+        self.held.filter(|_| self.site.far().is_none())
+    }
+
+    /// The talk key was pressed or let go of; none is set, with none.
+    pub fn talk_key(&mut self, held: Option<bool>) {
+        self.held = held;
+    }
+
+    /// Cut off whoever speaks in the call, or without one in the conversation `else_in`.
+    pub fn cut_call(&mut self, else_in: Option<Key>) {
+        let back = self.here.key;
+        if self.call_key().or(else_in).is_some_and(|key| self.focus(key)) {
+            self.cut();
+        }
+        self.focus(back);
     }
 
     /// Cut off the seat you talk over, also one that began while you were talking.
     fn talk_over(&mut self) {
-        if self.mic != Mic::Talking || !self.live() || !self.talks_over() {
+        let talking = self.mic == Mic::Talking || self.key_held() == Some(true) && self.mic_on;
+        if !talking || !self.live() || !self.talks_over() {
             return;
         }
         let Some(key) = self.call_key() else { return };
@@ -2762,6 +2801,7 @@ impl Engine {
                     _ if !self.mic_on => "mic muted, type below",
                     Mic::Hearing | Mic::Talking => "hearing you…",
                     Mic::Transcribing => "transcribing…",
+                    Mic::Waiting if self.key_held() == Some(false) => "hold the talk key to speak",
                     Mic::Waiting => "listening",
                 };
                 format!("{turn} · {mic}")
@@ -4313,6 +4353,68 @@ pub(crate) mod tests {
             rig.tick(&[]);
             assert!(!speaking(&rig) && rig.mic_open());
         }
+    }
+
+    #[test]
+    fn with_a_talk_key_the_mic_is_open_while_it_is_held() {
+        let speaking = |rig: &Rig| matches!(rig.here.turns.phase(), Phase::Speaking(_));
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.talk_key(Some(false));
+        rig.start_call();
+        (rig.mic, rig.voices_ready) = (Mic::Waiting, true);
+        rig.chiming = 0;
+        rig.quiet_until = Instant::now();
+        rig.tick(&[]);
+        assert!(!rig.mic_open() && rig.status().ends_with("hold the talk key to speak"));
+        assert!(!rig.mic_over.load(Ordering::Relaxed), "nothing was begun");
+        rig.say("hello");
+        rig.settle_until(speaking);
+        rig.tick(&[]);
+        assert!(speaking(&rig) && !rig.mic_open());
+
+        // Pressed, it takes the floor. What was said until it is let go of is heard after that.
+        rig.talk_key(Some(true));
+        rig.tick(&[]);
+        assert!(!speaking(&rig) && rig.mic_open());
+        rig.talk_key(Some(false));
+        rig.tick(&[]);
+        rig.tick(&[]);
+        assert!(!rig.mic_open() && rig.mic_over.load(Ordering::Relaxed), "until the thread that listens has seen it");
+        let run = rig.listened;
+        rig.handle(Event::Mic { run, heard: Heard::Text("one moment".into()) });
+        assert!(rig.here.turns.lines.iter().any(|line| line.text == "one moment"));
+
+        // Muted it opens nothing, and a call on a phone goes by the phone alone.
+        rig.set_mic(false);
+        rig.talk_key(Some(true));
+        rig.tick(&[]);
+        assert!(!rig.mic_open());
+        rig.set_mic(true);
+        rig.talk_key(Some(false));
+        rig.start_call_on(phone(4).0, false);
+        rig.cut();
+        rig.chiming = 0;
+        rig.quiet_until = Instant::now();
+        rig.tick(&[]);
+        assert!(rig.mic_open());
+    }
+
+    #[test]
+    fn the_call_is_cut_off_from_anywhere() {
+        let speaking = |rig: &Rig| matches!(rig.here.turns.phase(), Phase::Speaking(_));
+        let mut rig = rig();
+        rig.add("Claude");
+        let called = rig.here.key;
+        rig.start_call();
+        rig.say("hello");
+        rig.settle_until(speaking);
+        let other = rig.aside();
+        rig.focus(other);
+        rig.cut_call(Some(other));
+        assert_eq!(rig.here.key, other);
+        rig.focus(called);
+        assert!(!speaking(&rig));
     }
 
     #[test]

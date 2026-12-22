@@ -287,6 +287,10 @@ async function apply() {
       box.oninput(false);
     }
   }
+  if (applied.hotkeys && meta) {
+    meta.hotkeys = applied.hotkeys;
+    for (const what of Object.keys(HOTKEYS)) $(`key-${what}`)?.replaceChildren(meta.hotkeys[what] ?? "");
+  }
   if (applied.kept) {
     if (draft) {
       draft.plugins.workspace = true;
@@ -1413,6 +1417,7 @@ const pages = {
       pluginSet("voice") && "When it is not spoken: outside the call, or in another conversation.",
     ]),
     ...(pluginSet("voice") ? listening() : []),
+    ...hotkeys(),
   ],
 
   phone: () => [
@@ -1772,6 +1777,63 @@ function listening() {
       ],
     ),
   ];
+}
+
+const HOTKEYS = {
+  cut: ["Cut off", "Stops whoever speaks in the call, or in the main window, as Esc does."],
+  mute: ["Mute the mic", "Mutes it, and unmutes it when pressed again."],
+  talk: ["Hold to talk", "While a key is set, the mic is open only as long as you hold it down, and what you say is sent when you let go. It cuts off a seat that speaks. For calls on this computer."],
+};
+
+/// The Call page's keys that work in every program.
+function hotkeys() {
+  const used = Object.entries(HOTKEYS).filter(([what]) => what === "cut" || pluginSet("voice"));
+  return [
+    headed("h3", "Hotkeys", "They work while another program has the focus, and are gone from that program. None is set until you pick one."),
+    grid(...used.map(([what, [name, about]]) => [name, keyBox(what), about])),
+  ];
+}
+
+/// A key as it is shown: `Ctrl+Shift+KeyM` is Ctrl+Shift+M.
+const keyShown = (key) => key.replace(/\b(Key|Digit)(?=.$)/, "").replace("Super", "Win");
+
+/// The keys held in a `keydown`, as the settings write them: null while only Ctrl and such are, or for one other
+/// programs cannot do without.
+function pressedKey(e) {
+  if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(e.key) || !e.code) return null;
+  const spare = /^(F\d+|Pause|ScrollLock)$/.test(e.code);
+  if (!spare && !e.ctrlKey && !e.altKey && !e.metaKey) return null;
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super", e.code].filter(Boolean).join("+");
+}
+
+/// The box a hotkey is set in: click it and press the keys. Beside it what is wrong with them.
+function keyBox(what) {
+  const box = el("button", { type: "button" });
+  const clear = el("button", { type: "button", title: "No key" }, symbol("x"));
+  let waiting = false;
+  const draw = () => {
+    const key = draft.hotkeys[what];
+    box.textContent = waiting ? "Press Ctrl, Alt or Win and a key, or F1 to F24" : key ? keyShown(key) : "Pick a key";
+    clear.hidden = !key;
+  };
+  const set = (key) => {
+    waiting = false;
+    if (key !== draft.hotkeys[what]) ((draft.hotkeys[what] = key), edited());
+    draw();
+  };
+  box.onclick = () => ((waiting = true), draw());
+  box.onblur = () => ((waiting = false), draw());
+  box.onkeydown = (e) => {
+    if (!waiting) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") return (waiting = false), draw();
+    const key = pressedKey(e);
+    if (key) set(key);
+  };
+  clear.onclick = () => set("");
+  draw();
+  return el("div", { className: "keys" }, box, clear, el("span", { id: `key-${what}`, className: "bad" }, meta.hotkeys?.[what] ?? ""));
 }
 
 /// The Workspace page's settings of the terminals, there while they are on.

@@ -44,6 +44,9 @@ test:page:
 test:windows:
   extends: .windows
   stage: test
+  variables:
+    # With debug info whisper.cpp's files share a .pdb, which sccache's compilers cannot write together.
+    CARGO_PROFILE_DEV_DEBUG: "false"
   script:
     - ./scripts/ci/windows-tools.ps1
     - rustup component add clippy rustfmt
