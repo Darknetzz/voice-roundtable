@@ -792,10 +792,13 @@ impl Engine {
     }
 
     /// Close the conversations that are idle, out of the call and not in `shown`, once written.
-    /// `here` is kept: it is what the next command works on.
+    /// `here` is kept: it is what the next command works on. So is one with files attached to a message
+    /// not sent yet, which are nowhere else.
     pub fn close_idle(&mut self, shown: &[Key]) {
         let call = self.call_key();
-        let done = |c: &Conversation| c.idle() && c.summing.is_none() && !shown.contains(&c.key) && Some(c.key) != call;
+        let unsent = |c: &Conversation| c.current.is_some() && !c.attached.is_empty();
+        let busy = |c: &Conversation| !c.idle() || c.summing.is_some() || unsent(c);
+        let done = |c: &Conversation| !busy(c) && !shown.contains(&c.key) && Some(c.key) != call;
         let closing: Vec<Key> = self.parked.iter().filter(|c| done(c)).map(|c| c.key).collect();
         if closing.is_empty() {
             return;
@@ -4142,6 +4145,25 @@ pub(crate) mod tests {
             let listed = |id| again.history.iter().any(|s| s.id == id);
             assert_eq!((listed(empty), listed(seated)), (keep_empty, true));
         }
+    }
+
+    #[test]
+    fn a_conversation_left_keeps_the_files_not_sent_yet() {
+        let mut rig = rig();
+        rig.new_listed();
+        let (left, id) = (rig.here.key, rig.here.current);
+        rig.here.attached.push(attach::upload("a.txt", b"hello".to_vec()).unwrap());
+        let shown = rig.open_aside(None);
+        assert!(rig.focus(shown));
+        rig.close_idle(&[shown]);
+        assert_eq!(rig.open_aside(id), left, "still open");
+        assert_eq!(rig.conversation(left).unwrap().attached.len(), 1);
+        // Taken off, nothing holds it any more.
+        rig.focus(left);
+        rig.unattach(0);
+        rig.focus(shown);
+        rig.close_idle(&[shown]);
+        assert!(rig.conversation(left).is_none());
     }
 
     #[test]

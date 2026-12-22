@@ -15,6 +15,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Settings, Workspace has a tab each for Files, Editor and Terminals, with where the part sits beside its other settings. The preview is on all three
 
+### Fixed
+
+- Files attached to a message and not sent yet are still there when you come back to the conversation. Sharing a second file from an Android app dropped the first
+
 ## [0.23.0] - 2026-12-22
 
 ### Added
