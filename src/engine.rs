@@ -20,6 +20,7 @@ use crate::workspace::{Actor, Op};
 use crate::{audio, tts};
 use anyhow::Context;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1217,7 +1218,8 @@ impl Engine {
         if self.here.attached.is_empty() {
             return Some(Vec::new());
         }
-        let id = *self.here.current.get_or_insert_with(history::now);
+        let id = self.here.current.unwrap_or_else(|| self.new_id());
+        self.here.current = Some(id);
         match attach::store(&attach::folder(&self.folder(), id), &self.here.attached) {
             Ok(names) => {
                 self.here.attached.clear();
@@ -1241,7 +1243,8 @@ impl Engine {
         if files.is_empty() {
             return (rest, Vec::new(), refused);
         }
-        let id = *self.here.current.get_or_insert_with(history::now);
+        let id = self.here.current.unwrap_or_else(|| self.new_id());
+        self.here.current = Some(id);
         let names = match attach::store(&attach::folder(&self.folder(), id), &files) {
             Ok(names) => names,
             Err(e) => {
@@ -1483,6 +1486,14 @@ impl Engine {
         self.here.stamped = lines.len();
     }
 
+    /// The id of a new conversation: when it was made, or the first after that no other has, whose file it
+    /// would take over.
+    fn new_id(&self) -> u64 {
+        let open = std::iter::once(&self.here).chain(&self.parked).filter_map(|c| c.current);
+        let taken: HashSet<u64> = open.chain(self.history.iter().map(|kept| kept.id)).collect();
+        (history::now()..).find(|id| !taken.contains(id)).unwrap_or_else(history::now)
+    }
+
     /// Write the conversation to its file if it changed since it was last written.
     pub fn keep(&mut self) {
         self.stamp();
@@ -1491,7 +1502,7 @@ impl Engine {
             return;
         }
         self.here.saved = now;
-        let id = self.here.current.unwrap_or_else(history::now);
+        let id = self.here.current.unwrap_or_else(|| self.new_id());
         let listed = self.history.iter().find(|s| s.id == id);
         let (archived, withheld, muted) = listed.map_or((false, false, false), |s| (s.archived, s.withheld, s.muted));
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
@@ -2067,7 +2078,7 @@ impl Engine {
     /// Put the conversation on screen, with nothing said in it, in the list.
     fn list_now(&mut self) {
         self.stamp();
-        let id = history::now();
+        let id = self.new_id();
         let kept = history::Kept {
             lines: &self.here.turns.lines,
             seats: self.here.turns.seats(),
@@ -3544,6 +3555,18 @@ pub(crate) mod tests {
         rig.parked.retain(|c| !parked.contains(&c.key));
         rig.open(id);
         assert_eq!(left_out(&rig), Some(Some(id)));
+    }
+
+    #[test]
+    fn conversations_made_at_once_have_files_of_their_own() {
+        let mut rig = rig();
+        for _ in 0..20 {
+            rig.new_listed();
+            rig.say("hello");
+        }
+        let ids: HashSet<u64> = rig.history.iter().map(|kept| kept.id).collect();
+        assert_eq!((ids.len(), rig.history.len()), (20, 20));
+        assert_eq!(history::list(&rig.folder()).len(), 20);
     }
 
     #[test]
