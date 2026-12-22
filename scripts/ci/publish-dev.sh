@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the files of dist/ on the `dev-rolling` pre-release on GitHub in place of those there, and
+# Publishes the files of dist/ as the `dev-rolling` pre-release on GitHub in place of the one there, and
 # moves its tag to this commit: on GitHub first, then on GitLab, so the mirror finds both the same.
 # The apps update themselves from it (src/update.rs, Update.kt): they go by the tag, the names of the
 # files and the time of the tag's commit, and show the title as the version and the notes from
@@ -38,14 +38,23 @@ notes=$(mktemp)
   sed -n '/^## \[Unreleased\]/,/^## \[[0-9]/{/^## /d;p}' CHANGELOG.md
 } >"$notes"
 
-about=(--title "$version-dev+$short" --notes-file "$notes" --prerelease)
-if gh release view "$tag" >/dev/null 2>&1; then
-  gh release upload "$tag" "${files[@]}" --clobber
+# A release of its own for each build: GitHub never changes the date of one that is out. It is a draft until
+# its files are there, so a failed upload leaves the last build as it was. By id, since the tag names both.
+releases=repos/$GH_REPO/releases
+old=$(gh api --paginate "$releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id")
+id=$(gh api -X POST "$releases" -f tag_name="$tag" -f target_commitish="$sha" -f name="$version-dev+$short" \
+  -F body=@"$notes" -F draft=true -F prerelease=true --jq .id)
+for file in "${files[@]}"; do
+  gh api -X POST "https://uploads.github.com/$releases/$id/assets?name=$(basename "$file")" \
+    -H "Content-Type: application/octet-stream" --input "$file" --jq '"\(.name) \(.digest)"'
+done
+
+for each in $old; do gh api -X DELETE "$releases/$each"; done
+# Without a tag yet, publishing makes it.
+if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
   gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$sha" -F force=true --jq .object.sha
-  gh release edit "$tag" "${about[@]}"
-else
-  gh release create "$tag" --target "$sha" --latest=false "${about[@]}" "${files[@]}"
 fi
+gh api -X PATCH "$releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '"\(.html_url) \(.published_at)"'
 
 git push --quiet --force "https://gitlab-ci-token:$CI_JOB_TOKEN@$CI_SERVER_HOST/$CI_PROJECT_PATH.git" "$sha:refs/tags/$tag"
 echo "$tag is at $short"
