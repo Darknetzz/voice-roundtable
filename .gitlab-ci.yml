@@ -45,8 +45,9 @@ test:windows:
   extends: .windows
   stage: test
   variables:
-    # With debug info whisper.cpp's files share a .pdb, which sccache's compilers cannot write together.
-    CARGO_PROFILE_DEV_DEBUG: "false"
+    # A debug build has whisper.cpp built with debug info, whatever Cargo's profile says: its files then share
+    # a .pdb, which sccache's compilers cannot write together. Its build script hands this on to CMake.
+    CMAKE_BUILD_TYPE: Release
   script:
     - ./scripts/ci/windows-tools.ps1
     - rustup component add clippy rustfmt
