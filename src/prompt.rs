@@ -60,6 +60,8 @@ pub struct Told<'a> {
     pub reacts: bool,
     /// It is encouraged to write to the other seats alone, not only told that it can.
     pub whispers: bool,
+    /// It is told that the user can read its notes, whoever they are for.
+    pub open_notes: bool,
     /// Those with more than one other seat in them are offered as tags.
     pub groups: &'a [Group],
     /// The user's own wordings: the settings', and the conversation's, which come first.
@@ -147,7 +149,7 @@ macro_rules! notes {
     () => {
         " Every reply is a fresh start: you remember only this transcript and your notes. Put what you must remember \
          but must not say aloud, such as ids and secret tokens, inside <note>what to remember</note>: notes are never \
-         read aloud and only you see them. Write one only when there is such a thing to remember: what the transcript \
+         read aloud and only {readers} see them. Write one only when there is such a thing to remember: what the transcript \
          or these instructions already say needs none. Old notes fade, so while an id or secret still matters, write \
          it again in a new note."
     };
@@ -156,7 +158,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 34] = [
+pub const TEXTS: [Text; 35] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -326,6 +328,12 @@ pub const TEXTS: [Text; 34] = [
          aloud as well. What {human} wrote to you privately is never passed on.",
     )
     .needing(r#"<note to="name">"#),
+    // Ends whichever of the blocks on notes is the last one told.
+    joined(
+        ("notes.open", "Who reads notes", "With open notes on"),
+        "open_notes",
+        "{human} can read every note you write, whoever it is for.",
+    ),
     text(("tools.none", "Tools", "Without any"), "app", "Tools: Conversation only: never use tools or take actions."),
     // The actions meant above are a model's, not those a character may show.
     // Right after the notes: last in the prompt they had a small model leave out its closing tag, and before the
@@ -484,6 +492,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
     let words = Words(vec![
         ("me", who.name().to_string()),
         ("human", human.to_string()),
+        ("readers", if told.open_notes { format!("you and {human}") } else { "you".into() }),
         ("back", turns::tag(human)),
         ("others", others.iter().map(|w| w.name()).collect::<Vec<_>>().join(" and ")),
         ("count", (others.len() + 1).to_string()),
@@ -519,6 +528,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "notes" => !whispers,
         "notes.whispering" | "whispers" => whispers,
         "notes.pass" => !alone && !whispers,
+        "notes.open" => told.open_notes,
         "tools.none" => !tools && !actions,
         "tools.none.acting" => !tools && actions,
         "tools" => tools,
@@ -600,7 +610,7 @@ mod tests {
         let names = ["app".to_string()];
         let mut met = std::collections::BTreeSet::new();
         let recalled = Recalled { pinned: vec!["Kim sings".into()], search: true };
-        for bits in 0..(1u32 << 9) {
+        for bits in 0..(1u32 << 10) {
             let on = |i: u32| bits & (1 << i) != 0;
             for others in [&[][..], &[bo], &[bo, cy]] {
                 let told = Told {
@@ -619,6 +629,7 @@ mod tests {
                     files: on(7),
                     reacts: on(7),
                     whispers: on(8),
+                    open_notes: on(9),
                     groups: &groups,
                     ..Told::default()
                 };
@@ -799,6 +810,23 @@ mod tests {
         assert_eq!(told(&[], true, false), told(&[], false, false), "nobody to whisper to");
         let scene = told(&[bo], true, true);
         assert!(scene.contains("whisper to another character") && !scene.contains("assistant"), "{scene}");
+    }
+
+    #[test]
+    fn a_seat_is_told_that_the_user_reads_its_notes_only_with_open_notes_on() {
+        let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
+        for others in [&[][..], &[bo]] {
+            for whispers in [false, true] {
+                let told = |open_notes| {
+                    let told = Told { human: "Kim", others, language: "English", whispers, ..Told::default() };
+                    system_prompt(ada, &Told { open_notes, ..told })
+                };
+                let (off, on) = (told(false), told(true));
+                assert!(off.contains("and only you see them.") && !off.contains("can read every note"), "{off}");
+                assert!(on.contains("and only you and Kim see them.") && !on.contains("only you see them"), "{on}");
+                assert_eq!(on.matches(" Kim can read every note you write").count(), 1, "{on}");
+            }
+        }
     }
 
     #[test]

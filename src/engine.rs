@@ -1814,6 +1814,7 @@ impl Engine {
         self.here.own.memories = own.memories;
         self.set_flow(own.flow);
         self.set_whispers(own.whispers);
+        self.set_open_notes(own.open_notes);
         self.set_fair(own.fair);
         self.set_tag_space(own.tag_space);
         self.set_auto_run(own.auto_run);
@@ -2035,6 +2036,7 @@ impl Engine {
             files: seat.files,
             reacts: seat.reacts,
             whispers: self.whispers(),
+            open_notes: self.open_notes(),
             groups: &turns.groups(),
             wordings: Some(&self.config.prompt),
             here: Some(&self.here.wordings),
@@ -2218,6 +2220,12 @@ impl Engine {
         self.here.own.whispers = on;
     }
 
+    /// Have the seats in the conversation on screen told that the user can read their notes or not, or
+    /// (`None`) as the settings say, from the next reply on. It leaves no line.
+    pub fn set_open_notes(&mut self, on: Option<bool>) {
+        self.here.own.open_notes = on;
+    }
+
     /// Have a tag picked in the conversation on screen get a space after it or not, or (`None`) as
     /// the settings say. It leaves no line.
     pub fn set_tag_space(&mut self, on: Option<bool>) {
@@ -2240,6 +2248,11 @@ impl Engine {
     /// Whether the seats in the conversation are encouraged to whisper to each other.
     fn whispers(&self) -> bool {
         self.here.own.whispers.unwrap_or(self.config.whispers)
+    }
+
+    /// Whether the seats in the conversation are told that the user can read their notes.
+    fn open_notes(&self) -> bool {
+        self.here.own.open_notes.unwrap_or(self.config.open_notes)
     }
 
     /// Start afresh, with nobody in the conversation yet. The one left carries on with what it
@@ -4457,6 +4470,32 @@ pub(crate) mod tests {
         rig.set_tag_space(None);
         rig.keep();
         assert_eq!(history::load(&rig.folder(), id).unwrap().own.tag_space, None);
+    }
+
+    #[test]
+    fn a_conversation_keeps_its_own_say_on_open_notes() {
+        let mut rig = rig();
+        rig.add_all(&["Claude", "GPT"]);
+        let draft = rig.here.cast[0].clone();
+        let told = |rig: &Rig| prompt::written(&rig.told(0, &draft).unwrap()).contains("can read every note");
+        assert!(!told(&rig));
+        rig.config.open_notes = true;
+        assert!(told(&rig), "it follows the settings");
+        rig.set_open_notes(Some(false));
+        assert!(!told(&rig));
+        rig.say("@claude hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.open_notes, Some(false));
+        rig.new_conversation();
+        assert_eq!(rig.here.own.open_notes, None);
+        rig.load(id);
+        assert_eq!(rig.here.own.open_notes, Some(false));
+        // Changed with nothing new said, it is written all the same.
+        rig.set_open_notes(None);
+        rig.keep();
+        assert_eq!(history::load(&rig.folder(), id).unwrap().own.open_notes, None);
     }
 
     #[test]

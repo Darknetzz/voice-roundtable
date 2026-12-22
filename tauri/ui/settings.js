@@ -1031,6 +1031,7 @@ const pages = {
     const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
     const spaced = ownSay(view?.tag_space, draft?.tag_space, "set_tag_space");
     const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
+    const openNotes = ownSay(view?.open_notes, draft?.open_notes, "set_open_notes");
     return [
       headed("h2", "Instructions", "Given to everyone in this conversation, after the instructions under General. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation."),
       box,
@@ -1070,6 +1071,8 @@ const pages = {
       el("div", { className: "buttons" }, fair),
       headed("h3", "Whispers", "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
       el("div", { className: "buttons" }, whispers),
+      headed("h3", "Open notes", "Seats are told that you can read their notes and whispers. You can either way: off, they do not know. Counts from the next reply."),
+      el("div", { className: "buttons" }, openNotes),
       headed("h3", "Space after a tag", "A tag picked from the list that @ opens in the message box gets a space after it, to type on."),
       el("div", { className: "buttons" }, spaced),
     ];
@@ -1139,6 +1142,11 @@ const pages = {
         "Whispers",
         check(...bind(draft, "whispers"), "Encourage seats to whisper to each other"),
         "In notes only the two of them and you see. A conversation can choose its own.",
+      ],
+      [
+        "Open notes",
+        check(...bind(draft, "open_notes"), "Tell seats that you can read their notes and whispers"),
+        "You can either way: off, they do not know. A conversation can choose its own.",
       ],
     ),
     el("h3", {}, "Limits"),
@@ -3498,6 +3506,7 @@ const SOURCES = {
   goes_on: ["Go on until tagged", "--syn-function", "turns", "brief"],
   groups: ["Groups", "--syn-number", "prompt", "seat"],
   whispers: ["Whispers", "--syn-property", "turns", "brief"],
+  open_notes: ["Open notes", "--syn-string", "turns", "brief"],
   tools: ["Tools", "--syn-type", "connectors", "connectors"],
   projects: ["Projects", "--git-added", "prompt", "projects"],
   handoff: ["Code hand-off", "--git-changed", "plugin-handoff", "app:plugin-handoff"],
@@ -3575,7 +3584,7 @@ function toldBlocks(blocks) {
 
 /// The words that are filled in in a wording, and with what.
 const FILLED =
-  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest.";
+  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {readers} who sees a seat's notes, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest.";
 
 /// The blocks the app words, each with the app's text and one's own. In the app's settings they are
 /// for every conversation; in a conversation's, for that one.

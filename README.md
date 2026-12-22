@@ -228,6 +228,7 @@ alone, and the sender keeps a copy among its own notes.
 Seats seldom do that by themselves: **Whispers** (`whispers`, in Settings or for one conversation
 under Instructions) encourages them to, for comparing views, making plans or taking sides. The
 other seat reads a whisper on its next turn and may whisper back; you see them all.
+The seats are not told that you do, unless **Open notes** (`open_notes`, set in the same places) is on.
 Each model is shown the last 200 lines of the conversation and its latest notes.
 
 The button left of the message box chooses who a typed message is for: everyone, aloud, or one

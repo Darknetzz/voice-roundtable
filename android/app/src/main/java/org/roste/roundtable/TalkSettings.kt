@@ -176,6 +176,7 @@ private fun Talk(
     table.flow?.let { now -> Choice("Next to speak", now.nextBy, NEXT_BY) { flow(now.copy(nextBy = it)) } }
     Follows("Fair rotation", table.fair, settings.fair, "Two seats cannot tag each other while another waits") { mode("fair", it) }
     Follows("Whispers", table.whispers, settings.whispers, "Seats write to each other alone; you see it") { mode("whispers", it) }
+    Follows("Open notes", table.openNotes, settings.openNotes, "Seats are told that you can read their notes") { mode("open_notes", it) }
     Follows("Space after a tag", table.tagSpace, settings.tagSpace, "When you pick one in the message box") { mode("tag_space", it) }
 
     if (adding) AddSeat(app, table, { adding = false }) { put("add_seat", named(it)) }

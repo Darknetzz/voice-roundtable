@@ -514,6 +514,7 @@ fn main() -> anyhow::Result<()> {
             conversation::set_actions,
             conversation::set_flow,
             conversation::set_whispers,
+            conversation::set_open_notes,
             conversation::set_fair,
             conversation::set_tag_space,
             conversation::set_wording,

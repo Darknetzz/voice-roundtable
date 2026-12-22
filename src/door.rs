@@ -147,6 +147,7 @@ const DRAWN: &[&str] = &[
     "memories",
     "flow",
     "whispers",
+    "open_notes",
     "fair",
     "tag_space",
     "connectors",

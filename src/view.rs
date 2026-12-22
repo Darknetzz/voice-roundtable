@@ -128,6 +128,8 @@ pub struct View {
     flow: Option<turns::Flow>,
     /// Whether its seats are encouraged to whisper, where it does not follow the settings.
     whispers: Option<bool>,
+    /// Whether its seats are told that the user can read their notes, where it does not follow the settings.
+    open_notes: Option<bool>,
     /// Whether tags leave the floor to whoever waits, where it does not follow the settings.
     fair: Option<bool>,
     /// Whether a tag picked gets a space after it, where it does not follow the settings.
@@ -563,6 +565,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         actions: engine.here.turns.actions,
         flow: engine.here.own.flow,
         whispers: engine.here.own.whispers,
+        open_notes: engine.here.own.open_notes,
         fair: engine.here.own.fair,
         tag_space: engine.here.own.tag_space,
         auto_run: engine.here.own.auto_run,

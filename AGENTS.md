@@ -16,7 +16,7 @@ cargo run --release                      # the app (Tauri window), `roundtable.e
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
-cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts] [--summary]   # fixed scenes to one seat's model: how its replies break the form
+cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts] [--summary] [--open-notes]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
 cargo run --release -p roundtable-server -- <folder>   # no window, for phones alone; on Linux set CARGO_TARGET_DIR
 cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds, with the engine in it (cargo-ndk)

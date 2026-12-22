@@ -16,7 +16,7 @@ class SettingsTest {
         val read = talkSettings(
             JSONObject(
                 """{"seats":[$seat],"voices":["bf_emma"],"voice":true,"memories":false,"presets":$presets,
-                    "app":{"until_tagged":true,"next_by":"quietest","fair":true,"whispers":false,"tag_space":true}}""",
+                    "app":{"until_tagged":true,"next_by":"quietest","fair":true,"whispers":false,"open_notes":true,"tag_space":true}}""",
             ),
         )
         val ada = read.seats.single()
@@ -24,6 +24,7 @@ class SettingsTest {
         assertEquals(0x010203, ada.colour)
         assertEquals(true to true, ada.fixed to ada.enabled)
         assertEquals(Flow(true, "quietest"), read.flow)
+        assertEquals(false to true, read.whispers to read.openNotes)
         assertEquals(listOf("Debate", "Brief"), read.presets.offeredFor("group").map { it.name })
         assertEquals(listOf("Sceptic", "Brief"), read.presets.offeredFor("personality").map { it.name })
         assertEquals(listOf("style"), read.presets[2].tags)

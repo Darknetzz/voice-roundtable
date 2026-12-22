@@ -25,6 +25,9 @@ pub struct Own {
     /// Whether its seats are encouraged to whisper to each other (`Config::whispers`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whispers: Option<bool>,
+    /// Whether its seats are told that the user can read their notes (`Config::open_notes`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_notes: Option<bool>,
     /// Whether tags leave the floor to whoever waits (`Turns::fair`, `Config::fair_rotation`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fair: Option<bool>,
@@ -1213,7 +1216,7 @@ mod tests {
         let own = Own { fair: Some(false), tag_space: Some(true), ..Own::default() };
         let json = serde_json::to_value(Conversation { own, ..blank(1) }).unwrap();
         assert_eq!((json["fair"].as_bool(), json["tag_space"].as_bool()), (Some(false), Some(true)));
-        for absent in ["own", "flow", "whispers"] {
+        for absent in ["own", "flow", "whispers", "open_notes"] {
             assert!(json.get(absent).is_none(), "{absent}");
         }
         // A file from before they were held together.

@@ -60,13 +60,13 @@ class ModelTest {
     @Test
     fun aConversationFollowsTheSettingsWhereItSaysNothing() {
         val own = Table().after(
-            """{"flow":{"until_tagged":true,"next_by":"quietest"},"whispers":false,"fair":true,"tag_space":null,"past":true,
+            """{"flow":{"until_tagged":true,"next_by":"quietest"},"whispers":false,"open_notes":true,"fair":true,"tag_space":null,"past":true,
                 "connectors":[{"name":"chess","on":true,"seats":[["Ada",true]]}]}""",
         )
         assertEquals(Flow(true, "quietest"), own.flow)
-        assertEquals(listOf(false, true, null), listOf(own.whispers, own.fair, own.tagSpace))
+        assertEquals(listOf(false, true, true, null), listOf(own.whispers, own.openNotes, own.fair, own.tagSpace))
         assertEquals(listOf(Plug("chess", true, listOf("Ada"))), own.connectors)
-        val again = own.after("""{"flow":null,"whispers":null,"fair":null,"past":false,"connectors":[]}""")
+        val again = own.after("""{"flow":null,"whispers":null,"open_notes":null,"fair":null,"past":false,"connectors":[]}""")
         assertEquals(Table(), again)
     }
 

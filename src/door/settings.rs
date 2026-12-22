@@ -30,6 +30,7 @@ const APP: &[&str] = &[
     "next_by",
     "fair_rotation",
     "whispers",
+    "open_notes",
     "reply_cap",
     "max_seats",
     "request_timeout_secs",
@@ -221,6 +222,7 @@ pub fn talk(engine: &Engine) -> Value {
             "next_by": config.next_by,
             "fair": config.fair_rotation,
             "whispers": config.whispers,
+            "open_notes": config.open_notes,
             "tag_space": config.tag_space,
         },
     })
@@ -251,6 +253,7 @@ pub fn set_mode(engine: &mut Engine, name: &str, on: Option<bool>) -> Result<(),
         ("memories", Some(on)) => engine.set_memories(on),
         ("fair", on) => engine.set_fair(on),
         ("whispers", on) => engine.set_whispers(on),
+        ("open_notes", on) => engine.set_open_notes(on),
         ("tag_space", on) => engine.set_tag_space(on),
         _ => return Err("name is missing or wrong".into()),
     }

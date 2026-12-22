@@ -10,6 +10,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Drag the edge between the conversations and the files under them to share the height as you like. A double click on it goes back to half each
 - Work a seat hands to Claude Code or Codex can run without asking you: for one project (**Always run in** on the work itself, or under Projects), for a conversation, or everywhere (Settings, Turns & limits). One piece runs at a time in each project, and after five since your last message more of it waits for Run. Off by default
+- **Open notes** tells the seats that you can read their notes and whispers, which they otherwise do not know. Off by default, under Settings, Turns & limits, and for one conversation under Instructions
 
 ### Changed
 

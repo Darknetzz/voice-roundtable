@@ -194,6 +194,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             files: seat.files,
             reacts: seat.reacts,
             whispers: config.whispers,
+            open_notes: config.open_notes,
             memories: recalled.as_ref(),
             wordings: Some(&config.prompt),
             ..Told::default()

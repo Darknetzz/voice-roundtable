@@ -291,6 +291,7 @@ private fun Turns(app: App, settings: AppSettings, put: suspend (String, JSONObj
     Choice("Next to speak", now.optString("next_by"), NEXT_BY, "When a reply tags nobody") { set("next_by", it) }
     toggle("fair_rotation", "Fair rotation", "Two seats cannot tag each other while another waits")
     toggle("whispers", "Whispers", "Seats write to each other alone; you see it")
+    toggle("open_notes", "Open notes", "Seats are told that you can read their notes")
 
     Heading("Limits")
     Count("Replies after one thing you say", now.optInt("reply_cap"), 1..settings.maxReplyCap) { set("reply_cap", it) }

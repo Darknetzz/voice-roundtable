@@ -146,6 +146,7 @@ data class Table(
     /** Where the conversation does not follow the app's settings: null where it does. */
     val flow: Flow? = null,
     val whispers: Boolean? = null,
+    val openNotes: Boolean? = null,
     val fair: Boolean? = null,
     val tagSpace: Boolean? = null,
     val connectors: List<Plug> = emptyList(),
@@ -207,6 +208,7 @@ data class Table(
         "memories" -> copy(memories = all.optBoolean(name))
         "flow" -> copy(flow = all.optJSONObject(name)?.let(::flow))
         "whispers" -> copy(whispers = all.flag(name))
+        "open_notes" -> copy(openNotes = all.flag(name))
         "fair" -> copy(fair = all.flag(name))
         "tag_space" -> copy(tagSpace = all.flag(name))
         "connectors" -> copy(connectors = all.optJSONArray(name).objects().map(::plug))

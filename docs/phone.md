@@ -121,7 +121,7 @@ Of the conversation it shows, any phone may ask:
 |---|---|---|
 | `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
 | `set_brief` | `text` | Its instructions |
-| `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `tag_space`, where null is as in the app's settings |
+| `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `open_notes`, `tag_space`, where null is as in the app's settings |
 | `set_flow` | `flow` | `{"until_tagged", "next_by"}`, or null for as in the app's settings |
 | `edit_seat` | `name`, `changes` | Changes a seat. Answers with its name as it is now |
 | `order_seats`, `join`, `take_out` | `names`, or `name` | Who is here, and who answers first |

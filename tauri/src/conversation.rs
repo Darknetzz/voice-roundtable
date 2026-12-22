@@ -414,6 +414,13 @@ pub fn set_whispers(window: WebviewWindow, call: State<Call>, on: Option<bool>) 
     call.with(&window, |engine| engine.set_whispers(on))
 }
 
+/// Have the seats in the conversation on screen told that the user can read their notes or not, or
+/// (none) as the settings say.
+#[tauri::command]
+pub fn set_open_notes(window: WebviewWindow, call: State<Call>, on: Option<bool>) {
+    call.with(&window, |engine| engine.set_open_notes(on))
+}
+
 /// Turn these connectors on in the conversation on screen, and the others off.
 #[tauri::command]
 pub fn set_connectors(window: WebviewWindow, call: State<Call>, on: Vec<String>) {

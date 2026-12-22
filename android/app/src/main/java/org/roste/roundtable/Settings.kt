@@ -52,6 +52,7 @@ data class TalkSettings(
     val flow: Flow,
     val fair: Boolean,
     val whispers: Boolean,
+    val openNotes: Boolean,
     val tagSpace: Boolean,
 )
 
@@ -84,6 +85,7 @@ fun talkSettings(all: JSONObject): TalkSettings {
         flow = flow(app),
         fair = app.optBoolean("fair"),
         whispers = app.optBoolean("whispers"),
+        openNotes = app.optBoolean("open_notes"),
         tagSpace = app.optBoolean("tag_space"),
     )
 }
