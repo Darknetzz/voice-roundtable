@@ -67,6 +67,7 @@ if (-not $tagged) {
     cargo fmt --all --check
     cargo clippy --all-targets --workspace -- -D warnings
     cargo test --workspace
+    node --test (Get-ChildItem scripts/ui-tests/*.test.js).FullName
     if ($Signed) { android/gradlew.bat -p android check }
 
     # Committed before the build, so the exe's build line names this commit, not the one before.

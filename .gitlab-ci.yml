@@ -1,4 +1,4 @@
-# Every push to `dev` builds the app for Windows and Android and replaces the files of the
+# Every push to `dev` runs the tests, builds the app for Windows and Android and replaces the files of the
 # `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
 # hand, with scripts/release.ps1.
 #
@@ -16,14 +16,13 @@ workflow:
       when: never
     - if: $CI_COMMIT_BRANCH == "dev" && $CI_PIPELINE_SOURCE =~ /^(push|web)$/
 
-stages: [build, publish]
+stages: [test, build, publish]
 
 default:
   interruptible: true
 
 # A PowerShell runner on Windows, shared with other projects, that keeps what is in C:/rust.
-build:windows:
-  stage: build
+.windows:
   tags: [windows]
   timeout: 2h
   variables:
@@ -34,6 +33,27 @@ build:windows:
     RUSTC_WRAPPER: sccache
     SCCACHE_DIR: C:/rust/sccache
     SCCACHE_CACHE_SIZE: 10G
+
+# What the page does by itself: no window, no packages.
+test:page:
+  stage: test
+  image: node:26-alpine
+  script:
+    - node --test scripts/ui-tests/*.test.js
+
+test:windows:
+  extends: .windows
+  stage: test
+  script:
+    - ./scripts/ci/windows-tools.ps1
+    - rustup component add clippy rustfmt
+    - cargo fmt --all --check
+    - cargo clippy --all-targets --workspace --locked -- -D warnings
+    - cargo test --workspace --locked
+
+build:windows:
+  extends: .windows
+  stage: build
   script:
     - ./scripts/ci/windows-tools.ps1
     - rustc -V
@@ -45,8 +65,7 @@ build:windows:
     paths: [dist/]
     expire_in: 3 days
 
-build:android:
-  stage: build
+.android:
   image: ghcr.io/cirruslabs/android-sdk:36
   variables:
     GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
@@ -63,12 +82,23 @@ build:android:
         prefix: android-rust
         files: [Cargo.lock, scripts/ci/android-rust.sh]
       paths: [.rust-home/]
-  script:
-    - scripts/ci/android-key.sh
+  before_script:
     - export PATH="$CARGO_HOME/bin:$PATH"
     - scripts/ci/android-rust.sh
     # There is no image with this platform yet.
     - (yes || true) | sdkmanager "platforms;android-37.2" > /dev/null
+
+test:android:
+  extends: .android
+  stage: test
+  script:
+    - cd android && ./gradlew check
+
+build:android:
+  extends: .android
+  stage: build
+  script:
+    - scripts/ci/android-key.sh
     - cd android && ./gradlew assembleRelease && cd ..
     - mkdir -p dist
     - cp android/app/build/outputs/apk/release/app-release.apk dist/roundtable-dev-android.apk

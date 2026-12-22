@@ -645,7 +645,7 @@ and tags `v<version>` on `dev`, builds (so the exe's build line names that commi
 `android/keystore.properties` is there to sign it. Run with a tag that exists, it
 only publishes what is missing. A release is published: ask before running it.
 
-Every push to `dev` is built by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`): the exe on the Windows runner, the
+Every push to `dev` is tested, then built, by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`; a test that fails publishes nothing): the exe on the Windows runner, the
 Android app in Docker, and both replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
 `dev` there and on GitLab. The file names stay the same. The apps offer it only where Development builds are picked, and read
 its title, file names and notes: keep `publish-dev.sh` in step with `update.rs` and `Update.kt`. `windows-tools.ps1` installs what the runner lacks: keep its folders and `.cargo/config.toml`'s the same.

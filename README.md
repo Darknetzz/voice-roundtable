@@ -749,7 +749,7 @@ before the call ends. An incoming phone call mutes it. Android 11 or newer.
 The app looks for a newer version of itself among the releases on GitHub at start and once a day, unless **Look by
 itself** (Settings, Updates) is off. **Update** there downloads it, checks it against the SHA-256 GitHub lists, and hands it to
 Android, which asks you to allow installs from the app the first time and takes no app signed with another key. Play
-Protect may ask about an app it has not seen. Development builds are not offered.
+Protect may ask about an app it has not seen. **Versions** there picks whether development builds are offered too.
 
 ### Without a computer
 
@@ -917,7 +917,6 @@ cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md
   restart. Changes made in the settings window take effect at once.
 - No echo cancellation, hence no talking over an assistant. Use Esc.
 - Esc only works while the window has focus.
-- The default microphone and speakers are picked at start; replugging needs a restart.
 - Projects are read with three plain tools, git's status, log and diffs while the Git plugin is
   on, and the last check's problems while Diagnostics is: no symbols or references. Search is a plain text match, not a regular
   expression.
