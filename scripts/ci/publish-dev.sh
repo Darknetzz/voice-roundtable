@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes the files of dist/ as the `dev-rolling` pre-release on GitHub in place of the one there, and
-# moves its tag to this commit: on GitHub first, then on GitLab, so the mirror finds both the same.
+# moves its tag to this commit: on GitHub first, then on `origin`, so its mirrors find both the same.
 # The apps update themselves from it (src/update.rs, Update.kt): they go by the tag, the names of the
 # files and the time of the tag's commit, and show the title as the version and the notes from
 # "## Since" on.
@@ -8,9 +8,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 tag=dev-rolling
+origin=gitlab.roste.org/claude/voice-roundtable.git
 sha=$CI_COMMIT_SHA
 short=${sha:0:7}
 [[ -n "${GH_TOKEN:-}" ]] || { echo "The CI variable GH_TOKEN is not set (see .gitlab-ci.yml)" >&2; exit 1; }
+[[ -n "${ORIGIN_TOKEN:-}" ]] || { echo "The CI variable ORIGIN_TOKEN is not set (see .gitlab-ci.yml)" >&2; exit 1; }
 files=(dist/roundtable-dev-windows-x64.exe dist/roundtable-dev-android.apk)
 ls -l "${files[@]}"
 
@@ -56,5 +58,6 @@ if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
 fi
 gh api -X PATCH "$releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '"\(.html_url) \(.published_at)"'
 
-git push --quiet --force "https://gitlab-ci-token:$CI_JOB_TOKEN@$CI_SERVER_HOST/$CI_PROJECT_PATH.git" "$sha:refs/tags/$tag"
+# Not here: `origin` mirrors its tags to this GitLab and to GitHub, over what is there.
+git push --quiet --force "https://ci:$ORIGIN_TOKEN@$origin" "$sha:refs/tags/$tag"
 echo "$tag is at $short"

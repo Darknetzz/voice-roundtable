@@ -1,14 +1,15 @@
 # Gives GitLab CI what it needs to publish `dev-rolling`: the key of the Android app, from
-# android/keystore.properties, and a GitHub token, asked for here. Run by hand, once, and again
-# when the token expires. Nothing is printed, and no value is on a command line.
+# android/keystore.properties, and two tokens, asked for here. Run by hand, once, and again
+# when a token expires. Nothing is printed, and no value is on a command line.
 #
-# The token: https://github.com/settings/personal-access-tokens/new, fine-grained, for the repository
+# GitHub: https://github.com/settings/personal-access-tokens/new, fine-grained, for the repository
 # Darknetzz/voice-roundtable alone, with Contents: Read and write.
+# origin: https://gitlab.roste.org/claude/voice-roundtable/-/settings/access_tokens, Developer, write_repository.
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path (Split-Path $PSScriptRoot))
-$env:GITLAB_HOST = 'gitlab.roste.org'
-$Variables = 'projects/claude%2Fvoice-roundtable/variables'
+$env:GITLAB_HOST = 'gitlab.kriss.li'
+$Variables = 'projects/kriss%2Fvoice-roundtable/variables'
 
 function Set-CiVariable($key, $value, $masked = $true) {
     if (-not $value) { throw "$key has no value" }
@@ -27,10 +28,15 @@ foreach ($line in Get-Content android/keystore.properties) {
     if ($line -match '^\s*(\w+)\s*[=:]\s*(.*)$') { $key[$Matches[1]] = $Matches[2] -replace '\\(.)', '$1' }
 }
 $store = [IO.Path]::GetFullPath($key.storeFile, (Resolve-Path android))
-$token = [Net.NetworkCredential]::new('', (Read-Host 'GitHub token (Enter to leave it as it is)' -AsSecureString)).Password
+function Read-Token($of) {
+    [Net.NetworkCredential]::new('', (Read-Host "$of token (Enter to leave it as it is)" -AsSecureString)).Password
+}
+$github = Read-Token 'GitHub'
+$origin = Read-Token 'gitlab.roste.org'
 
 Set-CiVariable ANDROID_KEYSTORE_B64 ([Convert]::ToBase64String([IO.File]::ReadAllBytes($store)))
 Set-CiVariable ANDROID_KEYSTORE_PASSWORD $key.storePassword
 Set-CiVariable ANDROID_KEY_ALIAS $key.keyAlias $false
 Set-CiVariable ANDROID_KEY_PASSWORD $key.keyPassword
-if ($token) { Set-CiVariable GH_TOKEN $token.Trim() }
+if ($github) { Set-CiVariable GH_TOKEN $github.Trim() }
+if ($origin) { Set-CiVariable ORIGIN_TOKEN $origin.Trim() }

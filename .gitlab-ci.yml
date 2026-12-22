@@ -2,17 +2,22 @@
 # `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
 # hand, with scripts/release.ps1.
 #
+# It runs on gitlab.kriss.li, which `origin` (gitlab.roste.org) mirrors every push to: some minutes may pass
+# before a pipeline starts.
+#
 # CI/CD variables of the project, set with scripts/ci/set-variables.ps1, all protected (so `dev` must be
 # a protected branch):
 #   GH_TOKEN                   fine-grained GitHub token for the mirror's repository, Contents: read and write
 #   ANDROID_KEYSTORE_B64       the key the app is signed with (README.md, "The Android app"), in base64
 #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-# Settings > CI/CD > Job token permissions > "Allow Git push requests" must be on, to move the tag.
+#   ORIGIN_TOKEN               access token of the project on gitlab.roste.org, Developer with write_repository,
+#                              to move the tag there
+# The mirror pushes as a Developer, so Developers must be allowed to push to `dev`.
 
 workflow:
   rules:
-    # The repository is mirrored to another GitLab, which builds nothing.
-    - if: $CI_SERVER_HOST != "gitlab.roste.org"
+    # `origin` builds nothing: its runners are in an office, and loud.
+    - if: $CI_SERVER_HOST != "gitlab.kriss.li"
       when: never
     - if: $CI_COMMIT_BRANCH == "dev" && $CI_PIPELINE_SOURCE =~ /^(push|web)$/
 
@@ -34,8 +39,13 @@ default:
     SCCACHE_DIR: C:/rust/sccache
     SCCACHE_CACHE_SIZE: 10G
 
+# Docker, on a machine with room for the Android build: the other runner is on the GitLab server itself.
+.linux:
+  tags: [kr-docker01]
+
 # What the page does by itself: no window, no packages.
 test:page:
+  extends: .linux
   stage: test
   image: node:26-alpine
   script:
@@ -58,6 +68,9 @@ test:windows:
 build:windows:
   extends: .windows
   stage: build
+  variables:
+    # Else whisper.cpp is built for the runner's own processor, which may lack AVX: this way it is for any with AVX2.
+    GGML_NATIVE: "OFF"
   script:
     - ./scripts/ci/windows-tools.ps1
     - rustc -V
@@ -70,6 +83,7 @@ build:windows:
     expire_in: 3 days
 
 .android:
+  extends: .linux
   image: ghcr.io/cirruslabs/android-sdk:36
   variables:
     GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
@@ -113,6 +127,7 @@ build:android:
     expire_in: 3 days
 
 publish:
+  extends: .linux
   stage: publish
   image: alpine:3.25
   interruptible: false
