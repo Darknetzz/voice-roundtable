@@ -12,6 +12,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Hotkeys that work while another program has the focus, under Settings, Call: cut off whoever speaks, mute the mic, and hold to talk, with which the mic is open only while the key is held down. None is set until you pick one
 - Windows notifications while the app is in the background: when the seats have replied, when work waits for you to run it, and when it is done or failed. A click opens the conversation. Not for muted conversations or the one in a call, and they never show what was said. **Notifications** under Settings, General turns them off
 - Android: Roundtable is in Android's Share menu. Share text, links, pictures or PDFs with it, pick a conversation, and they are put in its message box. Nothing is sent until you press Send
+- Android: **Back up** and **Restore**, in the settings of the conversations kept on the phone. A backup is one file with conversations, agents, presets, snippets and servers, but no keys. The app on the computer can import it, and the phone can restore one made there
 
 ### Changed
 

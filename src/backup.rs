@@ -399,6 +399,35 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
 /// connectors into their files beside the settings, and the settings into `Taken::config`,
 /// for the engine to put into effect. Nothing here is overwritten by a namesake.
 pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Result<Taken> {
+    take_from(current, dir, paths, parts, settings_files(paths))
+}
+
+/// `take` for the engine on a phone, where a key is never in a file: those in the backup are left out, as
+/// are agents of the CLIs, which only a computer has.
+pub fn take_own(current: &Config, dir: &Path, path: &Path, parts: Parts) -> Result<Taken> {
+    let paths = [path.to_path_buf()];
+    let mut files = settings_files(&paths);
+    for (name, text) in &mut files {
+        if [SERVERS, CONNECTORS].contains(&name.as_str()) {
+            *text = config::redact(text).with_context(|| format!("in the {name} of the backup"))?;
+        }
+    }
+    let mut taken = take_from(current, dir, &paths, parts, files)?;
+    if let Some(config) = &mut taken.config {
+        let all = config.seats.len();
+        config.seats.retain(|seat| !config::Agent::SEATED.contains(&seat.agent));
+        taken.agents = taken.agents.saturating_sub(all - config.seats.len());
+    }
+    Ok(taken)
+}
+
+fn take_from(
+    current: &Config,
+    dir: &Path,
+    paths: &[PathBuf],
+    parts: Parts,
+    files: Vec<(String, String)>,
+) -> Result<Taken> {
     let mut taken = Taken::default();
     if parts.conversations {
         taken.conversations = history::import(dir, paths)?;
@@ -408,7 +437,6 @@ pub fn take(current: &Config, dir: &Path, paths: &[PathBuf], parts: Parts) -> Re
         (taken.scenarios, taken.there) = (added, taken.there + there);
     }
     let mut config = current.clone();
-    let files = settings_files(paths);
     for (name, text) in &files {
         match name.as_str() {
             SETTINGS if parts.presets || parts.snippets || parts.agents || parts.settings => {

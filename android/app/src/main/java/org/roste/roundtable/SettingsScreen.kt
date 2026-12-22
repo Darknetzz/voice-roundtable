@@ -87,7 +87,7 @@ fun SettingsScreen(
         val here = page
         when {
             here == PHONE -> Page("This phone", up) { ThisPhone(app) }
-            here == MAIN || known == null -> Page("Settings", up) { Main(app, status, known, servers, trouble) { page = it } }
+            here == MAIN || known == null -> Page("Settings", up) { Main(app, status, known, servers, trouble, doing, { changed++ }) { page = it } }
             here == YOU -> Page("You", up, above) { You(app, known, put) }
             here == TURNS -> Page("Turns & replies", up, above) { Turns(app, known, put) }
             here == AGENTS -> Page("Agents", up, above) {
@@ -147,7 +147,16 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Main(app: App, status: Status, settings: AppSettings?, servers: List<Server>, trouble: String?, open: (String) -> Unit) {
+private fun Main(
+    app: App,
+    status: Status,
+    settings: AppSettings?,
+    servers: List<Server>,
+    trouble: String?,
+    doing: Doing,
+    reread: () -> Unit,
+    open: (String) -> Unit,
+) {
     var asking by remember { mutableStateOf(false) }
     val own = app.place.own
     val computer = app.computer
@@ -175,7 +184,7 @@ private fun Main(app: App, status: Status, settings: AppSettings?, servers: List
         }
     }
 
-    if (own) Hint("They are kept on this phone alone, in no backup: removing the app deletes them.")
+    if (own && on != null) Backups(app, doing, reread)
     if (computer != null && !own) {
         Heading("Computer")
         Hint(

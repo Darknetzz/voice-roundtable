@@ -8,7 +8,7 @@ use jni::refs::Global;
 use jni::sys::jboolean;
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_mangle, jni_sig, jni_str};
 use roundtable::config::{self, Config};
-use roundtable::door::own::{Own, Session};
+use roundtable::door::own::{Copies, Own, Session};
 use roundtable::line::Message;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -124,6 +124,32 @@ pub extern "system" fn text<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, text: JS
 #[jni_mangle("org.roste.roundtable.Native")]
 pub extern "system" fn bytes<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, bytes: JByteArray<'a>) {
     entered(&mut env, |env| Ok(take(Message::Bytes(env.convert_byte_array(bytes)?))))
+}
+
+/// Taken out of the lock: a backup takes a while, and the screen goes on meanwhile.
+fn copies() -> Result<Copies> {
+    Ok(running().as_ref().context("not started")?.own.copies())
+}
+
+/// Write everything but the keys into a zip file at `path`.
+#[jni_mangle("org.roste.roundtable.Native")]
+pub extern "system" fn backup<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, path: JString<'a>) {
+    entered(&mut env, |env| {
+        let path = PathBuf::from(path.try_to_string(env)?);
+        Ok(copies().and_then(|copies| copies.backup(&path)))
+    })
+}
+
+/// Add what the zip file at `path` has that is not here. Says in a line what came.
+#[jni_mangle("org.roste.roundtable.Native")]
+pub extern "system" fn restore<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, path: JString<'a>) -> JString<'a> {
+    entered(&mut env, |env| {
+        let path = PathBuf::from(path.try_to_string(env)?);
+        Ok(match copies().and_then(|copies| copies.restore(&path)) {
+            Ok(line) => Ok(env.new_string(line)?),
+            Err(e) => Err(e),
+        })
+    })
 }
 
 /// Whether anything goes on, such as a reply: the app is worth keeping alive for it.

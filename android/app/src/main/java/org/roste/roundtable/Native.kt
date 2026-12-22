@@ -37,6 +37,12 @@ object Native {
 
     @JvmStatic private external fun busy(): Boolean
 
+    /** Write everything but the keys into a zip file. Takes a while. */
+    @JvmStatic external fun backup(path: String)
+
+    /** Add what a backup has that is not here, and say in a line what came. Takes a while. */
+    @JvmStatic external fun restore(path: String): String
+
     /** Whether a reply is on its way in it. May wait for the engine: not for the main thread. */
     val isBusy get() = started && busy()
 

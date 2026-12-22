@@ -775,7 +775,10 @@ nothing is copied between them.
 3. Start a conversation with +, and add seats.
 
 It is text only: there are no calls, projects, code tasks, connectors, scenarios or memories. The keys are encrypted with a key that never
-leaves the phone. The conversations are in no backup, and removing the app deletes them. A reply on its way when you leave the
+leaves the phone. Removing the app deletes everything, and Android's own backups leave it out: **Back up** in
+the settings writes the conversations with their files, agents, presets, snippets and servers to a zip file you pick a place
+for, and **Restore** adds what is not there. Keys are never in it and are typed again. Such a file and a backup from the
+computer (Settings, Import/Export) can be opened in either place. A reply on its way when you leave the
 app has about three minutes to come; one cut short can be asked for again. Needs a 64-bit phone.
 
 ### A server in place of the app

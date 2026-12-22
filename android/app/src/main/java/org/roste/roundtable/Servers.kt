@@ -27,7 +27,7 @@ data class Server(
 ) {
     val maker get() = MAKERS.find { it.fixed && it.url == url }
     val shown get() = name.ifEmpty { maker?.name ?: table }
-    val state get() = if (keyUnset) "The key is missing: type it again" else if (maker == null) url else "Key set"
+    val state get() = if (keyUnset || (maker != null && !hasKey)) "The key is missing: type it again" else if (maker == null) url else "Key set"
 }
 
 fun servers(all: JSONArray) = all.objects().map {

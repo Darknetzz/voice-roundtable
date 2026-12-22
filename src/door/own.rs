@@ -1,11 +1,15 @@
 //! The engine on the phone itself: the same door and the same messages, with no connection between.
 
 use super::{Door, Phones, locked, run};
+use crate::backup::{self, Held, Parts};
 use crate::config::Config;
 use crate::engine::{Engine, Wake};
+use crate::history::Format;
 use crate::line::{self, Asked, Carrier, Host, Link, Message, Phone, answer, sound_in, sound_out, take};
 use crate::place::Out;
+use anyhow::Result;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -53,6 +57,11 @@ impl Own {
         locked(&self.door.engine).busy()
     }
 
+    /// What backs it up and restores it, to be used without holding on to this.
+    pub fn copies(&self) -> Copies {
+        Copies(self.door.clone())
+    }
+
     /// Begin a session with the screen, which is sent its messages through `out`, from several threads.
     pub fn connect(&self, out: impl Fn(Message) + Send + Sync + 'static) -> Session {
         let session = self.sessions.fetch_add(1, Ordering::Relaxed) + 1;
@@ -81,6 +90,54 @@ impl Own {
             }
         });
         Session { door: self.door.clone(), session, jobs }
+    }
+}
+
+/// Backups of what is on the phone. The app asks for these past the door: no phone that connects can.
+pub struct Copies(Arc<Door>);
+
+impl Copies {
+    /// Keys are left out: here a key goes by its name in every file (`config::hand`).
+    const PARTS: Parts = Parts {
+        conversations: true,
+        presets: true,
+        snippets: true,
+        agents: true,
+        servers: true,
+        settings: false,
+        connectors: false,
+        scenarios: false,
+        memories: false,
+        keys: false,
+    };
+
+    /// Write everything into a zip file.
+    pub fn backup(&self, to: &Path) -> Result<()> {
+        let (config, folder, me) = {
+            let engine = locked(&self.0.engine);
+            (engine.config.clone(), engine.folder(), engine.here.turns.me().to_owned())
+        };
+        backup::write(&config, &folder, to, Self::PARTS, Format::Json, &me).map(drop)
+    }
+
+    /// Add what a backup has that is not here, from this app or a computer's. Says in a line what came.
+    pub fn restore(&self, from: &Path) -> Result<String> {
+        if backup::peek(&[from.to_path_buf()]) == Held::default() {
+            anyhow::bail!("That is not a backup of Roundtable.");
+        }
+        let (config, folder) = {
+            let engine = locked(&self.0.engine);
+            (engine.config.clone(), engine.folder())
+        };
+        let taken = backup::take_own(&config, &folder, from, Self::PARTS);
+        // What was taken before a part failed is there all the same.
+        let (changed, line) = match taken {
+            Ok(mut taken) => (taken.config.take(), Ok(taken.line())),
+            Err(e) => (None, Err(e)),
+        };
+        locked(&self.0.engine).restored(changed);
+        let _ = self.0.wake.send(());
+        line
     }
 }
 
@@ -256,6 +313,69 @@ mod tests {
         assert_eq!(screen.ask("servers", json!({})).unwrap()[0]["key_unset"], true);
         drop((screen, own));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_brings_everything_back_but_the_keys() {
+        let (dir, other) = (folder("backup"), folder("restored"));
+        let zip = dir.join("backup.zip");
+        let own = started(&dir);
+        let mut screen = Seen::of(&own);
+        config::hand("OWN_BACKUP_KEY", Some("sk-hidden".into()));
+        screen.ask("save_server", server("local", "${OWN_BACKUP_KEY}")).unwrap();
+        let name = screen.ask("add_agent", json!({ "server": "local" })).unwrap();
+        screen.ask("new", json!({})).unwrap();
+        screen.ask("add_seat", json!({ "name": name })).unwrap();
+        screen.ask("say", json!({ "to": [], "text": "Hello there", "answer": true })).unwrap();
+        screen.until(|seen| seen.all.contains("\"kind\":\"model\"") && seen.state.get("busy") == Some(&json!(false)));
+        own.copies().backup(&zip).unwrap();
+        let again = own.copies().restore(&zip).unwrap();
+        assert!(again.starts_with("Nothing new imported."), "{again}");
+        drop((screen, own));
+        config::hand("OWN_BACKUP_KEY", None);
+
+        let own = started(&other);
+        let mut screen = Seen::of(&own);
+        // The presets it began with are there already.
+        let line = own.copies().restore(&zip).unwrap();
+        assert!(line.starts_with("Imported 1 conversation, 1 agent, 1 server."), "{line}");
+        screen.until(|seen| seen.state.get("history").is_some_and(|kept| kept[0]["id"].is_u64()));
+        let id = screen.state["history"][0]["id"].clone();
+        screen.ask("open", json!({ "id": id })).unwrap();
+        screen.until(|seen| seen.state.get("lines").is_some_and(|lines| lines.to_string().contains("Hello there")));
+        assert_eq!(screen.ask("settings", json!({})).unwrap()["agents"][0]["name"], "Local");
+        assert_eq!(screen.ask("servers", json!({})).unwrap()[0]["key_unset"], true);
+        std::fs::write(&zip, "no zip").unwrap();
+        assert!(own.copies().restore(&zip).is_err());
+        drop((screen, own));
+        for dir in [dir, other] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_computers_backup_brings_no_key_and_no_cli() {
+        let (dir, pc) = (folder("from-pc"), folder("pc"));
+        std::fs::write(pc.join("providers.toml"), "[box]\nurl = \"http://a.example/v1\"\nkey = \"sk-plain\"\n")
+            .unwrap();
+        let seat =
+            config::Seat { name: "Box".into(), provider: "box".into(), ..config::Seat::of(config::Agent::Custom) };
+        let mut config = Config { base: pc.clone(), ..Config::default() };
+        config.seats.push(seat);
+        let zip = pc.join("backup.zip");
+        let parts = Parts { agents: true, servers: true, keys: true, ..Parts::default() };
+        backup::write(&config, &pc.join("conversations"), &zip, parts, Format::Json, "Ada").unwrap();
+        let own = started(&dir);
+        assert_eq!(own.copies().restore(&zip).unwrap(), "Imported 1 agent, 1 server.");
+        let written = std::fs::read_to_string(dir.join("providers.toml")).unwrap();
+        assert!(written.contains("[box]") && !written.contains("sk-plain"), "{written}");
+        let mut screen = Seen::of(&own);
+        assert_eq!(screen.ask("settings", json!({})).unwrap()["agents"].as_array().unwrap().len(), 1);
+        assert_eq!(screen.ask("servers", json!({})).unwrap()[0]["has_key"], false);
+        drop((screen, own));
+        for dir in [dir, pc] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
