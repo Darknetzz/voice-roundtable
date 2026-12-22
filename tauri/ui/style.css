@@ -1385,6 +1385,13 @@ button.danger:hover:not(:disabled) {
   border-radius: 4px;
 }
 
+/* In running text it sits and wraps as the words around it. */
+.tag.seatlink,
+#status .seatlink,
+.line.note .seatlink {
+  display: inline;
+}
+
 .seatlink:hover {
   text-decoration: underline;
 }

@@ -36,14 +36,6 @@ function markdown(text) {
 /// The tag for the whole table (`turns::EVERYONE`): no seat has it, and it has no colour.
 const EVERYONE = "everyone";
 
-function tag(name, colour) {
-  const span = document.createElement("span");
-  span.className = "tag";
-  span.textContent = `@${name}`;
-  if (colour) span.style.color = rgb(colour);
-  return span;
-}
-
 /// Colour each @tag by who it names; a group's has no colour, as @everyone has none. Code and links are left as they are.
 function colourTags(root, tags) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -145,7 +137,7 @@ function line(shown, tags, whole, picture) {
   el.classList.toggle("locked", shown.locked);
   // The app's own messages carry error text and paths: shown as they are.
   if (shown.kind === "note") {
-    el.textContent = shown.text;
+    el.append(...namedFirst(shown.text, shown.seat, shown.colour));
     if (shown.retry) {
       const again = document.createElement("button");
       again.className = "retry";
@@ -185,6 +177,7 @@ function line(shown, tags, whole, picture) {
     who.textContent = shown.name;
     if (shown.colour) who.style.color = rgb(shown.colour);
     if (shown.seat) opens(who, shown.seat);
+    else opensYou(who);
     const state = document.createElement("span");
     state.className = `job ${shown.job}`;
     state.textContent = JOBS[shown.job];
@@ -283,11 +276,8 @@ function line(shown, tags, whole, picture) {
     badge.className = "initials";
     badge.textContent = initials(shown.name);
   }
-  if (shown.seat) {
-    const sender = document.createElement("span");
-    sender.append(badge, shown.name);
-    name.append(opens(sender, shown.seat));
-  } else name.append(badge, shown.name);
+  const sender = make("span", "", badge, shown.name);
+  name.append(shown.seat ? opens(sender, shown.seat) : opensYou(sender));
   // Its role, or its agent and model: the whole of it in the tooltip.
   if (shown.title) {
     const plays = make("span", "plays", shown.title[0]);
@@ -297,9 +287,9 @@ function line(shown, tags, whole, picture) {
   // Who a note or a private message is for, in their own colour; the words between in neither.
   if (shown.link) name.append(make("span", "link", shown.link));
   if (shown.other) {
-    const other = make("span", "", shown.other[0]);
-    other.style.color = rgb(shown.other[1]);
-    name.append(other);
+    const other = nameLink(...shown.other);
+    // A seat's private message is for you.
+    name.append(shown.kind === "model" ? opensYou(other) : other);
   }
   // Only you and that one model see a private message: said with a pill after the name.
   if (shown.locked) {
@@ -441,7 +431,13 @@ function spentTable() {
   };
   const table = make("table", "");
   table.append(make("tr", "head", ...["", "Sent", "Of it cached", "Written", "Context"].map((name) => make("th", "", name))));
-  table.append(...seats.map(([seat, usage]) => row(seatName(seat), usage, "", context(seat[0]))));
+  const link = (seat) => {
+    const name = opens(seatName(seat), seat[0]);
+    const go = name.onclick;
+    name.onclick = (e) => (unask(), go(e));
+    return name;
+  };
+  table.append(...seats.map(([seat, usage]) => row(link(seat), usage, "", context(seat[0]))));
   if (seats.length > 1) table.append(row("All seats", added(seats), "sum"));
   // Work handed off is a code agent's, not the talk's: kept out of the seats' sum.
   if (handed.length) table.append(make("tr", "head", el("th", { colSpan: 5, textContent: "Handed off" })));
@@ -674,7 +670,7 @@ function draw(next) {
   if (draft) fill(draft);
   // A call on a phone: the button takes it here, and its mute switches are the phone's.
   const away = view.call_place;
-  $("status").textContent = away ? `${view.status} · call on ${away}` : view.status;
+  drawStatus(away ? `${view.status} · call on ${away}` : view.status);
   // Before the status: the icon of the model that is thinking or speaking, in its colour.
   const [symbol, colour] = view.floor ?? [];
   $("floor").hidden = !symbol;
@@ -1669,25 +1665,6 @@ function cast() {
   });
   const work = window.work?.buttons?.() ?? [];
   $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), ...spent(), open, $("call"), ...work);
-}
-
-/// A seat's name that opens its page in the conversation's settings.
-function opens(el, name) {
-  el.classList.add("seatlink");
-  el.role = "button";
-  el.tabIndex = 0;
-  el.title = `Settings for ${name}`;
-  const go = (e) => {
-    e.stopPropagation();
-    window.settingsOpen(`seat:${name}`);
-  };
-  el.onclick = go;
-  el.onkeydown = (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    go(e);
-  };
-  return el;
 }
 
 /// The connectors somebody in the conversation uses, as one small button that opens their

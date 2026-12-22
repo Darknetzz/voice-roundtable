@@ -10,6 +10,8 @@ use serde::Serialize;
 #[derive(Serialize, Clone, PartialEq)]
 pub struct View {
     pub status: String,
+    /// The seat the status begins with, and its colour.
+    about: Option<(&'static str, [u8; 3])>,
     live: bool,
     /// The name of the phone its call is on, if it is on one.
     call_place: Option<String>,
@@ -334,7 +336,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         let (kind, name, colour) = match line.speaker {
             Speaker::Human => ("me", engine.here.turns.me().to_string(), Some(config.colour)),
             Speaker::Model(who) => ("model", who.name().to_string(), Some(colour_of(who))),
-            Speaker::Note | Speaker::Failed(_) => ("note", String::new(), None),
+            Speaker::Note => ("note", String::new(), None),
+            Speaker::Failed(who) => ("note", String::new(), Some(colour_of(who))),
             Speaker::Joined(who) => ("joined", who.name().to_string(), Some(colour_of(who))),
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
@@ -378,7 +381,9 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         };
         let title = who.and_then(|who| title(who, &line.by));
         let seat = match line.speaker {
-            Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) => Some(who.name()),
+            Speaker::Tool { by: who, .. } | Speaker::Joined(who) | Speaker::Left(who) | Speaker::Failed(who) => {
+                Some(who.name())
+            }
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
             Speaker::Remember { by, .. } => Some(by.name()),
             _ => who.map(|who| who.name()),
@@ -434,6 +439,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
     let groups = groups.iter().map(|(name, them)| (name.name().to_string(), named(them))).collect();
     View {
         status: engine.status(),
+        about: engine.status_about().map(|who| (who.name(), colour_of(who))),
         live: engine.calling(),
         call_place: engine.call_place(),
         mic_on: engine.mic_on,

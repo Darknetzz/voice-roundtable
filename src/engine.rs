@@ -2871,6 +2871,15 @@ impl Engine {
         }
     }
 
+    /// The seat whose name the status begins with, if it does.
+    pub fn status_about(&self) -> Option<Who> {
+        let who = match self.here.turns.phase() {
+            Phase::Thinking(who) | Phase::Speaking(who) => Some(who),
+            Phase::Idle => self.here.turns.handed_back(),
+        }?;
+        self.status().strip_prefix(who.name()).is_some_and(|rest| rest.starts_with(' ')).then_some(who)
+    }
+
     /// Whether the microphone is listening right now.
     pub fn mic_open(&self) -> bool {
         self.mic_open.load(Ordering::Relaxed)
@@ -4635,6 +4644,23 @@ pub(crate) mod tests {
         rig.handle(Event::Mic { run: 1, heard: Heard::Failed("no model".into()) });
         rig.start_call();
         assert!(!rig.live());
+    }
+
+    #[test]
+    fn the_status_says_which_seat_it_is_about() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.voices_ready = true;
+        assert_eq!(rig.status_about(), None);
+        rig.say("hello");
+        assert!(rig.status().starts_with("Claude is thinking"));
+        assert_eq!(rig.status_about(), Some(Who::new("Claude")));
+        rig.settle();
+        assert!(rig.status().starts_with("Claude handed back to you"));
+        assert_eq!(rig.status_about(), Some(Who::new("Claude")));
+        // Said instead of who handed back.
+        rig.voices_ready = false;
+        assert_eq!((rig.status().as_str(), rig.status_about()), ("Loading voices…", None));
     }
 
     #[test]

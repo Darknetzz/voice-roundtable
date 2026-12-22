@@ -23,6 +23,7 @@ node --test scripts/ui-tests/settings.test.js   # the settings window opened, le
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
+node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
@@ -104,6 +105,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
+| `tauri/ui/names.js` | Names as links to their settings: a seat's (`opens`, `nameLink`), yours (`opensYou`), @tags, and the status |
 | `tauri/ui/selection.js` | Several conversations selected in the list: the bar, their menu, and folder, tags, archive, mute and delete for all of them, by the commands for one; and dragging conversations into folders (`dragFiling`), during which the list is not drawn again |
 | `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; conversations by folder (`foldered`); the box tags are typed in (`tagInput`); tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |

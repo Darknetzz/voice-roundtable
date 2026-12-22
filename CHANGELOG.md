@@ -14,6 +14,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - The seats' voices and the app's own sounds have a volume each, **Call volume** and **App sounds** under Settings, Call. Both start at the volume you had. App sounds are the one when a message comes and those when a call starts or ends
 - The speaker button by your name is always there, and a click on it opens both volumes and Mute. A right click mutes at once
+- Names are in their colour and open that seat's settings wherever they stand: in the status over the message box, on notes and private messages, in @tags, on failed replies and in the table of tokens. Your own opens your page
 - An open folder in the list is shaded, with a line down the side of the conversations in it, so that it is seen where it ends
 
 ### Fixed
