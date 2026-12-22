@@ -46,6 +46,9 @@ class App : Application() {
     /** This phone's own settings. */
     val prefs by lazy { Prefs(this) }
 
+    /** Android's notifications of replies on this phone. */
+    private val notices by lazy { Notices(this) }
+
     /** Finds and installs newer versions of this app. */
     val updater by lazy { Updater(this) }
 
@@ -78,7 +81,8 @@ class App : Application() {
             scope.launch { computer = found }
         })
         pc = Place(own = false, line, seen)
-        phone = Place(own = true, Connection(scope, Build.MODEL, keep = {}), getSharedPreferences("seen-phone", MODE_PRIVATE))
+        val own = Connection(scope, Build.MODEL, keep = {}, news = { scope.launch { if (!visible) notices.tell(it) } })
+        phone = Place(own = true, own, getSharedPreferences("seen-phone", MODE_PRIVATE))
         here = if (prefs.onPhone && Native.possible) phone else pc
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -91,6 +95,7 @@ class App : Application() {
     fun shown() {
         visible = true
         leaving?.cancel()
+        notices.clear()
         updater.lookWhenDue()
         connect()
     }
@@ -116,6 +121,27 @@ class App : Application() {
         here = to
         prefs.onPhone = to.own
         connect()
+    }
+
+    /** Open a conversation on this phone, by a notification of it. */
+    fun openOwn(id: Long) {
+        if (call.value != null) {
+            // Going there lets go of the computer, and the call with it.
+            scope.launch { trouble.emit("End the call first, then open it under This phone.") }
+            return
+        }
+        updater.open = false
+        go(phone)
+        val line = phone.connection
+        if (line.opened.value != null && line.table.value.current == id) return
+        scope.launch {
+            try {
+                line.open(id)
+            } catch (e: Refusal) {
+                // Not connected yet, it is opened once it is.
+                if (line.opened.value == null) trouble.emit(e.message.orEmpty())
+            }
+        }
     }
 
     /**

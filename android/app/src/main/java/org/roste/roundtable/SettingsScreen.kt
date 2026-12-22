@@ -165,7 +165,7 @@ private fun Main(
     val computer = app.computer
     if (!own && computer == null) return
     val on = status as? Status.On
-    Leads("This phone", "Theme, text size, screen", { Glyph(R.drawable.ic_smartphone) }) { open(PHONE) }
+    Leads("This phone", "Theme, text size, screen, notifications", { Glyph(R.drawable.ic_smartphone) }) { open(PHONE) }
 
     Heading(if (own) "Conversations on this phone" else "On ${computer?.name}")
     when {
@@ -243,6 +243,7 @@ private fun ThisPhone(app: App) {
     Toggle("Talk over the seats", prefs.talkOver, "In a call, speaking cuts a seat off. Best with a headset. Counts from the next call") {
         prefs.talkOver = it
     }
+    if (Native.possible) NoticesToggle(prefs)
 }
 
 @Composable

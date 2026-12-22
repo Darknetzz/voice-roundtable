@@ -73,6 +73,11 @@ fun soundIn(message: ByteArray): Pair<Int, ByteArray>? {
     return ByteBuffer.wrap(message, 1, 4).getInt() to message.copyOfRange(5, message.size)
 }
 
+/** Something new in a conversation, in words that hold nothing of what was said. */
+data class News(val id: Long?, val title: String, val told: String)
+
+fun newsOf(it: JSONObject) = News(if (it.isNull("id")) null else it.getLong("id"), it.optString("title"), it.optString("told"))
+
 // org.json gives "null" for a null string, so what may be null is asked for through these.
 
 fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)

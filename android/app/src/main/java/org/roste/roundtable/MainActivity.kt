@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         // Opened from the list of recent apps, it is the one from before.
         val old = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!old) readShared(intent)?.let { app.shared = it }
+        if (!old) noticed(intent)?.let(app::openOwn)
         val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         val read = readPairing(link)
         if (!again || (app.computer == null && !app.place.own) || read.getOrNull()?.code != app.used) offered = read

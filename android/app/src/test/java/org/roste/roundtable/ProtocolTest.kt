@@ -1,5 +1,6 @@
 package org.roste.roundtable
 
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,6 +29,13 @@ class ProtocolTest {
             "The computer has a newer version: update this app.",
             readPairing(link.replace("v=1", "v=2")).exceptionOrNull()?.message,
         )
+    }
+
+    @Test
+    fun newsIsRead() {
+        val news = """{"id":5,"title":"Tea","told":"Ada replied"}"""
+        assertEquals(News(5, "Tea", "Ada replied"), newsOf(JSONObject(news)))
+        assertNull(newsOf(JSONObject(news.replace("5", "null"))).id)
     }
 
     @Test

@@ -88,6 +88,8 @@ class Connection(
     private val phone: String,
     private val keep: (Computer) -> Unit,
     private val client: (String) -> OkHttpClient = ::clientFor,
+    /** Is told what is new, from any thread: it hands on and returns. Only the engine in this app tells. */
+    private val news: (News) -> Unit = {},
 ) {
     private val _status = MutableStateFlow<Status>(Status.Off)
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -346,6 +348,7 @@ class Connection(
         if (message.has("level")) _level.value = message.optJSONObject("level")?.optDouble("height", 0.0)?.toFloat() ?: 0f
         if (message.has("hush")) speaker?.hush(message.getInt("hush"))
         message.optJSONObject("state")?.let { told(line, it) }
+        message.optJSONObject("news")?.let { news(newsOf(it)) }
         if (message.has("id")) {
             val error = message.text("error")
             answered(message.getInt("id"), if (error != null) Result.failure(Refusal(error)) else Result.success(message.opt("ok")))

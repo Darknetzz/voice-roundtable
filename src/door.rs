@@ -12,6 +12,7 @@ mod settings;
 use crate::config::{Agent, Provider, Seat};
 use crate::engine::{Activity, Engine, Key, Mic};
 use crate::line::{Answer, Host, Link, Phone, Sound, changes};
+use crate::news::News;
 use crate::place::{Far, Site};
 use crate::view::{self, View};
 use crate::{api, attach, backup, history};
@@ -229,6 +230,8 @@ pub enum Changed {
     Settings,
     /// Which phones there are, or one that waits to be let in.
     Phones,
+    /// What is new in the conversations. Only `run` tells of it: the window's own loop has notifications of its own.
+    News(Vec<News>),
 }
 
 /// The app, as a phone knows it.
@@ -682,15 +685,19 @@ pub fn run(door: Weak<Door>, woken: Receiver<()>) {
         }
         while woken.try_recv().is_ok() {}
         let Some(door) = door.upgrade() else { return };
-        let (frames, quiet, listening) = {
+        let (frames, quiet, listening, news) = {
             let mut engine = locked(&door.engine);
             let mut windows = locked(&door.windows);
             let shown: Vec<Key> = windows.values().copied().collect();
             let quiet = engine.tick(&shown);
             let level = meter.now(&engine);
-            (frames(&mut engine, &mut windows, &door.phones, level), quiet, engine.mic_open())
+            let news = std::mem::take(&mut engine.news);
+            (frames(&mut engine, &mut windows, &door.phones, level), quiet, engine.mic_open(), news)
         };
         let moving = sent.send(frames) || listening;
+        if !news.is_empty() {
+            (door.told)(Changed::News(news));
+        }
         wait = if moving { FRAME } else { quiet.unwrap_or(Duration::from_secs(1)) };
     }
 }

@@ -87,7 +87,15 @@ fun offers(before: String, cast: List<String>, groups: List<String>, spaced: Boo
 }
 
 @Composable
-fun Composer(table: Table, draft: Draft, write: (Draft) -> Unit, connected: Boolean, doing: Doing, modifier: Modifier) {
+fun Composer(
+    table: Table,
+    draft: Draft,
+    write: (Draft) -> Unit,
+    connected: Boolean,
+    doing: Doing,
+    modifier: Modifier,
+    sent: () -> Unit,
+) {
     val context = LocalContext.current
     val colours = MaterialTheme.colorScheme
     var sending by remember { mutableStateOf(false) }
@@ -113,6 +121,7 @@ fun Composer(table: Table, draft: Draft, write: (Draft) -> Unit, connected: Bool
                 ask("say", JSONObject().put("to", JSONArray(to)).put("text", text).put("answer", answer))
                 // What was typed on while it was sent stays.
                 fill(latest.text.text.removePrefix(text))
+                sent()
             } finally {
                 sending = false
             }

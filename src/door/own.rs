@@ -1,6 +1,6 @@
 //! The engine on the phone itself: the same door and the same messages, with no connection between.
 
-use super::{Door, Phones, locked, run};
+use super::{Changed, Door, Phones, locked, run};
 use crate::backup::{self, Held, Parts};
 use crate::config::Config;
 use crate::engine::{Engine, Wake};
@@ -8,6 +8,7 @@ use crate::history::Format;
 use crate::line::{self, Asked, Carrier, Host, Link, Message, Phone, answer, sound_in, sound_out, take};
 use crate::place::Out;
 use anyhow::Result;
+use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,12 +41,19 @@ impl Own {
             let _ = notify.send(());
         }));
         let phones = Arc::new(Phones::new(engine.site()));
+        let screen = phones.clone();
         let door = Arc::new(Door {
             engine: Arc::new(Mutex::new(engine)),
             windows: Arc::new(Mutex::new(HashMap::new())),
             wake,
             phones,
-            told: Box::new(|_| {}),
+            told: Box::new(move |changed| {
+                let Changed::News(news) = changed else { return };
+                let Some(link) = locked(&screen.links).get(&ID).cloned() else { return };
+                for new in news {
+                    link.send(&json!({ "news": { "id": new.id, "title": new.title, "told": new.what.told() } }));
+                }
+            }),
         });
         let kept = Arc::downgrade(&door);
         std::thread::spawn(move || run(kept, woken));
@@ -184,7 +192,7 @@ mod tests {
     use crate::config;
     use crate::engine::tests::stubbed;
     use crate::line::Answer;
-    use serde_json::{Value, json};
+    use serde_json::Value;
     use std::path::{Path, PathBuf};
     use std::sync::mpsc::Receiver;
     use std::time::{Duration, Instant};
@@ -287,6 +295,39 @@ mod tests {
         assert_eq!(screen.ask("settings", json!({})).unwrap()["agents"], json!([]));
         screen.ask("delete", json!({ "id": id })).unwrap();
         screen.until(|seen| seen.state.get("history") == Some(&json!([])));
+        drop((screen, own));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_screen_is_told_who_replied_but_not_what() {
+        let dir = folder("news");
+        let own = started(&dir);
+        let mut screen = Seen::of(&own);
+        screen.ask("save_server", server("local", "")).unwrap();
+        let name = screen.ask("add_agent", json!({ "server": "local" })).unwrap();
+        screen.ask("new", json!({})).unwrap();
+        screen.ask("add_seat", json!({ "name": name })).unwrap();
+        let say = |text: &str| json!({ "to": [], "text": text, "answer": true });
+        screen.ask("say", say("Hello there")).unwrap();
+        let news = loop {
+            let next = screen.next();
+            if next.get("news").is_some() {
+                break next["news"].clone();
+            }
+        };
+        assert_eq!(news["told"], "Local replied");
+        assert!(news["id"].is_u64() && news["title"].is_string(), "{news}");
+        assert_eq!(news.as_object().unwrap().len(), 3, "nothing of what was said: {news}");
+
+        locked(&own.door.engine).mute(news["id"].as_u64().unwrap(), true);
+        screen.all.clear();
+        screen.ask("say", say("And again")).unwrap();
+        screen.until(|seen| seen.all.contains("\"kind\":\"model\"") && seen.state.get("busy") == Some(&json!(false)));
+        // Answered in a later round, by when it would have come.
+        std::thread::sleep(Duration::from_millis(200));
+        screen.ask("settings", json!({})).unwrap();
+        assert!(!screen.all.contains("\"news\""), "a muted one is not told of");
         drop((screen, own));
         let _ = std::fs::remove_dir_all(&dir);
     }

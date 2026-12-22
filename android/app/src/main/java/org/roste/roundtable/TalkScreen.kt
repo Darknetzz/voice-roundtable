@@ -215,7 +215,7 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
             ) { Icon(painterResource(R.drawable.ic_chevron_down), "To the end") }
         }
-        Composer(table, draft, write, status is Status.On, doing, Modifier.navigationBarsPadding())
+        Composer(table, draft, write, status is Status.On, doing, Modifier.navigationBarsPadding(), rememberNoticesAsked(app))
     }
 }
 

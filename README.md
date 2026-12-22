@@ -787,7 +787,9 @@ leaves the phone. Removing the app deletes everything, and Android's own backups
 the settings writes the conversations with their files, agents, presets, snippets and servers to a zip file you pick a place
 for, and **Restore** adds what is not there. Keys are never in it and are typed again. Such a file and a backup from the
 computer (Settings, Import/Export) can be opened in either place. A reply on its way when you leave the
-app has about three minutes to come; one cut short can be asked for again. Needs a 64-bit phone.
+app has about three minutes to come; one cut short can be asked for again. When it comes, a notification says who replied
+and in which conversation, not what was said; a tap opens it. **Notifications** under Settings, This phone turns that off. Needs a
+64-bit phone.
 
 ### A server in place of the app
 

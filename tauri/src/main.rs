@@ -340,6 +340,8 @@ fn main() -> anyhow::Result<()> {
             let told = Box::new(move |changed| match changed {
                 Changed::Settings => drop(pages.emit("settings-changed", ())),
                 Changed::Phones => drop(pages.emit("phones", ())),
+                // `pump` tells of it.
+                Changed::News(_) => {}
             });
             app.manage(phones.clone());
             app.manage(Remote::new(&base, Arc::new(Door { engine, windows, wake, phones, told })));

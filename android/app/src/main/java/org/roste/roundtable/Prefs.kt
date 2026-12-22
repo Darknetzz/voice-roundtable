@@ -30,6 +30,12 @@ class Prefs(context: Context) {
     /** In a call here the microphone stays open while a seat speaks, and speech cuts it off. */
     var talkOver: Boolean by Switched("talk-over", false)
 
+    /** Android tells of replies in conversations on this phone while the app is not on screen. */
+    var notices: Boolean by Switched("notices", true)
+
+    /** Whether Android has been asked to allow that. */
+    var noticesAsked: Boolean by Switched("notices-asked", false)
+
     /** Newer versions of this app are looked for without being asked. */
     var updates: Boolean by Switched("updates", true)
 

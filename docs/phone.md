@@ -154,6 +154,10 @@ A key never goes in a message: `save_server` takes only `${NAME}` as one and ref
 key itself to the engine by that name (`Native.hand`, `config::hand`), which has it in memory alone, and keeps it in a
 file encrypted with a key of Android's (`Keys` in `Store.kt`).
 
+The engine tells the app what is new in a conversation that is not muted, for a notification while the app is not on
+screen: `{"news": {"id", "title", "told"}}`. `told` says who, such as "Ada replied", and nothing of what was said. `id` is null
+for a conversation that has none yet. A phone that connects to a computer is never sent it.
+
 ## A call
 
 `start_call` puts the call in the conversation the phone shows, with the phone's microphone and loudspeaker.

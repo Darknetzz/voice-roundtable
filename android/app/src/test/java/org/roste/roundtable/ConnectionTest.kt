@@ -38,7 +38,8 @@ class ConnectionTest {
     private val server = MockWebServer()
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val kept = LinkedBlockingQueue<Computer>()
-    private val phone = Connection(scope, "Pixel", { kept.add(it) })
+    private val news = LinkedBlockingQueue<News>()
+    private val phone = Connection(scope, "Pixel", { kept.add(it) }, news = { news.add(it) })
 
     /** Opens the conversations asked for, and keeps what it was asked. */
     private class Pc(private val first: String? = null) : WebSocketListener() {
@@ -267,6 +268,10 @@ class ConnectionTest {
         soon { phone.status.first { it is Status.On } }
         soon { phone.opened.first { it?.ready == true } }
         first.ear.text("""{"state":{"status":"late"}}""")
+        first.ear.text("""{"news":{"id":7,"title":"Tea","told":"Late replied"}}""")
+        second.ear.text("""{"news":{"id":7,"title":"Tea","told":"Ada replied"}}""")
+        assertEquals("Ada replied", news.poll(10, TimeUnit.SECONDS)!!.told)
+        assertTrue(news.isEmpty())
         assertEquals("at 7", soon { phone.table.first { it.current == 7L } }.status)
     }
 

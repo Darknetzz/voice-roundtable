@@ -113,6 +113,8 @@ private fun PlaceScreens(
             app.shared = null
         }
     }
+    // Opened by a notification.
+    LaunchedEffect(opened?.number) { if (opened != null) settings = null }
     // Left before it was there.
     LaunchedEffect(opened == null) { if (opened == null) app.unplace() }
 
