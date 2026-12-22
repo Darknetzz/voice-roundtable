@@ -522,7 +522,7 @@ impl Host for Door {
             }
             "add_seat" => {
                 let name: String = arg(&args, "name")?;
-                self.with(phone, |engine| engine.add(&name)).map(done)
+                self.with(phone, |engine| settings::add(engine, &name))?.map(done)
             }
             // The conversation's settings.
             "talk_settings" => self.with(phone, |engine| settings::talk(engine)).map(Answer::Value),

@@ -309,6 +309,32 @@ mod tests {
     }
 
     #[test]
+    fn seats_are_added_until_the_conversation_is_full() {
+        let dir = folder("seats");
+        let own = started(&dir);
+        let mut screen = Seen::of(&own);
+        screen.ask("save_server", server("local", "")).unwrap();
+        let name = screen.ask("add_agent", json!({ "server": "local" })).unwrap();
+        screen.ask("new", json!({})).unwrap();
+        assert!(screen.ask("add_seat", json!({ "name": "Nobody" })).is_err());
+        for _ in 0..crate::config::Config::default().max_seats {
+            screen.ask("add_seat", json!({ "name": name })).unwrap();
+        }
+        assert!(screen.ask("add_seat", json!({ "name": name })).is_err());
+        screen.until(|seen| seen.state.get("full") == Some(&json!(true)));
+        assert_eq!(screen.state["absent"], json!([]), "one refused is not one who left");
+
+        // One who left comes back as it was, though no agent has its name.
+        screen.ask("say", json!({ "to": [], "text": "Hello there", "answer": false })).unwrap();
+        screen.ask("take_out", json!({ "name": "Local 2" })).unwrap();
+        screen.until(|seen| seen.state["absent"][0][0] == "Local 2");
+        screen.ask("add_seat", json!({ "name": "Local 2" })).unwrap();
+        screen.until(|seen| seen.state["absent"] == json!([]) && seen.state["full"] == true);
+        drop((screen, own));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_screen_is_told_who_replied_but_not_what() {
         let dir = folder("news");
         let own = started(&dir);

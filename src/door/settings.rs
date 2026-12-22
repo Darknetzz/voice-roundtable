@@ -282,6 +282,22 @@ pub fn edit_seat(engine: &mut Engine, name: &str, changes: &Value) -> Result<Str
     if named == wanted { Ok(named) } else { Err(format!("the name {wanted} is taken")) }
 }
 
+/// Add a seat to the conversation: one who left it, as it was, or else a copy of the agent of that name.
+pub fn add(engine: &mut Engine, name: &str) -> Result<(), String> {
+    let seats = engine.here.turns.seats();
+    // Asked first: the engine would keep it as one who left.
+    if seats.len() >= engine.config.max_seats {
+        return Err(format!("{name} was not added: the conversation is full"));
+    }
+    let (before, here) = (seats.len(), seats.iter().any(|who| who.name() == name));
+    if !here && engine.here.cast.iter().any(|seat| seat.name == name) {
+        return join(engine, name);
+    }
+    engine.add(name);
+    let added = engine.here.turns.seats().len() > before;
+    added.then_some(()).ok_or_else(|| format!("{name} was not added: there is no such agent any more"))
+}
+
 /// Bring somebody who left back.
 pub fn join(engine: &mut Engine, name: &str) -> Result<(), String> {
     engine.join(name);

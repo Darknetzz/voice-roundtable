@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -15,8 +16,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,7 +141,10 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     if (renaming && listed != null) Rename(listed.title, { renaming = false }) { name ->
         doing { ask("rename", JSONObject().put("id", listed.id).put("title", name)) }
     }
-    if (adding) AddSeat(app, table, { adding = false }) { doing { ask("add_seat", JSONObject().put("name", it)) } }
+    if (adding) AddSeats(app, table, { adding = false }) { names ->
+        // Each is asked for at once, not after the other's answer: this conversation may be left meanwhile.
+        for (name in names) doing { ask("add_seat", JSONObject().put("name", name)) }
+    }
 }
 
 @Composable
@@ -229,17 +236,22 @@ private fun Empty(table: Table, status: Status, add: () -> Unit) {
             if (table.cast.isEmpty()) "Nobody is here yet." else "Say something to start.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (table.cast.isEmpty() && status is Status.On) TextButton(onClick = add) { Labelled(R.drawable.ic_user_plus, "Add a seat") }
+        if (!table.full && status is Status.On) TextButton(onClick = add) { Labelled(R.drawable.ic_user_plus, "Add a seat") }
     }
 }
 
+/** Picks who joins, several at once: `add` gets their names in the order they were picked. */
 @Composable
-fun AddSeat(app: App, table: Table, close: () -> Unit, add: (String) -> Unit) {
+fun AddSeats(app: App, table: Table, close: () -> Unit, add: (List<String>) -> Unit) {
     // Those who left come back as they were.
     val offers = table.absent + table.templates.filter { t -> table.absent.none { it.name == t.name } }
+    var ticked by remember { mutableStateOf(emptyList<String>()) }
+    // One may be gone since it was ticked.
+    val picked = ticked.filter { name -> offers.any { it.name == name } }
+    val some = !table.full && offers.isNotEmpty()
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Add a seat") },
+        title = { Text("Add seats") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
@@ -248,22 +260,30 @@ fun AddSeat(app: App, table: Table, close: () -> Unit, add: (String) -> Unit) {
                         if (app.place.own) "There are no agents to add. Make one under Settings, Servers."
                         else "There are no agents to add. Make one on the computer, under Settings, Agents.",
                     )
-                    else -> for (seat in offers) TextButton(onClick = {
-                        close()
-                        add(seat.name)
-                    }) {
+                    else -> for (seat in offers) {
+                        val on = seat.name in picked
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Checkbox) {
+                                ticked = if (it) picked + seat.name else picked - seat.name
+                            },
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Checkbox(on, null)
                             Badge(seat, 32)
-                            Text(seat.name, color = MaterialTheme.colorScheme.onSurface)
+                            Text(seat.name)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Close") } },
+        confirmButton = {
+            if (some) TextButton(onClick = {
+                close()
+                add(picked)
+            }, enabled = picked.isNotEmpty()) { Text(if (picked.size > 1) "Add ${picked.size}" else "Add") }
+            else TextButton(onClick = close) { Text("Close") }
+        },
+        dismissButton = { if (some) TextButton(onClick = close) { Text("Cancel") } },
     )
 }

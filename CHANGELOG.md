@@ -17,6 +17,11 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - The edges you can drag to resize the parts of the window light up when you point at them. The list of conversations and the file tree can be made wider than before, and a double click on the terminals' edge puts their height back
 - Work that waits for you to run it stands out, with a bigger **Run** button in the accent colour
+- Android app: **Add a seat** lets you tick several agents and add them at once, and its button stays in a new conversation until something is said
+
+### Fixed
+
+- Android app: a seat that does not fit in a full conversation is refused with a message, not listed as one who left, and one who left with a name of its own, such as Claude 2, can be added again
 
 ## [0.24.0] - 2026-12-22
 
