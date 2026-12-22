@@ -90,6 +90,8 @@ The window is a webview (Tauri).
   to filter the list and search by. Dragging does it too: drop a conversation on a folder to put it in, or
   elsewhere in the list to take it out; one of several selected takes the others along. A folder is there while something is in it; its own ⋮ menu
   renames it or takes it apart. The seats are told of neither.
+- The filter button above the list also groups it by folder, by date or not at all, and hides conversations
+  with no message for as long as you pick; **Show older** at its end shows those.
 - Ctrl+click selects several conversations and Shift+click all from the last one clicked (or **Select** in the
   ⋮ menu). The bar above the list then puts them in a folder, tags, archives or deletes them together; a
   right click on one of them has Mute and Keep from other conversations too. Esc lets them go. A middle

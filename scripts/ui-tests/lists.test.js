@@ -1,6 +1,8 @@
 // Tags' colours and the headings of lists (tauri/ui/lists.js). Run with
 //   node --test scripts/ui-tests/lists.test.js
 
+process.env.TZ = "Europe/Oslo"; // before any date is made
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -95,4 +97,52 @@ test("tags are added and taken off, case ignored, and the others stay", () => {
   assert.deepEqual(now(["Work", "Ideas"], ["work", "New", "new"], ["ideas"]), ["Work", "New"]);
   assert.deepEqual(now([], ["a"], ["b"]), ["a"]);
   assert.deepEqual(now(["a"], ["A"], ["a"]), ["A"]);
+});
+
+/// Local time as Unix ms, the month from 1.
+const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
+const dates = (now, ...times) => JSON.stringify(page.dated(times.map((changed) => ({ changed })), now).map(([key, , inside]) => [key, inside.length]));
+
+test("conversations are put under the day of their last message, by the calendar", () => {
+  const now = at(2026, 12, 22, 0, 5);
+  assert.equal(dates(now, at(2026, 12, 21, 23, 59), at(2026, 12, 22), at(2026, 12, 20, 23)), '[["today",1],["yesterday",1],["week",1]]');
+  assert.equal(dates(now, at(2026, 12, 15), at(2026, 12, 14, 23, 59), at(2026, 11, 22), at(2026, 11, 21, 23, 59)), '[["week",1],["month",2],["2026-11",1]]');
+  assert.equal(dates(now, now + 1e9), '[["today",1]]', "a clock that was ahead");
+  assert.equal(dates(now), "[]");
+});
+
+test("a day of 23 or 25 hours is still one day", () => {
+  // Summer time began on 29 March 2026 in Oslo and ended on 25 October.
+  assert.equal(dates(at(2026, 3, 30, 0, 30), at(2026, 3, 29), at(2026, 3, 28, 23, 45)), '[["yesterday",1],["week",1]]');
+  assert.equal(dates(at(2026, 10, 25, 23, 30), at(2026, 10, 25), at(2026, 10, 24, 23, 59)), '[["today",1],["yesterday",1]]');
+});
+
+test("older ones are under their month, the latest first, and the same month of two years is two", () => {
+  const now = at(2026, 1, 10);
+  assert.equal(dates(now, at(2024, 11, 3), at(2025, 11, 30), at(2025, 11, 1), at(2025, 12, 31)), '[["month",1],["2025-11",2],["2024-11",1]]');
+  assert.match(page.dated([{ changed: at(2024, 11, 3) }], now)[0][1], /2024/);
+  const items = [{ changed: at(2026, 1, 2) }, { changed: at(2026, 1, 3) }];
+  assert.equal(page.dated(items, now)[0][2][0], items[1]);
+});
+
+test("conversations past the age picked are left out, but for those held on to", () => {
+  const now = at(2026, 3, 31, 12);
+  const older = (age, changed) => page.recent([{ changed }], age, now, () => false).older.length === 1;
+  for (const [age, first] of [["week", at(2026, 3, 24)], ["month", at(2026, 2, 28)], ["quarter", at(2025, 12, 31)], ["year", at(2025, 3, 31)]]) {
+    assert.deepEqual([older(age, first), older(age, first - 1)], [false, true], age);
+  }
+  assert.equal(older("never", 0), false);
+  assert.equal(older("nonsense", 0), false);
+  const { shown, older: rest } = page.recent([{ id: 1, changed: 0 }, { id: 2, changed: now }, { id: 3, changed: 0 }], "week", now, (c) => c.id === 3);
+  assert.equal(JSON.stringify([shown, rest].map((list) => list.map(({ id }) => id))), "[[2,3],[1]]");
+});
+
+test("how the list is arranged falls back to folders and no age", () => {
+  const read = (kept) => {
+    page.localStorage = { getItem: () => kept };
+    return JSON.stringify(page.listing());
+  };
+  const fallback = '{"group":"folder","age":"never"}';
+  for (const kept of [null, "{", "7", '{"group":"x","age":1}']) assert.equal(read(kept), fallback, `${kept}`);
+  assert.equal(read('{"group":"date","age":"month"}'), '{"group":"date","age":"month"}');
 });

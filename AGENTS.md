@@ -109,7 +109,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/reactions.js` | Reactions: the emoji under a message, and the menu one is picked or typed in |
 | `tauri/ui/names.js` | Names as links to their settings: a seat's (`opens`, `nameLink`), yours (`opensYou`), @tags, and the status |
 | `tauri/ui/selection.js` | Several conversations selected in the list: the bar, their menu, and folder, tags, archive, mute and delete for all of them, by the commands for one; and dragging conversations into folders (`dragFiling`), during which the list is not drawn again |
-| `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; conversations by folder (`foldered`); the box tags are typed in (`tagInput`); tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
+| `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; conversations by folder (`foldered`) or date (`dated`), and those too old to be listed (`recent`); the box tags are typed in (`tagInput`); tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
 | `tauri/ui/app.js` | The page: transcript, bar, activity bars, conversation list |
 | `tauri/ui/appearance.js` | The Appearance settings as `data-theme` on the root and CSS variables; an `appearance` event tells the terminals |
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |

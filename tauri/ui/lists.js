@@ -1,5 +1,5 @@
 // How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, on
-// the page and in the settings alike; and how conversations are put in folders.
+// the page and in the settings alike; and how conversations are put in folders or by date.
 
 /// Items by their tags: `loose`, those with none, and `groups`, each tag (case ignored, its
 /// first spelling shown) with every item that has it, in alphabetical order.
@@ -26,6 +26,69 @@ function foldered(items) {
   const held = (list) => list.map(({ item }) => item);
   return { folders: groups.map(([name, list]) => [name, held(list)]), loose: held(loose) };
 }
+
+/// Midnight, local time, `days` before the day `now` (Unix ms) is in. By the calendar: a day is not
+/// always 24 hours long.
+function midnight(now, days = 0) {
+  const day = new Date(now);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - days).getTime();
+}
+
+/// Conversations by when their last message came, the latest first: a key, a label and what is under it
+/// for each of the last days, then for each month. Those with nothing are left out.
+function dated(items, now) {
+  const days = [["today", "Today", 0], ["yesterday", "Yesterday", 1], ["week", "Last 7 days", 7], ["month", "Last 30 days", 30]];
+  const since = days.map(([key, label, back]) => [key, label, midnight(now, back)]);
+  const groups = new Map();
+  for (const item of [...items].sort((a, b) => b.changed - a.changed)) {
+    let [key, label] = since.find(([, , from]) => item.changed >= from) ?? [];
+    if (!key) {
+      const day = new Date(item.changed);
+      key = `${day.getFullYear()}-${day.getMonth() + 1}`;
+      label = day.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    }
+    if (!groups.has(key)) groups.set(key, [key, label, []]);
+    groups.get(key)[2].push(item);
+  }
+  return [...groups.values()];
+}
+
+/// How the list of conversations can be grouped, and the ages past which it can leave them out: how many
+/// days or months. The first of each unless another is picked.
+const LIST_GROUPS = [["folder", "Folder"], ["date", "Date"], ["none", "None"]];
+const LIST_AGES = [["never", "Never"], ["week", "7 days", 7, 0], ["month", "1 month", 0, 1], ["quarter", "3 months", 0, 3], ["year", "1 year", 0, 12]];
+
+/// The conversations that are not older than `age` (one of `LIST_AGES`), counted in whole days, and those
+/// `keep` holds on to whatever their age: `shown`; and the others, `older`. Both keep the order they came in.
+function recent(items, age, now, keep) {
+  const [, , days, months] = LIST_AGES.find(([name]) => name === age) ?? [];
+  if (days === undefined) return { shown: [...items], older: [] };
+  let from = midnight(now, days);
+  if (months) {
+    const day = new Date(now);
+    // A month before the 31st may have no such day: then its last.
+    const last = new Date(day.getFullYear(), day.getMonth() - months + 1, 0).getDate();
+    from = new Date(day.getFullYear(), day.getMonth() - months, Math.min(day.getDate(), last)).getTime();
+  }
+  const stays = (item) => item.changed >= from || keep(item);
+  return { shown: items.filter(stays), older: items.filter((item) => !stays(item)) };
+}
+
+/// What `localStorage`, which the windows share, holds under a name, or null.
+function keptAs(name) {
+  try {
+    return JSON.parse(localStorage.getItem(name));
+  } catch {
+    return null;
+  }
+}
+/// How the list of conversations is arranged: `group` and `age`.
+function listing() {
+  const kept = keptAs("arrange-conversation") ?? {};
+  const one = (options, value) => (options.some(([name]) => name === value) ? value : options[0][0]);
+  return { group: one(LIST_GROUPS, kept.group), age: one(LIST_AGES, kept.age) };
+}
+const arrangeList = (change) => localStorage.setItem("arrange-conversation", JSON.stringify({ ...listing(), ...change }));
 
 /// The conversations that are not in a folder yet, by its name, case ignored; with an empty name,
 /// those that are in any.

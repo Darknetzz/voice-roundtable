@@ -82,6 +82,8 @@ function ago(at) {
 // The times move on without the lines being drawn again.
 setInterval(() => {
   for (const time of document.querySelectorAll("time[data-at]")) time.textContent = ago(Number(time.dataset.at));
+  // At midnight the conversations are under other dates.
+  if (view) conversations();
 }, 30000);
 
 /// How far work handed to a code agent got, in words.
@@ -855,6 +857,7 @@ function queued() {
 // button or a right click opens its menu.
 let renaming = null;
 let showArchived = false;
+let showOlder = false;
 let listed = "";
 
 // The search over the list and its filters, kept while the window is open. `found` holds what the
@@ -925,7 +928,12 @@ function filterMenu(at) {
   const agents = [...new Set(view.history.flatMap((c) => c.agents))].sort((a, b) => a.localeCompare(b));
   const tags = conversationTags();
   const scene = (value, label) => [label, flip(() => (filters.scene = value)), false, check(filters.scene === value)];
+  const { group, age } = listing();
+  const arrange = (what, now, options) => options.map(([value, label]) => [label, flip(() => arrangeList({ [what]: value })), false, check(now === value)]);
   popup(at, [
+    ["Group by", arrange("group", group, LIST_GROUPS), false, "lucide/layers"],
+    ["Hide older than", arrange("age", age, LIST_AGES), false, "lucide/history"],
+    null,
     ...(seats.length ? [["Seats", seats.map((name) => [name, toggle(filters.seats, name), false, check(filters.seats.has(name))]), false, "users"]] : []),
     ...(agents.length ? [["Agents", agents.map((name) => [name, toggle(filters.agents, name), false, check(filters.agents.has(name))]), false, "lucide/bot"]] : []),
     ...(tags.length ? [["Tags", tags.map((tag) => [tag, toggle(filters.tags, tag.toLowerCase()), false, check(filters.tags.has(tag.toLowerCase()))]), false, "lucide/tag"]] : []),
@@ -992,8 +1000,21 @@ function foldFolder(name, folded) {
   localStorage.setItem("folded-folders", JSON.stringify([...kept]));
 }
 
-/// A folder's heading in the list. Folded, it shows what goes on in it as a conversation does.
-function folderRow(name, inside, folded) {
+/// The dates of the list that are folded, by the keys `dated` gives them. Kept as the folders are.
+function foldedDates() {
+  const kept = keptAs("folded-dates");
+  return new Set(Array.isArray(kept) ? kept : []);
+}
+function foldDate(key, folded) {
+  const kept = foldedDates();
+  if (folded) kept.add(key);
+  else kept.delete(key);
+  localStorage.setItem("folded-dates", JSON.stringify([...kept]));
+}
+
+/// The heading of a group in the list, which a click folds or opens. Folded, it shows what goes on in
+/// it as a conversation does.
+function foldRow(name, inside, folded, [shut, opened], what, count, fold) {
   const row = make("div", "kept folder");
   if (folded) {
     row.classList.toggle("on", inside.some((c) => c.id === view.current));
@@ -1001,13 +1022,21 @@ function folderRow(name, inside, folded) {
     row.classList.toggle("working", inside.some((c) => c.working && !c.calling) && !inside.some((c) => c.calling));
     row.classList.toggle("unread", inside.some((c) => unread.has(c.id)));
   }
-  const open = el("button", { className: "title", title: folded ? "Open the folder" : "Fold the folder" });
+  const open = el("button", { className: "title", title: `${folded ? "Open" : "Fold"} ${what}` });
   open.ariaExpanded = `${!folded}`;
-  open.append(symbol(folded ? "lucide/folder" : "lucide/folder-open"), make("span", "called", name), make("span", "count", `${inside.length}`));
+  open.append(symbol(folded ? shut : opened), make("span", "called", name), make("span", "count", count));
   open.onclick = () => {
-    foldFolder(name, !folded);
+    fold(!folded);
     conversations();
   };
+  row.append(open);
+  return row;
+}
+
+/// A folder's heading, with its menu. `all` is how many are in it, with those too old to be listed.
+function folderRow(name, inside, folded, all) {
+  const count = all > inside.length ? `${inside.length} of ${all}` : `${all}`;
+  const row = foldRow(name, inside, folded, ["lucide/folder", "lucide/folder-open"], "the folder", count, (shut) => foldFolder(name, shut));
   const menu = (at) =>
     popup(at, [
       ["Rename folder…", () => folderBox("Rename the folder", name, "Rename", (to) => renameFolder(name, to)), false, "pencil"],
@@ -1022,7 +1051,7 @@ function folderRow(name, inside, folded) {
     const at = e.currentTarget.getBoundingClientRect();
     menu({ clientX: at.left, clientY: at.bottom });
   });
-  row.append(open, more);
+  row.append(more);
   return row;
 }
 
@@ -1514,24 +1543,38 @@ function unseen() {
 }
 let unread = new Set();
 // Another window saw one.
-addEventListener("storage", (e) => ["seen", "folded-folders"].includes(e.key) && view && conversations());
+addEventListener("storage", (e) => ["seen", "folded-folders", "folded-dates", "arrange-conversation"].includes(e.key) && view && conversations());
 
 /// The list as it stands: `rows`, all that is listed in order, for a search or filters, else
-/// `folders` with whether each is folded, `loose` and `archived`.
+/// `folders` with whether each is folded and how many are in it, or `dates` with whether each is folded;
+/// `loose`, `archived`, and `older`, how many are left out for their age, or would be.
 function arrangedList() {
   if (finding || filtered()) return { rows: view.history.filter(shows) };
+  const { group, age } = listing();
+  const all = view.history.filter((c) => !c.archived);
+  // What is open, at work or not read yet is listed however old it is.
+  const { shown, older } = recent(all, age, Date.now(), (c) => c.id === view.current || c.calling || c.working || c.elsewhere || unread.has(c.id));
+  const kept = showOlder ? all : shown;
+  const now = { folders: [], dates: [], loose: [], archived: view.history.filter((c) => c.archived), older: older.length };
+  if (group === "date") {
+    const folded = foldedDates();
+    return { ...now, dates: dated(kept, Date.now()).map(([key, label, inside]) => [key, label, inside, folded.has(key)]) };
+  }
+  if (group === "none") return { ...now, loose: kept };
   const folded = foldedFolders();
-  const { folders, loose } = foldered(view.history.filter((c) => !c.archived));
+  const listed = new Set(kept);
+  const { folders, loose } = foldered(all);
   return {
-    folders: folders.map(([name, inside]) => [name, inside, folded.has(name.toLowerCase())]),
-    loose,
-    archived: view.history.filter((c) => c.archived),
+    ...now,
+    folders: folders.map(([name, inside]) => [name, inside.filter((c) => listed.has(c)), folded.has(name.toLowerCase()), inside.length]),
+    loose: loose.filter((c) => listed.has(c)),
   };
 }
 /// The ids of the conversations that can be seen in the list, from the top down.
 function shownIds() {
-  const { rows, folders, loose, archived } = arrangedList();
-  return (rows ?? [...folders.flatMap(([, inside, shut]) => (shut ? [] : inside)), ...loose, ...(showArchived ? archived : [])]).map((c) => c.id);
+  const { rows, folders, dates, loose, archived } = arrangedList();
+  const open = ([, inside, shut]) => (shut ? [] : inside);
+  return (rows ?? [...folders.flatMap(open), ...dates.flatMap(([, ...date]) => open(date)), ...loose, ...(showArchived ? archived : [])]).map((c) => c.id);
 }
 
 function conversations() {
@@ -1547,10 +1590,10 @@ function conversations() {
   // A tag no conversation has any more is let go, or nothing would show and nothing be there to untick.
   const used = new Set(conversationTags().map((tag) => tag.toLowerCase()));
   for (const tag of [...filters.tags]) if (!used.has(tag)) filters.tags.delete(tag);
-  const folded = foldedFolders();
+  const how = [listing(), [...foldedFolders()], [...foldedDates()], showOlder, new Date().toDateString()];
   $("filter-conv").classList.toggle("on", !!filtered());
   onlyShown();
-  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, view.list_tags, [...folded], renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents], [...filters.tags], [...selection]]);
+  const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, view.list_tags, how, renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents], [...filters.tags], [...selection]]);
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
@@ -1575,35 +1618,49 @@ function conversations() {
     } else renaming = null;
     return;
   }
-  const { folders, loose, archived } = now;
+  const { folders, dates, loose, archived, older } = now;
+  const files = listing().group === "folder";
   const movable = (c) => {
     const one = row(c);
     one.dataset.id = c.id;
-    one.draggable = renaming !== c.id;
+    // Only among folders is there anywhere to drop it.
+    one.draggable = files && renaming !== c.id;
     return one;
   };
-  const rows = folders.map(([name, inside, shut]) => {
-    const group = make("div", `folder-group${shut ? "" : " open"}`, folderRow(name, inside, shut));
+  const grouped = (heading, inside, shut) => {
+    const group = make("div", `folder-group${shut ? "" : " open"}`, heading);
+    if (!shut && inside.length) group.append(make("div", "inside", ...inside.map(movable)));
+    return group;
+  };
+  const rows = folders.map(([name, inside, shut, all]) => {
+    const group = grouped(folderRow(name, inside, shut, all), inside, shut);
     group.dataset.folder = name;
-    if (!shut) group.append(make("div", "inside", ...inside.map(movable)));
     return group;
   });
+  const calendar = ["lucide/calendar", "lucide/calendar-days"];
+  rows.push(
+    ...dates.map(([key, label, inside, shut]) =>
+      grouped(foldRow(label, inside, shut, calendar, "these", `${inside.length}`, (fold) => foldDate(key, fold)), inside, shut),
+    ),
+  );
   rows.push(...loose.map(movable));
-  if (!rows.length) {
+  if (!rows.length && !older) {
     const none = document.createElement("p");
     none.textContent = "Conversations are kept here.";
     rows.push(none);
   }
-  if (archived.length) {
-    const fold = document.createElement("button");
-    fold.className = "fold";
-    fold.textContent = `${showArchived ? "▾" : "▸"} Archived (${archived.length})`;
-    fold.onclick = (e) => {
+  const fold = (label, act) => {
+    const button = el("button", { className: "fold" }, label);
+    button.onclick = (e) => {
       e.stopPropagation();
-      showArchived = !showArchived;
+      act();
       conversations();
     };
-    rows.push(fold);
+    return button;
+  };
+  if (older) rows.push(fold(`${showOlder ? "▾ Hide" : "▸ Show"} older (${older})`, () => (showOlder = !showOlder)));
+  if (archived.length) {
+    rows.push(fold(`${showArchived ? "▾" : "▸"} Archived (${archived.length})`, () => (showArchived = !showArchived)));
     if (showArchived) rows.push(...archived.map(row));
   }
   $("kept").replaceChildren(...rows);
