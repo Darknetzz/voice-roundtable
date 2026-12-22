@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
 ### Added
 
 - Pin a conversation, from its ⋮ menu or by dragging it there, and it is listed under **Pinned** at the top, however old it is and whatever the list is grouped by. **Pin folder** in a folder's menu lists that folder before the others. Both are in the Android app too, for a folder with a long press on it
@@ -510,7 +512,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.23.0...dev
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.24.0...dev
+[0.24.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.24.0
 [0.23.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.23.0
 [0.22.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.22.0
 [0.21.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.21.0
