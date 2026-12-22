@@ -2,8 +2,10 @@
 //! allowed that phone.
 //!
 //! A phone sends only what it changes, by name, and each name must be on a list here. So it never
-//! sees or sets where a seat's replies come from, keys, folders, plugins or the phones themselves.
+//! sets where a seat's replies come from, and never sees keys, folders, plugins or the phones themselves.
+//! `setup` alone tells of the servers, for the engine on the phone, and without their keys.
 
+use crate::backup::{self, Setup};
 use crate::config::{self, Agent, Config, Format, Preset, Seat, Server, Snippet};
 use crate::engine::Engine;
 use crate::plugin;
@@ -34,7 +36,7 @@ const APP: &[&str] = &[
     "show_usage",
 ];
 /// Commands about the app's settings: for a phone the user allowed that.
-const APP_COMMANDS: &[&str] = &["settings", "set_settings", "edit_agent", "save_kept", "delete_kept"];
+const APP_COMMANDS: &[&str] = &["settings", "setup", "set_settings", "edit_agent", "save_kept", "delete_kept"];
 
 const MAX_INSTRUCTIONS: usize = 8_000;
 const MAX_ABOUT: usize = 2_000;
@@ -370,6 +372,24 @@ pub fn set_up(engine: &mut Engine, what: &str, args: &Value) -> Result<Option<St
         return Err("it is in effect, but could not be saved".into());
     }
     Ok((what == "add_agent").then(|| engine.config.seats.last().map(|seat| seat.name.clone())).flatten())
+}
+
+/// Take over the servers and agents a computer answered `setup` with, for a phone's own user. Says in a line what came.
+pub fn take_over(engine: &mut Engine, setup: &Setup, host: &str) -> Result<String, String> {
+    let before = engine.servers();
+    let mut taken = backup::take_over(&engine.config, setup, host).map_err(|e| format!("{e:#}"))?;
+    engine.restored(taken.config.take());
+    let mut line = taken.line();
+    let new = |server: &&Server| !before.iter().any(|old| old.table == server.table);
+    if engine.servers().iter().filter(new).any(|server| server.key_unset) {
+        line += " Type the keys under Servers.";
+    }
+    match setup.left {
+        0 => {}
+        1 => line += " 1 agent runs a program on the computer and stays there.",
+        n => line += &format!(" {n} agents run a program on the computer and stay there."),
+    }
+    Ok(line)
 }
 
 /// The seat a phone asks the models of: one in the conversation, or an agent in the settings. What

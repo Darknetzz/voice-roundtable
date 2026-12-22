@@ -94,7 +94,7 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
 `set_folder`, `set_tags`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
 `end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
-below. Keys, servers, plugins, project files, terminals and Git are out of its reach.
+below. Keys, changing servers, plugins, project files, terminals and Git are out of its reach.
 
 `set_folder` (`id`, `folder`) puts a conversation in the folder of that name, or in none with an empty one, and
 `set_tags` (`id`, `tags`) gives it those tags in place of its own. The computer makes both fit to keep, so what
@@ -128,6 +128,7 @@ And of the app's settings, where the user allowed this phone that:
 | `settings` | | You, turns and replies (`app`), the agents (with `icon`), presets and snippets |
 | `set_settings` | `changes` | Changes those under `app` |
 | `edit_agent` | `name`, `changes` | Changes an agent. Answers with its name as it is now |
+| `setup` | | What the engine on the phone can take over: `servers` (a `providers.toml` with every key and header value left out, a key as `${NAME}`), `agents` (a `roundtable.toml` with those alone) and `left`, how many agents run a CLI and are not in it |
 | `save_kept`, `delete_kept` | `kind`, `index`, `was`, `item` | A preset or snippet. `was` is what the phone has at `index`: refused if another is there now. Without `index` it is a new one |
 | `models` | `name`, `agent`: true | The models that agent can be given |
 
@@ -145,6 +146,7 @@ refused to every other:
 | `delete_server` | `table` | Deletes it, and the agents that answer through it |
 | `add_agent` | `server`: its table | Makes an agent for it. Answers with its name |
 | `delete_agent` | `name` | Deletes it |
+| `take_setup` | `setup`: a computer's answer to it, `host`: where the phone reaches that computer | Adds the servers and agents not here by name. A server at `localhost` there is one at `host` here. Answers with a line to show |
 | `delete` | `id` | Deletes a conversation for good. The screen asks first |
 
 A key never goes in a message: `save_server` takes only `${NAME}` as one and refuses anything else. The app gives the

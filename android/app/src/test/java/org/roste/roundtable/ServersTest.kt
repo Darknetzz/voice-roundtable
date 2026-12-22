@@ -44,4 +44,12 @@ class ServersTest {
         assertTrue(Regex("KEY_[0-9A-F]{16}").matches(newKeyName()))
         assertNotEquals(newKeyName(), newKeyName())
     }
+
+    @Test
+    fun aComputerHandsOverOnlyWhereItIsAllowed() {
+        val on = Status.On("DESK", tasks = false)
+        assertTrue(handsOver(on)!!.contains("too old"))
+        assertTrue(handsOver(on.copy(settings = false))!!.contains("May change settings"))
+        assertNull(handsOver(on.copy(settings = true)))
+    }
 }

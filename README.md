@@ -748,7 +748,7 @@ port is open until you turn it on.
 3. Press Pair a phone, open the code with the phone's camera, and press Allow on the computer.
 
 **May run code tasks**, off for each phone at first, lets it press Run on work a seat hands to a code agent.
-**May change settings**, off as well, lets it change the settings of the app on the computer. A phone
+**May change settings**, off as well, lets it change the settings of the app on the computer, and copy its servers, without their keys, and agents. A phone
 that is lost is removed on the same page, which disconnects it at once.
 
 Text, links, pictures and PDFs can be shared to it from other apps with Android's Share: pick a conversation, or start
@@ -767,12 +767,17 @@ Protect may ask about an app it has not seen. **Versions** there picks whether d
 
 **Use on this phone** on the first screen, or **This phone** under the title of the list, has the conversations on the
 phone itself. They have nothing to do with those on the computer: each place has its own conversations, agents and settings, and
-nothing is copied between them.
+nothing is copied between them unless you ask for it.
 
 1. Under Settings, Servers, add one: Claude, GPT, Grok, Gemini or DeepSeek with a key from its maker, who bills you by use, or
    the address of another, such as an Ollama at home. The subscriptions the CLIs use on the computer do not work here.
 2. It gets an agent, whose model you pick. Rename it, or make more under Agents.
 3. Start a conversation with +, and add seats.
+
+Paired with a computer, **Import from** it in the same settings copies its servers and agents instead, for which the computer has to
+allow the phone **May change settings**. What is on the phone already stays as it is. Keys are not copied: type them under
+Servers. Nor are the values of extra headers, or agents that run the Claude, Codex or Grok program. A server at `localhost`, such as Ollama, gets the computer's address, and must itself
+take connections from the network: for Ollama, set `OLLAMA_HOST=0.0.0.0` on the computer.
 
 It is text only: there are no calls, projects, code tasks, connectors, scenarios or memories. The keys are encrypted with a key that never
 leaves the phone. Removing the app deletes everything, and Android's own backups leave it out: **Back up** in

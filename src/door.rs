@@ -14,7 +14,7 @@ use crate::engine::{Activity, Engine, Key, Mic};
 use crate::line::{Answer, Host, Link, Phone, Sound, changes};
 use crate::place::{Far, Site};
 use crate::view::{self, View};
-use crate::{api, attach, history};
+use crate::{api, attach, backup, history};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -182,7 +182,8 @@ impl Told {
 }
 
 /// What only the phone's own user may ask for (`Phone::owner`): servers, agents, and deleting.
-const OWNERS: &[&str] = &["servers", "save_server", "delete_server", "add_agent", "delete_agent", "delete"];
+const OWNERS: &[&str] =
+    &["servers", "save_server", "delete_server", "add_agent", "delete_agent", "take_setup", "delete"];
 
 /// An argument of a request.
 fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T, String> {
@@ -302,6 +303,12 @@ impl Host for Door {
                 let _ = self.wake.send(());
                 (self.told)(Changed::Settings);
                 changed.map(|name| Answer::Value(json!(name)))
+            }
+            "take_setup" => {
+                let (setup, host) = (arg(&args, "setup")?, arg::<String>(&args, "host")?);
+                let line = settings::take_over(&mut locked(&self.engine), &setup, &host);
+                let _ = self.wake.send(());
+                line.map(|line| Answer::Value(line.into()))
             }
             "delete" => {
                 let id = arg(&args, "id")?;
@@ -491,6 +498,10 @@ impl Host for Door {
             }
             // The app's settings, for a phone that may change them: see `needs_leave`.
             "settings" => Ok(Answer::Value(settings::app(&locked(&self.engine)))),
+            "setup" => {
+                let config = locked(&self.engine).config.clone();
+                said(backup::hand_over(&config)).map(|setup| Answer::Value(json!(setup)))
+            }
             "set_settings" | "edit_agent" | "save_kept" | "delete_kept" => {
                 let changed = settings::change_app(&mut locked(&self.engine), what, args);
                 let _ = self.wake.send(());

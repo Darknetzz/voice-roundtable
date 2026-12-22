@@ -379,6 +379,76 @@ mod tests {
     }
 
     #[test]
+    fn a_computers_servers_and_agents_are_taken_over_without_keys() {
+        let (dir, pc) = (folder("takes"), folder("hands"));
+        std::fs::write(
+            pc.join("providers.toml"),
+            "[box]\nurl = \"http://ann:pass@localhost:1234/v1\"\nkey = \"sk-plain\"\nheaders = { X-Org = \"org-secret\" }\n\n\
+             [gemini]\nurl = \"https://g.example/v1\"\nkey = \"${OWN_PC_KEY}\"\n",
+        )
+        .unwrap();
+        let mut config = Config { base: pc.clone(), ..Config::default() };
+        let clis = config.seats.len();
+        config.seats.push(config::Seat {
+            name: "Box".into(),
+            provider: "box".into(),
+            instructions: "Be brief.".into(),
+            ..config::Seat::of(config::Agent::Custom)
+        });
+        config.seats.push(config::Seat { name: "Llama".into(), ..config::Seat::of(config::Agent::Ollama) });
+        let computer = Own::with(|wake| stubbed(config, wake));
+        let allowed = Phone { owner: false, ..phone() };
+        let refused = computer.door.asked(&Phone { settings: false, ..allowed.clone() }, "setup", Value::Null).err();
+        assert!(refused.unwrap().contains("may not change settings"));
+        let Ok(Answer::Value(setup)) = computer.door.asked(&allowed, "setup", Value::Null) else { panic!() };
+        let sent = setup.to_string();
+        assert!(!["sk-plain", "org-secret", "ann", "pass"].iter().any(|secret| sent.contains(secret)), "{sent}");
+
+        let own = started(&dir);
+        let mut screen = Seen::of(&own);
+        let args = json!({ "setup": setup, "host": "192.168.1.5" });
+        let line = screen.ask("take_setup", args.clone()).unwrap();
+        assert_eq!(
+            line,
+            format!(
+                "Imported 2 agents, 3 servers. Type the keys under Servers. \
+                 {clis} agents run a program on the computer and stay there."
+            )
+        );
+        let servers = screen.ask("servers", json!({})).unwrap();
+        let of = |table: &str| servers.as_array().unwrap().iter().find(|server| server["table"] == table).unwrap();
+        assert_eq!((&of("box")["url"], &of("box")["key_unset"]), (&json!("http://192.168.1.5:1234/v1"), &json!(true)));
+        assert_eq!(
+            (&of("gemini")["url"], &of("gemini")["key_from"]),
+            (&json!("https://g.example/v1"), &json!("OWN_PC_KEY"))
+        );
+        assert_eq!(
+            (&of("ollama")["url"], &of("ollama")["key_unset"]),
+            (&json!("http://192.168.1.5:11434/v1"), &json!(false))
+        );
+        let agents = screen.ask("settings", json!({})).unwrap()["agents"].clone();
+        assert_eq!((&agents[0]["name"], &agents[0]["instructions"]), (&json!("Box"), &json!("Be brief.")));
+        assert_eq!((&agents[1]["name"], agents.as_array().unwrap().len()), (&json!("Llama"), 2));
+
+        // Again: what is here stays as it is.
+        let again = screen.ask("take_setup", args).unwrap();
+        assert!(again.as_str().unwrap().starts_with("Nothing new imported. 5 were already here."), "{again}");
+        for host in ["", "a/b", "me@there"] {
+            assert!(screen.ask("take_setup", json!({ "setup": {}, "host": host })).is_err(), "{host}");
+        }
+        // A computer with nothing to give.
+        let nothing = json!({ "setup": { "servers": "", "agents": "", "left": 1 }, "host": "[fd00::1]" });
+        assert_eq!(
+            screen.ask("take_setup", nothing).unwrap(),
+            "Nothing new imported. 1 agent runs a program on the computer and stays there."
+        );
+        drop((screen, own, computer));
+        for dir in [dir, pc] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
     fn a_phone_that_connects_may_not_do_what_the_owner_may() {
         let dir = folder("guest");
         let own = started(&dir);

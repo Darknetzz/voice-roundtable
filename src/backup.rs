@@ -413,11 +413,52 @@ pub fn take_own(current: &Config, dir: &Path, path: &Path, parts: Parts) -> Resu
         }
     }
     let mut taken = take_from(current, dir, &paths, parts, files)?;
+    without_clis(&mut taken);
+    Ok(taken)
+}
+
+/// Agents of the CLIs are of no use on a phone.
+fn without_clis(taken: &mut Taken) {
     if let Some(config) = &mut taken.config {
         let all = config.seats.len();
         config.seats.retain(|seat| !config::Agent::SEATED.contains(&seat.agent));
         taken.agents = taken.agents.saturating_sub(all - config.seats.len());
     }
+}
+
+/// The servers and agents of a computer, for the engine on one of the user's phones.
+#[derive(Serialize, Deserialize, Default, Debug)]
+#[serde(default)]
+pub struct Setup {
+    /// A `providers.toml` with no key in it.
+    pub servers: String,
+    /// A `roundtable.toml` with agents alone. Empty when there are none.
+    pub agents: String,
+    /// How many agents stay behind, since they run a CLI.
+    pub left: usize,
+}
+
+/// What a phone may take over from this computer.
+pub fn hand_over(config: &Config) -> Result<Setup> {
+    let mut config = config.clone();
+    let all = config.seats.len();
+    config.seats.retain(|seat| !config::Agent::SEATED.contains(&seat.agent));
+    let agents = if config.seats.is_empty() {
+        String::new()
+    } else {
+        settings_text(&config, Parts { agents: true, ..Parts::default() })?.unwrap_or_default()
+    };
+    Ok(Setup { servers: Providers::handed(&config.base, &config.seats)?, agents, left: all - config.seats.len() })
+}
+
+/// Add what a computer handed over that is not here. `host` is where this phone reaches that computer.
+pub fn take_over(current: &Config, setup: &Setup, host: &str) -> Result<Taken> {
+    let servers = config::for_phone(&config::seen_from_afar(&setup.servers, host)?)?;
+    let parts = Parts { agents: true, servers: true, ..Parts::default() };
+    // The agents first: if they cannot be read, nothing is written.
+    let files = vec![(SETTINGS.to_string(), setup.agents.clone()), (SERVERS.to_string(), servers)];
+    let mut taken = take_from(current, Path::new(""), &[], parts, files)?;
+    without_clis(&mut taken);
     Ok(taken)
 }
 

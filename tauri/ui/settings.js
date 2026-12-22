@@ -1641,7 +1641,7 @@ function phonesBox() {
     return el("div", { className: "phone-row" }, symbol("lucide/smartphone"), el("span", {}, name, el("small", { className: "weak" }, seen)), el("div", { className: "may" }, el("label", { className: "check" }, run, "May run code tasks"), el("label", { className: "check" }, change, "May change settings")), out);
   });
   return [
-    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins. All of them can read your conversations, write in them and change a conversation's own settings."),
+    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins, and can copy your servers, without their keys, and agents to the phone. All of them can read your conversations, write in them and change a conversation's own settings."),
     ...(rows.length ? rows : [el("p", { className: "weak" }, "None yet.")]),
     el("div", { className: "buttons" }, start),
     ...code,

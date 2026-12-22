@@ -224,7 +224,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - A phone (`remote.rs`, `door.rs`) may do what `asked` lists and nothing else: no keys, servers, plugins,
   project files, terminals or Git, and `run_task` only where the user allowed that phone. It may change a conversation's settings,
   and the app's (`needs_leave`) where the user allowed that phone. Of either it sees and sends only the fields named in
-  `door/settings.rs`: never pass on a whole `Seat` or `Config`, and check a new field's value there. A new command goes in
+  `door/settings.rs`: never pass on a whole `Seat` or `Config`, and check a new field's value there. The one exception is `setup`,
+  for such a phone's own engine (`take_setup`): servers and agents, which `config::for_phone` rids of every key and header value. A new command goes in
   that list on purpose, never by passing names on to the Tauri commands. No port is open while the Phone
   plugin is off (`phone::follow`), and only near addresses are answered (`near`). A backup never turns it on. `phones.toml` holds the certificate's key and hashes of the
   tokens: git-ignored, in no backup, never shown or printed.

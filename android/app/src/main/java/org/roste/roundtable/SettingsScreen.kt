@@ -109,7 +109,10 @@ fun SettingsScreen(
                     }
                 }
             }
-            here == SERVERS -> Page("Servers", up, above) { ServerList(servers, nearby, askNearby) { page = it } }
+            here == SERVERS -> Page("Servers", up, above) {
+                ServerList(servers, nearby, askNearby) { page = it }
+                Bring(app, doing) { changed++ }
+            }
             here.startsWith("$SERVERS/") -> ServerPage(app, at, servers, doing, askNearby, above, up) { added ->
                 changed++
                 // Not kept as it was typed: the page of the next new one starts empty.
@@ -184,7 +187,11 @@ private fun Main(
         }
     }
 
-    if (own && on != null) Backups(app, doing, reread)
+    if (own && on != null) {
+        if (app.computer != null) Heading("From the computer")
+        Bring(app, doing, reread)
+        Backups(app, doing, reread)
+    }
     if (computer != null && !own) {
         Heading("Computer")
         Hint(

@@ -1344,6 +1344,26 @@ impl Providers {
         found.or_else(|| (seat.agent == Agent::Ollama).then(Provider::ollama))
     }
 
+    /// Whether this seat talks to Ollama on this machine for want of a table.
+    fn needs_no_table(&self, seat: &Seat) -> bool {
+        let named = |name: &str| self.0.keys().any(|key| turns::tag(key) == turns::tag(name));
+        let ollama = seat.agent == Agent::Ollama && seat.provider.is_empty();
+        ollama && !named(&seat.who().tag()) && !named(seat.agent.key())
+    }
+
+    /// The `providers.toml` in `base` for one of the user's phones (`for_phone`). The Ollama some of `seats` use without
+    /// a table gets one: to a phone it is a server as any other.
+    pub fn handed(base: &Path, seats: &[Seat]) -> Result<String> {
+        let file = base.join("providers.toml");
+        let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
+        let mut text = for_phone(&text).context("in providers.toml")?;
+        let here = Providers::load(base)?;
+        if seats.iter().any(|seat| here.needs_no_table(seat)) {
+            text += &format!("\n[{}]\nurl = \"{}\"\n", Agent::Ollama.key(), Provider::ollama().url);
+        }
+        Ok(text)
+    }
+
     /// A new seat for each table not named after an agent: each server is offered as an agent.
     pub fn templates(&self) -> Vec<Seat> {
         let agent = |key: &str| Agent::ALL.iter().any(|agent| turns::tag(agent.key()) == turns::tag(key));
@@ -1713,6 +1733,59 @@ pub fn redact(text: &str) -> Result<String> {
             }
         }
     }
+    Ok(doc.to_string())
+}
+
+/// Change the address in each table of a `providers.toml`.
+fn readdress(doc: &mut toml_edit::DocumentMut, change: impl Fn(&str) -> Option<String>) {
+    for (_, entry) in doc.iter_mut() {
+        let Some(url) = entry.as_table_like_mut().and_then(|entry| entry.get_mut("url")) else { continue };
+        if let Some(new) = url.as_str().and_then(&change) {
+            *url = toml_edit::value(new);
+        }
+    }
+}
+
+/// An address in its parts: up to the `://`, who signs in (with the `@`), the host, and the rest from its port on.
+fn parts_of(url: &str) -> Option<(&str, &str, &str, &str)> {
+    let start = url.find("://")? + 3;
+    let end = url[start..].find(['/', '?', '#']).map_or(url.len(), |at| start + at);
+    let user = url[start..end].rfind('@').map_or(start, |at| start + at + 1);
+    let host = &url[user..end];
+    // The colons of an IPv6 address are inside its brackets.
+    let port = host.rfind(':').filter(|at| !host[*at..].contains(']')).map_or(end, |at| user + at);
+    Some((&url[..start], &url[start..user], &url[user..port], &url[port..]))
+}
+
+/// A `providers.toml` for one of the user's phones: as `redact`, but a key left out has a name of its own in its
+/// place, so that the phone says it is missing. No name or password stays in an address either.
+pub fn for_phone(text: &str) -> Result<String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|_| anyhow::anyhow!("the file cannot be read"))?;
+    for (_, entry) in doc.iter_mut() {
+        let Some(key) = entry.as_table_like_mut().and_then(|entry| entry.get_mut("key")) else { continue };
+        if key.as_str().is_some_and(|said| !said.is_empty() && variable(said).is_none()) {
+            *key = toml_edit::value(format!("${{KEY_{}}}", new_id()));
+        }
+    }
+    readdress(&mut doc, |url| {
+        let (scheme, user, host, rest) = parts_of(url)?;
+        (!user.is_empty()).then(|| format!("{scheme}{host}{rest}"))
+    });
+    redact(&doc.to_string())
+}
+
+/// A `providers.toml` from a computer, for use on another device: what is on that computer itself is at `host`.
+pub fn seen_from_afar(text: &str, host: &str) -> Result<String> {
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || "-._:[]%".contains(c)) {
+        anyhow::bail!("that is no address of a computer");
+    }
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|_| anyhow::anyhow!("the servers cannot be read"))?;
+    readdress(&mut doc, |url| {
+        let (scheme, user, at, rest) = parts_of(url)?;
+        let itself =
+            at.eq_ignore_ascii_case("localhost") || at.starts_with("127.") || ["[::1]", "0.0.0.0"].contains(&at);
+        itself.then(|| format!("{scheme}{user}{host}{rest}"))
+    });
     Ok(doc.to_string())
 }
 
@@ -3096,5 +3169,19 @@ mod tests {
     fn the_shipped_settings_file_is_the_defaults() {
         let shipped = Config::parse(include_str!("../roundtable.example.toml")).unwrap();
         assert!(shipped == Config::default());
+    }
+
+    #[test]
+    fn a_servers_address_is_the_computers_from_afar() {
+        let at = |url: &str| {
+            let text = seen_from_afar(&format!("[a]\nurl = \"{url}\"\n"), "10.0.0.2").unwrap();
+            toml::from_str::<Providers>(&text).unwrap().0["a"].url.clone()
+        };
+        assert_eq!(at("http://localhost:11434/v1"), "http://10.0.0.2:11434/v1");
+        assert_eq!(at("https://127.0.0.1"), "https://10.0.0.2");
+        assert_eq!(at("http://[::1]:80/v1"), "http://10.0.0.2:80/v1");
+        for elsewhere in ["https://localhost.example/v1", "http://[fd00::1]/v1", "http://box:1/localhost", "nothing"] {
+            assert_eq!(at(elsewhere), elsewhere);
+        }
     }
 }
