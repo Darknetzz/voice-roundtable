@@ -6,6 +6,39 @@ use crate::turns::{self, HUMAN, Phase, Speaker, Who};
 use crate::{attach, history, plugin, scenario};
 use serde::Serialize;
 
+/// The summary as the settings show it.
+#[derive(Serialize, Clone, PartialEq)]
+struct Summed {
+    on: bool,
+    /// The agent that writes it, by name.
+    by: Option<String>,
+    text: String,
+    /// It accounts for the lines before this one.
+    covers: usize,
+    edited: bool,
+    writing: bool,
+    /// Why it was not written.
+    wrong: Option<String>,
+    /// There is something to sum up. Only looked at while it is on.
+    needed: bool,
+}
+
+impl Summed {
+    fn of(engine: &Engine) -> Summed {
+        let summary = &engine.here.turns.summary;
+        Summed {
+            on: summary.on,
+            by: engine.summed_by().map(|seat| seat.name.clone()),
+            text: summary.text.clone(),
+            covers: summary.covers,
+            edited: summary.edited,
+            writing: engine.summing(),
+            wrong: engine.here.unsummed.as_ref().map(|(why, _)| why.clone()),
+            needed: summary.on && engine.here.turns.outgrown(),
+        }
+    }
+}
+
 /// Everything the page shows but the activity bars.
 #[derive(Serialize, Clone, PartialEq)]
 pub struct View {
@@ -85,6 +118,8 @@ pub struct View {
     /// Where they do: who is sent one for everyone, and each seat's name, whether it can have its
     /// own, and who is sent those.
     remembers: Option<Remembers>,
+    /// The summary of what its seats are no longer shown.
+    summary: Summed,
     /// Its own wordings of what its seats are told, by block: null for the app's.
     wordings: crate::prompt::OwnWordings,
     /// Its characters show what they do, between asterisks and not spoken.
@@ -512,6 +547,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         past: engine.here.past,
         memories: engine.here.own.memories != Some(false),
         remembers: engine.remembers().then(|| engine.reached()),
+        summary: Summed::of(engine),
         wordings: engine.here.wordings.clone(),
         actions: engine.here.turns.actions,
         flow: engine.here.own.flow,

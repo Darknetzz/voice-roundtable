@@ -790,7 +790,8 @@ test("Add a preset… is sorted by name within each tag, or newest first, and ad
     const ui = start();
     if (sort) ui.stored["arrange-preset"] = JSON.stringify({ sort, group: "none" });
     let menu = null;
-    ui.context.adder = (options, picked) => ((menu = { options, picked }), new Element("button"));
+    // The first on the page: the summary's writer is picked from another.
+    ui.context.adder = (options, picked) => ((menu ??= { options, picked }), new Element("button"));
     const open = ui.window.settingsOpen("conversation:brief");
     await settled();
     ui.asked.splice(0)[0].answer({ config: { ...answer().config, preset } });
@@ -1462,4 +1463,37 @@ test("a phone that asks for the keys is asked about once, and answered by its nu
   now.keys = null;
   await changed();
   assert.equal(gone, 1);
+});
+
+test("a summary typed over is left alone while it is written on, and saved with what it stands in for", async () => {
+  const ui = start();
+  ui.context.toast = () => {};
+  const { view } = ui;
+  const summary = { on: true, by: "Ada", text: "Kim sails.", covers: 9, edited: false, writing: false, wrong: null, needed: true };
+  Object.assign(view, { key: 7, summary, templates: [["Ada", [1, 2, 3], "claude"]] });
+  await opened(ui, "conversation:brief");
+  const box = pick(ui.elements.page, (node) => node.ariaLabel === "Summary");
+  const seen = (now) => (Object.assign(view, { summary: { ...view.summary, ...now } }), ui.window.settingsSeen(view));
+  const sent = () => ui.said.filter(([command]) => command === "edit_summary").map(([, what]) => ({ ...what }));
+  assert.equal(box.value, "Kim sails.");
+  seen({ text: "Kim sails far." });
+  assert.equal(box.value, "Kim sails far.", "nobody was typing");
+  box.onblur();
+  assert.equal(sent().length, 0, "nothing was typed");
+  box.value = "Kim rows.";
+  box.oninput();
+  seen({ text: "Kim sails farther." });
+  assert.equal(box.value, "Kim rows.");
+  // Another conversation's is not put in this box.
+  ui.window.settingsSeen({ ...view, key: 8, summary: { ...summary, text: "Other." } });
+  assert.equal(box.value, "Kim rows.");
+  box.onblur();
+  await settled();
+  assert.deepEqual(sent(), [{ key: 7, was: "Kim sails far.", text: "Kim rows." }]);
+  // Left with something typed, it is saved too, once.
+  box.value = "Kim swims.";
+  box.oninput();
+  ui.window.settingsClose();
+  await settled();
+  assert.deepEqual(sent().slice(1).map(({ text }) => text), ["Kim swims."]);
 });

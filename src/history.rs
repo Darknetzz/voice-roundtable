@@ -3,6 +3,7 @@
 use crate::config::Seat;
 use crate::project::{MAX_CHARS, Project};
 use crate::prompt::OwnWordings;
+use crate::summary::Summary as Earlier;
 use crate::turns::{Deed, Fate, Flow, HUMAN, Line, Speaker, Who};
 use crate::{attach, markdown};
 use anyhow::{Context, Result};
@@ -85,6 +86,9 @@ struct Conversation {
     /// The user's own wordings of what its seats are told (`prompt::TEXTS`).
     #[serde(default, skip_serializing_if = "OwnWordings::is_empty")]
     prompt: OwnWordings,
+    /// The summary of what its seats are no longer shown.
+    #[serde(default, skip_serializing_if = "Earlier::is_empty")]
+    summary: Earlier,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -320,8 +324,8 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let cast = conversation.cast.unwrap_or_default();
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
     let (character, actions, past) = (conversation.character, conversation.actions, conversation.past);
-    let (own, wordings) = (conversation.own, conversation.prompt);
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, past, own, wordings })
+    let (own, wordings, summary) = (conversation.own, conversation.prompt, conversation.summary);
+    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, past, own, wordings, summary })
 }
 
 /// A conversation as it is opened.
@@ -339,6 +343,7 @@ pub struct Loaded {
     pub past: bool,
     pub own: Own,
     pub wordings: OwnWordings,
+    pub summary: Earlier,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -404,6 +409,8 @@ pub struct Kept<'a> {
     pub own: Own,
     /// The user's own wordings of what its seats are told.
     pub wordings: &'a OwnWordings,
+    /// The summary of what its seats are no longer shown.
+    pub summary: &'a Earlier,
 }
 
 /// What the list knows of a conversation that its file is written with: whether it is archived,
@@ -440,7 +447,7 @@ fn blank(id: u64) -> Conversation {
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
     let (withheld, muted, character, actions, past) = (false, false, false, false, false);
     let (own, prompt) = (Own::default(), OwnWordings::new());
-    let (folder, tags) = (None, Vec::new());
+    let (folder, tags, summary) = (None, Vec::new(), Earlier::default());
     Conversation {
         id,
         title,
@@ -459,6 +466,7 @@ fn blank(id: u64) -> Conversation {
         past,
         own,
         prompt,
+        summary,
         changed,
         lines,
     }
@@ -484,7 +492,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
     let (seats, cast) = (Some(kept.seats.to_vec()), Some(kept.cast.to_vec()));
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
     let (named, character, actions, past) = (name.is_some(), kept.character, kept.actions, kept.past);
-    let (own, prompt) = (kept.own, kept.wordings.clone());
+    let (own, prompt, summary) = (kept.own, kept.wordings.clone(), kept.summary.clone());
     let conversation = Conversation {
         id,
         title,
@@ -503,6 +511,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
         past,
         own,
         prompt,
+        summary,
         changed,
         lines,
     };
@@ -742,7 +751,7 @@ fn entry(line: &Line, me: &str) -> Option<String> {
 /// Whether a seat of another conversation may be given this line: what was said and done in the
 /// open. Never what was private or noted, memories, tools, failures, or instructions meant for the seats
 /// that were there. Whatever hands a conversation to a seat goes through this.
-fn shareable(line: &Line) -> bool {
+pub(crate) fn shareable(line: &Line) -> bool {
     match line.speaker {
         Speaker::Human
         | Speaker::Model(_)
@@ -1025,12 +1034,15 @@ impl Imported {
         conversation.past = false;
         // Nor to the memories here.
         conversation.own.memories = Some(false);
+        // Nor does it have an agent here write on.
+        conversation.summary.on = false;
         conversation.folder = conversation.folder.as_deref().and_then(crate::config::folder);
         conversation.tags = crate::config::tags(&conversation.tags);
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
             let own = Own { memories: Some(false), ..there.own };
-            Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, own, ..there }).ok())
+            let summary = Earlier { on: false, ..there.summary.clone() };
+            Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, own, summary, ..there }).ok())
         };
         let mine = serde_json::to_value(&conversation).ok();
         while let Some(there) = same(conversation.id) {
@@ -1166,6 +1178,7 @@ mod tests {
                 past: false,
                 own: Own::default(),
                 wordings: &OwnWordings::new(),
+                summary: &Earlier::default(),
             },
             Marks { archived, name, ..Marks::default() },
         )
@@ -1355,6 +1368,7 @@ mod tests {
                 past: false,
                 own: Own::default(),
                 wordings: &OwnWordings::new(),
+                summary: &Earlier::default(),
             },
         )
         .unwrap();
@@ -1512,6 +1526,33 @@ mod tests {
         let text = std::fs::read_to_string(file(&dir, 1)).unwrap();
         assert_eq!(text.matches("\"at\"").count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_summary_is_kept_and_an_imported_one_is_not_written_on() {
+        let base = std::env::temp_dir().join(format!("roundtable-summary-{}", now()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        let mut conversation = blank(7);
+        conversation.title = "Boats".into();
+        let bare = serde_json::to_string(&conversation).unwrap();
+        assert!(!bare.contains("summary"), "nothing of it in a file without one");
+        assert!(serde_json::from_str::<Conversation>(&bare).unwrap().summary.is_empty());
+        conversation.summary = Earlier { on: true, text: "Kim sails.".into(), covers: 3, ..Earlier::default() };
+        std::fs::create_dir_all(&from).unwrap();
+        write(&file(&from, 7), &conversation).unwrap();
+        assert_eq!(load(&from, 7).unwrap().summary, conversation.summary);
+        let mut again = Imported::default();
+        let text = serde_json::to_string(&conversation).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        assert_eq!(again.take(&to, &text), Some((7, 7)));
+        assert_eq!(load(&to, 7).unwrap().summary, Earlier { on: false, ..conversation.summary.clone() });
+        assert_eq!(again.take(&to, &text), None);
+        // Nor is it another one once it is written on here.
+        let mut there = read(&file(&to, 7)).unwrap();
+        there.summary.on = true;
+        write(&file(&to, 7), &there).unwrap();
+        assert_eq!((again.take(&to, &text), again.added, again.skipped), (None, 1, 2));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

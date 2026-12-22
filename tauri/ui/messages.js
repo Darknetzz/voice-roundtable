@@ -57,6 +57,10 @@ function following(index) {
 /// "the message", "the 3 messages".
 const theMessages = (n) => (n === 1 ? "the message" : `the ${n} messages`);
 
+/// Said where your changes to the summary may go with a message at `index` or after it.
+const summaryGoes = (index) =>
+  view.summary?.edited && index < view.summary.covers ? " If the summary tells of it, that is written again without your changes." : "";
+
 /// Change an older message: its text alone, or have it answered again.
 function editBox(shown, index) {
   const { edition } = view;
@@ -75,7 +79,7 @@ function editBox(shown, index) {
   const save = el("button", { title: "Change the text. Nobody answers it anew", onclick: () => send(false) }, "Save");
   const again = el("button", { className: "danger", onclick: () => send(true) }, "Save and ask again");
   words.oninput = () => (save.disabled = again.disabled = !words.value.trim() && !shown.files?.length);
-  const goes = messages ? `Asking again deletes ${theMessages(messages)} after it for good.${stays}` : "";
+  const goes = `${messages ? `Asking again deletes ${theMessages(messages)} after it for good.${stays}` : ""}${summaryGoes(index)}`.trim();
   const cancel = el("button", { onclick: unask }, "Cancel");
   overlay(make("section", "memory-box", el("h3", {}, "Edit message"), words, make("p", "weak", goes), wrong, make("div", "buttons", cancel, again, save)));
   words.focus();
@@ -87,7 +91,7 @@ function deleteBox(shown, index) {
   const { after, messages, stays } = following(index);
   const go = (rest) => () => invoke("delete_message", { index, edition, rest }).catch(toast);
   if (shown.fresh) return askDelete("Delete this message? Its answer stops.", go(false));
-  if (!after) return askDelete("Delete this message?", go(false));
+  if (!after) return askDelete(`Delete this message?${summaryGoes(index)}`, go(false));
   const rest = messages ? `This and ${theMessages(messages)} after it` : "This and what came after it";
-  ask(`Delete this message? It is gone for good.${stays && ` With what came after it:${stays}`}`, [["Only this", go(false), true], [rest, go(true), true], ["Keep it"]]);
+  ask(`Delete this message? It is gone for good.${stays && ` With what came after it:${stays}`}${summaryGoes(index)}`, [["Only this", go(false), true], [rest, go(true), true], ["Keep it"]]);
 }

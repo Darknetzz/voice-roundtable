@@ -509,6 +509,33 @@ pub fn set_memories(window: WebviewWindow, call: State<Call>, on: bool) {
     call.with(&window, |engine| engine.set_memories(on))
 }
 
+/// Have a summary of what the seats are no longer shown written, or not, by an agent of the settings.
+#[tauri::command]
+pub fn set_summary(window: WebviewWindow, call: State<Call>, on: bool, writer: Option<String>) {
+    call.with(&window, |engine| engine.set_summary(on, writer.as_deref()))
+}
+
+/// Change the summary of the conversation on screen, if it still is the one with this key and says `was`.
+#[tauri::command]
+pub fn edit_summary(
+    window: WebviewWindow,
+    call: State<Call>,
+    key: u64,
+    was: String,
+    text: String,
+) -> Result<(), String> {
+    said(call.with(&window, |engine| {
+        anyhow::ensure!(engine.here.key == key, "Another conversation was opened");
+        engine.edit_summary(&was, &text)
+    }))
+}
+
+/// Have the summary of the conversation on screen written now.
+#[tauri::command]
+pub fn write_summary(window: WebviewWindow, call: State<Call>) {
+    call.with(&window, Engine::write_summary)
+}
+
 /// Let the task at this line of the conversation on screen run.
 #[tauri::command]
 pub fn run_task(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {

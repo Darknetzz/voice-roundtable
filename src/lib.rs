@@ -40,6 +40,7 @@ pub mod prompt;
 pub mod remote;
 pub mod scenario;
 pub mod stt;
+pub mod summary;
 #[cfg(feature = "desk")]
 pub mod terminal;
 pub mod tts;

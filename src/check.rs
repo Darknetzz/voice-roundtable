@@ -9,7 +9,7 @@
 //! file with the first thing said.
 //! `--handoff [--fork] [--model name] [--thinking level] <folder> claude|codex [session] "..."`
 //! hands work to a project's code agent, after listing Claude Code's sessions of the folder.
-//! `--probe <seat> [--runs N] [--show] [--alternate on|off] [--memories] [--reacts]` sends one seat's model a few fixed
+//! `--probe <seat> [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] [--summary]` sends one seat's model a few fixed
 //! scenes and counts how often its replies break the form; `--show` prints what it would be sent
 //! instead, and `--alternate` sets its server's `alternate` for the run.
 //! `--phone <link> ["..."]` pairs with the app as a phone would, by the link its Phone page
@@ -77,7 +77,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--probe" if !args.is_empty() => probe(config, &args),
         "--phone" if !args.is_empty() => phone(&args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] | --phone link [\"text\"]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] [--summary] | --phone link [\"text\"]]"
         ),
     }
 }
@@ -600,10 +600,21 @@ fn scenes(p: &str) -> Vec<Scene> {
 
 /// Play a scene up to the reply asked of `seat`: the conversation, that reply's id, whether the
 /// seat alone was addressed, and the files attached on the way.
-fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachment>)> {
+fn stage(scene: &Scene, seat: Who, summary: bool) -> Result<(Turns, bool, Vec<attach::Attachment>)> {
     let mut turns = Turns::new(8, vec![Who::new("Ada"), seat, Who::new("Bram")]);
     turns.set_me("Kim");
     turns.set_brief(&scene.brief);
+    if summary {
+        // One old message, too long to be shown with anything after it.
+        turns.put_down(turns::Deed::Said, "Long ago", Vec::new());
+        turns.lines.iter_mut().for_each(|line| line.text = "long ago ".repeat(6_000));
+        turns.summary.on = true;
+        turns.summary.text =
+            "Kim, Ada and Bram planned a trip to the coast. They agreed to meet at the old lighthouse \
+                              at nine tomorrow; Bram brings the food. Ada thinks it will rain, Bram does not. Whether \
+                              to take the boat is still open."
+                .into();
+    }
     let (mut canned, mut files) = (VecDeque::from(scene.canned.clone()), Vec::new());
     for (at, (text, file)) in scene.said.iter().enumerate() {
         let last = at + 1 == scene.said.len();
@@ -644,12 +655,14 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     let seat = config.seats.iter().find(|seat| seat.who().tag() == turns::tag(&args[0]));
     let seat = seat.with_context(|| format!("no seat {} in the settings", args[0]))?;
     let (mut runs, mut show, mut alternate, mut memories, mut reacts) = (3, false, None, false, false);
+    let mut summary = false;
     let mut rest = args[1..].iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
             "--show" => show = true,
             "--memories" => memories = true,
             "--reacts" => reacts = true,
+            "--summary" => summary = true,
             "--alternate" => alternate = Some(rest.next().is_some_and(|word| word == "on")),
             "--runs" => runs = rest.next().and_then(|n| n.parse().ok()).context("--runs takes a number")?,
             other => bail!("--probe does not know {other}"),
@@ -674,8 +687,18 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     let recalled = memories.then_some(prompt::Recalled { pinned, search: false });
     println!("{} ({}), {runs} of each scene", who.name(), seat.model);
     let mut table = Vec::new();
-    for scene in scenes(who.name()) {
-        let (mut turns, solo, files) = stage(&scene, who)?;
+    let recall = summary.then(|| Scene {
+        name: "recall",
+        character: false,
+        whispers: false,
+        brief: String::new(),
+        said: vec![(format!("{}, where did we agree to meet tomorrow?", who.name()), None)],
+        canned: Vec::new(),
+        wants: Some(r"(?i)lighthouse"),
+        private: None,
+    });
+    for scene in scenes(who.name()).into_iter().chain(recall) {
+        let (mut turns, solo, files) = stage(&scene, who, summary)?;
         // The prompt says what `until_tagged` in the settings makes of a reply without a tag.
         turns.until_tagged = config.until_tagged;
         let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();

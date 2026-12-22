@@ -4,6 +4,7 @@
 //! and carries out the `Action`s it returns. Every rule the call depends on lives here:
 //! who answers, in what order, and when control goes back to the user.
 
+use crate::summary::Summary;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
@@ -477,6 +478,8 @@ pub struct Turns {
     /// Goes up whenever a line is changed or removed: a place in `lines` taken before is not to be
     /// trusted after.
     pub edition: u64,
+    /// What the seats are told of the lines too old to be shown.
+    pub summary: Summary,
     /// Most model replies allowed after one thing the user says.
     pub cap: u32,
     /// The seats go on around the table until one tags the user, or the cap runs out.
@@ -602,6 +605,12 @@ fn attached(line: &Line) -> String {
     format!("{space}[attached: {}]", line.files.join(", "))
 }
 
+/// Whether the summary may tell of a line: what was said and done in the open. Not who came and went,
+/// since a seat that only those lines name can still be given another name.
+fn summed(line: &Line) -> bool {
+    crate::history::shareable(line) && !matches!(line.speaker, Speaker::Joined(_) | Speaker::Left(_))
+}
+
 /// What a line says, with its files, cut to fit the end of a prompt.
 fn said(line: &Line) -> String {
     let mut said: String = line.text.chars().take(MAX_LATEST_CHARS).collect();
@@ -616,6 +625,7 @@ impl Turns {
         Turns {
             lines: Vec::new(),
             edition: 0,
+            summary: Summary::default(),
             cap: cap.max(1),
             until_tagged: false,
             next_by: Next::Order,
@@ -1782,6 +1792,8 @@ impl Turns {
             line.text = text.clone();
             line.edited = true;
         }
+        let told: &[usize] = if summed(&self.lines[index]) { &[index] } else { &[] };
+        self.summary.follow(told, &[]);
         self.edition += 1;
         Ok(())
     }
@@ -1820,6 +1832,8 @@ impl Turns {
         self.asked.retain(|who| !waiting.contains(who));
 
         let files = lines.iter().flat_map(|at| self.lines[*at].files.clone()).collect();
+        let told: Vec<usize> = lines.iter().copied().filter(|at| summed(&self.lines[*at])).collect();
+        self.summary.follow(&told, &lines);
         let mut at = 0;
         self.lines.retain(|_| {
             at += 1;
@@ -1855,6 +1869,7 @@ impl Turns {
     pub fn clear(&mut self) -> Vec<Action> {
         let out = self.cut();
         self.lines.clear();
+        self.summary = Summary::default();
         self.held.clear();
         self.capped = false;
         self.nudged = false;
@@ -2021,43 +2036,83 @@ impl Turns {
         (first, entries.collect::<Vec<_>>().join("\n"))
     }
 
+    /// A line as the transcript shows it, without the reactions to it. None for one it does not show.
+    fn entry(&self, line: &Line) -> Option<String> {
+        Some(match line.speaker {
+            Speaker::Human => match line.deed {
+                Deed::Said => format!("{}: {}{}", self.me, line.text, attached(line)),
+                Deed::Did => format!("({} {}{})", self.me, line.text, attached(line)),
+                Deed::Happened => format!("(What happens: {}{})", line.text, attached(line)),
+                Deed::Ooc => format!("({}, out of character: {}{})", self.me, line.text, attached(line)),
+            },
+            Speaker::Model(who) => format!("{}: {}{}", who.name(), line.text, attached(line)),
+            Speaker::Joined(who) => format!("({} joined the call)", who.name()),
+            Speaker::Left(who) => format!("({} left the call)", who.name()),
+            Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
+            Speaker::Brief if line.text.is_empty() => {
+                format!("({} took away the instructions for this call)", self.me)
+            }
+            Speaker::Brief => format!("({} changed the instructions for this call)", self.me),
+            Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
+            Speaker::Task { by, job } => {
+                let by = if by == HUMAN { self.me.as_str() } else { by.name() };
+                let project = line.project.as_deref().unwrap_or("");
+                format!("({by} handed work to the code agent of {project}, {}: {})", job.said(), line.text)
+            }
+            Speaker::Worked(by) => {
+                let project = line.project.as_deref().unwrap_or("");
+                let to = if by == HUMAN { self.me.as_str() } else { by.name() };
+                format!("(The code agent of {project} reported to {to}: {})", line.text)
+            }
+            Speaker::Note | Speaker::Aside { .. } | Speaker::Tool { private: true, .. } | Speaker::Remember { .. } => {
+                return None;
+            }
+        })
+    }
+
+    /// The oldest line the seats are still shown.
+    pub fn first(&self) -> usize {
+        self.window().0
+    }
+
+    /// Whether something was said that the seats are not shown any more.
+    pub fn outgrown(&self) -> bool {
+        self.lines[..self.first()].iter().any(summed)
+    }
+
+    /// The lines from one place to before another as the model that writes the summary is sent them, at most
+    /// `chars` characters, and the place after the last one taken. Of these only what was said and done in the
+    /// open: what goes in the summary, every seat is told.
+    pub fn stretch(&self, from: usize, to: usize, chars: usize) -> (String, usize) {
+        let (mut text, mut left) = (String::new(), chars);
+        for (index, line) in self.lines.iter().enumerate().take(to).skip(from) {
+            let Some(entry) = Some(line).filter(|line| summed(line)).and_then(|line| self.entry(line)) else {
+                continue;
+            };
+            let long = entry.chars().count() + 1;
+            if long > left && !text.is_empty() {
+                return (text, index);
+            }
+            text.extend(entry.chars().take(left));
+            text.push('\n');
+            left = left.saturating_sub(long);
+        }
+        (text, to.max(from))
+    }
+
+    /// The summary as every seat is shown it: only where the transcript leaves something out.
+    fn earlier(&self) -> Option<String> {
+        let told = self.summary.on && !self.summary.text.is_empty() && self.outgrown();
+        told.then(|| crate::summary::shown(&self.summary.text))
+    }
+
     /// The lines of the transcript, oldest first, each with its place in `lines` and the line that tells of
     /// the reactions to it. That one is the app's: in a seat's own words it would go on to write such lines.
     fn shown(&self) -> Vec<(usize, String, Option<String>)> {
         let mut kept: Vec<(usize, String, Option<String>)> = Vec::new();
         let mut chars = 0;
         for (index, line) in self.lines.iter().enumerate().rev() {
-            let entry = match line.speaker {
-                Speaker::Human => match line.deed {
-                    Deed::Said => format!("{}: {}{}", self.me, line.text, attached(line)),
-                    Deed::Did => format!("({} {}{})", self.me, line.text, attached(line)),
-                    Deed::Happened => format!("(What happens: {}{})", line.text, attached(line)),
-                    Deed::Ooc => format!("({}, out of character: {}{})", self.me, line.text, attached(line)),
-                },
-                Speaker::Model(who) => format!("{}: {}{}", who.name(), line.text, attached(line)),
-                Speaker::Joined(who) => format!("({} joined the call)", who.name()),
-                Speaker::Left(who) => format!("({} left the call)", who.name()),
-                Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
-                Speaker::Brief if line.text.is_empty() => {
-                    format!("({} took away the instructions for this call)", self.me)
-                }
-                Speaker::Brief => format!("({} changed the instructions for this call)", self.me),
-                Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
-                Speaker::Task { by, job } => {
-                    let by = if by == HUMAN { self.me.as_str() } else { by.name() };
-                    let project = line.project.as_deref().unwrap_or("");
-                    format!("({by} handed work to the code agent of {project}, {}: {})", job.said(), line.text)
-                }
-                Speaker::Worked(by) => {
-                    let project = line.project.as_deref().unwrap_or("");
-                    let to = if by == HUMAN { self.me.as_str() } else { by.name() };
-                    format!("(The code agent of {project} reported to {to}: {})", line.text)
-                }
-                Speaker::Note
-                | Speaker::Aside { .. }
-                | Speaker::Tool { private: true, .. }
-                | Speaker::Remember { .. } => continue,
-            };
+            let Some(entry) = self.entry(line) else { continue };
             let reactions = self.reactions(line).map(|all| match (line.speaker, line.deed) {
                 (Speaker::Model(who), _) => format!("(Reactions to what {} said: {all})", who.name()),
                 (_, Deed::Did | Deed::Happened) => format!("(Reactions to that: {all})"),
@@ -2105,7 +2160,8 @@ impl Turns {
     /// The same, piece by piece, each with what it is.
     pub fn pieces(&self, who: Who) -> Vec<(&'static str, String)> {
         let (first, transcript) = self.window();
-        [("Transcript", transcript)].into_iter().chain(self.tail(who, first, true)).collect()
+        let earlier = self.earlier().map(|text| ("Summary", text));
+        earlier.into_iter().chain([("Transcript", transcript)]).chain(self.tail(who, first, true)).collect()
     }
 
     /// The same for a server that takes turns: the transcript as stretches of what the others
@@ -2120,6 +2176,9 @@ impl Turns {
             Some(part) if part.mine == mine => part.text = format!("{}\n{text}", part.text),
             _ => parts.push(Part { mine, text }),
         };
+        if let Some(earlier) = self.earlier() {
+            put(false, earlier);
+        }
         for (index, entry, reactions) in shown {
             let line = &self.lines[index];
             let mine = line.speaker == Speaker::Model(who);
@@ -2846,6 +2905,82 @@ mod tests {
 
     fn put(line: &Line) -> Vec<(&str, &str)> {
         line.reactions.iter().map(|r| (r.by.name(), r.emoji.as_str())).collect()
+    }
+
+    /// A call with `n` messages of the user's, numbered, and a private one, a note and a reply among the first.
+    fn long(n: usize) -> Turns {
+        let mut t = two(4);
+        t.heard("Claude, hi");
+        say(&mut t, 1, "Hello there. <note>the code is 41</note> @me");
+        t.tell(Claude, "psst, a secret", false);
+        t.note("Something of the app's");
+        (0..n).for_each(|at| t.put_down(Deed::Said, &format!("message {at}."), Vec::new()));
+        t
+    }
+
+    #[test]
+    fn a_summary_is_made_from_what_was_said_in_the_open_a_stretch_at_a_time() {
+        let mut t = long(10);
+        t.join(Grok);
+        let (all, to) = t.stretch(0, t.lines.len(), 10_000);
+        assert_eq!(to, t.lines.len());
+        assert!(all.starts_with("Me: Claude, hi\nClaude: Hello there.\nMe: message 0.\n"), "{all}");
+        for hidden in ["41", "secret", "app's", "joined"] {
+            assert!(!all.contains(hidden), "{hidden}");
+        }
+        // Two stretches are the whole.
+        let (some, at) = t.stretch(0, t.lines.len(), 60);
+        assert!(some.chars().count() <= 60 && at < to);
+        assert_eq!(some + &t.stretch(at, to, 10_000).0, all);
+        // A message longer than a stretch is cut, not stuck on.
+        let (cut, next) = t.stretch(0, to, 5);
+        assert_eq!((cut.as_str(), next), ("Me: C\n", 2));
+    }
+
+    #[test]
+    fn seats_are_shown_the_summary_only_where_the_transcript_leaves_something_out() {
+        let in_both = |t: &Turns| {
+            let (parts, _) = t.parts(Claude);
+            let first = &parts[0];
+            assert_eq!(first.text.contains("Kim sails."), t.prompt(Claude).contains("Kim sails."));
+            first.text.contains("Kim sails.") && !first.mine
+        };
+        let written = Summary { on: true, text: "Kim sails.".into(), covers: 9, ..Summary::default() };
+        let mut t = long(10);
+        t.summary = written.clone();
+        assert!(!t.outgrown() && !in_both(&t), "all of it is shown");
+        let mut t = long(MAX_PROMPT_LINES + 5);
+        assert!(t.outgrown() && !in_both(&t), "none was written");
+        t.summary = written;
+        assert!(in_both(&t));
+        assert_eq!(t.pieces(Claude)[0].0, "Summary");
+        t.summary.on = false;
+        assert!(!in_both(&t));
+    }
+
+    #[test]
+    fn a_summary_goes_when_a_message_in_it_does_and_not_with_a_private_one() {
+        let written = Summary { on: true, text: "Kim sails.".into(), covers: 9, ..Summary::default() };
+        let fresh = || {
+            let mut t = long(10);
+            t.summary = written.clone();
+            t
+        };
+        let private =
+            fresh().lines.iter().position(|l| l.speaker == Speaker::Aside { from: HUMAN, to: Claude }).unwrap();
+        let mut t = fresh();
+        t.amend(private, "psst, another").unwrap();
+        assert_eq!(t.summary, written);
+        t.remove(private, false).unwrap();
+        assert_eq!((t.summary.text.as_str(), t.summary.covers), ("Kim sails.", 8));
+        t.remove(8, false).unwrap();
+        assert_eq!(t.summary.covers, 8, "it did not tell of that one yet");
+        let mut amended = fresh();
+        amended.amend(0, "Claude, hello").unwrap();
+        t.remove(7, false).unwrap();
+        for t in [t, amended] {
+            assert_eq!(t.summary, written.afresh());
+        }
     }
 
     #[test]

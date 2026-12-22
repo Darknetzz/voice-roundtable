@@ -16,6 +16,7 @@ use crate::project::{Project, Reach};
 use crate::prompt::{self, Block, OwnWordings, Recalled, Told};
 use crate::scenario::Gender;
 use crate::stt::{self, Heard};
+use crate::summary;
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::workspace::{Actor, Op};
 use crate::{audio, tts};
@@ -69,6 +70,13 @@ enum Event {
     Soundless(String),
     /// A call's chime finished playing, or could not be played.
     Chimed,
+    /// A stretch of a conversation was summed up, or why not. `run` is what stops it, which
+    /// `Conversation::summing` knows it by.
+    Summed {
+        key: Key,
+        run: Arc<AtomicBool>,
+        result: Result<String, String>,
+    },
     /// Work handed to a code agent ended: what stops it, which `Conversation::running` knows it by.
     /// Its line may have moved meanwhile.
     Worked {
@@ -178,6 +186,10 @@ pub struct Conversation {
     pub wordings: OwnWordings,
     /// The tasks running in the conversation, by line, and what stops each.
     running: Vec<(usize, Arc<AtomicBool>)>,
+    /// The summary being written on.
+    summing: Option<Summing>,
+    /// Why the summary was not written, and the oldest line the seats were shown then.
+    pub unsummed: Option<(String, usize)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
     cancel: Arc<AtomicBool>,
     /// The reply the voice is being given, until all of it is.
@@ -213,6 +225,8 @@ impl Conversation {
             own: Own::default(),
             wordings: OwnWordings::new(),
             running: Vec::new(),
+            summing: None,
+            unsummed: None,
             cancel: Arc::new(AtomicBool::new(false)),
             feed: None,
             current: None,
@@ -229,6 +243,18 @@ impl Conversation {
     /// Nothing going on in it: nobody thinking or speaking, nothing waiting, no task running.
     pub fn idle(&self) -> bool {
         self.turns.phase() == Phase::Idle && self.turns.held().is_empty() && self.running.is_empty()
+    }
+}
+
+/// A summary being written on: up to which line, and what stops it, set once this is let go.
+struct Summing {
+    to: usize,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Summing {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -327,7 +353,16 @@ type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send
 
 /// Lines, the last line's text as a hash, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
-type Written = (usize, u64, Vec<Who>, Vec<Seat>, Vec<String>, Vec<Project>, (bool, bool, bool, Own, OwnWordings));
+type Written = (
+    usize,
+    u64,
+    Vec<Who>,
+    Vec<Seat>,
+    Vec<String>,
+    Vec<Project>,
+    (bool, bool, bool, Own, OwnWordings),
+    summary::Summary,
+);
 
 /// A connector as it stands in the conversation on screen.
 pub struct Connected {
@@ -760,7 +795,7 @@ impl Engine {
     /// `here` is kept: it is what the next command works on.
     pub fn close_idle(&mut self, shown: &[Key]) {
         let call = self.call_key();
-        let done = |c: &Conversation| c.idle() && !shown.contains(&c.key) && Some(c.key) != call;
+        let done = |c: &Conversation| c.idle() && c.summing.is_none() && !shown.contains(&c.key) && Some(c.key) != call;
         let closing: Vec<Key> = self.parked.iter().filter(|c| done(c)).map(|c| c.key).collect();
         if closing.is_empty() {
             return;
@@ -893,6 +928,7 @@ impl Engine {
             | Event::Part { key, .. }
             | Event::Spoken { key, .. }
             | Event::VoiceFailed { key, .. }
+            | Event::Summed { key, .. }
             | Event::Worked { key, .. } => Some(*key),
             // What is heard, and what goes wrong with the mic or the voices, is the call's.
             Event::Mic { .. } | Event::Voices(_) | Event::Soundless(_) => self.call_key(),
@@ -934,6 +970,7 @@ impl Engine {
                 self.act(actions);
                 // Closed already when it was spoken.
                 self.break_off(id);
+                self.summarise();
             }
             Event::Part { id, text, .. } => {
                 if self.audible()
@@ -968,6 +1005,7 @@ impl Engine {
                     self.here.turns.note(&format!("Voice preview failed: {why}"));
                 }
             }
+            Event::Summed { run, result, .. } => self.summed(&run, result),
             Event::Worked { run, project, result, .. } => {
                 let Some(at) = self.here.running.iter().position(|(_, stop)| Arc::ptr_eq(stop, &run)) else { return };
                 let (index, _) = self.here.running.remove(at);
@@ -1256,7 +1294,9 @@ impl Engine {
 
     /// Change the text of a message of yours. The seats see it from their next reply on.
     pub fn amend(&mut self, index: usize, text: &str) -> anyhow::Result<()> {
-        self.here.turns.amend(index, text).map_err(anyhow::Error::msg)
+        self.here.turns.amend(index, text).map_err(anyhow::Error::msg)?;
+        self.sum_again(index);
+        Ok(())
     }
 
     /// Put an emoji on a message, or take yours off it. The seats see it from their next reply on.
@@ -1310,6 +1350,7 @@ impl Engine {
             *line -= gone.lines.partition_point(|at| at < line);
         }
         self.here.stamped = self.here.turns.lines.len();
+        self.sum_again(gone.lines.first().copied().unwrap_or(index));
         self.act(gone.actions);
         Ok(gone.files)
     }
@@ -1666,6 +1707,7 @@ impl Engine {
             past: self.here.past,
             own: self.here.own,
             wordings: &self.here.wordings,
+            summary: &self.here.turns.summary,
         };
         match history::save(&self.folder(), id, kept, marks) {
             Ok(Some(summary)) => {
@@ -1763,6 +1805,133 @@ impl Engine {
     fn written(&self) -> Written {
         let here = &self.here;
         written(&here.turns, &here.cast, &here.on, &here.projects, (here.character, here.past), here.says())
+    }
+
+    /// Have the summary written on, if lines have fallen out of what the seats are shown that it does not
+    /// tell of yet. On a thread of its own: no reply waits for it. One at a time.
+    fn summarise(&mut self) {
+        let turns = &self.here.turns;
+        if !turns.summary.on || self.here.summing.is_some() {
+            return;
+        }
+        let (first, from) = (turns.first(), turns.summary.covers);
+        if self.here.unsummed.as_ref().is_some_and(|(_, at)| first < at + summary::RETRY) {
+            return;
+        }
+        if turns.stretch(from, first, 1).0.is_empty() {
+            return;
+        }
+        let (messages, to) = turns.stretch(from, summary::until(first, turns.lines.len()), summary::STRETCH_CHARS);
+        let prompt = Prompt::text(summary::asked(&turns.summary.text, &messages));
+        let backend = match self.summariser() {
+            Ok(backend) => backend,
+            Err(e) => return self.here.unsummed = Some((format!("{e:#}"), first)),
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        self.here.summing = Some(Summing { to, stop: stop.clone() });
+        let (send, wake, key) = (self.send.clone(), self.wake.clone(), self.here.key);
+        std::thread::spawn(move || {
+            let result = backend.reply(summary::SYSTEM, &prompt, &stop, &Uses::default());
+            if !stop.load(Ordering::Relaxed) {
+                let result = result.map(|answer| answer.text).map_err(|e| format!("{e:#}"));
+                let _ = send.send(Event::Summed { key, run: stop, result });
+                wake();
+            }
+        });
+    }
+
+    /// The agent that writes the summary, set up with nothing to look at and no tools.
+    fn summariser(&self) -> anyhow::Result<Arc<dyn Backend>> {
+        let seat = self.summed_by().context("Pick who writes it")?;
+        let source = self.sources[seat.agent as usize].as_ref().map_err(|why| anyhow::anyhow!("{why}"))?;
+        source.for_seat(seat, self.config.request_timeout_secs, Vec::new(), Reach::default(), &self.providers)
+    }
+
+    /// The agent in the settings that writes the summary of the conversation, if it is still there.
+    pub fn summed_by(&self) -> Option<&Seat> {
+        let writer = &self.here.turns.summary.writer;
+        self.config.seats.iter().find(|seat| !writer.is_empty() && seat.id == *writer)
+    }
+
+    /// Whether the summary is being written on.
+    pub fn summing(&self) -> bool {
+        self.here.summing.is_some()
+    }
+
+    /// The summary came back, or did not.
+    fn summed(&mut self, run: &Arc<AtomicBool>, result: Result<String, String>) {
+        let Some(summing) = self.here.summing.take_if(|summing| Arc::ptr_eq(&summing.stop, run)) else { return };
+        let text = result.map(|text| summary::tidied(&text));
+        match text.and_then(|text| if text.is_empty() { Err("It wrote nothing".into()) } else { Ok(text) }) {
+            Ok(text) => {
+                self.here.unsummed = None;
+                self.here.turns.summary.text = text;
+                self.here.turns.summary.covers = summing.to;
+                // There may be more than was sent at once.
+                self.summarise();
+            }
+            Err(why) => self.here.unsummed = Some((why, self.here.turns.first())),
+        }
+    }
+
+    /// A line was changed or taken away, the first of them at `index`: a summary being written on from it
+    /// is dropped, and it is written again as far as `Turns` dropped it.
+    fn sum_again(&mut self, index: usize) {
+        self.here.summing.take_if(|summing| index < summing.to);
+        self.summarise();
+    }
+
+    /// Have a summary of what the seats are no longer shown written and told them, or not, and by which
+    /// agent of the settings (`None` leaves that as it is). Off, what is written stays. Without one picked
+    /// yet it is that of a seat here, which is sent the conversation anyway.
+    pub fn set_summary(&mut self, on: bool, writer: Option<&str>) {
+        let here = || {
+            let seats = self.here.turns.seats().iter().filter_map(|who| self.seat_of(*who));
+            let known = |seat: &Seat| {
+                let same = |own: &&Seat| !seat.id.is_empty() && own.id == seat.id || own.who() == seat.who();
+                self.config.seats.iter().find(same).map(|own| own.name.clone())
+            };
+            seats.filter_map(known).next()
+        };
+        let pick = writer.map(str::to_string).or_else(|| if on && self.summed_by().is_none() { here() } else { None });
+        if let Some(id) = pick.and_then(|name| self.agent_id(&name)) {
+            self.here.turns.summary.writer = id;
+        }
+        self.here.turns.summary.on = on;
+        self.here.summing = None;
+        self.here.unsummed = None;
+        self.summarise();
+    }
+
+    /// The user's own text for the summary, in place of `was`: refused if it was written on meanwhile, since
+    /// what that added would be lost. An empty one has it written again.
+    pub fn edit_summary(&mut self, was: &str, text: &str) -> anyhow::Result<()> {
+        let text = summary::tidied(text);
+        let summary = &mut self.here.turns.summary;
+        if text == summary.text {
+            return Ok(());
+        }
+        anyhow::ensure!(was == summary.text, "The summary was written on meanwhile");
+        if text.is_empty() {
+            *summary = summary.afresh();
+        } else {
+            (summary.text, summary.edited) = (text, true);
+        }
+        // What is being written goes on from the text before.
+        self.here.summing = None;
+        self.summarise();
+        Ok(())
+    }
+
+    /// Have the summary written now: what is missing, also after it failed, or all of it again.
+    pub fn write_summary(&mut self) {
+        let turns = &mut self.here.turns;
+        if turns.stretch(turns.summary.covers, turns.first(), 1).0.is_empty() {
+            turns.summary = turns.summary.afresh();
+        }
+        self.here.summing = None;
+        self.here.unsummed = None;
+        self.summarise();
     }
 
     /// Set the seats in the conversation up to answer and to speak. `was` is who was in it
@@ -2074,30 +2243,32 @@ impl Engine {
     /// Start afresh with the seats that are in conversation `id` now, its instructions and its
     /// connectors, copied: nothing said in it comes along. A call that is running carries on.
     pub fn new_like(&mut self, id: u64) {
-        let (cast, seats, brief, on, projects, (character, actions, past, own)) = if self.here.current == Some(id) {
-            let seats = self.here.turns.seats().to_vec();
-            let brief = self.here.turns.brief().to_owned();
-            (
-                self.here.cast.clone(),
-                seats,
-                brief,
-                Some(self.here.on.clone()),
-                self.here.projects.clone(),
-                (self.here.character, self.here.turns.actions, self.here.past, self.here.says()),
-            )
-        } else {
-            match history::load(&self.folder(), id) {
-                Ok(loaded) => {
-                    let mut turns = Turns::new(self.config.reply_cap, Vec::new());
-                    let _ = turns.load(loaded.lines);
-                    let brief = turns.brief().to_owned();
-                    let seats = loaded.seats.unwrap_or_default();
-                    let own = (loaded.character, loaded.actions, loaded.past, (loaded.own, loaded.wordings));
-                    (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own)
+        let (cast, seats, brief, on, projects, (character, actions, past, own), summary) =
+            if self.here.current == Some(id) {
+                let seats = self.here.turns.seats().to_vec();
+                let brief = self.here.turns.brief().to_owned();
+                (
+                    self.here.cast.clone(),
+                    seats,
+                    brief,
+                    Some(self.here.on.clone()),
+                    self.here.projects.clone(),
+                    (self.here.character, self.here.turns.actions, self.here.past, self.here.says()),
+                    self.here.turns.summary.afresh(),
+                )
+            } else {
+                match history::load(&self.folder(), id) {
+                    Ok(loaded) => {
+                        let mut turns = Turns::new(self.config.reply_cap, Vec::new());
+                        let _ = turns.load(loaded.lines);
+                        let brief = turns.brief().to_owned();
+                        let seats = loaded.seats.unwrap_or_default();
+                        let own = (loaded.character, loaded.actions, loaded.past, (loaded.own, loaded.wordings));
+                        (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own, loaded.summary.afresh())
+                    }
+                    Err(e) => return self.here.turns.note(&format!("{e:#}")),
                 }
-                Err(e) => return self.here.turns.note(&format!("{e:#}")),
-            }
-        };
+            };
         self.keep();
         self.leave_empty();
         self.new_conversation();
@@ -2107,6 +2278,7 @@ impl Engine {
         self.here.projects = projects;
         self.here.character = character;
         self.here.past = past;
+        self.here.turns.summary = summary;
         self.set_actions(actions);
         self.owns(own);
         let find = |who: &Who| cast.iter().find(|seat| seat.who() == *who).cloned();
@@ -2238,6 +2410,7 @@ impl Engine {
             past: self.here.past,
             own: self.here.own,
             wordings: &self.here.wordings,
+            summary: &self.here.turns.summary,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
@@ -2296,6 +2469,7 @@ impl Engine {
                 self.here.current = Some(id);
                 self.here.character = loaded.character;
                 self.here.past = loaded.past;
+                self.here.turns.summary = loaded.summary;
                 self.set_actions(loaded.actions);
                 self.owns((loaded.own, loaded.wordings));
                 let seats = loaded.seats.unwrap_or_default();
@@ -2954,7 +3128,8 @@ fn written(
     reacted.for_each(|(at, line)| (at, &line.reactions).hash(&mut hash));
     let last = hash.finish();
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
-    (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, past, own, wordings))
+    let own = (character, turns.actions, past, own, wordings);
+    (turns.lines.len(), last, seats, cast, on, projects, own, turns.summary.clone())
 }
 
 /// The voice thread: synthesises one sentence at a time and plays it, so speech starts before
@@ -3112,12 +3287,17 @@ pub(crate) mod tests {
     }
 
     impl Backend for Echo {
-        fn reply(&self, _: &str, _: &Prompt, cancel: &AtomicBool, _: &Uses) -> Result<Answer> {
+        fn reply(&self, system: &str, prompt: &Prompt, cancel: &AtomicBool, _: &Uses) -> Result<Answer> {
             if self.seat.model == "slow" {
                 while !cancel.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 bail!("cut off");
+            }
+            if system == summary::SYSTEM {
+                anyhow::ensure!(self.seat.model != "broken", "out of order");
+                let so_far = prompt.text.split("\n").nth(1).unwrap_or_default();
+                return Ok(Answer::text(format!("Summed up by {}: {so_far}", self.seat.name)));
             }
             let text = format!("{} here, {} seconds", self.seat.name, self.timeout);
             Ok(Answer::text(text))
@@ -3261,6 +3441,140 @@ pub(crate) mod tests {
     /// The reply `id` of a conversation, as its backend's thread reports it.
     fn reply(key: Key, id: u64, text: &str) -> Event {
         Event::Reply { key, id, result: Ok(Answer::text(text)), used: Vec::new() }
+    }
+
+    /// A rig with Claude in it, Grok to write summaries, and `n` messages.
+    fn long(n: usize) -> Rig {
+        let mut rig = rig();
+        rig.add("Claude");
+        more(&mut rig, n);
+        rig
+    }
+
+    fn more(rig: &mut Rig, n: usize) {
+        let from = rig.here.turns.lines.len();
+        (from..from + n).for_each(|at| rig.here.turns.put_down(Deed::Said, &format!("message {at}."), Vec::new()));
+    }
+
+    fn summed_up(rig: &mut Rig) -> &summary::Summary {
+        rig.settle_until(|rig| !rig.summing());
+        &rig.here.turns.summary
+    }
+
+    #[test]
+    fn a_summary_is_written_once_lines_fall_out_and_kept_in_the_file() {
+        let mut rig = long(100);
+        rig.set_summary(true, Some("Grok"));
+        assert!(!rig.summing(), "all of it is still shown");
+        assert_eq!(rig.summed_by().map(|seat| seat.name.as_str()), Some("Grok"));
+        more(&mut rig, 150);
+        let first = rig.here.turns.first();
+        rig.say("@claude hello");
+        rig.settle();
+        let written = summed_up(&mut rig).clone();
+        assert!(written.text.starts_with("Summed up by Grok"), "{}", written.text);
+        assert!(written.covers >= first + 40, "{}", written.covers);
+        // Nothing to do for the next few.
+        rig.say("@claude and now?");
+        rig.settle();
+        assert!(!rig.summing() && rig.here.turns.summary == written);
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        assert_eq!(history::load(&rig.folder(), id).unwrap().summary, written);
+        // One like it starts with none, written by the same.
+        rig.new_like(id);
+        assert_eq!(rig.here.turns.summary, written.afresh());
+    }
+
+    #[test]
+    fn without_one_picked_a_seat_that_is_here_writes_the_summary() {
+        let mut rig = long(250);
+        rig.set_summary(true, None);
+        assert!(summed_up(&mut rig).text.starts_with("Summed up by Claude"));
+        rig.set_summary(false, None);
+        assert!(!rig.here.turns.summary.text.is_empty(), "what is written stays");
+        rig.config.seats.retain(|seat| seat.name != "Claude");
+        rig.set_summary(true, Some("Nobody"));
+        rig.write_summary();
+        assert!(rig.here.unsummed.is_some(), "nobody is left to write it");
+    }
+
+    #[test]
+    fn a_long_past_is_summed_up_a_stretch_at_a_time() {
+        let mut rig = long(0);
+        let long = "word ".repeat(300);
+        (0..90).for_each(|_| rig.here.turns.put_down(Deed::Said, &long, Vec::new()));
+        rig.set_summary(true, Some("Grok"));
+        let first = rig.here.turns.first();
+        let written = summed_up(&mut rig).clone();
+        assert!(written.covers >= first && first > 40, "{} of {first}", written.covers);
+        assert!(written.text.contains("Summed up by Grok: Summed up by Grok"), "the second had the first");
+    }
+
+    #[test]
+    fn a_summary_is_written_again_when_a_message_in_it_changes() {
+        let mut rig = long(250);
+        rig.set_summary(true, Some("Grok"));
+        summed_up(&mut rig);
+        assert!(rig.edit_summary("what it said before", "Mine.").is_err());
+        let mine = |rig: &mut Rig, text: &str| {
+            let was = rig.here.turns.summary.text.clone();
+            rig.edit_summary(&was, text).unwrap();
+        };
+        mine(&mut rig, "Mine.");
+        assert!(rig.here.turns.summary.edited && !rig.summing());
+        rig.amend(5, "something else").unwrap();
+        assert!(rig.here.turns.summary.text.is_empty() && rig.summing(), "gone at once");
+        let written = summed_up(&mut rig);
+        assert!(written.text.starts_with("Summed up") && !written.edited);
+        mine(&mut rig, "Mine.");
+        rig.delete_line(5, false).unwrap();
+        assert!(summed_up(&mut rig).text.starts_with("Summed up"));
+        // Emptied, it is written anew.
+        mine(&mut rig, " ");
+        assert!(summed_up(&mut rig).text.starts_with("Summed up"));
+    }
+
+    #[test]
+    fn what_an_abandoned_summary_says_is_dropped() {
+        let mut rig = long(250);
+        rig.config.seats.iter_mut().for_each(|seat| seat.model = "slow".into());
+        rig.set_summary(true, Some("Grok"));
+        let (key, old) = (rig.here.key, rig.here.summing.as_ref().unwrap().stop.clone());
+        rig.delete_line(5, false).unwrap();
+        assert!(old.load(Ordering::Relaxed) && rig.summing());
+        rig.handle(Event::Summed { key, run: old, result: Ok("message 5".into()) });
+        assert!(rig.here.turns.summary.text.is_empty() && rig.summing());
+        // Neither is a conversation closed under it, and Cut off leaves it be.
+        rig.cut();
+        assert!(rig.summing());
+        rig.open_aside(None);
+        let other = rig.keys().into_iter().find(|one| *one != key).unwrap();
+        rig.focus(other);
+        rig.close_idle(&[other]);
+        assert!(rig.keys().contains(&key));
+        rig.focus(key);
+        rig.set_summary(false, None);
+        rig.focus(other);
+        rig.close_idle(&[other]);
+        assert!(!rig.keys().contains(&key));
+    }
+
+    #[test]
+    fn a_summary_that_fails_is_not_asked_for_at_every_reply() {
+        let mut rig = long(250);
+        rig.config.seats.iter_mut().for_each(|seat| seat.model = "broken".into());
+        rig.set_summary(true, Some("Grok"));
+        summed_up(&mut rig);
+        assert_eq!(rig.here.unsummed.as_ref().unwrap().0, "out of order");
+        rig.say("@claude hello");
+        rig.settle();
+        assert!(!rig.summing());
+        rig.config.seats.iter_mut().for_each(|seat| seat.model.clear());
+        more(&mut rig, summary::RETRY);
+        rig.say("@claude hello");
+        rig.settle();
+        assert!(!summed_up(&mut rig).text.is_empty() && rig.here.unsummed.is_none());
     }
 
     #[test]

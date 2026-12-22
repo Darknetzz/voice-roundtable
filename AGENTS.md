@@ -14,7 +14,7 @@ cargo run --release                      # the app (Tauri window), `roundtable.e
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
-cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts]   # fixed scenes to one seat's model: how its replies break the form
+cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts] [--summary]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
 cargo run --release -p roundtable-server -- <folder>   # no window, for phones alone; on Linux set CARGO_TARGET_DIR
 cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds, with the engine in it (cargo-ndk)
@@ -49,6 +49,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | File | Job |
 |---|---|
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
+| `src/summary.rs` | The summary of what seats are no longer shown (`Summary`, in `Turns`): how far it is written, what its writer is told, what drops it. Pure; `Engine::summarise` runs it. |
 | `src/news.rs` | What there is to tell of a conversation nobody is looking at (`Told::news`), for a notification. Pure. |
 | `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
@@ -450,6 +451,12 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   (`shown`), never in a seat's own turn in `parts`, or it would copy them. They are not in `shown`'s entry, nor given to other conversations.
 - The Reactions block stands before Links and shows the tag filled in: after Notes, or told in general words, a small model wrote its
   reactions as `<note to="...">`. Measure a change with `--probe <seat> --reacts`.
+- The summary (`Turns::summary`) is told every seat, so it is made only from lines `history::shareable` lets through (`summed`), less those
+  that say who came and went, and drops as a whole when one of them it `covers` is edited or deleted (`Summary::follow`): nothing deleted lives
+  on in it. Whatever changes a line further up goes through `Turns::amend` or `remove`, and `Engine::sum_again` stops one being written.
+- It is written from `Engine::summarise`, after a reply, never in `tick`: finding the transcript's start formats all of it. `Conversation::idle`
+  does not count it; `close_idle` does. Its writer gets no tools, connectors or reach. A change of it raises no `edition`; `written` has it.
+  `edit_summary` gets the text it was typed over and is refused if that is no longer it. No phone is sent it.
 - `Own::memories` is only ever `None` or `Some(false)`: used unless turned off, and off in an imported conversation. The
   pinned ones take their length from the room for the user's wordings, since the prompt is on a command line.
 - Where the blocks of memories stand matters to small models: right after Notes. Last in the prompt they had one leave

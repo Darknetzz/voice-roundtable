@@ -22,6 +22,7 @@ let openedFor = null; // the conversation whose settings are open
 let seen = ""; // who was in it when its pages were drawn
 let brief = ""; // its instructions, as typed
 let briefEdited = false;
+let summing = null; // the summary on show: its controls, and what is typed over it
 let wordings = {}; // the conversation's own wordings of what its seats are told: null for the app's
 let wordingOpen = null; // the block whose wording the Prompt page opens on
 let wordingTyped = null; // sends a conversation's wording that was typed and not yet saved
@@ -840,6 +841,68 @@ async function saveBrief() {
   showUnsaved(problem);
 }
 
+/// The conversation's summary: whether it is written, by whom, and its text. What changes while it is on
+/// show is put in place by `fillSummary`, so that nothing else on the page is drawn again.
+function summarySection() {
+  const now = view?.summary ?? {};
+  const on = el("input", { type: "checkbox", checked: !!now.on });
+  const agents = (view?.templates ?? []).map(([name, colour, face]) => [name, name, face, colour]);
+  if (now.by && !agents.some(([name]) => name === now.by)) agents.push([now.by, now.by]);
+  const by = picker(agents, now.by ?? null, "Who writes the summary", (writer) => invoke("set_summary", { on: on.checked, writer }));
+  on.onchange = () => invoke("set_summary", { on: on.checked, writer: by.value });
+  const text = el("textarea", { rows: 8, maxLength: 6000, ariaLabel: "Summary" });
+  const it = { on, by, text, was: null, key: view?.key, typed: false, state: el("p", { className: "weak", role: "status" }), again: el("button", {}) };
+  text.oninput = () => (it.typed = true);
+  text.onblur = () => void saveSummary(it);
+  it.again.onclick = () => invoke("write_summary");
+  summing = it;
+  fillSummary(view);
+  return [
+    headed(
+      "h3",
+      "Summary",
+      "Seats are shown the last 200 messages or so. With this on, an agent sums up what came before, and every seat is given that. It takes a request to that agent now and then, and its provider is sent what was said in the open, never private messages, notes or reasoning. Change the text as you like. When a message in it is edited or deleted, it is written again from the start, without your changes.",
+    ),
+    el("div", { className: "pick" }, el("label", { className: "check" }, on, "Sum up what seats are no longer shown"), by.button),
+    text,
+    el("div", { className: "buttons" }, it.again, it.state),
+  ];
+}
+
+/// Bring the summary on show up to date. One being typed over is left as it is.
+function fillSummary(view) {
+  const it = summing;
+  const now = view?.summary;
+  if (!it || !now || view.key !== it.key) return;
+  it.on.checked = now.on;
+  if (it.by.value !== now.by) it.by.value = now.by;
+  if (!it.typed && it.was !== now.text) it.text.value = it.was = now.text;
+  it.text.hidden = !now.text && !it.typed;
+  it.again.textContent = now.wrong ? "Try again" : now.text ? "Write it again" : "Write it now";
+  it.again.hidden = !now.on || !now.needed;
+  it.again.disabled = now.writing;
+  it.state.className = now.wrong ? "bad" : "weak";
+  it.state.textContent = now.wrong ? `Not written: ${now.wrong}` : now.writing ? "Writing…" : now.on && !now.needed ? "Nothing to sum up yet: the seats are shown all of it." : "";
+}
+
+/// Save the summary if it was typed over. If it was written on meanwhile, what was typed stays in the box and
+/// is saved in its place the next time.
+async function saveSummary(it = summing) {
+  if (!it?.typed) return;
+  it.typed = false;
+  const typed = it.text.value;
+  try {
+    await invoke("edit_summary", { key: it.key, was: it.was, text: typed });
+    it.was = typed;
+    if (draft && it === summing) showSaved();
+  } catch (e) {
+    it.typed = true;
+    it.was = view?.summary?.text ?? it.was;
+    toast(`Your summary was not saved: ${e}`);
+  }
+  if (it === summing) fillSummary(view);
+}
+
 const pages = {
   servers: () => serversPage(),
   connectors: () => (scope === "app" ? connectorsPage() : plugsPage()),
@@ -1009,6 +1072,7 @@ const pages = {
             ),
           ]
         : []),
+      ...summarySection(),
       headed("h3", "Go on until tagged", "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
       el("div", { className: "buttons" }, until, nextBy),
       headed("h3", "Fair rotation", "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
@@ -4668,6 +4732,8 @@ function show() {
     noted = null;
     justHidden.clear();
     if (page !== "brief") saveBrief();
+    saveSummary();
+    summing = null;
     saveWording();
   }
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
@@ -4710,6 +4776,7 @@ function backButton() {
 function settingsSeen(view) {
   if (draft && scope === "conversation") follow(view);
   if (draft && view) fillNotes(view);
+  if (draft) fillSummary(view);
   const play = $("preview");
   if (!play || !view) return;
   const playing = view.previewing === page;
@@ -4857,6 +4924,8 @@ function settingsClose(back = false) {
   // Volumes that were tried out but never saved go back to what they were.
   last.then(async () => tryVolumes((await invoke("settings")).config));
   saveBrief();
+  saveSummary();
+  summing = null;
   saveWording();
   if (scene) leaveScene();
   scenes = null;
