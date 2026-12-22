@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
 ### Added
 
 - Talk over a seat: with **Talk over the seats** on (Settings, Call), the mic stays open while one speaks, and speaking cuts it off. For headphones: without them the seats would hear themselves. The Android app has a switch of its own, under Settings, This phone. Off by default
@@ -475,7 +477,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.21.0...dev
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.22.0...dev
+[0.22.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.22.0
 [0.21.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.21.0
 [0.20.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.20.0
 [0.19.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.19.0
