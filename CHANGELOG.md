@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
 ### Added
 
 - **Markdown** plugin: a button over a Markdown file in the editor, or Ctrl+Shift+V, shows it as it reads, beside its text or in its place. The preview follows what you type, links to other files of the project open in the editor, and the project's pictures are shown. Pictures on the web are left as links, so opening a file contacts no server. On by default
@@ -529,7 +531,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.24.0...dev
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.25.0...dev
+[0.25.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.25.0
 [0.24.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.24.0
 [0.23.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.23.0
 [0.22.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.22.0
