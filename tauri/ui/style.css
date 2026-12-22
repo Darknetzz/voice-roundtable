@@ -4280,8 +4280,42 @@ body.update :is(#foot #about, #open-settings)::after {
   font-weight: normal;
 }
 
-.kept.inside {
-  margin-left: 12px;
+/* One block, shaded while it is open, with a line down the side of what is in it. */
+.folder-group {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 5px;
+}
+
+.folder-group.open {
+  margin-bottom: 4px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.folder-group .inside {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px 16px;
+  padding-left: 5px;
+  border-left: 2px solid color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+/* Conversations dragged, and where they would go. */
+.kept.dragged {
+  opacity: 0.5;
+}
+
+.folder-group.into,
+#kept.into {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.folder-group.into {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 /* Its tags: on one line, cut off where the list ends. */

@@ -27,6 +27,12 @@ function foldered(items) {
   return { folders: groups.map(([name, list]) => [name, held(list)]), loose: held(loose) };
 }
 
+/// The conversations that are not in a folder yet, by its name, case ignored; with an empty name,
+/// those that are in any.
+function toFile(items, folder) {
+  return items.filter((item) => (item.folder ?? "").toLowerCase() !== folder.toLowerCase());
+}
+
 /// The ids from one to another as they are listed, both included, whichever comes first. The last
 /// alone if the first is not listed.
 function between(ids, from, to) {

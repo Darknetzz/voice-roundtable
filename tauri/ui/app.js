@@ -1163,7 +1163,10 @@ function row(conversation) {
     if (id !== view.current) leaving("Opening another conversation", () => invoke("open_conversation", { id }));
   };
   // The middle button opens it in a window of its own, and does not scroll. Shift selects no text.
-  open.onmousedown = (e) => (e.button === 1 || e.shiftKey) && e.preventDefault();
+  // Nothing is returned: false would stop the press, and with it a drag.
+  open.onmousedown = (e) => {
+    if (e.button === 1 || e.shiftKey) e.preventDefault();
+  };
   open.onauxclick = (e) => e.button === 1 && invoke("open_window", { id });
   el.oncontextmenu = (e) => {
     e.preventDefault();
@@ -1479,6 +1482,8 @@ function conversations() {
   if (key === listed) return;
   // A title being typed is left alone: the list is drawn again once it is done.
   if (renaming !== null && document.querySelector(".naming")) return;
+  // So is one being dragged.
+  if (dragging) return;
   listed = key;
   drawSelection();
   const now = arrangedList();
@@ -1499,12 +1504,19 @@ function conversations() {
     return;
   }
   const { folders, loose, archived } = now;
-  const rows = folders.flatMap(([name, inside, shut]) => {
-    const within = shut ? [] : inside.map(row);
-    for (const one of within) one.classList.add("inside");
-    return [folderRow(name, inside, shut), ...within];
+  const movable = (c) => {
+    const one = row(c);
+    one.dataset.id = c.id;
+    one.draggable = renaming !== c.id;
+    return one;
+  };
+  const rows = folders.map(([name, inside, shut]) => {
+    const group = make("div", `folder-group${shut ? "" : " open"}`, folderRow(name, inside, shut));
+    group.dataset.folder = name;
+    if (!shut) group.append(make("div", "inside", ...inside.map(movable)));
+    return group;
   });
-  rows.push(...loose.map(row));
+  rows.push(...loose.map(movable));
   if (!rows.length) {
     const none = document.createElement("p");
     none.textContent = "Conversations are kept here.";
@@ -2578,6 +2590,7 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("blur", unmenu);
 window.addEventListener("resize", unmenu);
 $("kept").addEventListener("scroll", unmenu);
+dragFiling($("kept"));
 
 // Links open in the browser; the window itself never goes anywhere.
 document.addEventListener("click", (e) => {

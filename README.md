@@ -85,7 +85,8 @@ The window is a webview (Tauri).
   one to read it; Start call then picks it up where it left off. **Mute** in its ⋮ menu turns off
   the sound of its messages; a call in it is still heard.
 - **Folder** in that menu puts a conversation in a folder of the list, and **Tags…** gives it tags
-  to filter the list and search by. A folder is there while something is in it; its own ⋮ menu
+  to filter the list and search by. Dragging does it too: drop a conversation on a folder to put it in, or
+  elsewhere in the list to take it out; one of several selected takes the others along. A folder is there while something is in it; its own ⋮ menu
   renames it or takes it apart. The seats are told of neither.
 - Ctrl+click selects several conversations and Shift+click all from the last one clicked (or **Select** in the
   ⋮ menu). The bar above the list then puts them in a folder, tags, archives or deletes them together; a

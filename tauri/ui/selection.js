@@ -1,5 +1,6 @@
 // Several conversations of the list selected at once: Ctrl+click and Shift+click, the bar above the
-// list, and what can be done with all of them. The app is told of one after the other.
+// list, and what can be done with all of them; and dragging them, or one, into a folder. The app is
+// told of one after the other.
 
 /// The conversations selected, by id: only ones the list shows (`onlyShown`).
 const selection = new Set();
@@ -54,6 +55,54 @@ function folderEntries(list) {
     ...(list.some((c) => c.folder) ? [["No folder", () => fileUnder(list, ""), false, "lucide/folder-minus"]] : []),
     ["New folder…", () => folderBox("New folder", "", "Create", (name) => fileUnder(list, name)), false, "lucide/folder-plus"],
   ];
+}
+
+/// The ids of the conversations being dragged, or null. The list is not drawn again meanwhile: that
+/// would take the row held out of it, and end the drag.
+let dragging = null;
+
+/// Let conversations be dragged in the list `box`: onto a folder to put them in it, elsewhere to take
+/// them out of theirs. One of several selected takes the others with it.
+function dragFiling(box) {
+  const clear = () => [box, ...box.querySelectorAll(".into")].forEach((one) => one.classList.remove("into"));
+  /// What the pointer is over, the folder that is, and which of those dragged are not in it yet.
+  const over = (e) => {
+    const group = e.target.closest?.(".folder-group");
+    const folder = group?.dataset.folder ?? "";
+    return { target: group ?? box, folder, moved: toFile(view.history.filter((c) => dragging.has(c.id)), folder) };
+  };
+  box.addEventListener("dragstart", (e) => {
+    const id = Number(e.target.dataset?.id);
+    if (!id) return;
+    unmenu();
+    dragging = new Set(selection.has(id) ? selection : [id]);
+    e.dataTransfer.effectAllowed = "move";
+    // A type of its own: dropped on a text box, it types nothing.
+    e.dataTransfer.setData("application/x-roundtable-conversations", "");
+    for (const row of box.querySelectorAll("[data-id]")) row.classList.toggle("dragged", dragging.has(Number(row.dataset.id)));
+  });
+  box.addEventListener("dragover", (e) => {
+    if (!dragging) return;
+    clear();
+    const { target, moved } = over(e);
+    if (!moved.length) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    target.classList.add("into");
+  });
+  box.addEventListener("dragleave", (e) => box.contains(e.relatedTarget) || clear());
+  box.addEventListener("drop", (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const { folder, moved } = over(e);
+    if (moved.length) fileUnder(moved, folder);
+  });
+  box.addEventListener("dragend", () => {
+    dragging = null;
+    clear();
+    for (const row of box.querySelectorAll(".dragged")) row.classList.remove("dragged");
+    conversations();
+  });
 }
 
 /// Add tags to conversations and take some off. A tag not touched stays on those that have it.

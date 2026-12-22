@@ -6,6 +6,14 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Drag conversations into a folder of the list, from one folder to another, or out of it. One of several selected takes the others along
+
+### Changed
+
+- An open folder in the list is shaded, with a line down the side of the conversations in it, so that it is seen where it ends
+
 ## [0.22.0] - 2026-12-22
 
 ### Added

@@ -44,6 +44,16 @@ test("conversations are put in their folders, case ignored, and those in none co
   assert.equal(JSON.stringify(ids(loose)), "[2]");
 });
 
+test("only conversations not in a folder yet are put in it, case ignored", () => {
+  const list = [{ id: 1, folder: "Work" }, { id: 2, folder: null }, { id: 3, folder: "Art" }, { id: 4 }];
+  const ids = (folder, items = list) => [...page.toFile(items, folder)].map(({ id }) => id);
+  assert.deepEqual(ids("work"), [2, 3, 4]);
+  assert.deepEqual(ids("New"), [1, 2, 3, 4]);
+  assert.deepEqual(ids(""), [1, 3]);
+  assert.deepEqual(ids("WORK", list.slice(0, 1)), []);
+  assert.deepEqual(ids("", list.slice(1, 2)), []);
+});
+
 test("a tags box offers the tags in use that are not in it, and puts one in at a click", () => {
   const listeners = [];
   page.el = (tag, props = {}, ...children) => ({
