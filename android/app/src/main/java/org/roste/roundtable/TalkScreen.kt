@@ -1,6 +1,8 @@
 package org.roste.roundtable
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,6 +28,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
@@ -44,10 +48,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,7 +97,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.tight)
                     Text(
-                        if (table.busy) table.status else table.cast.joinToString { it.name },
+                        table.cast.joinToString { it.name },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall.tight,
@@ -225,7 +233,38 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
             ) { Icon(painterResource(R.drawable.ic_chevron_down), "To the end") }
         }
+        Working(table, status is Status.On)
         Composer(table, draft, write, status is Status.On, doing, Modifier.navigationBarsPadding(), rememberNoticesAsked(app))
+    }
+}
+
+/** Who is thinking or speaking now, over the message box. */
+@Composable
+private fun Working(table: Table, connected: Boolean) {
+    // Without a connection it is not known whether they still are.
+    AnimatedVisibility(table.busy && connected) {
+        // As it was while it goes away: the state is of nobody by then.
+        val shown = remember { mutableStateOf(table) }
+        if (table.busy) shown.value = table
+        val (text, seat) = shown.value.let { now -> now.status to now.cast.find { it.name == now.holder } }
+        val colour = seatColour(seat?.colour)
+        Column(Modifier.fillMaxWidth().background(colour.copy(alpha = 0.14f))) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = colour, trackColor = Color.Transparent)
+            Row(
+                Modifier.padding(16.dp, 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (seat != null) Badge(seat, 28)
+                Text(
+                    text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colour,
+                )
+            }
+        }
     }
 }
 
