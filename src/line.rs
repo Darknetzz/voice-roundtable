@@ -136,8 +136,8 @@ pub fn sound_out(sound: Out) -> Option<Vec<u8>> {
 pub fn welcome(pc: &str, phone: &Phone) -> Value {
     let version = env!("CARGO_PKG_VERSION");
     let Phone { tasks, settings, owner, .. } = phone;
-    // Its own engine has no voices or ears.
-    let calls = !owner;
+    // The engine on the phone, and a server built without voice, have no voices or ears.
+    let calls = !owner && cfg!(feature = "voice");
     json!({ "welcome": {
         "pc": pc, "tasks": tasks, "settings": settings, "version": version, "calls": calls, "owner": owner,
     } })

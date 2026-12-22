@@ -3857,6 +3857,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "roundtable-server"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "roundtable",
+]
+
+[[package]]
 name = "roundtable-tauri"
 version = "0.20.0"
 dependencies = [

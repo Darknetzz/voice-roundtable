@@ -1,0 +1,14 @@
+[package]
+name = "roundtable-server"
+version = "0.0.0"
+edition = "2024"
+description = "Voice Roundtable without a window, for phones to connect to"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+roundtable = { path = "..", default-features = false, features = ["phones"] }
+
+[features]
+# Calls: Whisper and Kokoro, which need the files in `models/`.
+voice = ["roundtable/voice"]

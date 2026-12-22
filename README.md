@@ -766,6 +766,22 @@ It is text only: there are no calls, projects, code tasks, connectors, scenarios
 leaves the phone. The conversations are in no backup, and removing the app deletes them. A reply on its way when you leave the
 app has about three minutes to come; one cut short can be asked for again. Needs a 64-bit phone.
 
+### A server in place of the app
+
+`roundtable-server` is the same without a window, for a computer that is always on, Linux included. Phones pair with it as
+they do with the app. It is text only and is built from source, with Rust, CMake and a C compiler:
+
+```sh
+export CARGO_TARGET_DIR=target   # the one in .cargo/config.toml is for Windows
+cargo build --release -p roundtable-server
+target/release/roundtable-server ~/roundtable
+```
+
+The folder holds its settings, conversations and `phones.toml`, and is made if it is not there. Type `pair` for a code, then
+`yes` to let the phone in; `help` lists the rest. Once paired it needs no terminal, so it can run as a service. Its seats are set up in
+that folder's `roundtable.toml` and `providers.toml`, as in the `.example.toml` files here; the CLIs work where they are signed in.
+The port, 47110, is for your own network or VPN: only near addresses are answered.
+
 ### Building it
 
 Needs a JDK (17 or newer), the Android SDK with the NDK named in `android/app/build.gradle.kts`, and for the engine inside it

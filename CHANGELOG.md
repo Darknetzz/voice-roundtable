@@ -14,6 +14,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - **Versions** (Settings, General; on Android under Updates) picks what the app updates to: Stable, as before, or Development builds
 
 - The Android app works without a computer: **Use on this phone** on its first screen, or **This phone** under the title of the list. Conversations are then kept on the phone, and the seats answer through servers you add with keys of your own, such as Anthropic's, OpenAI's, Google's or an Ollama at home. Text only for now, and apart from the conversations on the computer. The app is about 7 MB larger for it
+- `roundtable-server`: Voice Roundtable without a window, also on Linux, for phones to connect to. Text only, and built from source for now: see the README
 
 ### Changed
 

@@ -16,6 +16,7 @@ cargo run --release -p roundtable -- --live --project . "Claude, what does src/t
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
+cargo run --release -p roundtable-server -- <folder>   # no window, for phones alone; on Linux set CARGO_TARGET_DIR
 cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds, with the engine in it (cargo-ndk)
 cargo ndk -t arm64-v8a clippy -p roundtable-android   # the engine as the phone has it, without voice, desk and phones (ANDROID_NDK_HOME)
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
@@ -111,6 +112,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py`, and are in the Android app as well: its test `everyIconOfTheWindowIsDrawn` says when a new one uses more of SVG than `Icons.kt` reads |
 | `android/` | The Android app (Kotlin, Compose): `Connection.kt` keeps the line up and holds the state, `Protocol.kt` and `Model.kt` read what comes, `CallService.kt`, `Sound.kt`, `Route.kt` and `Playout.kt` are the call, `Settings.kt` reads the settings and `Fields.kt` holds the rows they are made of (`Written` saves text when it is left, and keeps what could not be saved in `App.unsaved`), `Prefs.kt` is the phone's own look, `Place.kt` is where the conversations are (the computer or this phone, each with its own `Connection`, drafts and read marks), `Native.kt` is the engine inside the app, `Servers.kt` and `ServersScreen.kt` its servers, `ReplyService.kt` keeps its replies going once the app is left, `Update.kt` finds and installs newer versions, the rest are screens. Its version is `Cargo.toml`'s. `res/drawable/ic_*` are written by `scripts/android-icons.py`; seats' icons are the SVG files of `tauri/ui/icons`, taken in as assets and read by `Icons.kt` |
+| `server/` | `roundtable-server <folder>`: the engine and `remote.rs` with no window, for phones, also on Linux; what the Phone page does is typed. Built without `voice` and `desk` |
 | `android/native/` | `roundtable-android`: the library in the Android app, `door/own.rs` through JNI. Its functions are `Native.kt`'s |
 | `.gitlab-ci.yml`, `scripts/ci/` | The build of every push to `dev`, published as `dev-rolling` |
 | `docs/phone.md` | What goes over the line between the app and a phone: change it with either end |
@@ -264,6 +266,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 
 ## Traps
 
+- A conversation's id is the millisecond it was made and names its file: get one from `Engine::new_id`, which passes over
+  those taken, never from `history::now` alone. Several phones can make one at once.
 - Lines are known by their place, and a message can be deleted: `Turns::remove` is the one way to take lines out, through
   `Engine::remove`, which moves the tasks running (`Conversation::running`; `Event::Worked` knows a task by its stop flag, never
   by its line) and `stamped`. Every removal and edit raises `Turns::edition`, which makes the file saved. The page sends the one it had

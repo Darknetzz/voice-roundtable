@@ -1731,7 +1731,13 @@ pub(crate) fn replace_file(file: &Path, text: &str) -> Result<()> {
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(".new");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
+    let mut making = std::fs::OpenOptions::new();
+    making.write(true).create(true).truncate(true);
+    // For its owner alone: it may hold a key.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut making, 0o600);
+    let written = making.open(&tmp).and_then(|mut new| std::io::Write::write_all(&mut new, text.as_bytes()));
+    written.with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, file).with_context(|| format!("writing {}", file.display()))
 }
 

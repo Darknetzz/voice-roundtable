@@ -6,7 +6,7 @@ description = "Spoken group chat between you, Claude, GPT and Grok"
 
 # `cargo run` and `cargo build` here mean the app, in `tauri/`.
 [workspace]
-members = ["tauri", "android/native"]
+members = ["tauri", "android/native", "server"]
 default-members = ["tauri"]
 
 # The checks, with no window. The app has the plain name.

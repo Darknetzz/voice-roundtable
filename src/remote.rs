@@ -253,25 +253,25 @@ impl Shared {
 /// What the settings page shows. No token, hash or key.
 #[derive(Serialize)]
 pub struct Shown {
-    on: bool,
-    problem: Option<String>,
+    pub on: bool,
+    pub problem: Option<String>,
     /// The link a phone is paired with, as text and as a picture (SVG), and how long it lasts.
-    link: Option<String>,
+    pub link: Option<String>,
     picture: Option<String>,
     seconds: u64,
     /// The phone that waits to be let in: its name for itself, and its address.
-    waiting: Option<(String, String)>,
-    phones: Vec<ShownPhone>,
+    pub waiting: Option<(String, String)>,
+    pub phones: Vec<ShownPhone>,
 }
 
 #[derive(Serialize)]
-struct ShownPhone {
-    id: u64,
-    name: String,
+pub struct ShownPhone {
+    pub id: u64,
+    pub name: String,
     tasks: bool,
-    settings: bool,
+    pub settings: bool,
     seen: u64,
-    connected: bool,
+    pub connected: bool,
 }
 
 /// The server, on or off.
@@ -412,7 +412,15 @@ impl Remote {
 
 /// What this computer is called.
 fn computer() -> String {
-    std::env::var("COMPUTERNAME").unwrap_or_default()
+    let named = std::env::var("COMPUTERNAME").or_else(|_| std::fs::read_to_string("/etc/hostname"));
+    named.unwrap_or_default().trim().to_string()
+}
+
+/// The link as a QR code in text, for a terminal with a dark background.
+pub fn drawn(link: &str) -> Option<String> {
+    use qrcode::render::unicode::Dense1x2;
+    let code = qrcode::QrCode::with_error_correction_level(link, qrcode::EcLevel::L).ok()?;
+    Some(code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).build())
 }
 
 /// The link as a QR code: dark on light, with its margin, whatever the theme.

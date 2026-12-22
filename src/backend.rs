@@ -1137,8 +1137,9 @@ fn run_child_told(
     Ok(Ok(Ran { status, out: out.join().unwrap_or_default(), err: err.join().unwrap_or_default() }))
 }
 
-/// A program by its file name, where the PATH or the home folder has it.
+/// A program by its file name on Windows, where the PATH or the home folder has it.
 pub(crate) fn find(exe: &str) -> Option<PathBuf> {
+    let exe = here(exe);
     let on_path = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
@@ -1147,12 +1148,21 @@ pub(crate) fn find(exe: &str) -> Option<PathBuf> {
     on_path.or_else(|| in_home(&format!(".local/bin/{exe}")))
 }
 
+/// What a program of Windows is called on this system.
+fn here(exe: &str) -> &str {
+    if cfg!(windows) { exe } else { exe.trim_end_matches(".exe") }
+}
+
 fn in_home(file: &str) -> Option<PathBuf> {
-    Some(Path::new(&std::env::var_os("USERPROFILE")?).join(file)).filter(|p| p.is_file())
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(Path::new(&home).join(here(file))).filter(|p| p.is_file())
 }
 
 /// Codex from the Microsoft Store is not on PATH. Asked at startup, and again if it moves.
 pub(crate) fn codex_store_install() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
     let out = quiet(Path::new("powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage OpenAI.Codex).InstallLocation"])
         .output()
