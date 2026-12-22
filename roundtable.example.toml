@@ -238,6 +238,7 @@ handoff = true               # code work handed to Claude Code or Codex
 phone = false                # phones with the Android app: true opens the port under [phone]
 git = true                   # changed files in the tree, a Changes panel to stage, commit and
                              # push; seats may read the status, log and diffs
+markdown = true              # Markdown files shown in the editor as they read; needs workspace
 diagnostics = false          # runs the projects' compiler and linters on save, marks what they
                              # find; seats may read it. Checking runs the project's own code.
                              # Needs workspace

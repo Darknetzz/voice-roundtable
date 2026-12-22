@@ -709,6 +709,17 @@ and `XXX`, in capitals and as whole words.
 - Every seat in a conversation with projects may list them, with `todos_list`.
 - What seats may not read (what git ignores, `.env`, keys) is left out for you too, and so are files over 1 MB.
 
+### Markdown
+
+On by default. It shows Markdown files in the editor as they read.
+
+- A button over the file, or `Ctrl+Shift+V`, goes from the text to text and preview side by side, then to the preview
+  alone. In a narrow pane the two are one over the other.
+- The preview follows what you type, saved or not.
+- A link to another file of the project opens it in the editor, one to a heading goes there, and one to the web opens
+  in your browser.
+- Pictures in the project are shown, up to 5 MB each. Those on the web are left as links, so opening a file contacts no server.
+
 ## Parts
 
 | File | Job | Swap point |
@@ -734,6 +745,7 @@ and `XXX`, in capitals and as whole words.
 | `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
+| `src/plugin/markdown.rs` | Markdown: the pictures of a project that a previewed file shows | |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo, tsc, eslint and ruff run for you; seats read the last report | |
 | `src/config.rs` | Settings (`roundtable.toml`), connectors (`connectors.toml`), providers (`providers.toml`) | |
 | `src/appearance.rs` | How the window looks: themes, colours, fonts, spacing; the fonts installed | |

@@ -28,6 +28,7 @@ node --test scripts/ui-tests/messages.test.js   # messages taken back, edited an
 node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
 node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
+node --test scripts/ui-tests/markdown.test.js  # the Markdown preview: where links lead, headings
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
@@ -84,6 +85,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/plugin/memories.rs` | Memories: the search seats get, and the page's list, add, change and delete |
 | `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
 | `src/plugin/todos.rs` | TODOs: the `TODO`, `FIXME`, `HACK` and `XXX` comments in the projects, for the panel and for seats |
+| `src/plugin/markdown.rs` | Markdown: reads the projects' pictures a previewed file shows (`workspace::picture`); the page draws the file |
 | `src/stt.rs`, `src/stt/whisper.rs` | Mic, end-of-speech detection (`Transcriber` trait); whisper.cpp |
 | `src/tts.rs`, `src/tts/kokoro.rs` | A voice for each seat (`Voice` trait), the app's own mixed from two (`BLENDS`); Kokoro |
 | `src/markdown.rs` | Inline markdown in messages: `spans` to draw, `spoken` for the voice. Pure. |
@@ -131,7 +133,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/ui/workspace.js` | The workspace: the file tree of the conversation's projects, and where its parts sit (`work.place`) |
 | `tauri/ui/editor.js` | The editor: tabs of the projects' files in CodeMirror, save with its changed-on-disk check, Ask the table; diffs drawn in the style of `[git]` (`work.openDiff`), side by side in two editors of their own |
 | `tauri/ui/terminal.js` | The terminals: tabs of xterm.js, typed and printed through `term_*` commands and `term` events |
-| `tauri/ui/plugins/` | Each plugin's part of the page (`git.js`: tree marks, the Changes panel; `diagnostics.js`: the Problems panel; `todos.js`: the TODOs panel), through the `work` hooks (`marks`, `panels`, `states`, `saved`, `lints`) and `work.openText` |
+| `tauri/ui/plugins/` | Each plugin's part of the page (`git.js`: tree marks, the Changes panel; `diagnostics.js`: the Problems panel; `todos.js`: the TODOs panel; `markdown.js`: the preview of Markdown files), through the `work` hooks (`marks`, `panels`, `states`, `saved`, `lints`, `previews`) and `work.openText` |
 | `tauri/ui/settings.js` | The settings window: edits a copy of the settings and of the conversation's seats, applies them once settled |
 | `tauri/ui/logo.svg` | A copy of `assets/logo.svg` for the About page: the page can only load files in `tauri/ui/` |
 | `tauri/ui/vendor/`, `icons/` | marked 18.4.1, DOMPurify 3.5.1, CodeMirror 6 (`codemirror.js`: one file built by `scripts/editor.ps1` from the versions pinned in `scripts/editor/package.json`, `codemirror` 6.0.2, `@codemirror/view` 6.44.3, `@codemirror/state` 6.7.6, `@codemirror/lint` 6.9.8), xterm.js (`@xterm/xterm` 6.0.0 with its `xterm.css`, `@xterm/addon-fit` 0.11.0, `@xterm/addon-webgl` 0.19.0: the `lib/` files of the npm packages, less their source-map line), Lucide 1.93.0 icons (from the GitHub release zip: npm lagged) and the agents' logos (`@lobehub/icons-static-svg` 1.107.0), as files. `icons/lucide/`, `icons/brands/` and `icons/index.js` are the full sets a seat's icon is picked from, written by `scripts/icons.py`, and are in the Android app as well: its test `everyIconOfTheWindowIsDrawn` says when a new one uses more of SVG than `Icons.kt` reads |
@@ -188,7 +190,10 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - A terminal's child gets the app's environment less `backend::withheld` (the `CLAUDE*`
   variables), the same list the CLIs and the hand-offs are started without.
 - A file's text reaches the page only through CodeMirror (`editor.js`), never as HTML; file
-  and folder names only as `textContent`.
+  and folder names only as `textContent`. The one exception is the Markdown preview (`draw` in `plugins/markdown.js`):
+  marked, then DOMPurify, then a `DOMParser` document, which fetches nothing, where every picture is replaced and every link
+  rewritten before it goes in the page. A picture is of the project (`workspace::picture`, told by its bytes) and drawn
+  from a `blob:` URL; one on the web is only ever a link.
 - Page libraries and icons are vendored files. Check the npm registry for the current
   version before adding or bumping one, and keep the versions in the table above right.
 - The models run as CLI processes with no tools, no project files and no user config, or

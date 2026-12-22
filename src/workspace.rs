@@ -10,6 +10,7 @@ mod watch;
 #[cfg(feature = "desk")]
 pub use watch::{Changes, REPO, Watch, watch};
 
+use crate::attach;
 use crate::project::{self, Project};
 use crate::turns::Who;
 use anyhow::{Context, Result, bail, ensure};
@@ -226,6 +227,21 @@ pub fn read(projects: &[Project], actor: Actor, index: usize, path: &str) -> Res
     Ok(Opened { text, stamp, read_only: !note.is_empty(), note: note.into() })
 }
 
+/// A picture in a project, for a preview to draw: its type and its bytes. Told by what is in it,
+/// never by its name, so nothing else is handed out as one.
+pub fn picture(projects: &[Project], actor: Actor, index: usize, path: &str) -> Result<(&'static str, Vec<u8>)> {
+    let Place { full, .. } = guard(projects, actor, Op::Read, index, path)?;
+    ensure!(full.is_file(), "that is a folder");
+    let size = full.metadata().context("looking at the file")?.len();
+    ensure!(size <= attach::MAX_IMAGE_BYTES as u64, "too big to show: {}", attach::size(size));
+    let bytes = std::fs::read(&full).context("reading the file")?;
+    match attach::kind_of(&bytes) {
+        Some(attach::Kind::Image(kind)) => Ok((kind, bytes)),
+        Some(attach::Kind::Text) if attach::is_svg(&bytes) => Ok(("image/svg+xml", bytes)),
+        _ => bail!("not a picture"),
+    }
+}
+
 /// How a save went.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "lowercase", tag = "how", content = "stamp")]
@@ -436,6 +452,27 @@ mod tests {
         assert!(read(&projects, USER, 0, "picture.bin").is_err() && read(&projects, USER, 0, "huge.txt").is_err());
         assert!(read(&projects, USER, 0, "latin.txt").unwrap().read_only);
         assert_eq!(read(&projects, USER, 0, "long.txt").unwrap().note, "Large file: read-only");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn only_pictures_in_the_project_are_shown_as_such() {
+        let (base, projects) = folder_of();
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        for name in ["app/a.png", "app/.git/a.png", "outside.png"] {
+            std::fs::write(base.join(name), png).unwrap();
+        }
+        std::fs::write(base.join("app/b.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").unwrap();
+        std::fs::write(base.join("app/text.png"), "not one").unwrap();
+        let mut big = png.to_vec();
+        big.resize(attach::MAX_IMAGE_BYTES + 1, 0);
+        std::fs::write(base.join("app/big.png"), big).unwrap();
+        let shown = |path: &str| picture(&projects, USER, 0, path);
+        assert_eq!(shown("a.png").unwrap(), ("image/png", png.to_vec()));
+        assert_eq!(shown("b.svg").unwrap().0, "image/svg+xml");
+        for path in ["text.png", "big.png", ".git/a.png", ".env", "../outside.png", "src", "none.png"] {
+            assert!(shown(path).is_err(), "{path}");
+        }
         std::fs::remove_dir_all(base).unwrap();
     }
 }

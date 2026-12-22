@@ -3456,6 +3456,28 @@ label.switch {
   border-bottom: 2px dotted var(--mark);
 }
 
+/* The text with its marks, and as it reads. */
+.plugin-art.markdown {
+  grid-template-columns: 1fr 1fr;
+}
+
+.plugin-art.markdown .title {
+  --mark: var(--text);
+}
+
+.plugin-art.markdown .pane:last-of-type .title .bar {
+  height: 8px;
+}
+
+.plugin-art.markdown .dot {
+  background: var(--mark);
+}
+
+.plugin-art.markdown .quote {
+  margin-left: 8px;
+  border-left: 2px solid var(--edge);
+}
+
 /* The voices an added seat may be given: the groups, then a box for each. */
 .pool {
   display: grid;
@@ -5305,6 +5327,124 @@ body.update :is(#foot #about, #open-settings)::after {
   display: none;
 }
 
+/* A file's text, its preview (`work.previews`), or both: side by side, one over the other where
+   the pane is narrow. */
+#editor {
+  container: editor / inline-size;
+}
+
+#sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+#sheet > [hidden] {
+  display: none;
+}
+
+#file-preview {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px 40px;
+  outline: none;
+  user-select: text;
+}
+
+#sheet[data-mode="split"] > #file-preview {
+  border-left: 1px solid var(--edge);
+}
+
+@container editor (max-width: 600px) {
+  #sheet {
+    flex-direction: column;
+  }
+
+  #sheet[data-mode="split"] > #file-preview {
+    border-left: 0;
+    border-top: 1px solid var(--edge);
+  }
+}
+
+#file-preview:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+#file-preview > .text {
+  max-width: 820px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+
+#file-preview :is(p, ul, ol, pre, table, blockquote) {
+  margin: 10px 0;
+}
+
+#file-preview :is(li > ul, li > ol, li > p) {
+  margin: 2px 0;
+}
+
+#file-preview :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.3em 0 0.5em;
+  font-size: 1em;
+  line-height: 1.3;
+}
+
+#file-preview h1 {
+  font-size: 1.8em;
+}
+
+#file-preview h2 {
+  font-size: 1.4em;
+}
+
+#file-preview h3 {
+  font-size: 1.15em;
+}
+
+#file-preview :is(h1, h2) {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--edge);
+}
+
+#file-preview .text > :first-child {
+  margin-top: 0;
+}
+
+#file-preview hr {
+  margin: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+#file-preview img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+
+/* One that leads nowhere from here, such as out of the project. */
+#file-preview a:not([href], [role="link"]) {
+  color: inherit;
+  cursor: inherit;
+}
+
+#file-preview a[role="link"] {
+  text-decoration: underline;
+}
+
+#file-preview .missing {
+  color: var(--weak);
+}
+
+#file-preview .missing .icon {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
 /* A strip of tabs with tools at its end: the editor's files, the terminals. */
 .tabbar {
   flex: none;
@@ -5413,6 +5553,7 @@ body.update :is(#foot #about, #open-settings)::after {
 
 #code {
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 

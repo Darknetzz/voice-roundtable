@@ -2776,7 +2776,7 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("contextmenu", (e) => {
   unmenu();
-  if (!e.target.closest("#lines, textarea, input, #code")) e.preventDefault();
+  if (!e.target.closest("#lines, textarea, input, #code, #file-preview")) e.preventDefault();
 });
 
 (async () => {

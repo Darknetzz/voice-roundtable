@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- **Markdown** plugin: a button over a Markdown file in the editor, or Ctrl+Shift+V, shows it as it reads, beside its text or in its place. The preview follows what you type, links to other files of the project open in the editor, and the project's pictures are shown. Pictures on the web are left as links, so opening a file contacts no server. On by default
 - Drag the edge between the conversations and the files under them to share the height as you like. A double click on it goes back to half each
 - Work a seat hands to Claude Code or Codex can run without asking you: for one project (**Always run in** on the work itself, or under Projects), for a conversation, or everywhere (Settings, Turns & limits). One piece runs at a time in each project, and after five since your last message more of it waits for Run. Off by default
 - **Open notes** tells the seats that you can read their notes and whispers, which they otherwise do not know. Off by default, under Settings, Turns & limits, and for one conversation under Instructions

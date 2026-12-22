@@ -119,6 +119,11 @@
     /// Each gives the problems in a file to mark in the editor: `(project, path)` gives
     /// `[{ line, col, end_line, end_col, severity, message, source }]`, counted from 1.
     lints: [],
+    /// Each draws a kind of file as it reads, beside its text or in its place:
+    /// `{ id, on(), takes(language), draw(box, { project, path, text }) }`.
+    previews: [],
+    /// Draw the preview on show again, as when a picture in it changed: set by `editor.js`.
+    repreview: null,
     /// Put the `lints` in the open files again: set by `editor.js`.
     relint: null,
     /// A row of the tree as drawn, which does nothing: for the sample in the settings.

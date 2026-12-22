@@ -11,6 +11,7 @@ use serde_json::Value;
 
 pub mod diagnostics;
 pub mod git;
+pub mod markdown;
 pub mod memories;
 pub mod parts;
 pub mod todos;
@@ -60,7 +61,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 10] {
+pub fn all() -> [&'static dyn Plugin; 11] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -69,6 +70,7 @@ pub fn all() -> [&'static dyn Plugin; 10] {
         &parts::Handoff,
         &parts::Phone,
         &git::Git,
+        &markdown::Markdown,
         &diagnostics::Diagnostics,
         &todos::Todos,
         &memories::Memories,
@@ -187,7 +189,7 @@ mod tests {
     #[test]
     fn the_parts_there_always_were_are_on_by_default() {
         let config = Config::default();
-        assert_eq!(on(&config), ["voice", "scenarios", "workspace", "terminal", "handoff", "git"]);
+        assert_eq!(on(&config), ["voice", "scenarios", "workspace", "terminal", "handoff", "git", "markdown"]);
         // Only those with tools for projects are named to a seat's backend.
         assert_eq!(for_seats(&config), ["git"]);
         let config = Config { plugins: [("git".into(), true), (memories::ID.into(), true)].into(), ..config };

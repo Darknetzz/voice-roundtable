@@ -2102,6 +2102,7 @@ impl Default for Config {
                 ("handoff".into(), true),
                 ("phone".into(), false),
                 ("git".into(), true),
+                ("markdown".into(), true),
                 ("diagnostics".into(), false),
                 ("todos".into(), false),
                 ("memories".into(), false),

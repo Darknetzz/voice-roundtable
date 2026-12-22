@@ -22,10 +22,17 @@
   bar.className = "tabbar";
   const code = make("div");
   code.id = "code";
+  // The file as it reads (`work.previews`), beside its text or in its place. In the page itself,
+  // so `style.css` applies; what goes in it is the plugin's to make safe.
+  const preview = make("div");
+  preview.id = "file-preview";
+  preview.tabIndex = 0;
+  const sheet = make("div", "", code, preview);
+  sheet.id = "sheet";
   // Under the file: where the cursor is, and what the file is (indent, line ends, language).
   const status = make("div");
   status.id = "filebar";
-  pane.append(bar, code, status);
+  pane.append(bar, sheet, status);
   $("work-main").append(pane);
 
   // The app's own colours, so the editor looks like the rest of the window.
@@ -220,6 +227,7 @@
         CM.keymap.of([
           { key: "Mod-s", run: () => (save(current()), true), preventDefault: true },
           { key: "Mod-g", run: CM.gotoLine, preventDefault: true },
+          { key: "Mod-Shift-v", run: () => turn() },
           CM.indentWithTab,
         ]),
         CM.basicSetup,
@@ -235,6 +243,8 @@
           const was = dirty(current());
           current().state = update.state;
           if (was !== dirty(current())) paint();
+          clearTimeout(settling);
+          settling = setTimeout(drawPreview, 150);
         }),
       ],
     });
@@ -273,11 +283,82 @@
     }),
   );
 
+  // Previews. A tab's `mode` is what is shown of it: its text, both, or the preview alone.
+  const MODES = {
+    text: { next: "split", icon: "lucide/columns-2", does: "Show the preview beside the text" },
+    split: { next: "preview", icon: "lucide/eye", does: "Show the preview alone" },
+    preview: { next: "text", icon: "lucide/code", does: "Show the text" },
+  };
+  // What the preview was last drawn from, and the wait for a pause in the typing.
+  let previewed = null;
+  let settling = null;
+
+  /// The plugin that previews a tab, if one that is on does. Text a plugin shows has none.
+  const previewOf = (tab) => (tab && !tab.key ? work.previews.find((p) => p.on() && p.takes((tab.picked ?? languageOf(tab.named)).label)) : undefined);
+  const modeOf = (tab) => (previewOf(tab) ? (tab.mode ?? "text") : "text");
+
+  /// Keep how far down the tab on show is. What is hidden has no place of its own to keep.
+  function keepScroll(tab) {
+    if (!code.hidden) tab.scroll = (tab.sides ? halves[0] : cm).scrollDOM.scrollTop;
+    if (!preview.hidden) tab.previewScroll = preview.scrollTop;
+  }
+
+  /// Show the text, the preview or both, as the tab on show has it, and draw the preview again
+  /// if the file is another or its text is.
+  function drawPreview(again = false) {
+    clearTimeout(settling);
+    const tab = current();
+    const mode = modeOf(tab);
+    const wasHidden = code.hidden;
+    sheet.dataset.mode = mode;
+    sheet.dataset.with = previewOf(tab)?.id ?? "";
+    code.hidden = mode === "preview";
+    if (wasHidden && !code.hidden && tab) {
+      cm.requestMeasure();
+      (tab.sides ? halves[0] : cm).scrollDOM.scrollTop = tab.scroll ?? 0;
+    }
+    const top = !preview.hidden && previewed?.tab === tab ? preview.scrollTop : (tab?.previewScroll ?? 0);
+    preview.hidden = mode === "text";
+    if (mode === "text") {
+      previewed = null;
+      return preview.replaceChildren();
+    }
+    const doc = tab.state.doc;
+    if (!again && previewed?.tab === tab && previewed.doc === doc && previewed.path === tab.path) return;
+    previewOf(tab).draw(preview, { project: tab.project, path: tab.path, text: doc.toString() });
+    preview.scrollTop = top;
+    previewed = { tab, doc, path: tab.path };
+  }
+  work.repreview = () => drawPreview(true);
+
+  const focusTab = (tab) => (modeOf(tab) === "preview" ? preview : tab.sides ? halves[1] : cm).focus();
+
+  /// From the text to both, to the preview alone, and back. False if the tab has no preview.
+  function turn() {
+    const tab = current();
+    if (!previewOf(tab)) return false;
+    keepScroll(tab);
+    tab.mode = MODES[modeOf(tab)].next;
+    paint();
+    focusTab(tab);
+    return true;
+  }
+  preview.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "v" && turn()) e.preventDefault();
+  });
+  // Side by side the preview goes along with the text, as far down in all as that is.
+  cm.scrollDOM.addEventListener("scroll", () => {
+    if (sheet.dataset.mode !== "split") return;
+    const { scrollTop, scrollHeight, clientHeight } = cm.scrollDOM;
+    const room = scrollHeight - clientHeight;
+    if (room > 0) preview.scrollTop = (scrollTop / room) * (preview.scrollHeight - preview.clientHeight);
+  });
+
   /// Show the tab at `next`, keeping what the one before was like.
   function show(next) {
     if (current()) {
       current().state = cm.state;
-      current().scroll = (current().sides ? halves[0] : cm).scrollDOM.scrollTop;
+      keepScroll(current());
     }
     at = next;
     const tab = current();
@@ -285,7 +366,7 @@
     if (tab) (tab.sides ? halves[0] : cm).scrollDOM.scrollTop = tab.scroll ?? 0;
     paint();
     work.place();
-    if (tab) (tab.sides ? halves[1] : cm).focus();
+    if (tab) focusTab(tab);
   }
 
   /// Put a tab's state in the editor, or its two sides beside each other.
@@ -496,6 +577,11 @@
   function goTo(line, col = 1) {
     const tab = current();
     if (!line || !tab || tab.key || tab.sides) return;
+    // The line is in the text, so that is shown.
+    if (modeOf(tab) === "preview") {
+      tab.mode = "text";
+      paint();
+    }
     const doc = cm.state.doc;
     const row = doc.line(Math.min(Math.max(line, 1), doc.lines));
     const pos = Math.min(row.from + Math.max(col, 1) - 1, row.to);
@@ -726,6 +812,7 @@
 
   function paintStatus(tab) {
     status.hidden = !tab;
+    where.disabled = modeOf(tab) === "preview";
     if (!tab) return status.replaceChildren();
     const { tabs, size } = indentFor(tab.indent);
     const indent = make("span", "", tabs ? "Tabs" : `Spaces: ${size}`);
@@ -778,16 +865,25 @@
     const table = make("button", "square", symbol("lucide/message-square-quote"));
     table.title = "Ask the table about this: puts the file, the lines and what is selected in the message box";
     table.onclick = askTable;
+    table.disabled = modeOf(tab) === "preview";
     const keep = make("button", "square", symbol("lucide/save"));
     keep.title = "Save · Ctrl+S";
     keep.disabled = !tab || tab.readOnly || (!dirty(tab) && !tab.gone);
     keep.onclick = () => save(tab);
+    if (previewOf(tab)) {
+      const { icon, does } = MODES[modeOf(tab)];
+      const turns = make("button", "square", symbol(icon));
+      turns.title = `${does} · Ctrl+Shift+V`;
+      turns.onclick = turn;
+      tools.append(turns);
+    }
     tools.append(table, keep);
     const scrolled = bar.firstElementChild?.scrollLeft ?? 0;
     bar.replaceChildren(strip, tools);
     strip.scrollLeft = scrolled;
     strip.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     paintStatus(tab);
+    drawPreview();
     // The app holds the window open while there is something to save.
     const count = tabs.filter(dirty).length;
     if (count !== told) invoke("ws_unsaved", { count: (told = count) }).catch(() => {});
@@ -808,6 +904,12 @@
         tab.state = cm.state;
       } else tab.state = tab.state.update({ effects }).state;
     }
+    paint();
+  });
+
+  // A plugin that previews files was turned on or off.
+  work.states.push(() => {
+    if ((sheet.dataset.with ?? "") === (previewOf(current())?.id ?? "")) return;
     paint();
   });
 

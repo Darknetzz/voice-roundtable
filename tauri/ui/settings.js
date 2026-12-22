@@ -91,7 +91,7 @@ const PLUGIN_PAGES = {
   phone: () => pageLink("phone", "Pair a phone, and the port…"),
   git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
-const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt() };
+const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt(), markdown: () => markdownArt() };
 /// Whether a plugin is on in the settings being edited, and the one it is part of too.
 const pluginSet = (id) => {
   const whole = meta.plugins.find((p) => p.id === id)?.requires;
@@ -2099,6 +2099,17 @@ function diagnosticsArt() {
     "diagnostics",
     part("pane", line(40), line(58, "error"), line(74), line(46, "warning"), line(30)),
     part("pane", problem("error", 64), problem("warning", 48)),
+  );
+}
+
+/// A file's text with its marks, beside the same as it reads.
+function markdownArt() {
+  const line = (width, sign = "", kind = "") => part(`row ${kind}`, part("sign", sign), bar(width));
+  const read = (kind, ...children) => part(`row ${kind}`, ...children);
+  return artwork(
+    "markdown",
+    part("pane", line(45, "#", "title"), line(80), line(62), line(50, "-"), line(40, "-"), line(66, ">")),
+    part("pane", read("title", bar(55)), read("", bar(92)), read("", bar(70)), read("", part("dot"), bar(56)), read("", part("dot"), bar(44)), read("quote", bar(74))),
   );
 }
 

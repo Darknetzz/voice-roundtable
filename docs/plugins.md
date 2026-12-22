@@ -4,9 +4,10 @@ A plugin is a part of the app that can be turned off: Settings → Plugins has a
 and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-Four are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
+Five are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
 Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`), TODOs
-(`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest, and Memories (`src/plugin/memories.rs`,
+(`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest, Markdown (`src/plugin/markdown.rs`,
+`tauri/ui/plugins/markdown.js`), which draws previews in the editor, and Memories (`src/plugin/memories.rs`,
 `tauri/ui/memories.js`), which is not about projects.
 
 The others are parts of the app that can be turned off (`src/plugin/parts.rs`): only their names and
@@ -41,8 +42,8 @@ pub trait Plugin: Send + Sync {
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 10] {
-    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories]
+pub fn all() -> [&'static dyn Plugin; 11] {
+    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &markdown::Markdown, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories]
 }
 ```
 
@@ -208,6 +209,7 @@ while it is off.
 | `marks` | for each row of the tree as it is drawn | `(project, path, dir)` | `{ className, letter, title }` or nothing |
 | `saved` | when a file was saved in the editor | `(project, path)` | nothing |
 | `lints` | for each file open in the editor, to mark its problems | `(project, path)` | `[{ line, col, end_line, end_col, severity, message, source }]`, counted from 1; `severity` is `error`, `warning` or `info` |
+| `previews` | holds how kinds of files are drawn as they read, beside their text or in its place. The editor has the button, the layout and the wait for a pause in the typing | `draw(box, { project, path, text })`, with the text as typed | `{ id, on(), takes(language), draw }`; `language` is a name in `LANGUAGES` in `editor.js` |
 | `panels` | holds panels, not functions: each is a tab over the tree beside Files | | `{ id, name, icon, element, on() }` |
 
 And what a plugin can call:
@@ -216,6 +218,7 @@ And what a plugin can call:
 |---|---|
 | `work.repaint()` | Draw the tree again, as when the plugin's marks changed |
 | `work.relint()` | Ask `lints` again for the open files, as when a check is done |
+| `work.repreview()` | Draw the preview on show again, as when a picture in it changed |
 | `work.showSide(id)` | Show the tree (`"files"`) or a panel by its id |
 | `work.openFile(project, path, line, col)` | Open a project's file in the editor, at a line and column if given |
 | `work.openTerminal(project, path)` | Open a terminal in a folder of a project, for the user |
@@ -231,7 +234,8 @@ in a terminal reaches a plugin too.
 Rules for the page part:
 
 - Text from a project, from git or from a model reaches the page as `textContent` or in the
-  editor (`openText`, `openDiff`), never as HTML.
+  editor (`openText`, `openDiff`), never as HTML. A preview that must be HTML goes through what
+  `draw` in `markdown.js` does: DOMPurify, then a document that fetches nothing, and only then the page.
 - No paths of the disk: projects by index, paths inside them.
 - No new Tauri permission and no change to the content security policy. Colours are the
   theme's CSS variables, styles go in `style.css`.
