@@ -764,6 +764,18 @@ itself** (Settings, Updates) is off. **Update** there downloads it, checks it ag
 Android, which asks you to allow installs from the app the first time and takes no app signed with another key. Play
 Protect may ask about an app it has not seen. **Versions** there picks whether development builds are offered too.
 
+### Notifications from the computer
+
+The phone lets go of the computer soon after you leave the app. To be told when the seats have replied, or work waits, is done or has failed:
+
+1. Install a push app that speaks [UnifiedPush](https://unifiedpush.org), such as [ntfy](https://ntfy.sh), on the phone. To use an ntfy
+   server of your own, set it as the default server in that app first.
+2. In Roundtable, turn on **Notifications from** your computer, under Settings, This phone.
+
+They say who and in which conversation, not what was said, and are encrypted for the phone: the push server cannot read them.
+None come while the app on the computer is in front, for muted conversations or for the one in a call. The computer and the
+phone must both reach the push server, over https. To open the conversation the phone must reach the computer, as always.
+
 ### Without a computer
 
 **Use on this phone** on the first screen, or **This phone** under the title of the list, has the conversations on the

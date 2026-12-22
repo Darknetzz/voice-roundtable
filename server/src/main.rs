@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use roundtable::config::Config;
 use roundtable::door::{Changed, Door, Phones, run};
 use roundtable::engine::Engine;
+use roundtable::news;
 use roundtable::plugin;
 use roundtable::remote::{Remote, drawn};
 use std::collections::HashMap;
@@ -25,6 +26,8 @@ quit                     stop the server";
 enum News {
     /// Phones came, went or wait.
     Phones,
+    /// In the conversations.
+    Happened(Vec<news::News>),
     Typed(String),
 }
 
@@ -58,9 +61,11 @@ fn main() -> Result<()> {
         wake,
         phones,
         told: Box::new(move |what| {
-            if let Changed::Phones = what {
-                let _ = changed.send(News::Phones);
-            }
+            let _ = match what {
+                Changed::Phones => changed.send(News::Phones),
+                Changed::News(news) => changed.send(News::Happened(news)),
+                Changed::Settings => Ok(()),
+            };
         }),
     });
     let kept = Arc::downgrade(&door);
@@ -101,6 +106,7 @@ fn main() -> Result<()> {
                     keys = wants;
                 }
             }
+            News::Happened(news) => remote.tell(news),
             News::Typed(line) if line.trim() == "quit" => break,
             News::Typed(line) => {
                 if let Err(e) = carry_out(&remote, &phones, line.trim()) {

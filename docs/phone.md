@@ -94,7 +94,7 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
 `set_folder`, `set_tags`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
 `end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
-below. Changing servers, plugins, project files, terminals and Git are out of its reach, and so are keys but for `setup_keys`.
+below. `push`, which is about the phone itself, is taken by `remote.rs`. Changing servers, plugins, project files, terminals and Git are out of its reach, and so are keys but for `setup_keys`.
 
 `set_folder` (`id`, `folder`) puts a conversation in the folder of that name, or in none with an empty one, and
 `set_tags` (`id`, `tags`) gives it those tags in place of its own. The computer makes both fit to keep, so what
@@ -134,6 +134,19 @@ And of the app's settings, where the user allowed this phone that:
 | `models` | `name`, `agent`: true | The models that agent can be given |
 
 Windows with settings open on the computer are sent `settings-changed`, and take the change over.
+
+### Notifications
+
+`push` (`push`: `{"url", "key", "auth"}`) says where this phone is told what is new while it is not connected: an address a
+UnifiedPush app such as ntfy gave it, its public key and its secret. `{"push": null}` stops it. It is kept in `phones.toml` until
+the phone is removed, the push server says that it is gone (404 or 410), or another comes in its place. Only `https` is taken.
+
+While nobody is at the app on the computer, each reply, piece of work that waits, and piece of work done or failed is posted
+there, but for muted conversations and the one in the call: `{"id", "title", "told"}`, as in `news` below, encrypted for the phone as Web
+Push is (RFC 8291, `aes128gcm`). So the push server sees that something came, when, how long it is and from which address. The phone shows
+nothing that was not encrypted with its key, and nothing while the app is on screen.
+
+An app from before answers with an error, by which the phone says that it is too old.
 
 ## On the phone itself
 

@@ -140,6 +140,7 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.okhttp)
+    implementation(libs.unifiedpush)
 
     testImplementation(libs.json) // Android's own org.json is a stub in unit tests
     testImplementation(libs.junit)

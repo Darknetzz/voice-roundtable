@@ -19,18 +19,15 @@ unsafe extern "system" {
 }
 
 /// The window in front is one of the app's, be it a dialog.
-fn in_front() -> bool {
+pub fn in_front() -> bool {
     let mut process = 0;
     // SAFETY: both take any window, also none, and write only to `process`.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
     process == std::process::id()
 }
 
-/// Tell of these, unless the user is at one of the app's windows.
+/// Tell of these. Not asked for while the user is at one of the app's windows.
 pub fn tell(app: &AppHandle, news: Vec<News>) {
-    if news.is_empty() || in_front() {
-        return;
-    }
     static KNOWN: OnceLock<()> = OnceLock::new();
     KNOWN.get_or_init(|| {
         if let Err(e) = introduce(app) {

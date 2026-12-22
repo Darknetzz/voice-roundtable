@@ -8,14 +8,17 @@
 //! once under TLS, and Windows makes a short read timeout half a second long.
 
 pub mod client;
+mod push;
 
 use crate::config::{self, replace_file};
 use crate::line::{self, Asked, Carrier, Host, Link, PROTOCOL, Phone, answer, sound_in, sound_out, take};
+use crate::news::News;
 use crate::place::Out;
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD as BASE64;
 use futures_util::{SinkExt, StreamExt};
+use push::{Push, Sent};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -53,6 +56,9 @@ const SILENT: Duration = Duration::from_secs(15);
 const CONNECTIONS: usize = 16;
 /// Messages waiting to go to a phone before it is taken for gone.
 const WAITING: usize = 4096;
+/// What a phone asks for to say where it is reached while it is not connected. Taken here and not by the host,
+/// since it is about the phone.
+const PUSH: &str = "push";
 /// The largest message from a phone: a PDF (`attach.rs`) and its name.
 const LARGEST: usize = 21 * 1024 * 1024;
 const MAX_NAME: usize = 40;
@@ -109,6 +115,9 @@ struct Known {
     /// When it was last connected, in Unix milliseconds.
     #[serde(default)]
     seen: u64,
+    /// Where it is told what is new, if it asked for that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    push: Option<Push>,
 }
 
 impl Known {
@@ -243,6 +252,35 @@ impl Shared {
         new.save(&self.base)?;
         *book = new;
         Ok(out)
+    }
+
+    /// Remember where a phone is told what is new, or with null that it is not.
+    fn set_push(&self, id: u64, mut args: Value) -> Result<()> {
+        let push: Option<Push> = serde_json::from_value(args["push"].take()).context("that is no push address")?;
+        push.as_ref().map(Push::check).transpose()?;
+        let same = |phone: &Known| phone.id == id && phone.push == push;
+        if self.state().book.iter().flat_map(|book| &book.phones).any(same) {
+            return Ok(());
+        }
+        self.change(|book| book.phones.iter_mut().filter(|phone| phone.id == id).for_each(|p| p.push = push.clone()))
+    }
+
+    /// Where the phones that asked for it are told what is new. None while phones are off.
+    fn pushes(&self) -> Vec<(u64, Push)> {
+        let state = self.state();
+        let phones = state.book.iter().filter(|_| state.serving.is_some()).flat_map(|book| &book.phones);
+        phones.filter_map(|phone| Some((phone.id, phone.push.clone()?))).collect()
+    }
+
+    /// Carry out what a phone asked for in words.
+    fn answer(&self, phone: &Phone, link: &Link, asked: Asked) {
+        if asked.what != PUSH {
+            return answer(self.host.as_ref(), phone, link, asked);
+        }
+        match self.set_push(phone.id, asked.args) {
+            Ok(()) => link.send(&json!({ "id": asked.id, "ok": null })),
+            Err(e) => link.send(&json!({ "id": asked.id, "error": format!("{e:#}") })),
+        }
     }
 
     fn phone(&self, id: u64) -> Option<Phone> {
@@ -384,6 +422,33 @@ impl Remote {
         }
         self.shared.host.changed();
         Ok(())
+    }
+
+    /// Tell the phones that asked for it what is new. Returns at once: a server may take its time. A phone
+    /// that has the app on screen leaves it out by itself.
+    pub fn tell(&self, news: Vec<News>) {
+        let pushes = self.shared.pushes();
+        if news.is_empty() || pushes.is_empty() {
+            return;
+        }
+        let shared = self.shared.clone();
+        std::thread::spawn(move || {
+            for (id, push) in pushes {
+                for new in &news {
+                    match push.send(new) {
+                        Ok(Sent::Taken) => {}
+                        Ok(Sent::Gone) => {
+                            // Unless it has given another since.
+                            let old = |phone: &&mut Known| phone.id == id && phone.push.as_ref() == Some(&push);
+                            let _ =
+                                shared.change(|book| book.phones.iter_mut().filter(old).for_each(|p| p.push = None));
+                            break;
+                        }
+                        Err(e) => eprintln!("telling a phone: {e:#}"),
+                    }
+                }
+            }
+        });
     }
 
     pub fn shown(&self) -> Shown {
@@ -542,7 +607,7 @@ async fn let_in(shared: &Shared, name: String, from: IpAddr) -> Result<(Phone, S
     let hash = hashed(&token);
     let phone = shared.change(|book| {
         let id = book.phones.iter().map(|phone| phone.id).max().unwrap_or(0) + 1;
-        let known = Known { id, name, hash, tasks: false, settings: false, seen: now() };
+        let known = Known { id, name, hash, tasks: false, settings: false, seen: now(), push: None };
         let phone = known.phone();
         book.phones.push(known);
         phone
@@ -678,11 +743,12 @@ async fn serve(shared: Arc<Shared>, stream: TcpStream, from: SocketAddr, tls: Tl
                 }));
                 continue;
             }
+            let shared = shared.clone();
             // One at a time, in the order they were sent.
             let done = tokio::task::spawn_blocking(move || match message {
                 Message::Text(text) => {
                     if let Ok(asked) = serde_json::from_str(text.as_str()) {
-                        answer(host.as_ref(), &phone, &link, asked);
+                        shared.answer(&phone, &link, asked);
                     }
                 }
                 Message::Binary(bytes) => take(host.as_ref(), &phone, &link, &bytes),
@@ -721,7 +787,7 @@ mod tests {
     }
 
     fn known(id: u64, token: &str) -> Known {
-        Known { id, name: "Pixel".into(), hash: hashed(token), tasks: false, settings: false, seen: 0 }
+        Known { id, name: "Pixel".into(), hash: hashed(token), tasks: false, settings: false, seen: 0, push: None }
     }
 
     #[test]
@@ -839,7 +905,21 @@ mod tests {
         remote.let_set(7, true).unwrap();
         assert!(Book::load(&base).unwrap().by_token("secret-token").unwrap().settings);
         assert!(!std::fs::read_to_string(base.join(FILE)).unwrap().contains("secret-token"));
+        // Where it is told what is new: only while phones are on, and never shown.
+        let push = json!({ "push": push::tests::example() });
+        remote.shared.set_push(7, push.clone()).unwrap();
+        assert!(remote.shared.pushes().is_empty());
+        remote.shared.state().serving = Some(config::Phone::default());
+        assert_eq!(remote.shared.pushes().len(), 1);
+        assert!(Book::load(&base).unwrap().phones[0].push.is_some());
+        assert!(!serde_json::to_string(&remote.shown()).unwrap().contains("push"));
+        assert!(remote.shared.set_push(7, json!({ "push": { "url": "http://a", "key": "", "auth": "" } })).is_err());
+        assert_eq!(remote.shared.pushes().len(), 1, "a wrong one changes nothing");
+        remote.shared.set_push(7, json!({ "push": null })).unwrap();
+        assert!(remote.shared.pushes().is_empty());
+        remote.shared.set_push(7, push).unwrap();
         remote.forget(7).unwrap();
+        assert!(remote.shared.pushes().is_empty());
         assert!(Book::load(&base).unwrap().phones.is_empty());
         std::fs::remove_dir_all(&base).unwrap();
     }
@@ -883,6 +963,9 @@ mod tests {
             let said = phone.ask("hello", json!({ "a": 1 }), |_| {}).await.unwrap();
             assert_eq!(said, json!(["Pixel", false, { "a": 1 }]));
             assert!(phone.ask("apply_settings", json!({}), |_| {}).await.is_err());
+            let push = json!({ "push": push::tests::example() });
+            phone.ask("push", push, |_| {}).await.unwrap();
+            assert_eq!(remote.shared.pushes().len(), 1);
             assert!(connect(&code).await.is_err(), "the code is used up");
             assert!(connect(&[("authorization", "Bearer wrong")]).await.is_err());
             let other = BASE64.encode([7; 32]);

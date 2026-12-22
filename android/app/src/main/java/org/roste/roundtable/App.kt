@@ -46,8 +46,12 @@ class App : Application() {
     /** This phone's own settings. */
     val prefs by lazy { Prefs(this) }
 
-    /** Android's notifications of replies on this phone. */
+    /** Android's notifications of what is new. */
     private val notices by lazy { Notices(this) }
+
+    /** How the computer tells of it while it is not connected. */
+    lateinit var push: Push
+        private set
 
     /** Finds and installs newer versions of this app. */
     val updater by lazy { Updater(this) }
@@ -81,8 +85,9 @@ class App : Application() {
             scope.launch { computer = found }
         })
         pc = Place(own = false, line, seen)
-        val own = Connection(scope, Build.MODEL, keep = {}, news = { scope.launch { if (!visible) notices.tell(it) } })
+        val own = Connection(scope, Build.MODEL, keep = {}, news = { told(it, own = true) })
         phone = Place(own = true, own, getSharedPreferences("seen-phone", MODE_PRIVATE))
+        push = Push(this)
         here = if (prefs.onPhone && Native.possible) phone else pc
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -96,6 +101,7 @@ class App : Application() {
         visible = true
         leaving?.cancel()
         notices.clear()
+        push.renew()
         updater.lookWhenDue()
         connect()
     }
@@ -123,17 +129,25 @@ class App : Application() {
         connect()
     }
 
-    /** Open a conversation on this phone, by a notification of it. */
-    fun openOwn(id: Long) {
-        if (call.value != null) {
-            // Going there lets go of the computer, and the call with it.
-            scope.launch { trouble.emit("End the call first, then open it under This phone.") }
+    /** Something is new in a conversation. From any thread. */
+    fun told(news: News, own: Boolean) {
+        scope.launch { if (!visible) notices.tell(news, own) }
+    }
+
+    /** Open a conversation on this phone (`own`) or the computer, by a notification of it. */
+    fun openNoticed(id: Long, own: Boolean) {
+        if (!own && computer == null) return
+        val to = if (own) phone else pc
+        val line = to.connection
+        val open = to === here && line.opened.value != null && line.table.value.current == id
+        if (call.value != null && !open) {
+            // Leaving the conversation in the call would end it.
+            scope.launch { trouble.emit("End the call first, then open the conversation from the list.") }
             return
         }
         updater.open = false
-        go(phone)
-        val line = phone.connection
-        if (line.opened.value != null && line.table.value.current == id) return
+        go(to)
+        if (open) return
         scope.launch {
             try {
                 line.open(id)
@@ -214,6 +228,7 @@ class App : Application() {
 
     /** The computer keeps this phone in its list until it is removed there. */
     fun forget() {
+        push.forget()
         store.save(null)
         computer = null
         pc.forget(System.currentTimeMillis())

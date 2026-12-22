@@ -148,7 +148,7 @@ fn pump(
             let mut windows = locked(&windows);
             let shown: Vec<Key> = windows.values().copied().collect();
             let quiet = engine.tick(&shown);
-            let news = if engine.config.notifications { std::mem::take(&mut engine.news) } else { Vec::new() };
+            let news = (std::mem::take(&mut engine.news), engine.config.notifications);
             let meter = meter.now(&engine);
             let calls = door::frames(&mut engine, &mut windows, &phones, meter);
             let labels: Vec<String> = windows.keys().filter(|label| !is_phone(label)).cloned().collect();
@@ -165,7 +165,13 @@ fn pump(
             }
             (frames, calls, quiet, news, engine.mic_open())
         };
-        notify::tell(&app, news);
+        let (news, here) = news;
+        if !news.is_empty() && !notify::in_front() {
+            app.state::<Remote>().tell(news.clone());
+            if here {
+                notify::tell(&app, news);
+            }
+        }
         moving |= told.send(calls);
         sent.retain(|label, _| frames.iter().any(|(shown, ..)| shown == label));
         for (label, view, activity, projects) in frames {

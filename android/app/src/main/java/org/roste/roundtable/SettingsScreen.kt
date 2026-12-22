@@ -243,7 +243,7 @@ private fun ThisPhone(app: App) {
     Toggle("Talk over the seats", prefs.talkOver, "In a call, speaking cuts a seat off. Best with a headset. Counts from the next call") {
         prefs.talkOver = it
     }
-    if (Native.possible) NoticesToggle(prefs)
+    NoticesToggles(app)
 }
 
 @Composable

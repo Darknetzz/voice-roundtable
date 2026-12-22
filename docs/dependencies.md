@@ -30,6 +30,7 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `pdf-extract` | 0.12.1 | MIT | Text of attached PDFs |
 | `portable-pty` | 0.9.0 | MIT | The terminal's pseudo-terminal (ConPTY) |
 | `qrcode` | 0.15.0 | MIT or Apache-2.0 | The code a phone is paired with |
+| `aws-lc-rs` | 1.20.0 | ISC and (Apache-2.0 or ISC) | Encrypts notifications to phones; TLS uses it too |
 | `rcgen` | 0.14.12 | MIT or Apache-2.0 | The certificate phones know the app by |
 | `regex` | 1.13.2 | MIT or Apache-2.0 | Text handling |
 | `serde` | 1.0.230 | MIT or Apache-2.0 | Reading and writing settings and conversations |
@@ -130,6 +131,7 @@ Pinned in `android/gradle/libs.versions.toml`, and Gradle in its wrapper.
 | `jni` | 0.22.5 | MIT or Apache-2.0 | The way between the app and the engine inside it (`android/native`, a Rust crate) |
 | `kotlinx-coroutines-android` | 1.11.0 | Apache-2.0 | Waiting without blocking |
 | `okhttp` | 5.5.1 | Apache-2.0 | The connection to the computer |
+| `org.unifiedpush.android:connector` | 3.3.6 | Apache-2.0 | Notifications from the computer, through a push app. Brings Google's Tink (1.24.0, Apache-2.0), which decrypts them |
 | `commonmark`, `commonmark-ext-gfm-tables` | 0.33.0 | BSD-2-Clause | Markdown in messages |
 
 Its tests also use `mockwebserver3` and `okhttp-tls` (5.5.1, Apache-2.0), JUnit (4.13.2, EPL-1.0) and

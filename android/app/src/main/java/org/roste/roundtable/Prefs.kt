@@ -33,6 +33,9 @@ class Prefs(context: Context) {
     /** Android tells of replies in conversations on this phone while the app is not on screen. */
     var notices: Boolean by Switched("notices", true)
 
+    /** The same of conversations on the computer, which it sends through a push app. */
+    var farNotices: Boolean by Switched("far-notices", false)
+
     /** Whether Android has been asked to allow that. */
     var noticesAsked: Boolean by Switched("notices-asked", false)
 

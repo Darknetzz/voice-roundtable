@@ -69,6 +69,15 @@
             android:exported="false"
             android:foregroundServiceType="shortService" />
 
+        <!-- What the computer sends through a push app such as ntfy -->
+        <service
+            android:name=".PushListener"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
