@@ -30,6 +30,13 @@ while true; do
 done
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+news=$(sed -n '/^## \[Unreleased\]/,/^## \[[0-9]/{/^## /d;p}' CHANGELOG.md)
+if ! grep -q '^- ' <<<"$news"; then
+  # Nothing in the changelog: the commits since the version, newest first. GitHub knows them, this clone may not.
+  news=$(gh api "repos/$GH_REPO/compare/v$version...$sha" \
+    --jq '.commits | reverse | .[] | "- " + (.commit.message | split("\n")[0])') || news=
+  news=$'\n'"${news:-Nothing is noted.}"
+fi
 notes=$(mktemp)
 {
   echo "The latest build of \`dev\`, replaced with every change. It may be broken; the versions are under [Releases](https://github.com/$GH_REPO/releases/latest)."
@@ -37,7 +44,7 @@ notes=$(mktemp)
   echo "Commit [\`$short\`](https://github.com/$GH_REPO/commit/$sha), built $(date -u '+%Y-%m-%d %H:%M') UTC. The app says it is $version, and that commit on its About page."
   echo
   echo "## Since $version"
-  sed -n '/^## \[Unreleased\]/,/^## \[[0-9]/{/^## /d;p}' CHANGELOG.md
+  echo "$news"
 } >"$notes"
 
 # A release of its own for each build: GitHub never changes the date of one that is out. It is a draft until
