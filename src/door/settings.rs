@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn only_what_is_listed_can_be_changed() {
-        for name in ["provider", "agent", "id", "without", "files", "engine", "enabled", "icon", "nothing"] {
+        for name in ["provider", "agent", "id", "without", "files", "reacts", "engine", "enabled", "icon", "nothing"] {
             assert_eq!(seat(json!({ name: "x" }), SEAT), Err(format!("a phone cannot change {name}")));
         }
         assert!(!seat(json!({ "enabled": false }), AGENT).unwrap().enabled);

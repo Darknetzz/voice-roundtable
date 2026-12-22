@@ -119,6 +119,21 @@ pub fn delete_message(
     }))
 }
 
+/// Put an emoji on a message, or take yours off it.
+#[tauri::command]
+pub fn react(
+    window: WebviewWindow,
+    call: State<Call>,
+    index: usize,
+    edition: u64,
+    emoji: String,
+) -> Result<(), String> {
+    said(call.with(&window, |engine| {
+        engine.unchanged(edition)?;
+        engine.react(index, &emoji)
+    }))
+}
+
 /// Pick files to attach to the message being typed. What cannot be attached is said in a note.
 #[tauri::command(async)]
 pub fn attach_pick(window: WebviewWindow) {

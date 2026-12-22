@@ -815,6 +815,9 @@ pub struct Seat {
     /// model's context goes to what it writes.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
+    /// Whether it may put an emoji on a message (`<react>` tags). Off by default, as `files` is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reacts: bool,
     /// Outside the fair rotation (`Turns::exempt`), as a judge is: any seat may tag it at any time,
     /// and nobody waits for it to speak.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -2176,6 +2179,7 @@ impl Seat {
             icon: String::new(),
             without: Vec::new(),
             files: false,
+            reacts: false,
             exempt: false,
             context: None,
             tags: Vec::new(),
@@ -2598,6 +2602,7 @@ mod tests {
         config.tag_space = false;
         config.fair_rotation = false;
         config.seats[1].exempt = true;
+        config.seats[1].reacts = true;
         config.seats[2].context = Some(256_000);
         config.instructions = "Be blunt.\nKeep chess chat to the move.".into();
         config.stt.languages = vec!["no".into()];

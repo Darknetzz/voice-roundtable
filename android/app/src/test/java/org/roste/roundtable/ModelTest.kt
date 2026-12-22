@@ -31,6 +31,15 @@ class ModelTest {
     }
 
     @Test
+    fun aLineHasItsReactions() {
+        val reacted = line("a").dropLast(1) + ""","reactable":true,"reactions":[["👍",["You","Ada"],true]]}"""
+        val lines = Table().after("""{"lines":{"from":0,"lines":[$reacted,${line("b")}]}}""").lines
+        assertEquals(listOf(Reaction("👍", listOf("You", "Ada"), true)), lines[0].reactions)
+        assertEquals(listOf(true, false), lines.map { it.reactable })
+        assertEquals(emptyList<Reaction>(), lines[1].reactions)
+    }
+
+    @Test
     fun aSeatHasAnIcon() {
         val drawn = line("a").replace(""""icon":null""", """"icon":"brands/openai"""")
         val table = Table().after("""{"picture":"🦊","cast":[["Ada",[1,2,3],"claude"],["Bo",[1,2,3]]],"lines":{"from":0,"lines":[$drawn,${line("b")}]}}""")

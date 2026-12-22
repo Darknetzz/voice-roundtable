@@ -3400,6 +3400,7 @@ const SOURCES = {
   past: ["Previous conversations", "--voice", "general", "brief"],
   files: ["Files", "--syn-string", "seat", "seat"],
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
+  reactions: ["Reactions", "--syn-keyword", "seat", "seat"],
   about: ["About you", "--good", "you", "app:you"],
   brief: ["This conversation's instructions", "--accent", "general", "brief"],
   general: ["Your instructions for all", "--warn", "general", "app:general"],
@@ -3780,6 +3781,11 @@ function seatPage(i, own = -1) {
         "Files",
         check(() => !!seat.files, (v) => (seat.files = v), "May hand you files"),
         "Code, notes, tables, drawings as SVG, shown in the transcript. Leave it off for small models: what it writes costs them context.",
+      ],
+      [
+        "Reactions",
+        check(() => !!seat.reacts, (v) => (seat.reacts = v), "May react to messages"),
+        "Now and then it puts an emoji on a message, beside what it says. It sees yours either way. Leave it off for small models: it is one more thing to keep in mind.",
       ],
       [
         "Fair rotation",

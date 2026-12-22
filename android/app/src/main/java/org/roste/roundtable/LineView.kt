@@ -3,23 +3,29 @@ package org.roste.roundtable
 import android.content.ClipData
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,11 +37,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,6 +63,9 @@ sealed interface Act {
 
     /** A request to the computer about this line. */
     data class Ask(val what: String) : Act
+
+    /** Put an emoji on it, or take yours off: on the line as it was in that `edition`. */
+    data class React(val emoji: String, val edition: Long?) : Act
 }
 
 /** How long ago `at` was: never "0 minutes". */
@@ -74,6 +87,7 @@ fun LineView(
     app: App,
     conversation: Long?,
     line: Line,
+    edition: Long?,
     picture: String,
     tags: Map<String, Color>,
     now: Long,
@@ -104,7 +118,7 @@ fun LineView(
             if (line.text.isEmpty()) Text("Instructions taken away", color = weak, style = small)
             else Fold("Instructions set") { Text(line.text, color = weak, style = small) }
         "task" -> Task(line, whoDid(" → work in ${line.project}"), mayRun, act)
-        else -> Message(app, conversation, line, picture, colour, tags, now, act)
+        else -> Message(app, conversation, line, edition, picture, colour, tags, now, act)
     }
 }
 
@@ -162,11 +176,52 @@ private fun Task(line: Line, head: AnnotatedString, mayRun: Boolean, act: (Act) 
     }
 }
 
+/** The emoji a touch away, as `REACTIONS` in the window's `reactions.js` has them: the same in both. */
+private val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "👎")
+
+/** The emoji on a line, each with how many put it there. A touch puts yours beside them, or takes it off. */
+@Composable
+private fun Reactions(all: List<Reaction>, react: (String) -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (one in all) {
+            val shape = RoundedCornerShape(16.dp)
+            Text(
+                if (one.by.size > 1) "${one.emoji} ${one.by.size}" else one.emoji,
+                Modifier.clip(shape).background(colours.surfaceContainerHigh)
+                    .border(1.dp, if (one.mine) colours.primary else colours.outlineVariant, shape)
+                    .toggleable(one.mine, role = Role.Checkbox) { react(one.emoji) }
+                    .semantics { contentDescription = "${one.emoji} ${one.by.joinToString(", ")}" }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** Any emoji, typed. The computer says whether it is one. */
+@Composable
+private fun OtherEmoji(close: () -> Unit, react: (String) -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    val done = {
+        close()
+        react(typed.trim())
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("React") },
+        text = { OutlinedTextField(typed, { typed = it }, label = { Text("An emoji") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = done, enabled = typed.isNotBlank()) { Text("React") } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun Message(
     app: App,
     conversation: Long?,
     line: Line,
+    edition: Long?,
     picture: String,
     colour: Color,
     tags: Map<String, Color>,
@@ -174,6 +229,10 @@ private fun Message(
     act: (Act) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // The edition the menu was opened in, while another emoji is typed.
+    var other by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(edition) }
+    if (other) OtherEmoji({ other = false }) { act(Act.React(it, opened)) }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val colours = MaterialTheme.colorScheme
@@ -189,7 +248,10 @@ private fun Message(
     Box {
         Column(
             Modifier.fillMaxWidth().background(back, RoundedCornerShape(12.dp))
-                .combinedClickable(interactionSource = null, indication = null, onLongClick = { menu = true }, onClick = {})
+                .combinedClickable(interactionSource = null, indication = null, onLongClick = {
+                    opened = edition
+                    menu = true
+                }, onClick = {})
                 .padding(if (bare) 4.dp else 12.dp, if (bare) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -225,8 +287,25 @@ private fun Message(
             }
             if (line.text.isNotEmpty() || ending != null) Prose(line.text, tags, Modifier.fillMaxWidth(), ending, style)
             if (line.files.isNotEmpty()) Files(app, conversation, line.files)
+            if (line.reactions.isNotEmpty()) Reactions(line.reactions) { act(Act.React(it, edition)) }
         }
         DropdownMenu(menu, { menu = false }) {
+            if (line.reactable) {
+                Row {
+                    for (emoji in REACTIONS) TextButton(
+                        onClick = {
+                            menu = false
+                            act(Act.React(emoji, opened))
+                        },
+                        modifier = Modifier.width(44.dp),
+                        contentPadding = PaddingValues(0.dp),
+                    ) { Text(emoji, style = type.titleLarge) }
+                }
+                DropdownMenuItem({ Text("Another emoji") }, {
+                    menu = false
+                    other = true
+                }, leadingIcon = { Icon(painterResource(R.drawable.ic_face_slightly_smiling_plus), null) })
+            }
             DropdownMenuItem({ Text("Copy") }, {
                 menu = false
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", line.text))) }

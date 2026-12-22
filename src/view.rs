@@ -240,6 +240,10 @@ pub struct Shown {
     fresh: bool,
     /// You changed its text.
     edited: bool,
+    /// You may put an emoji on it.
+    reactable: bool,
+    /// The emoji on it, each with who put it there, and whether you did.
+    reactions: Vec<(String, Vec<String>, bool)>,
     /// The reasoning shown before it, when the setting is on.
     thought: Option<String>,
     /// The tokens it took, when the setting is on.
@@ -254,6 +258,22 @@ fn titled(name: &str, role: &str, by: &str, models: bool) -> Option<(String, Str
     let rest = if by == name { "" } else { by.strip_prefix(&format!("{name} · ")).unwrap_or(by) };
     let title = if role.is_empty() || models { join(role, rest) } else { role.to_string() };
     (!title.is_empty()).then(|| (title, join(role, by)))
+}
+
+/// The emoji on a line, each once, in the order they came.
+fn reactions_of(line: &turns::Line) -> Vec<(String, Vec<String>, bool)> {
+    let mut all: Vec<(String, Vec<String>, bool)> = Vec::new();
+    for turns::Reaction { by, emoji } in &line.reactions {
+        let name = if *by == HUMAN { "You" } else { by.name() }.to_string();
+        match all.iter_mut().find(|(other, ..)| other == emoji) {
+            Some((_, names, mine)) => {
+                names.push(name);
+                *mine |= *by == HUMAN;
+            }
+            None => all.push((emoji.clone(), vec![name], *by == HUMAN)),
+        }
+    }
+    all
 }
 
 /// The saved conversations for the list. `elsewhere` are those other windows show.
@@ -421,6 +441,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             retry,
             fresh: engine.here.turns.fresh(index),
             edited: line.edited,
+            reactable: line.reactable(),
+            reactions: reactions_of(line),
             proposed,
             thought,
             usage: line.usage.filter(|_| config.show_usage),

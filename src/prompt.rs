@@ -56,6 +56,8 @@ pub struct Told<'a> {
     pub actions: bool,
     /// It may hand the user a file.
     pub files: bool,
+    /// It may put an emoji on a message.
+    pub reacts: bool,
     /// It is encouraged to write to the other seats alone, not only told that it can.
     pub whispers: bool,
     /// Those with more than one other seat in them are offered as tags.
@@ -154,7 +156,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 33] = [
+pub const TEXTS: [Text; 34] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -265,6 +267,14 @@ pub const TEXTS: [Text; 33] = [
         "Use @everyone only when every other {one} must answer the question now.",
     )
     .needing(r#"@everyone"#),
+    text(
+        ("reactions", "Reactions", "For a seat that may react"),
+        "reactions",
+        "Reactions: You can put one emoji on what somebody said, for when it is funny, moving or well put: \
+         <react to=\"{back}\">\u{1F602}</react> does so for {human}. Use it seldom, beside your reply. It is not read \
+         aloud, and it is no note.",
+    )
+    .needing("<react to="),
     text(
         ("links", "Links", "Always"),
         "app",
@@ -516,6 +526,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "handoff" => !projects.is_empty() && told.handoff,
         "past" => past,
         "files" => told.files,
+        "reactions" => told.reacts,
         "remember" => memories.is_some(),
         "memories" => !pinned.is_empty(),
         "memories.search" => searches,
@@ -606,6 +617,7 @@ mod tests {
                     character: on(5),
                     actions: on(6),
                     files: on(7),
+                    reacts: on(7),
                     whispers: on(8),
                     groups: &groups,
                     ..Told::default()
@@ -758,6 +770,15 @@ mod tests {
         assert!(!off.contains("<file"), "{off}");
         let on = system_prompt(claude, &Told { human: "Ada", language: "English", files: true, ..Told::default() });
         assert!(on.contains(r#"<file name="name.ext">"#) && on.contains("SVG"), "{on}");
+    }
+
+    #[test]
+    fn only_a_seat_that_may_react_is_told_how() {
+        let told = |reacts| {
+            system_prompt(Who::new("Bo"), &Told { human: "Ada", language: "English", reacts, ..Told::default() })
+        };
+        assert!(!told(false).contains("<react"));
+        assert!(told(true).contains("<react to=\"ada\">\u{1F602}</react> does so for Ada."), "{}", told(true));
     }
 
     #[test]

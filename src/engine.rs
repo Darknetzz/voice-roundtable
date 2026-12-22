@@ -1259,6 +1259,11 @@ impl Engine {
         self.here.turns.amend(index, text).map_err(anyhow::Error::msg)
     }
 
+    /// Put an emoji on a message, or take yours off it. The seats see it from their next reply on.
+    pub fn react(&mut self, index: usize, emoji: &str) -> anyhow::Result<()> {
+        self.here.turns.react(index, emoji).map_err(anyhow::Error::msg)
+    }
+
     /// Delete a message or a reply, with `rest` all that came after it too, and their files.
     pub fn delete_line(&mut self, index: usize, rest: bool) -> anyhow::Result<()> {
         let files = self.remove(index, rest)?;
@@ -1764,6 +1769,7 @@ impl Engine {
     /// before: only a newcomer that cannot join is worth a note.
     fn reseat(&mut self, was: &[Who]) {
         self.here.turns.exempt = self.here.cast.iter().filter(|seat| seat.exempt).map(Seat::who).collect();
+        self.here.turns.reacting = self.here.cast.iter().filter(|seat| seat.reacts).map(Seat::who).collect();
         self.here.turns.groups = config::groups(&self.here.cast);
         self.here.seated = seated(self.tables(), &self.config, &self.here.cast, self.here.turns.seats());
         for seat in self.here.seated.iter().filter(|seat| !was.contains(&seat.who)) {
@@ -1841,6 +1847,7 @@ impl Engine {
             character: self.here.character,
             actions: turns.actions,
             files: seat.files,
+            reacts: seat.reacts,
             whispers: self.whispers(),
             groups: &turns.groups(),
             wordings: Some(&self.config.prompt),
@@ -2925,7 +2932,7 @@ impl Engine {
     }
 }
 
-/// What `Engine::saved` compares: changes whenever a line is added, cut off written over, edited or deleted, somebody comes
+/// What `Engine::saved` compares: changes whenever a line is added, cut off written over, edited, reacted to or deleted, somebody comes
 /// or goes, a connector is turned on or off, or a project is added or removed.
 fn written(
     turns: &Turns,
@@ -2942,6 +2949,9 @@ fn written(
     // What became of a proposal, wherever it stands: one settled is not to be asked again.
     let proposed = turns.lines.iter().filter(|line| matches!(line.speaker, Speaker::Remember { .. }));
     proposed.for_each(|line| format!("{:?}", line.speaker).hash(&mut hash));
+    // An emoji put on a line or taken off it leaves `edition` as it is.
+    let reacted = turns.lines.iter().enumerate().filter(|(_, line)| !line.reactions.is_empty());
+    reacted.for_each(|(at, line)| (at, &line.reactions).hash(&mut hash));
     let last = hash.finish();
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
     (turns.lines.len(), last, seats, cast, on, projects, (character, turns.actions, past, own, wordings))
@@ -4822,6 +4832,42 @@ pub(crate) mod tests {
         rig.delete_line(at, true).unwrap();
         assert!(rig.file_path("a.txt").is_none());
         assert!(saved(&rig).iter().all(|l| matches!(l.speaker, Speaker::Joined(_))));
+    }
+
+    #[test]
+    fn a_reaction_to_an_older_message_is_saved_and_stops_nothing() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.say("one");
+        rig.settle();
+        rig.say("two");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        let at = rig.here.turns.lines.iter().position(|l| matches!(l.speaker, Speaker::Model(_))).unwrap();
+        let (lines, edition) = (rig.here.turns.lines.len(), rig.here.turns.edition);
+        rig.react(at, "👍").unwrap();
+        rig.settle();
+        rig.keep();
+        assert_eq!(rig.here.turns.lines.len(), lines, "nobody answers it");
+        assert!(rig.unchanged(edition).is_ok());
+        let saved = |rig: &Rig| history::load(&rig.folder(), id).unwrap().lines;
+        assert_eq!(saved(&rig)[at].reactions, [turns::Reaction { by: HUMAN, emoji: "👍".into() }]);
+        rig.react(at, "👍").unwrap();
+        rig.keep();
+        assert!(saved(&rig)[at].reactions.is_empty());
+    }
+
+    #[test]
+    fn a_seat_reacts_only_with_the_setting_on() {
+        let mut rig = rig();
+        rig.add("Claude");
+        assert!(rig.here.turns.reacting.is_empty());
+        let mut seats = rig.here.cast.clone();
+        seats[0].reacts = true;
+        let who = seats[0].who();
+        rig.edit(seats);
+        assert_eq!(rig.here.turns.reacting, [who]);
     }
 
     #[test]

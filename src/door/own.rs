@@ -281,6 +281,12 @@ mod tests {
         screen.until(|seen| seen.all.contains("\"kind\":\"model\"") && seen.state.get("busy") == Some(&json!(false)));
         let id = screen.state["current"].clone();
         assert!(id.is_u64(), "{id}");
+        let edition = screen.state["edition"].as_u64().unwrap();
+        // The first line says that it joined.
+        let react = |edition| json!({ "index": 1, "edition": edition, "emoji": "🎉" });
+        assert!(screen.ask("react", react(edition + 1)).is_err(), "the lines are others by now");
+        screen.ask("react", react(edition)).unwrap();
+        screen.until(|seen| seen.all.contains(r#""reactions":[["🎉",["You"],true]]"#));
         drop((screen, own));
 
         // Again, as after the app was closed.

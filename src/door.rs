@@ -464,6 +464,11 @@ impl Host for Door {
                 let index = arg(&args, "index")?;
                 said(self.with(phone, |engine| unchanged(engine, &args).map(|()| engine.retry(index)))?).map(done)
             }
+            "react" => {
+                let (index, emoji) = (arg(&args, "index")?, arg::<String>(&args, "emoji")?);
+                let react = |engine: &mut Engine| unchanged(engine, &args).and_then(|()| engine.react(index, &emoji));
+                said(self.with(phone, react)?).map(done)
+            }
             "cut" => self.with(phone, Engine::cut).map(done),
             // A call, with this phone's microphone and speaker.
             "start_call" => {

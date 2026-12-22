@@ -92,7 +92,7 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 ## What a phone may ask for
 
 The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
-`set_folder`, `set_tags`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
+`set_folder`, `set_tags`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `react`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
 `end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
 below. `push`, which is about the phone itself, is taken by `remote.rs`. Changing servers, plugins, project files, terminals and Git are out of its reach, and so are keys but for `setup_keys`.
 
@@ -100,8 +100,12 @@ below. `push`, which is about the phone itself, is taken by `remote.rs`. Changin
 `set_tags` (`id`, `tags`) gives it those tags in place of its own. The computer makes both fit to keep, so what
 comes back in `history` (`folder`, `tags`) may be spelled otherwise.
 
-`retry`, `run_task` and `drop_task` name a line by its place (`index`) and send the `edition` of the state it was
+`retry`, `react`, `run_task` and `drop_task` name a line by its place (`index`) and send the `edition` of the state it was
 read from: a message edited or deleted since raises that, and the request is refused. Without one it is carried out.
+
+`react` (`index`, `edition`, `emoji`) puts the user's emoji on a line, or takes it off if it is there. Only a line with
+`reactable` takes one, and text that is not one emoji is refused. A line's `reactions` are `[emoji, names, mine]` each, and are left out
+with none. They raise no `edition`.
 
 ### Settings
 

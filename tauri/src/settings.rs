@@ -192,6 +192,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             general: &config.instructions,
             own: &seat.instructions,
             files: seat.files,
+            reacts: seat.reacts,
             whispers: config.whispers,
             memories: recalled.as_ref(),
             wordings: Some(&config.prompt),

@@ -1790,6 +1790,62 @@ button.square {
   color: var(--text);
 }
 
+/* The emoji on a line, and those to pick from. */
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  font-style: normal;
+}
+
+.line.happened .reactions {
+  justify-content: center;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--back);
+  color: var(--text);
+  font: 13px/20px "Segoe UI Emoji", system-ui, sans-serif;
+}
+
+.reaction span {
+  font: 12px/20px system-ui, sans-serif;
+}
+
+.reaction:hover,
+.reaction.mine {
+  border-color: var(--accent);
+}
+
+.reacting {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#menu .reacting .emoji {
+  width: auto;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  font: 17px/22px "Segoe UI Emoji", system-ui, sans-serif;
+}
+
+#menu .reacting .emoji.mine {
+  border-color: var(--accent);
+}
+
+#menu .reacting input {
+  width: 72px;
+  margin: 0 2px 0 4px;
+}
+
 /* The files on a line: each opens its own. */
 .line .files {
   display: flex;

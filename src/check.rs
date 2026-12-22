@@ -9,7 +9,7 @@
 //! file with the first thing said.
 //! `--handoff [--fork] [--model name] [--thinking level] <folder> claude|codex [session] "..."`
 //! hands work to a project's code agent, after listing Claude Code's sessions of the folder.
-//! `--probe <seat> [--runs N] [--show] [--alternate on|off]` sends one seat's model a few fixed
+//! `--probe <seat> [--runs N] [--show] [--alternate on|off] [--memories] [--reacts]` sends one seat's model a few fixed
 //! scenes and counts how often its replies break the form; `--show` prints what it would be sent
 //! instead, and `--alternate` sets its server's `alternate` for the run.
 //! `--phone <link> ["..."]` pairs with the app as a phone would, by the link its Phone page
@@ -77,7 +77,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--probe" if !args.is_empty() => probe(config, &args),
         "--phone" if !args.is_empty() => phone(&args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] | --phone link [\"text\"]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] | --phone link [\"text\"]]"
         ),
     }
 }
@@ -324,6 +324,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
     turns.flow(config.flow());
     turns.fair = config.fair_rotation;
     turns.exempt = config.seats.iter().filter(|seat| seat.exempt).map(crate::config::Seat::who).collect();
+    turns.reacting = config.seats.iter().filter(|seat| seat.reacts).map(crate::config::Seat::who).collect();
     turns.groups = crate::config::groups(&config.seats);
     let never = AtomicBool::new(false);
     let mut tools = 0;
@@ -358,6 +359,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             general: &config.instructions,
                             own: config.seat(who).map_or("", |seat| &seat.instructions),
                             files: config.seat(who).is_some_and(|seat| seat.files),
+                            reacts: config.seat(who).is_some_and(|seat| seat.reacts),
                             whispers: config.whispers,
                             groups: &turns.groups(),
                             wordings: Some(&config.prompt),
@@ -641,12 +643,13 @@ fn stage(scene: &Scene, seat: Who) -> Result<(Turns, bool, Vec<attach::Attachmen
 fn probe(config: &Config, args: &[String]) -> Result<()> {
     let seat = config.seats.iter().find(|seat| seat.who().tag() == turns::tag(&args[0]));
     let seat = seat.with_context(|| format!("no seat {} in the settings", args[0]))?;
-    let (mut runs, mut show, mut alternate, mut memories) = (3, false, None, false);
+    let (mut runs, mut show, mut alternate, mut memories, mut reacts) = (3, false, None, false, false);
     let mut rest = args[1..].iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
             "--show" => show = true,
             "--memories" => memories = true,
+            "--reacts" => reacts = true,
             "--alternate" => alternate = Some(rest.next().is_some_and(|word| word == "on")),
             "--runs" => runs = rest.next().and_then(|n| n.parse().ok()).context("--runs takes a number")?,
             other => bail!("--probe does not know {other}"),
@@ -688,6 +691,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 brief: turns.brief(),
                 character: scene.character,
                 whispers: scene.whispers,
+                reacts,
                 // None in character mode, as in the app.
                 memories: recalled.as_ref().filter(|_| !scene.character),
                 wordings: Some(&config.prompt),
@@ -705,8 +709,8 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         let wants = scene.wants.map(regex::Regex::new).transpose()?;
         // Failed, began with a label, wrote for someone else, gave the turn back to Kim, gave it
         // to a seat nobody asked it to, wrote a note, wrote a link, spoke to the table from a
-        // private answer, right, too long, proposed a memory.
-        let mut counts = [0usize; 11];
+        // private answer, right, too long, proposed a memory, reacted.
+        let mut counts = [0usize; 12];
         for run in 1..=runs {
             let started = Instant::now();
             let reply = backend.reply(&system, &prompt, &never, &backend::Uses::default());
@@ -735,6 +739,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 wants.as_ref().is_some_and(|w| w.is_match(&raw)),
                 sentence.find_iter(&raw).count() > 3,
                 raw.contains("<remember"),
+                raw.contains("<react"),
             ];
             for (count, hit) in counts.iter_mut().zip(checks) {
                 *count += hit as usize;
@@ -744,7 +749,8 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         table.push((scene.name, wants.is_some(), counts));
     }
     if !show {
-        let heads = ["failed", "label", "script", "@kim", "@seat", "note", "link", "chat", "right", "long", "keep"];
+        let heads =
+            ["failed", "label", "script", "@kim", "@seat", "note", "link", "chat", "right", "long", "keep", "react"];
         println!("\n{:<10}{}", "scene", heads.map(|head| format!(" {head:>6}")).concat());
         for (name, graded, counts) in table {
             let cell = |(at, count): (usize, &usize)| match at {

@@ -117,6 +117,9 @@ The window is a webview (Tauri).
   for the three CLIs), added by itself. The Agents list narrows by them and
   groups by your tags or by server, and Add a seat and Add an agent list the agents under them,
   with a search box.
+- **Reactions**: the smiley on a message puts an emoji on it, one of six or any other you type, and a click on it
+  takes yours off. In the Android app, press and hold the message. The seats see it on their next turn, but none answers because
+  of it. A seat puts them on messages itself with **Reactions** on in its settings (off by default).
 - **Appearance** sets how the window looks: a theme (Dark, Black, Dim, Light, Sepia, High
   contrast, GitHub, Solarized and Catppuccin in light and dark, Dracula, Nord, One Dark, Gruvbox
   Dark, or Custom, where you set each colour), an accent, ready or of your own, the fonts and sizes of the

@@ -126,6 +126,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }
     }
 

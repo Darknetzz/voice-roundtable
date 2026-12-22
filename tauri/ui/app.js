@@ -93,7 +93,7 @@ function coderOf(project) {
   return shelf?.coder === "codex" ? "Codex" : "Claude Code";
 }
 
-/// A message's buttons: Reply to a seat still here, or Edit (`messages.js`), and a ⋮ with the rest in
+/// A message's buttons: Reply to a seat still here, or Edit (`messages.js`), React (`reactions.js`), and a ⋮ with the rest in
 /// a menu. A private message or a model's note is never replied to in front of everyone.
 function actions(shown) {
   const span = document.createElement("span");
@@ -112,7 +112,7 @@ function actions(shown) {
     menuLine = more;
   });
   more.setAttribute("aria-haspopup", "menu");
-  span.append(...editButton(shown), more);
+  span.append(...reactButton(shown), ...editButton(shown), more);
   return span;
 }
 /// The ⋮ of the message whose menu is open, if one is.
@@ -250,6 +250,7 @@ function line(shown, tags, whole, picture) {
     colourTags(text, tags);
     el.append(text);
     if (shown.files?.length) el.append(files(shown.files));
+    el.append(...reactionRow(shown));
     const row = make("div", "name");
     if (shown.at) {
       const time = make("time", "", ago(shown.at));
@@ -336,6 +337,7 @@ function line(shown, tags, whole, picture) {
   if (reasoning) el.append(reasoning.body);
   el.append(shown.kind === "aside" && view.fold_notes ? folded(shown, "Note", text) : text);
   if (shown.files?.length) el.append(files(shown.files));
+  el.append(...reactionRow(shown));
   return el;
 }
 

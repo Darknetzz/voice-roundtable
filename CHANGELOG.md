@@ -8,6 +8,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- React to messages with an emoji: the smiley on a message, or a long press on it in the Android app. Pick one of six or type any other, and click it again to take it off. The seats see it on their next turn, but do not answer because of it
+- Seats can react too, with **Reactions** on in a seat's settings. Off by default
 - Drag conversations into a folder of the list, from one folder to another, or out of it. One of several selected takes the others along
 
 ### Changed

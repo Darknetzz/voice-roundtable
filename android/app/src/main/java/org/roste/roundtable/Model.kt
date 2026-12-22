@@ -7,6 +7,9 @@ import org.json.JSONObject
 /** A name, its colour, 0xRRGGBB: none where it is drawn as the rest of the text, and a seat's icon (`seatIcon`). */
 data class Named(val name: String, val colour: Int?, val icon: String? = null)
 
+/** An emoji on a line: who put it there, and whether you did. */
+data class Reaction(val emoji: String, val by: List<String>, val mine: Boolean)
+
 /** One thing in the transcript: `Shown` in `src/view.rs` says what each field is. */
 data class Line(
     val kind: String,
@@ -30,6 +33,9 @@ data class Line(
     val retry: Boolean,
     val thought: String?,
     val tokens: Long?,
+    /** Whether you may put an emoji on it: never at an older computer. */
+    val reactable: Boolean,
+    val reactions: List<Reaction>,
 )
 
 /** A conversation in the list. */
@@ -250,4 +256,8 @@ private fun line(it: JSONObject) = Line(
     retry = it.optBoolean("retry"),
     thought = it.text("thought"),
     tokens = it.optJSONObject("usage")?.let { usage -> usage.getLong("input") + usage.getLong("output") },
+    reactable = it.optBoolean("reactable"),
+    reactions = it.optJSONArray("reactions").arrays().map { one ->
+        Reaction(one.getString(0), one.optJSONArray(1).strings(), one.optBoolean(2))
+    },
 )

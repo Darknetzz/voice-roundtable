@@ -14,7 +14,7 @@ cargo run --release                      # the app (Tauri window), `roundtable.e
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
-cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories]   # fixed scenes to one seat's model: how its replies break the form
+cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
 cargo run --release -p roundtable-server -- <folder>   # no window, for phones alone; on Linux set CARGO_TARGET_DIR
 cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds, with the engine in it (cargo-ndk)
@@ -23,6 +23,7 @@ node --test scripts/ui-tests/settings.test.js   # the settings window opened, le
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
+node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
 node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
@@ -105,6 +106,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
+| `tauri/ui/reactions.js` | Reactions: the emoji under a message, and the menu one is picked or typed in |
 | `tauri/ui/names.js` | Names as links to their settings: a seat's (`opens`, `nameLink`), yours (`opensYou`), @tags, and the status |
 | `tauri/ui/selection.js` | Several conversations selected in the list: the bar, their menu, and folder, tags, archive, mute and delete for all of them, by the commands for one; and dragging conversations into folders (`dragFiling`), during which the list is not drawn again |
 | `tauri/ui/lists.js` | How lists of presets, snippets, scenarios and agents are sorted, grouped by tag and searched, with the Sort and Group menus; conversations by folder (`foldered`); the box tags are typed in (`tagInput`); tags as badges, coloured by name (`tagHue`), and the menu lists are narrowed by (`tagFilter`) |
@@ -440,6 +442,14 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - `<remember>` is taken out of every reply, memories on or off (`take_remembers`), so it is never spoken. It becomes a
   `Speaker::Remember` line, which is in no prompt, not shareable, and a plain note to a phone. What is known, waiting
   or dismissed here is not proposed again (`Turns::known`, set by the engine). In a private answer it is always the seat's own.
+- `<react to="...">` is taken out of every reply (`take_reacts`), also where the seat may not react (`Turns::reacting`, from
+  `Seat::reacts`). It lands on the latest message by that name from before the reply was asked for: a private answer reaches only
+  the user's private message to that seat, a public one only public messages. A reply that is nothing else is a turn, not a failure.
+- A reaction moves no line and does not raise `Turns::edition`, which would refuse open dialogs and phones: what makes the
+  file saved is `written` in `engine.rs`, which hashes them all. In a prompt they are a line of the app's after the message
+  (`shown`), never in a seat's own turn in `parts`, or it would copy them. They are not in `shown`'s entry, nor given to other conversations.
+- The Reactions block stands before Links and shows the tag filled in: after Notes, or told in general words, a small model wrote its
+  reactions as `<note to="...">`. Measure a change with `--probe <seat> --reacts`.
 - `Own::memories` is only ever `None` or `Some(false)`: used unless turned off, and off in an imported conversation. The
   pinned ones take their length from the room for the user's wordings, since the prompt is on a command line.
 - Where the blocks of memories stand matters to small models: right after Notes. Last in the prompt they had one leave

@@ -349,6 +349,37 @@ pub struct Line {
     /// The user changed the text after it was sent. For the page alone: no model is told.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// The emoji put on it, in the order they came. The models are told of them, never asked to answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
+}
+
+/// An emoji somebody put on a line: a seat, or the user as `HUMAN`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Reaction {
+    pub by: Who,
+    pub emoji: String,
+}
+
+impl Line {
+    /// Whether the user may react to it: what was said in the open or between them and one seat.
+    pub fn reactable(&self) -> bool {
+        match self.speaker {
+            Speaker::Human | Speaker::Model(_) => true,
+            Speaker::Aside { from, to } => from == HUMAN || to == HUMAN,
+            _ => false,
+        }
+    }
+
+    /// Put `by`'s emoji on it. False if it has as many of theirs as it may, or this one already.
+    fn add_reaction(&mut self, by: Who, emoji: String) -> bool {
+        let mut theirs = self.reactions.iter().filter(|r| r.by == by);
+        if theirs.clone().count() >= MAX_REACTIONS || theirs.any(|r| r.emoji == emoji) {
+            return false;
+        }
+        self.reactions.push(Reaction { by, emoji });
+        true
+    }
 }
 
 /// A message of the user's as it was sent: `to` names the seats it was for alone, or none.
@@ -456,6 +487,8 @@ pub struct Turns {
     pub fair: bool,
     /// The seats outside that rotation, such as a judge: always free to be tagged, never waited for.
     pub exempt: Vec<Who>,
+    /// The seats that may react to messages. The tags of the others are taken out and dropped.
+    pub reacting: Vec<Who>,
     /// The groups the seats are in, with members who may have left: `groups()` has those that count.
     pub groups: Vec<Group>,
     /// Where memories are used, those the model that has the floor knows already, each as
@@ -504,6 +537,11 @@ const OUT_OF_CHARACTER: &str = "Step out of the scene for this one reply: answer
 const MAX_BRIEF_CHARS: usize = 8_000;
 const MAX_TASK_CHARS: usize = 4_000;
 const MAX_REPORT_CHARS: usize = 4_000;
+/// The most emoji one of them may have on one line, and one reply may put on others.
+const MAX_REACTIONS: usize = 6;
+const MAX_REACTS: usize = 2;
+/// The most characters in one emoji: a family of four with skin tones, or the flag of Scotland.
+const MAX_EMOJI_CHARS: usize = 16;
 /// The most memories one reply may propose.
 const MAX_REMEMBERS: usize = 2;
 
@@ -543,6 +581,7 @@ impl Said {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }
     }
 }
@@ -582,6 +621,7 @@ impl Turns {
             next_by: Next::Order,
             fair: false,
             exempt: Vec::new(),
+            reacting: Vec::new(),
             known: None,
             groups: Vec::new(),
             actions: false,
@@ -701,6 +741,7 @@ impl Turns {
     pub fn names(&self, who: Who) -> bool {
         self.lines.iter().any(|line| {
             line.to == Some(who)
+                || line.reactions.iter().any(|reaction| reaction.by == who)
                 || match line.speaker {
                     Speaker::Model(named) | Speaker::Failed(named) => named == who,
                     Speaker::Aside { from, to } => from == who || to == who,
@@ -735,6 +776,7 @@ impl Turns {
                 held: None,
                 by: String::new(),
                 edited: false,
+                reactions: Vec::new(),
             });
         }
     }
@@ -762,6 +804,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
@@ -817,6 +860,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         true
     }
@@ -948,6 +992,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         if !answer {
             return Vec::new();
@@ -1073,6 +1118,7 @@ impl Turns {
                 held: None,
                 by: String::new(),
                 edited: false,
+                reactions: Vec::new(),
             });
         }
     }
@@ -1144,10 +1190,12 @@ impl Turns {
         let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) else {
             return Vec::new();
         };
-        let (who, private) = (cur.who, cur.private);
+        let (who, private, from) = (cur.who, cur.private, cur.from);
         let groups = self.groups();
+        let (raw, reacts) = take_reacts(raw);
+        let reacted = self.reacted(who, private, from, reacts);
         // Taken out also where nothing is remembered, so none is ever read aloud.
-        let (raw, remembers) = take_remembers(raw);
+        let (raw, remembers) = take_remembers(&raw);
         // What is written to the user alone is no fact for everyone.
         let remembers: Vec<(bool, String)> =
             remembers.into_iter().map(|(shared, text)| (shared && !private, text)).collect();
@@ -1169,8 +1217,8 @@ impl Turns {
         // To the user alone it ended on their tag, but opened by speaking to a seat: that seat answers.
         let hands_to = hands_to.or_else(|| self.solo.then(|| opened_to(&text, who, &self.seats)).flatten());
         let passes = !tagged && hands_to.is_none();
-        // Handing work off counts as an answer, like writing to the user alone or proposing a memory.
-        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty() || proposed;
+        // Handing work off counts as an answer, like writing to the user alone, proposing a memory or reacting.
+        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty() || proposed || reacted;
         // What it wrote down is kept even if it then said nothing.
         self.lines.extend(asides.into_iter().map(|(to, text)| Line {
             speaker: Speaker::Aside { from: who, to },
@@ -1185,6 +1233,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -1200,6 +1249,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }));
         // Nothing is remembered before the user says so.
         self.lines.extend(remembers.into_iter().map(|(shared, text)| Line {
@@ -1215,6 +1265,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -1236,6 +1287,7 @@ impl Turns {
                     held: None,
                     by: String::new(),
                     edited: false,
+                    reactions: Vec::new(),
                 });
             } else if !confided && said.is_none() {
                 return self.failed(id, "empty reply");
@@ -1271,6 +1323,7 @@ impl Turns {
                     held: None,
                     by: String::new(),
                     edited: false,
+                    reactions: Vec::new(),
                 });
             }
             // It wrote to the user alone, or only handed over files: its turn is over without a word.
@@ -1279,6 +1332,57 @@ impl Turns {
             return self.after();
         }
         self.speak(id, who, text, hands_to, passes, files)
+    }
+
+    /// Put what `who` reacted with, each with the tag of who it is to, on the latest message of theirs that
+    /// it was shown: those before line `from`. In a private answer that is the user's to it alone, and
+    /// otherwise never a private one. Says whether it reacted to anything.
+    fn reacted(&mut self, who: Who, private: bool, from: usize, reacts: Vec<(String, String)>) -> bool {
+        if !self.reacting.contains(&who) {
+            return false;
+        }
+        let mut any = false;
+        for (to, emoji) in reacts.into_iter().take(MAX_REACTS) {
+            let seat = self.seats.iter().copied().find(|seat| seat.tag() == to);
+            let speaker = match seat {
+                Some(seat) if seat != who && !private => Speaker::Model(seat),
+                None if user_tags(&self.me).contains(&to) => {
+                    if private {
+                        Speaker::Aside { from: HUMAN, to: who }
+                    } else {
+                        Speaker::Human
+                    }
+                }
+                _ => continue,
+            };
+            let from = from.min(self.lines.len());
+            if let Some(line) = self.lines[..from].iter_mut().rev().find(|line| line.speaker == speaker) {
+                line.add_reaction(who, emoji);
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// The user puts an emoji on the line at `index`, or takes theirs off. Nobody answers it, and
+    /// `edition` stays: every line is where it was.
+    pub fn react(&mut self, index: usize, emoji: &str) -> Result<(), &'static str> {
+        let emoji = one_emoji(emoji).ok_or("a reaction is one emoji")?;
+        let line = self.lines.get_mut(index).filter(|line| line.reactable());
+        let line = line.ok_or("only messages can be reacted to")?;
+        let had = line.reactions.len();
+        line.reactions.retain(|r| r.by != HUMAN || r.emoji != emoji);
+        if line.reactions.len() == had && !line.add_reaction(HUMAN, emoji) {
+            return Err("that is as many reactions as one message takes");
+        }
+        Ok(())
+    }
+
+    /// The emoji on a line and who put them there, for the models: `👍 from Kim, 😂 from Ada`.
+    fn reactions(&self, line: &Line) -> Option<String> {
+        let name = |who: Who| if who == HUMAN { self.me.as_str() } else { who.name() };
+        let all: Vec<String> = line.reactions.iter().map(|r| format!("{} from {}", r.emoji, name(r.by))).collect();
+        (!all.is_empty()).then(|| all.join(", "))
     }
 
     /// Of the memories `who` proposes, each with whether it is for everyone, those that are news: not
@@ -1363,6 +1467,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -1461,6 +1566,7 @@ impl Turns {
                 held: None,
                 by: String::new(),
                 edited: false,
+                reactions: Vec::new(),
             }
         } else {
             Line {
@@ -1476,6 +1582,7 @@ impl Turns {
                 held: None,
                 by: String::new(),
                 edited: false,
+                reactions: Vec::new(),
             }
         };
         self.lines.push(line);
@@ -1548,6 +1655,7 @@ impl Turns {
                 held: None,
                 by: String::new(),
                 edited: false,
+                reactions: Vec::new(),
             });
         }
     }
@@ -1810,6 +1918,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         Some(self.lines.len() - 1)
     }
@@ -1836,6 +1945,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         if !self.seats.contains(&by) {
             return Vec::new();
@@ -1894,6 +2004,7 @@ impl Turns {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
     }
 
@@ -1905,13 +2016,15 @@ impl Turns {
     /// The transcript, and the index of the oldest line it reaches back to.
     fn window(&self) -> (usize, String) {
         let shown = self.shown();
-        let first = shown.first().map_or(self.lines.len(), |(index, _)| *index);
-        (first, shown.into_iter().map(|(_, entry)| entry).collect::<Vec<_>>().join("\n"))
+        let first = shown.first().map_or(self.lines.len(), |(index, ..)| *index);
+        let entries = shown.into_iter().flat_map(|(_, entry, reactions)| [Some(entry), reactions]).flatten();
+        (first, entries.collect::<Vec<_>>().join("\n"))
     }
 
-    /// The lines of the transcript, oldest first, each with its place in `lines`.
-    fn shown(&self) -> Vec<(usize, String)> {
-        let mut kept: Vec<(usize, String)> = Vec::new();
+    /// The lines of the transcript, oldest first, each with its place in `lines` and the line that tells of
+    /// the reactions to it. That one is the app's: in a seat's own words it would go on to write such lines.
+    fn shown(&self) -> Vec<(usize, String, Option<String>)> {
+        let mut kept: Vec<(usize, String, Option<String>)> = Vec::new();
         let mut chars = 0;
         for (index, line) in self.lines.iter().enumerate().rev() {
             let entry = match line.speaker {
@@ -1945,11 +2058,16 @@ impl Turns {
                 | Speaker::Tool { private: true, .. }
                 | Speaker::Remember { .. } => continue,
             };
-            chars += entry.len();
+            let reactions = self.reactions(line).map(|all| match (line.speaker, line.deed) {
+                (Speaker::Model(who), _) => format!("(Reactions to what {} said: {all})", who.name()),
+                (_, Deed::Did | Deed::Happened) => format!("(Reactions to that: {all})"),
+                _ => format!("(Reactions to what {} said: {all})", self.me),
+            });
+            chars += entry.len() + reactions.as_ref().map_or(0, String::len);
             if kept.len() == MAX_PROMPT_LINES || (chars > MAX_PROMPT_CHARS && !kept.is_empty()) {
                 break;
             }
-            kept.push((index, entry));
+            kept.push((index, entry, reactions));
         }
         kept.reverse();
         kept
@@ -1996,9 +2114,13 @@ impl Turns {
     /// what follows the transcript, to end the last turn of the others.
     pub fn parts(&self, who: Who) -> (Vec<Part>, String) {
         let shown = self.shown();
-        let first = shown.first().map_or(self.lines.len(), |(index, _)| *index);
+        let first = shown.first().map_or(self.lines.len(), |(index, ..)| *index);
         let mut parts: Vec<Part> = Vec::new();
-        for (index, entry) in shown {
+        let mut put = |mine, text: String| match parts.last_mut() {
+            Some(part) if part.mine == mine => part.text = format!("{}\n{text}", part.text),
+            _ => parts.push(Part { mine, text }),
+        };
+        for (index, entry, reactions) in shown {
             let line = &self.lines[index];
             let mine = line.speaker == Speaker::Model(who);
             let text = if mine {
@@ -2007,9 +2129,9 @@ impl Turns {
             } else {
                 entry
             };
-            match parts.last_mut() {
-                Some(part) if part.mine == mine => part.text = format!("{}\n{text}", part.text),
-                _ => parts.push(Part { mine, text }),
+            put(mine, text);
+            if let Some(reactions) = reactions {
+                put(false, reactions);
             }
         }
         let tail: Vec<String> = self.tail(who, first, false).into_iter().map(|(_, piece)| piece).collect();
@@ -2172,23 +2294,25 @@ impl Turns {
     /// Everything the user and this model wrote to each other privately, oldest first. All of it:
     /// unlike notes it does not fade.
     pub fn private(&self, who: Who) -> Vec<String> {
-        self.lines
-            .iter()
-            .filter_map(|line| match line.speaker {
-                Speaker::Aside { from, to } if from == HUMAN && to == who => Some(match line.deed {
-                    Deed::Said => format!("{} to you: {}{}", self.me, line.text, attached(line)),
-                    Deed::Did => format!("(Only you see this: {} {}{})", self.me, line.text, attached(line)),
-                    Deed::Ooc => {
-                        format!("({} to you, out of character: {}{})", self.me, line.text, attached(line))
-                    }
-                    Deed::Happened => format!("(Only you notice what happens: {}{})", line.text, attached(line)),
-                }),
-                Speaker::Aside { from, to } if from == who && to == HUMAN => {
-                    Some(format!("You to {}: {}{}", self.me, line.text, attached(line)))
+        let entry = |line: &Line| match line.speaker {
+            Speaker::Aside { from, to } if from == HUMAN && to == who => Some(match line.deed {
+                Deed::Said => format!("{} to you: {}{}", self.me, line.text, attached(line)),
+                Deed::Did => format!("(Only you see this: {} {}{})", self.me, line.text, attached(line)),
+                Deed::Ooc => {
+                    format!("({} to you, out of character: {}{})", self.me, line.text, attached(line))
                 }
-                _ => None,
-            })
-            .collect()
+                Deed::Happened => format!("(Only you notice what happens: {}{})", line.text, attached(line)),
+            }),
+            Speaker::Aside { from, to } if from == who && to == HUMAN => {
+                Some(format!("You to {}: {}{}", self.me, line.text, attached(line)))
+            }
+            _ => None,
+        };
+        let told = |line| {
+            let reactions = self.reactions(line).map(|all| format!("(Reactions to that: {all})"));
+            entry(line).map(|entry| [Some(entry), reactions])
+        };
+        self.lines.iter().filter_map(told).flatten().flatten().collect()
     }
 
     /// The latest things written down for this model, by itself or by another model, and what
@@ -2498,6 +2622,45 @@ fn take_remembers(raw: &str) -> (String, Vec<(bool, String)>) {
     (REMEMBER.replace_all(raw, " ").into_owned(), facts)
 }
 
+/// One emoji: a flag, a keycap, or a picture with what goes with it (a skin tone, others joined to it).
+static EMOJI: LazyLock<Regex> = LazyLock::new(|| {
+    let one = r"\p{Extended_Pictographic}\x{FE0F}?\p{Emoji_Modifier}?[\x{E0020}-\x{E007F}]*";
+    let flag = r"\p{Regional_Indicator}{2}";
+    Regex::new(&format!(r"^(?:{flag}|[0-9#*]\x{{FE0F}}?\x{{20E3}}|{one}(?:\x{{200D}}{one})*)$")).unwrap()
+});
+static DRAWN_AS_EMOJI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Emoji_Presentation}$").unwrap());
+
+/// A text that is one emoji and nothing else, always written the same way. None for any other.
+fn one_emoji(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.chars().count() > MAX_EMOJI_CHARS || !EMOJI.is_match(text) {
+        return None;
+    }
+    // A heart without this mark is a sign of text, black and white, and would count as another.
+    let bare = text.chars().count() == 1 && !DRAWN_AS_EMOJI.is_match(text);
+    Some(if bare { format!("{text}\u{FE0F}") } else { text.to_string() })
+}
+
+static REACT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)<react(\s[^<>]*)?>(?:([^<>]*)</(?:react[^<>]*)?>|(\s*[^\s<>]*))|</react[^<>]*>").unwrap()
+});
+static REACT_TO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\bto\s*=\s*["']?@?([^"'<>]+)"#).unwrap());
+
+/// Take the `<react to="...">` blocks out of a raw reply. Returns the rest, and each emoji with the tag of
+/// who it is to. One left open holds its emoji alone: what comes after is still said.
+fn take_reacts(raw: &str) -> (String, Vec<(String, String)>) {
+    let mut reacts = Vec::new();
+    let rest = REACT.replace_all(raw, |c: &regex::Captures| {
+        let inside = c.get(2).or(c.get(3)).map_or("", |inside| inside.as_str());
+        let emoji = one_emoji(inside);
+        let kept = if emoji.is_none() && c.get(3).is_some() { inside } else { "" };
+        let to = c.get(1).and_then(|attributes| REACT_TO.captures(attributes.as_str())).map(|to| tag(&to[1]));
+        reacts.extend(to.zip(emoji));
+        format!(" {kept}")
+    });
+    (rest.into_owned(), reacts)
+}
+
 static CHAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<chat\s*>(.*?)(?:</chat(?:\s[^<>]*)?>|$)").unwrap());
 
 /// Take the `<chat>` blocks out of a private answer: what it says to the table, run together.
@@ -2679,6 +2842,128 @@ mod tests {
 
     fn ask(id: u64, who: Who, solo: bool) -> Vec<Action> {
         vec![Action::Ask { id, who, solo }]
+    }
+
+    fn put(line: &Line) -> Vec<(&str, &str)> {
+        line.reactions.iter().map(|r| (r.by.name(), r.emoji.as_str())).collect()
+    }
+
+    #[test]
+    fn a_reaction_is_one_emoji() {
+        for one in ["👍", "👍🏽", "❤️", "🇳🇴", "👨‍👩‍👧‍👦", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "1️⃣", "🤷🏽‍♀️", " 🎉 "]
+        {
+            assert_eq!(one_emoji(one).as_deref(), Some(one.trim()), "{one}");
+        }
+        assert_eq!(one_emoji("❤"), one_emoji("❤️"), "one heart, however it is written");
+        for other in ["", "a", "1", "ok", "👍👍", "👍 yes", "<b>", "🇳", ":)", "\u{FE0F}"] {
+            assert_eq!(one_emoji(other), None, "{other}");
+        }
+        assert_eq!(one_emoji(&["👨"; 12].join("\u{200D}")), None, "too long");
+    }
+
+    #[test]
+    fn the_users_reaction_is_put_on_and_taken_off_and_nobody_answers() {
+        let mut t = two(4);
+        t.heard("Claude, hi");
+        say(&mut t, 1, "Hello. @me");
+        t.note("Something of the app's");
+        t.tell(Claude, "psst", false);
+        let edition = t.edition;
+        t.react(1, "👍").unwrap();
+        t.react(1, "🎉").unwrap();
+        t.react(1, "👍").unwrap();
+        assert_eq!(put(&t.lines[1]), [("Moderator", "🎉")]);
+        assert_eq!((t.edition, t.phase()), (edition, Phase::Idle));
+        t.react(3, "👍").unwrap();
+        assert!(t.react(2, "👍").is_err() && t.react(9, "👍").is_err() && t.react(1, "nice").is_err());
+        for emoji in ["😀", "😁", "😂", "😃", "😄"] {
+            t.react(1, emoji).unwrap();
+        }
+        assert!(t.react(1, "👍").is_err(), "no more than that");
+        t.react(1, "🎉").unwrap();
+    }
+
+    #[test]
+    fn a_seat_reacts_to_the_latest_message_of_whom_it_names() {
+        let mut t = two(6);
+        t.reacting = vec![Gpt];
+        t.heard("Claude, a joke");
+        say(&mut t, 1, "One. @gpt");
+        let raw =
+            "<react to=\"claude\">😂</react>Good one. <react to='me'>👍</react><react to=\"nobody\">👍</react> @me";
+        assert_eq!(t.replied(2, raw), [Action::Speak { id: 2, who: Gpt, text: "Good one.".into() }]);
+        t.spoken(2);
+        assert_eq!(put(&t.lines[1]), [("GPT", "😂")]);
+        assert_eq!(put(&t.lines[0]), [("GPT", "👍")]);
+        assert!(t.names(Gpt));
+
+        // One that may not has its tag taken out all the same.
+        t.heard("Claude, and you?");
+        say(&mut t, 3, "<react to=\"gpt\">👎</react> Fine. @me");
+        assert!(t.lines.iter().all(|line| !line.reactions.iter().any(|r| r.by == Claude)));
+        assert!(!t.lines.last().unwrap().text.contains("react"));
+    }
+
+    #[test]
+    fn a_reply_that_only_reacts_is_a_turn() {
+        let mut t = two(4);
+        t.reacting = vec![Claude];
+        t.heard("Claude, that is all");
+        assert!(t.replied(1, "<react to=\"me\">👍</react> @me").is_empty());
+        assert_eq!((t.lines.len(), t.phase()), (1, Phase::Idle));
+        assert_eq!(put(&t.lines[0]), [("Claude", "👍")]);
+    }
+
+    #[test]
+    fn a_reaction_tag_that_is_not_closed_takes_no_words_with_it() {
+        let taken = |raw| {
+            let (rest, reacts) = take_reacts(raw);
+            (squash(&rest), reacts)
+        };
+        let ada = |emoji: &str| vec![("ada2".to_string(), emoji.to_string())];
+        assert_eq!(taken("<react to=\"Ada 2\">👍 I agree."), ("I agree.".into(), ada("👍")));
+        assert_eq!(taken("<react to=\"@ada2\">I agree."), ("I agree.".into(), vec![]));
+        assert_eq!(taken("<react to=ada2>👍</> Yes."), ("Yes.".into(), ada("👍")));
+        assert_eq!(taken("<react to=\"ada2\">well said</react> Yes."), ("Yes.".into(), vec![]));
+        assert_eq!(taken("<react>👍</react> Yes.</react>"), ("Yes.".into(), vec![]));
+        assert_eq!(taken("A <reaction> is fine."), ("A <reaction> is fine.".into(), vec![]));
+    }
+
+    #[test]
+    fn a_reaction_in_a_private_answer_stays_private() {
+        let mut t = two(4);
+        t.reacting = vec![Claude];
+        t.heard("Claude and GPT, hi");
+        say(&mut t, 1, "Hello.");
+        say(&mut t, 2, "Hi. @me");
+        t.tell(Claude, "a secret", true);
+        t.replied(3, "<react to=\"me\">😮</react><react to=\"gpt\">👎</react> Really?");
+        let on: Vec<usize> = (0..t.lines.len()).filter(|at| !t.lines[*at].reactions.is_empty()).collect();
+        assert_eq!(on, [3]);
+        t.react(4, "👍").unwrap();
+        let (mine, other) = (t.prompt(Claude), t.prompt(Gpt));
+        assert!(mine.contains("a secret\n(Reactions to that: 😮 from Claude)"), "{mine}");
+        assert!(mine.contains("Really?\n(Reactions to that: 👍 from Me)"), "{mine}");
+        assert!(!other.contains("Reactions"), "{other}");
+        // And in the open none lands on what was private.
+        t.heard("Claude, aloud");
+        say(&mut t, 4, "<react to=\"me\">👍</react> Yes. @me");
+        assert_eq!((put(&t.lines[5]), t.lines[3].reactions.len()), (vec![("Claude", "👍")], 1));
+    }
+
+    #[test]
+    fn the_models_are_told_of_reactions_as_lines_of_the_apps() {
+        let mut t = two(4);
+        t.heard("Claude, hi");
+        say(&mut t, 1, "Hello. @me");
+        t.react(0, "🎉").unwrap();
+        t.react(1, "👍").unwrap();
+        let told = "Me: Claude, hi\n(Reactions to what Me said: 🎉 from Me)\nClaude: Hello.\n(Reactions to what Claude said: 👍 from Me)";
+        assert_eq!(t.transcript(), told);
+        let (parts, _) = t.parts(Claude);
+        let mine: Vec<&str> = parts.iter().filter(|part| part.mine).map(|part| part.text.as_str()).collect();
+        assert_eq!(mine, ["Hello. @me"], "never in its own words");
+        assert_eq!(parts.last().unwrap().text, "(Reactions to what Claude said: 👍 from Me)");
     }
 
     /// Reply and finish speaking; returns what happens after the speech ends.
@@ -2943,6 +3228,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         assert!(!t.names(claude));
         t.lines.push(Line {
@@ -2958,6 +3244,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -2972,6 +3259,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -3727,6 +4015,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -4286,6 +4575,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         });
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
@@ -4394,6 +4684,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
@@ -4411,6 +4702,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

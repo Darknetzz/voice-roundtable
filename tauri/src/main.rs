@@ -406,6 +406,7 @@ fn main() -> anyhow::Result<()> {
             conversation::take_back,
             conversation::edit_message,
             conversation::delete_message,
+            conversation::react,
             conversation::open_link,
             settings::settings,
             settings::default_settings,

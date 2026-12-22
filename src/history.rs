@@ -671,6 +671,12 @@ fn markdown(conversation: &Conversation, me: &str) -> String {
     for line in &conversation.lines {
         let Some(said) = entry(line, me) else { continue };
         text += &said;
+        // Not in `entry`, which other conversations' seats are given.
+        if !line.reactions.is_empty() {
+            let name = |who: Who| if who == HUMAN { me } else { who.name() };
+            let all: Vec<String> = line.reactions.iter().map(|r| format!("{} {}", r.emoji, name(r.by))).collect();
+            text += &format!("\n*Reactions: {}*\n", all.join(", "));
+        }
         // A seat's reasoning, folded away under its reply; a closing tag in it would end the fold early.
         if !line.thought.is_empty() {
             let thought = line.thought.replace("</details>", "&lt;/details>");
@@ -1134,7 +1140,7 @@ pub fn short_age(at: u64, now: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::turns::Who;
+    use crate::turns::{Reaction, Who};
 
     /// `save` with no connectors on.
     fn save(
@@ -1259,6 +1265,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let long = "word ".repeat(40);
         let said =
@@ -1332,6 +1339,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let made = create(
             &dir,
@@ -1382,6 +1390,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
@@ -1440,9 +1449,11 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let mut thinking = line(Speaker::Model(gpt), "A test.", Some(claude));
         thinking.thought = "They want a test.".into();
+        thinking.reactions = vec![Reaction { by: HUMAN, emoji: "👍".into() }];
         let said = [
             line(Speaker::Human, "What: is <this>?", None),
             thinking,
@@ -1464,7 +1475,7 @@ mod tests {
         export(&dir, id, &to, Format::Markdown, "Ada").unwrap();
         let text = std::fs::read_to_string(&to).unwrap();
         let expected = "# What: is <this>?\n\n2025-12-13 · GPT, Claude\n\n**Ada:** What: is <this>?\n\n\
-                        **GPT:** A test. @claude\n\n<details><summary>Thought</summary>\n\nThey want a test.\n\n</details>\n\n*Claude notes:* Remember it.\n\n*🔒 Ada to Claude, private:* You are the spy.\n\n\
+                        **GPT:** A test. @claude\n\n*Reactions: 👍 Ada*\n\n<details><summary>Thought</summary>\n\nThey want a test.\n\n</details>\n\n*Claude notes:* Remember it.\n\n*🔒 Ada to Claude, private:* You are the spy.\n\n\
                         *🔒 Claude to Ada, private:* Understood.\n\n*GPT left.*\n";
         assert_eq!(text, expected);
 
@@ -1492,6 +1503,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
@@ -1519,6 +1531,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
@@ -1561,6 +1574,7 @@ mod tests {
             held: None,
             by: String::new(),
             edited: false,
+            reactions: Vec::new(),
         }];
         let a = 1_765_584_000_000;
         save(&from, a, &said, &[], &[], false, None).unwrap();

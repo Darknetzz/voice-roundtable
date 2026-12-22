@@ -197,9 +197,12 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
             ) {
                 items(table.lines.indices.reversed().toList(), key = { it }) { index ->
                     val line = table.lines[index]
-                    LineView(app, table.current, line, table.picture, colours, now, (status as? Status.On)?.tasks == true) { act ->
+                    LineView(app, table.current, line, table.edition, table.picture, colours, now, (status as? Status.On)?.tasks == true) { act ->
                         when (act) {
                             is Act.Ask -> doing { ask(act.what, JSONObject().put("index", index).put("edition", table.edition)) }
+                            is Act.React -> doing {
+                                ask("react", JSONObject().put("index", index).put("edition", act.edition).put("emoji", act.emoji))
+                            }
                             is Act.Reply -> line.who?.let { (name, tag) ->
                                 val text = (if (act.alone) "" else "@$tag ") + draft.text.text
                                 val to = if (act.alone) setOf(name) else emptySet()
