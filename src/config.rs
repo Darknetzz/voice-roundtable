@@ -2887,7 +2887,9 @@ mod tests {
 
     #[test]
     fn connectors_are_written_back_with_their_secrets_and_comments() {
-        let text = include_str!("../connectors.example.toml");
+        // Git may have checked it out with CRLF, which is written back as LF.
+        let text = include_str!("../connectors.example.toml").replace("\r\n", "\n");
+        let text = text.as_str();
         let read = Connectors::parse(text).unwrap();
         let mut links = read.links();
         // Nothing secret goes to the page.
