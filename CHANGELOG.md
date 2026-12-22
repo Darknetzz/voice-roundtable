@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
 ### Added
 
 - Several conversations at once: Ctrl+click and Shift+click in the list, or **Select** in the ⋮ menu, select them, and a bar above the list puts them in a folder, tags, archives or deletes them together. Mute and Keep from other conversations are in their right-click menu
@@ -458,7 +460,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.20.0...dev
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.21.0...dev
+[0.21.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.21.0
 [0.20.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.20.0
 [0.19.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.19.0
 [0.18.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.18.0
