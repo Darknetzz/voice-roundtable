@@ -1765,6 +1765,11 @@ function listening() {
         }),
         "Raise if background noise keeps opening the mic.",
       ],
+      [
+        "Talk over the seats",
+        check(...bind(draft.stt, "talk_over"), "With headphones"),
+        "Keeps the mic open while a seat speaks, and speaking cuts it off, as Esc does. A cough can do it too. Without headphones the seats would hear themselves. A call on a phone goes by the phone's own setting.",
+      ],
     ),
   ];
 }

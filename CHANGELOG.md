@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Talk over a seat: with **Talk over the seats** on (Settings, Call), the mic stays open while one speaks, and speaking cuts it off. For headphones: without them the seats would hear themselves. The Android app has a switch of its own, under Settings, This phone. Off by default
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

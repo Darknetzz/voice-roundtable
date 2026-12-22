@@ -27,6 +27,9 @@ class Prefs(context: Context) {
     /** The list of conversations shows their tags. */
     var tags: Boolean by Switched("tags", true)
 
+    /** In a call here the microphone stays open while a seat speaks, and speech cuts it off. */
+    var talkOver: Boolean by Switched("talk-over", false)
+
     /** Newer versions of this app are looked for without being asked. */
     var updates: Boolean by Switched("updates", true)
 

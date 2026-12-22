@@ -145,6 +145,8 @@ languages = ["en", "no"]     # one entry forces that language
 silence_ms = 900             # pause that ends what you are saying
 threshold = 0.012            # raise if background noise keeps opening the mic
 threads = 8
+talk_over = false            # true keeps the mic open while a seat speaks, and talking cuts it off:
+                             # with headphones only, or the seats hear themselves
 
 [kokoro]
 model = "models/kokoro.onnx"

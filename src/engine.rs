@@ -106,7 +106,10 @@ enum Voicing {
 pub enum Mic {
     Loading,
     Waiting,
+    /// There is a sound, which may be a click.
     Hearing,
+    /// It is you, talking.
+    Talking,
     Transcribing,
     Broken,
 }
@@ -278,6 +281,8 @@ pub struct Engine {
     voiced: Voiced,
     /// The room keeps ringing briefly after playback; the mic stays shut until then.
     quiet_until: Instant,
+    /// The call on a phone was started there with talking over the seats on.
+    phone_talks_over: bool,
     /// Loudness at the microphone, written by the listening thread (the bits of an `f32`).
     mic_level: Arc<AtomicU32>,
     /// Loudness of what the speaker plays, written by the player (the bits of an `f32`).
@@ -606,6 +611,7 @@ impl Engine {
             revoicing: true,
             voiced: voiced(&silenced(config.clone())),
             quiet_until: Instant::now(),
+            phone_talks_over: false,
             mic_level,
             out_level,
             config,
@@ -917,7 +923,8 @@ impl Engine {
                 self.act(actions);
             }
             Event::Spoken { id, .. } => {
-                if self.calling() {
+                // You may be in the middle of a word when you can talk over it.
+                if self.calling() && !self.talks_over() {
                     self.quiet_until = Instant::now() + Duration::from_millis(400);
                 }
                 let actions = self.here.turns.spoken(id);
@@ -967,6 +974,7 @@ impl Engine {
             Event::Mic { heard, .. } => match heard {
                 Heard::Ready | Heard::Nothing => self.mic = Mic::Waiting,
                 Heard::Speaking => self.mic = Mic::Hearing,
+                Heard::Sure => self.mic = Mic::Talking,
                 Heard::Working => self.mic = Mic::Transcribing,
                 Heard::Text(text) => {
                     self.mic = Mic::Waiting;
@@ -1005,21 +1013,52 @@ impl Engine {
     /// Open or shut the microphone, and say how long until it may open again after speech.
     ///
     /// The mic is shut while an assistant speaks and for a moment after, so they never hear
-    /// themselves. It stays open while one is thinking so you can keep talking.
+    /// themselves, unless you can talk over them. It stays open while one is thinking so you can keep
+    /// talking.
     pub fn gate(&mut self) -> Option<Duration> {
         let now = Instant::now();
         let call = self.call_key().and_then(|key| self.conversation(key));
         let speaking = call.is_some_and(|c| matches!(c.turns.phase(), Phase::Speaking(_)));
         let live = self.live.load(Ordering::Relaxed);
-        let clear = !speaking && self.previewing.is_none() && self.chiming == 0 && now >= self.quiet_until;
-        self.mic_open.store(live && self.mic_on && clear, Ordering::Relaxed);
+        let clear = (!speaking || self.talks_over())
+            && self.previewing.is_none()
+            && self.chiming == 0
+            && now >= self.quiet_until;
+        let open = live && self.mic_on && clear;
+        self.mic_open.store(open, Ordering::Relaxed);
+        // What was being heard is thrown away, without a word from the thread that listens.
+        if !open && matches!(self.mic, Mic::Hearing | Mic::Talking) {
+            self.mic = Mic::Waiting;
+        }
         (now < self.quiet_until).then(|| self.quiet_until - now)
+    }
+
+    /// Whether the mic stays open while a seat speaks in the call: as the settings say here, and as the
+    /// phone said on one.
+    fn talks_over(&self) -> bool {
+        if self.site.far().is_some() { self.phone_talks_over } else { self.config.stt.talk_over }
+    }
+
+    /// Cut off the seat you talk over, also one that began while you were talking.
+    fn talk_over(&mut self) {
+        if self.mic != Mic::Talking || !self.live() || !self.talks_over() {
+            return;
+        }
+        let Some(key) = self.call_key() else { return };
+        let speaking = |c: &Conversation| matches!(c.turns.phase(), Phase::Speaking(_));
+        if self.conversation(key).is_some_and(speaking) {
+            let back = self.here.key;
+            self.focus(key);
+            self.cut();
+            self.focus(back);
+        }
     }
 
     /// One round: `drain`, `keep` every conversation open, close those idle and not in `shown`,
     /// and `gate`.
     pub fn tick(&mut self, shown: &[Key]) -> Option<Duration> {
         self.drain();
+        self.talk_over();
         let back = self.here.key;
         for key in self.keys() {
             self.focus(key);
@@ -1291,9 +1330,11 @@ impl Engine {
     }
 
     /// `start_call` on a phone, whose microphone and speaker it goes through. The call has mic and
-    /// sound switches of its own: they start on, and are not kept.
-    pub fn start_call_on(&mut self, phone: Far) {
+    /// sound switches of its own: they start on, and are not kept. With `talk_over` you can talk over
+    /// the seats, whatever the settings say of this computer.
+    pub fn start_call_on(&mut self, phone: Far, talk_over: bool) {
         self.call_from(Place::Far(phone));
+        self.phone_talks_over = talk_over;
     }
 
     fn call_from(&mut self, place: Place) {
@@ -2719,7 +2760,7 @@ impl Engine {
                     Mic::Loading => "loading speech recognition…",
                     Mic::Broken => "mic unavailable, type below",
                     _ if !self.mic_on => "mic muted, type below",
-                    Mic::Hearing => "hearing you…",
+                    Mic::Hearing | Mic::Talking => "hearing you…",
                     Mic::Transcribing => "transcribing…",
                     Mic::Waiting => "listening",
                 };
@@ -2764,7 +2805,7 @@ impl Engine {
                 (if self.mic_on { Tone::Idle } else { Tone::Muted }, false, 0.0)
             }
             Phase::Idle => match self.mic {
-                Mic::Hearing => (Tone::Voice, true, meter.max(0.15)),
+                Mic::Hearing | Mic::Talking => (Tone::Voice, true, meter.max(0.15)),
                 Mic::Transcribing => (Tone::Voice, true, 0.05),
                 _ => (Tone::Idle, false, meter * 0.5),
             },
@@ -4204,7 +4245,7 @@ pub(crate) mod tests {
         };
         assert!(chimes(&rig).is_empty(), "sound is off here");
 
-        rig.start_call_on(phone(4).0);
+        rig.start_call_on(phone(4).0, false);
         assert!(rig.calling() && rig.call_on(4) && !rig.call_on(5));
         assert_eq!(rig.call_place().as_deref(), Some("Pixel"));
         assert!(rig.site.number() != number, "the threads notice");
@@ -4213,7 +4254,7 @@ pub(crate) mod tests {
         rig.set_mic(true);
         assert!(!rig.config.mic, "which are not kept");
         let number = rig.site.number();
-        rig.start_call_on(phone(4).0);
+        rig.start_call_on(phone(4).0, false);
         assert_eq!(rig.site.number(), number, "it is there already");
         assert_eq!(chimes(&rig), ["phone"]);
 
@@ -4226,11 +4267,60 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_seat_is_talked_over_only_where_that_is_on() {
+        let speaking = |rig: &Rig| matches!(rig.here.turns.phase(), Phase::Speaking(_));
+        let hear = |rig: &mut Rig, heard| {
+            let run = rig.listened;
+            rig.handle(Event::Mic { run, heard });
+            rig.tick(&[]);
+        };
+        let called = |over: bool, phoned: Option<bool>| {
+            let mut rig = rig();
+            rig.config.stt.talk_over = over;
+            rig.add("Claude");
+            match phoned {
+                Some(over) => rig.start_call_on(phone(4).0, over),
+                None => rig.start_call(),
+            }
+            rig.chiming = 0;
+            rig.quiet_until = Instant::now();
+            rig.say("hello");
+            rig.settle_until(speaking);
+            rig.tick(&[]);
+            rig
+        };
+        // Off, here or on the phone whatever is set here, the mic is shut and nothing is cut off.
+        for (over, phoned) in [(false, None), (true, Some(false))] {
+            let mut rig = called(over, phoned);
+            assert!(!rig.mic_open());
+            hear(&mut rig, Heard::Sure);
+            assert!(speaking(&rig));
+        }
+        for (over, phoned) in [(true, None), (false, Some(true))] {
+            let mut rig = called(over, phoned);
+            assert!(rig.mic_open());
+            hear(&mut rig, Heard::Speaking);
+            assert!(speaking(&rig), "it may be a click");
+            hear(&mut rig, Heard::Sure);
+            assert!(!speaking(&rig));
+            assert!(rig.here.turns.lines.last().unwrap().text.ends_with("[cut off by Ada]"));
+            hear(&mut rig, Heard::Working);
+            hear(&mut rig, Heard::Text("wait a moment".into()));
+            assert!(rig.here.turns.lines.iter().any(|line| line.text == "wait a moment"));
+            // One that begins while you talk is cut off as well, and the end of one shuts nothing.
+            rig.settle_until(speaking);
+            rig.mic = Mic::Talking;
+            rig.tick(&[]);
+            assert!(!speaking(&rig) && rig.mic_open());
+        }
+    }
+
+    #[test]
     fn the_mic_is_shut_until_the_phone_has_played_everything() {
         let mut rig = rig();
         rig.add("Claude");
         let (far, sent) = phone(4);
-        rig.start_call_on(far.clone());
+        rig.start_call_on(far.clone(), false);
         // The voice thread, with a voice that makes a second of sound of anything.
         struct Hum;
         impl tts::Voice for Hum {
@@ -4273,7 +4363,7 @@ pub(crate) mod tests {
         let mut rig = rig();
         rig.add("Claude");
         let (far, _sent) = phone(4);
-        rig.start_call_on(far.clone());
+        rig.start_call_on(far.clone(), false);
         let key = rig.here.key;
         rig.hang_up(4, Some(key));
         rig.hang_up(5, None);
@@ -4284,7 +4374,7 @@ pub(crate) mod tests {
         rig.tick(&[]);
         assert!(!rig.live());
 
-        rig.start_call_on(phone(4).0);
+        rig.start_call_on(phone(4).0, false);
         rig.hang_up(4, None);
         assert!(!rig.live());
     }

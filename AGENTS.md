@@ -592,7 +592,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - The settings window's Back button goes by `trail`, which `show()` in `settings.js` adds to when the
   page changed: set `page` and call `show()`, and a link is covered. An item's page goes up to its
   list through `up(list)`, and an item removed by its page's key is told to `forget`.
-- The mic is closed while an assistant speaks (no echo cancellation). Anything that opens
+- The mic is closed while an assistant speaks (no echo cancellation), but where the user can talk over them: `Engine::talks_over`,
+  by `[stt] talk_over` here and by what the phone sent with `start_call` there. `Heard::Sure` then cuts the seat off, never `Speaking`,
+  which a click is enough for. Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`, which
   looks at the conversation in the call.
 - Sound devices come and go, and a stream never moves to another by itself: never keep a device, or that there was none.

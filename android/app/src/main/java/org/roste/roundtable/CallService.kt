@@ -93,7 +93,7 @@ class CallService : Service() {
     /** Start the call and wait until it is over. */
     private suspend fun hold() {
         try {
-            line.ask("start_call")
+            line.ask("start_call", JSONObject().put("talk_over", app.prefs.talkOver))
         } catch (e: Refusal) {
             app.trouble.tryEmit(e.message.orEmpty())
             return stopSelf()

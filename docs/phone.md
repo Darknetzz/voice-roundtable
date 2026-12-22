@@ -158,7 +158,9 @@ One going on elsewhere ends or moves; `start_call` at the computer moves it back
 switches of its own, which start on and are not saved.
 
 - **The microphone is the computer's to open.** The phone sends sound only while `mic_open` is true, which it
-  is not while a seat is heard.
+  is not while a seat is heard, but for the next point.
+- **Talking over a seat.** `start_call` with `talk_over`: true keeps `mic_open` true while a seat is heard, and
+  speech cuts the seat off. The phone's echo canceller has to keep the seats' own voices out. Left out, it is off.
 - **Played, not sent.** The computer sends sound as fast as it is made, and the phone says how much it has
   played. The microphone opens only once that is all of it. A phone that says nothing is waited for 5 seconds
   longer than the sound lasts.

@@ -224,6 +224,9 @@ private fun ThisPhone(app: App) {
     Hint("On top of the size set in Android.")
     Toggle("Tags in the list", prefs.tags, "On each conversation that has some") { prefs.tags = it }
     Toggle("Keep the screen on", prefs.awake, "While a conversation is open") { prefs.awake = it }
+    Toggle("Talk over the seats", prefs.talkOver, "In a call, speaking cuts a seat off. Best with a headset. Counts from the next call") {
+        prefs.talkOver = it
+    }
 }
 
 @Composable

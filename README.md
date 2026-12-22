@@ -60,7 +60,9 @@ The window is a webview (Tauri).
   one seat back once, then whoever waited longest speaks. The seat that was tagged is reminded of it
   when its turn comes. Your own tags always count. A seat with **Outside the rotation** on its page,
   such as a judge, can always be tagged and is never waited for.
-- The mic is ignored while an assistant is speaking, so they never hear themselves.
+- The mic is ignored while an assistant is speaking, so they never hear themselves. With headphones, turn on
+  **Talk over the seats** (`talk_over`, in Settings, Call): the mic stays open, and speaking cuts the seat off.
+  The Android app has a switch of its own for calls on the phone, under Settings, This phone.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
 - A message typed while a model is thinking or speaking waits until that reply ends.
   **Send now** on it cuts the model off and sends it at once.
@@ -915,7 +917,7 @@ cargo run --release -p roundtable -- --handoff . claude "Add a line to README.md
   15-25 s for Grok. Gemini and DeepSeek seats answer as fast as their server does.
 - `connectors.toml` and `providers.toml` edited by hand are read at start: such a change needs a
   restart. Changes made in the settings window take effect at once.
-- No echo cancellation, hence no talking over an assistant. Use Esc.
+- No echo cancellation on the computer: without headphones an assistant cannot be talked over. Use Esc.
 - Esc only works while the window has focus.
 - Projects are read with three plain tools, git's status, log and diffs while the Git plugin is
   on, and the last check's problems while Diagnostics is: no symbols or references. Search is a plain text match, not a regular

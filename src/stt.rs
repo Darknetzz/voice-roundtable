@@ -36,6 +36,8 @@ pub enum Heard {
     Ready,
     /// Speech has started.
     Speaking,
+    /// It has gone on for long enough to be no click or cough.
+    Sure,
     /// Speech ended and is being transcribed.
     Working,
     Text(String),
@@ -187,6 +189,7 @@ pub fn listen(
                     for sample in block {
                         match detector.push(sample) {
                             Some(Edge::Started) => report(Heard::Speaking),
+                            Some(Edge::Sure) => report(Heard::Sure),
                             Some(Edge::Dropped) => report(Heard::Nothing),
                             Some(Edge::Ended(utterance)) => {
                                 report(Heard::Working);
@@ -236,6 +239,8 @@ const MAX_FRAMES: usize = 30_000 / 30; // Whisper's window is 30 s
 
 enum Edge {
     Started,
+    /// `MIN_VOICED_FRAMES` of it were sound: it will not be dropped.
+    Sure,
     Ended(Vec<f32>),
     Dropped,
 }
@@ -313,7 +318,7 @@ impl Detector {
             self.quiet += 1;
         }
         if self.quiet < self.silence_frames && utterance.len() < MAX_FRAMES * FRAME {
-            return None;
+            return (loud && self.voiced == MIN_VOICED_FRAMES).then_some(Edge::Sure);
         }
         let utterance = self.utterance.take().unwrap();
         let voiced = self.voiced;
@@ -336,6 +341,7 @@ mod tests {
             .filter_map(|s| detector.push(*s))
             .map(|e| match e {
                 Edge::Started => "started".to_string(),
+                Edge::Sure => "sure".to_string(),
                 Edge::Dropped => "dropped".to_string(),
                 Edge::Ended(u) => format!("ended {}ms", u.len() * 1000 / MIC_RATE as usize),
             })
@@ -386,7 +392,7 @@ mod tests {
         let mut audio = tone(600, 0.001);
         audio.extend(tone(1500, 0.2));
         audio.extend(tone(600, 0.001));
-        assert_eq!(edges(&mut d, &audio), ["started"]);
+        assert_eq!(edges(&mut d, &audio), ["started", "sure"]);
         // 900 ms of silence closes it; the clip includes the pre-roll and the trailing silence.
         let out = edges(&mut d, &tone(400, 0.001));
         assert_eq!(out.len(), 1);
@@ -399,7 +405,7 @@ mod tests {
         let mut audio = tone(800, 0.2);
         audio.extend(tone(600, 0.001));
         audio.extend(tone(800, 0.2));
-        assert_eq!(edges(&mut d, &audio), ["started"]);
+        assert_eq!(edges(&mut d, &audio), ["started", "sure"]);
     }
 
     #[test]
@@ -412,7 +418,7 @@ mod tests {
         // A constant hum raises the floor instead of holding the mic open forever.
         let mut d = Detector::new(&Stt::default());
         let out = edges(&mut d, &tone(60_000, 0.02));
-        assert_eq!(out.len(), 2, "{out:?}");
-        assert!(out[1].starts_with("ended") && out[1].len() <= "ended 9999ms".len(), "{out:?}");
+        assert_eq!(out.len(), 3, "{out:?}");
+        assert!(out[2].starts_with("ended") && out[2].len() <= "ended 9999ms".len(), "{out:?}");
     }
 }

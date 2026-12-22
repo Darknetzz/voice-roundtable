@@ -136,6 +136,9 @@ pub struct Stt {
     /// Loudness (RMS, 0-1) below which the mic is treated as silent.
     pub threshold: f32,
     pub threads: i32,
+    /// The mic stays open while a seat speaks in a call on this computer, and speech cuts it off. Without
+    /// headphones the seats would hear themselves.
+    pub talk_over: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
@@ -1956,6 +1959,7 @@ impl Default for Stt {
             silence_ms: 900,
             threshold: 0.012,
             threads: 8,
+            talk_over: false,
         }
     }
 }

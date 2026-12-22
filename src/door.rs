@@ -394,8 +394,10 @@ impl Host for Door {
             // A call, with this phone's microphone and speaker.
             "start_call" => {
                 let link = locked(&self.phones.links).get(&phone.id).cloned().ok_or("not connected")?;
+                // An older app does not say.
+                let over = args["talk_over"].as_bool().unwrap_or(false);
                 self.with(phone, |engine| {
-                    engine.start_call_on(Far::new(phone.id, &phone.name, link.way()));
+                    engine.start_call_on(Far::new(phone.id, &phone.name, link.way()), over);
                     if engine.calling() && engine.call_on(phone.id) {
                         return Ok(done(()));
                     }
