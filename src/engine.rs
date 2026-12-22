@@ -9,6 +9,7 @@ use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Own, Past, Summary};
 use crate::memories::{self, Known};
+use crate::news::{self, News};
 use crate::place::{Far, Place, Site};
 use crate::plugin;
 use crate::project::{Project, Reach};
@@ -301,6 +302,9 @@ pub struct Engine {
     preview_cancel: Arc<AtomicBool>,
     /// The saved conversations, newest first.
     pub history: Vec<Summary>,
+    /// How far each conversation open has been told of, and what was new in the last round (`tick`).
+    told: Vec<(Key, news::Told)>,
+    pub news: Vec<News>,
 }
 
 /// The loudness of a voice at which the activity bars reach the edges.
@@ -586,6 +590,8 @@ impl Engine {
             wires;
         Engine {
             history: history::list(&folder),
+            told: Vec::new(),
+            news: Vec::new(),
             here,
             parked: Vec::new(),
             next_key: 2,
@@ -1093,6 +1099,31 @@ impl Engine {
         }
     }
 
+    /// Find what is new in every conversation open, but for one that is muted or in the call. Before
+    /// `close_idle`, which closes one in no window as soon as its reply is in.
+    fn notice(&mut self) {
+        let call = self.call_key();
+        let mut told = std::mem::take(&mut self.told);
+        self.news.clear();
+        let open = || std::iter::once(&self.here).chain(&self.parked);
+        told.retain(|(key, _)| open().any(|c| c.key == *key));
+        for c in open() {
+            let (lines, edition) = (&c.turns.lines, c.turns.edition);
+            let Some((_, told)) = told.iter_mut().find(|(key, _)| *key == c.key) else {
+                told.push((c.key, news::Told::all(lines, edition)));
+                continue;
+            };
+            let free = c.turns.phase() == Phase::Idle && c.turns.held().is_empty();
+            let Some(what) = told.news(lines, edition, free) else { continue };
+            let saved = self.history.iter().find(|s| Some(s.id) == c.current);
+            if Some(c.key) != call && !saved.is_some_and(|s| s.muted) {
+                let title = saved.map(|s| s.title.clone()).unwrap_or_default();
+                self.news.push(News { key: c.key, id: c.current, title, what });
+            }
+        }
+        self.told = told;
+    }
+
     /// One round: `drain`, `keep` every conversation open, close those idle and not in `shown`,
     /// and `gate`.
     pub fn tick(&mut self, shown: &[Key]) -> Option<Duration> {
@@ -1104,6 +1135,7 @@ impl Engine {
             self.keep();
         }
         self.focus(back);
+        self.notice();
         self.close_idle(shown);
         // A phone that is not back in time takes its call with it.
         if self.site.far().is_some_and(|far| far.gone()) {
@@ -3772,6 +3804,37 @@ pub(crate) mod tests {
         rig.open(id);
         rig.mute(id, false);
         assert_eq!(pings(&mut rig), 1);
+    }
+
+    #[test]
+    fn a_reply_is_news_also_in_a_conversation_no_window_shows() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        rig.tick(&[]);
+        let (key, id) = (rig.here.key, rig.here.current);
+        rig.say("hello");
+        rig.new_conversation();
+        assert_ne!(rig.here.key, key);
+        let mut heard = Vec::new();
+        let until = Instant::now() + Duration::from_secs(10);
+        while heard.is_empty() && Instant::now() < until {
+            rig.tick(&[]);
+            heard.append(&mut rig.news);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(heard.len(), 1);
+        assert_eq!((heard[0].id, &heard[0].what), (id, &news::What::Replied(vec![Who::new("Claude")])));
+        rig.tick(&[]);
+        assert!(rig.conversation(key).is_none() && rig.news.is_empty());
+        // Muted, it says nothing.
+        rig.open(id.unwrap());
+        rig.mute(id.unwrap(), true);
+        rig.tick(&[]);
+        rig.say("again");
+        rig.settle();
+        rig.tick(&[]);
+        assert!(rig.news.is_empty());
     }
 
     #[test]

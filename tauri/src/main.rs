@@ -9,6 +9,7 @@
 mod conversation;
 mod export;
 mod hotkeys;
+mod notify;
 mod phone;
 mod scenarios;
 mod settings;
@@ -142,11 +143,12 @@ fn pump(
         if fresh.swap(false, Ordering::Relaxed) {
             sent.values_mut().for_each(|s| (s.view, s.bars) = (None, None));
         }
-        let (frames, calls, quiet, mut moving) = {
+        let (frames, calls, quiet, news, mut moving) = {
             let mut engine = locked(&engine);
             let mut windows = locked(&windows);
             let shown: Vec<Key> = windows.values().copied().collect();
             let quiet = engine.tick(&shown);
+            let news = if engine.config.notifications { std::mem::take(&mut engine.news) } else { Vec::new() };
             let meter = meter.now(&engine);
             let calls = door::frames(&mut engine, &mut windows, &phones, meter);
             let labels: Vec<String> = windows.keys().filter(|label| !is_phone(label)).cloned().collect();
@@ -161,8 +163,9 @@ fn pump(
                 let projects = if files { engine.here.projects.clone() } else { Vec::new() };
                 frames.push((label, view, activity, projects));
             }
-            (frames, calls, quiet, engine.mic_open())
+            (frames, calls, quiet, news, engine.mic_open())
         };
+        notify::tell(&app, news);
         moving |= told.send(calls);
         sent.retain(|label, _| frames.iter().any(|(shown, ..)| shown == label));
         for (label, view, activity, projects) in frames {
@@ -190,7 +193,7 @@ fn pump(
 }
 
 /// Bring forward the window that shows conversation `id`, if one does. False if none does.
-fn raise(window: &WebviewWindow, call: &Call, id: u64) -> bool {
+fn raise(app: &AppHandle, call: &Call, id: u64) -> bool {
     let engine = locked(&call.engine);
     let windows = locked(&call.windows);
     let shows = |key: &Key| engine.conversation(*key).is_some_and(|c| c.current == Some(id));
@@ -199,7 +202,7 @@ fn raise(window: &WebviewWindow, call: &Call, id: u64) -> bool {
     else {
         return false;
     };
-    if let Some(other) = window.get_webview_window(&label) {
+    if let Some(other) = app.get_webview_window(&label) {
         let _ = other.unminimize();
         let _ = other.set_focus();
     }
@@ -210,8 +213,14 @@ fn raise(window: &WebviewWindow, call: &Call, id: u64) -> bool {
 /// already brings its window forward. Async: a window made on the main thread would wait on
 /// it forever (Windows).
 #[tauri::command(async)]
-fn open_window(window: WebviewWindow, call: State<Call>, id: Option<u64>) -> Result<(), String> {
-    if id.is_some_and(|id| raise(&window, &call, id)) {
+fn open_window(app: AppHandle, id: Option<u64>) -> Result<(), String> {
+    show(&app, id)
+}
+
+/// `open_window`, also for a notification that was clicked. Not on the main thread.
+fn show(app: &AppHandle, id: Option<u64>) -> Result<(), String> {
+    let call = app.state::<Call>();
+    if id.is_some_and(|id| raise(app, &call, id)) {
         return Ok(());
     }
     let (label, appearance, size) = {
@@ -222,11 +231,11 @@ fn open_window(window: WebviewWindow, call: State<Call>, id: Option<u64>) -> Res
         locked(&call.windows).insert(label.clone(), key);
         (label, engine.config.appearance.clone(), engine.config.zoom)
     };
-    let made = said(make_window(window.app_handle(), &label, &appearance));
+    let made = said(make_window(app, &label, &appearance));
     if made.is_err() {
         locked(&call.windows).remove(&label);
     }
-    zoom(window.app_handle(), size);
+    zoom(app, size);
     let _ = call.wake.send(());
     made
 }

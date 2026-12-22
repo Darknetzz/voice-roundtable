@@ -1037,6 +1037,11 @@ const pages = {
         `What was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Conversations you have now stay as they are; each has its own switch under Instructions.`,
       ],
       [
+        "Notifications",
+        check(...bind(draft, "notifications"), "Windows tells you of replies while the app is in the background"),
+        "Also of work that waits for you to run it, and of work that is done or failed. It says who and which conversation, not what was said. A click opens the conversation. Muted conversations and the one in a call are left out.",
+      ],
+      [
         "Updates",
         check(...bind(draft, "check_updates"), "Look for a new version at start and once a day"),
         "The app asks GitHub which versions there are. It downloads nothing until you press Update on the About page, where you can also look yourself.",

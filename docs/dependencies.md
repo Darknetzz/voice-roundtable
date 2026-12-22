@@ -43,7 +43,7 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `trash` | 5.4.2 | MIT | Deleting to the recycle bin |
 | `ureq` | 3.6.0 | MIT or Apache-2.0 | HTTP: API seats and MCP |
 | `whisper-rs` | 0.16.0 | Unlicense | Speech to text, through whisper.cpp |
-| `winreg` | 0.56.0 | MIT | Reading the Windows registry, such as the installed fonts |
+| `winreg` | 0.56.0 | MIT | Reading the Windows registry, such as the installed fonts, and writing the app's name there for notifications |
 | `zip` | 9.9.0 | MIT | Backups and exports |
 | `winresource` (build) | 0.1.34 | MIT | The icon of `roundtable-check.exe` |
 
@@ -55,6 +55,7 @@ Also uses `anyhow`, `serde` and `serde_json`, at the versions above.
 |---|---|---|---|
 | `tauri` | 2.13.1 | Apache-2.0 or MIT | The window and its commands |
 | `tauri-plugin-global-shortcut` | 2.4.1 | Apache-2.0 or MIT | Hotkeys that work in every program |
+| `tauri-winrt-notification` | 0.8.1 | Apache-2.0 or MIT | Windows' notifications |
 | `tauri-plugin-opener` | 2.7.3 | Apache-2.0 or MIT | Opening links and folders outside the app |
 | `rfd` | 0.18.0 | MIT | File and folder dialogs |
 | `tauri-build` (build) | 2.8.1 | Apache-2.0 or MIT | Tauri's build step |

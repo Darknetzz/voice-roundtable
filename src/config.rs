@@ -38,6 +38,8 @@ pub struct Config {
     pub sound: bool,
     /// A short sound when a seat's message comes that is not spoken.
     pub message_sound: bool,
+    /// Windows tells of replies and work while no window of the app has the focus.
+    pub notifications: bool,
     /// Size of text and controls, in percent.
     pub zoom: u32,
     /// Theme, colours, fonts and spacing of the window.
@@ -1906,6 +1908,7 @@ impl Default for Config {
             mic: true,
             sound: true,
             message_sound: true,
+            notifications: true,
             zoom: 100,
             appearance: crate::appearance::Appearance::default(),
             colour_messages: false,

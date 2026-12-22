@@ -67,6 +67,10 @@ The window is a webview (Tauri).
 - **Hotkeys** (`[hotkeys]`, in Settings, Call) work while another program has the focus: one cuts off whoever speaks, one
   mutes the mic, and with one for **Hold to talk** the mic is open only while it is held down, also over a seat that
   speaks. None is set at first, since a key taken here is gone from every other program.
+- **Notifications** (`notifications`, in Settings, General): while the app is in the background, Windows tells you when
+  the seats have replied, when work waits for you to run it, and when it is done or failed. Only who and which
+  conversation, not what was said; a click opens it. Muted conversations and the one in a call are left out. For this the
+  app writes its name and icon to `HKCU\Software\Classes\AppUserModelId\roundtable.voice`.
 - A message typed while a model is thinking or speaking waits until that reply ends.
   **Send now** on it cuts the model off and sends it at once.
 - A seat's reply that failed or timed out has **Try again** on its line: the seat is asked

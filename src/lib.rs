@@ -31,6 +31,7 @@ pub mod line;
 pub mod markdown;
 pub mod mcp;
 pub mod memories;
+pub mod news;
 pub mod place;
 pub mod plugin;
 pub mod project;

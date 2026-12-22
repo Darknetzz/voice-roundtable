@@ -47,6 +47,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | File | Job |
 |---|---|
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
+| `src/news.rs` | What there is to tell of a conversation nobody is looking at (`Told::news`), for a notification. Pure. |
 | `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/prompt.rs` | A seat's system prompt, block by block (`TEXTS`), each with the setting it is there for, and the user's own wordings (`Config::prompt`, a conversation's `wordings`). Pure. |
@@ -93,6 +94,7 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
 | `tauri/src/phone.rs` | The Phone page's commands, and the phones' server kept as the settings say (`follow`) |
 | `tauri/src/hotkeys.rs` | The keys that work in every program (`[hotkeys]`): registered, and what they do |
+| `tauri/src/notify.rs` | Windows' notifications of what `news.rs` finds, and what a click on one opens |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
@@ -600,6 +602,8 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   before the mic is shut, so that what was said is transcribed and not thrown away. Anything that opens
   the mic goes through the one place that sets `mic_open`: `Engine::gate` in `engine.rs`, which
   looks at the conversation in the call.
+- What is new for a notification is found in `Engine::tick` (`notice`), before `close_idle`: a conversation in no window is closed in the
+  round its reply comes in. `Engine::news` holds that round's alone. A notification names who and which conversation, never what was said.
 - Sound devices come and go, and a stream never moves to another by itself: never keep a device, or that there was none.
   `audio::Output` opens the speaker again for each reply and in the middle of one, `stt::listen` the mic. `Heard::NoMic` ends
   one call; `Heard::Failed` (`Mic::Broken`) is only for what does not mend itself. A missing speaker fails no reply.

@@ -15,6 +15,7 @@ volume = 100                 # percent
 mic = true                   # false starts with the microphone muted
 sound = true                 # false starts with replies as text only
 message_sound = true         # a short sound when a seat's message comes that is not spoken
+notifications = true         # Windows tells of replies and work while the app is in the background
 zoom = 100                   # size of text and controls, percent (75-200)
 colour_messages = false      # true colours a whole message, not only the name
 list_dots = true             # coloured dots in the conversation list for who took part

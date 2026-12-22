@@ -260,7 +260,7 @@ pub fn search_conversations(window: WebviewWindow, call: State<Call>, typed: Str
 /// Show a saved conversation. Any call ends: resuming it takes Start call.
 #[tauri::command]
 pub fn open_conversation(window: WebviewWindow, call: State<Call>, id: u64) {
-    if !raise(&window, &call, id) {
+    if !raise(window.app_handle(), &call, id) {
         call.with(&window, |engine| engine.open(id))
     }
 }
