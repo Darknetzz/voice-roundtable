@@ -67,10 +67,10 @@ class Keys(context: Context) {
         all.keys().asSequence().associateWith(all::getString)
     }.getOrDefault(emptyMap())
 
-    /** Null takes it away. */
+    /** Null takes one away. */
     @Synchronized
-    fun put(name: String, secret: String?) {
-        val all = if (secret == null) all() - name else all() + (name to secret)
+    fun put(changes: Map<String, String?>) {
+        val all = (all() + changes).mapNotNull { (name, secret) -> secret?.let { name to it } }.toMap()
         file.write(if (all.isEmpty()) null else JSONObject(all).toString())
     }
 }

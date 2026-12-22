@@ -68,7 +68,7 @@ Text messages are JSON. From the computer:
 | `{"id": 7, "ok": ...}`, `{"id": 7, "error": "..."}` | The answer to request 7 |
 
 From the phone: `{"id": 7, "do": "say", "args": {...}}`. Requests are carried out one at a time, in order,
-but for `models`, which asks a CLI or a server: that goes on beside the others, whose answers may come first.
+but for `models`, which asks a CLI or a server, and `setup_keys`, which asks the user: those go on beside the others, whose answers may come first.
 
 `state` holds only the fields that differ from what this connection was sent before, `null` for one that is
 gone. `lines` is `{"from": 12, "lines": [...]}`: keep the first 12, then these. A new connection starts from
@@ -94,7 +94,7 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
 `set_folder`, `set_tags`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
 `end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
-below. Keys, changing servers, plugins, project files, terminals and Git are out of its reach.
+below. Changing servers, plugins, project files, terminals and Git are out of its reach, and so are keys but for `setup_keys`.
 
 `set_folder` (`id`, `folder`) puts a conversation in the folder of that name, or in none with an empty one, and
 `set_tags` (`id`, `tags`) gives it those tags in place of its own. The computer makes both fit to keep, so what
@@ -128,7 +128,8 @@ And of the app's settings, where the user allowed this phone that:
 | `settings` | | You, turns and replies (`app`), the agents (with `icon`), presets and snippets |
 | `set_settings` | `changes` | Changes those under `app` |
 | `edit_agent` | `name`, `changes` | Changes an agent. Answers with its name as it is now |
-| `setup` | | What the engine on the phone can take over: `servers` (a `providers.toml` with every key and header value left out, a key as `${NAME}`), `agents` (a `roundtable.toml` with those alone) and `left`, how many agents run a CLI and are not in it |
+| `setup` | | What the engine on the phone can take over: `servers` (a `providers.toml` with `${NAME}` for every key and header value), `agents` (a `roundtable.toml` with those alone) and `left`, how many agents run a CLI and are not in it |
+| `setup_keys` | | The same with `secrets`, what the names stand for. The user is asked on the computer each time and has a minute to say yes. One phone at a time; what is asked next goes on beside it |
 | `save_kept`, `delete_kept` | `kind`, `index`, `was`, `item` | A preset or snippet. `was` is what the phone has at `index`: refused if another is there now. Without `index` it is a new one |
 | `models` | `name`, `agent`: true | The models that agent can be given |
 
@@ -146,7 +147,7 @@ refused to every other:
 | `delete_server` | `table` | Deletes it, and the agents that answer through it |
 | `add_agent` | `server`: its table | Makes an agent for it. Answers with its name |
 | `delete_agent` | `name` | Deletes it |
-| `take_setup` | `setup`: a computer's answer to it, `host`: where the phone reaches that computer | Adds the servers and agents not here by name. A server at `localhost` there is one at `host` here. Answers with a line to show |
+| `take_setup` | `setup`: a computer's answer to it less `secrets`, `host`: where the phone reaches that computer | Adds the servers and agents not here by name. A server at `localhost` there is one at `host` here. Servers here with the same name and address get the keys they lack. Answers with a `line` to show and `keys`, the names in use. The app gives the engine the keys themselves first, as below |
 | `delete` | `id` | Deletes a conversation for good. The screen asks first |
 
 A key never goes in a message: `save_server` takes only `${NAME}` as one and refuses anything else. The app gives the

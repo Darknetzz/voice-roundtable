@@ -748,7 +748,8 @@ port is open until you turn it on.
 3. Press Pair a phone, open the code with the phone's camera, and press Allow on the computer.
 
 **May run code tasks**, off for each phone at first, lets it press Run on work a seat hands to a code agent.
-**May change settings**, off as well, lets it change the settings of the app on the computer, and copy its servers, without their keys, and agents. A phone
+**May change settings**, off as well, lets it change the settings of the app on the computer, and copy its servers and agents. It gets no keys
+unless you say so each time. A phone
 that is lost is removed on the same page, which disconnects it at once.
 
 Text, links, pictures and PDFs can be shared to it from other apps with Android's Share: pick a conversation, or start
@@ -775,8 +776,10 @@ nothing is copied between them unless you ask for it.
 3. Start a conversation with +, and add seats.
 
 Paired with a computer, **Import from** it in the same settings copies its servers and agents instead, for which the computer has to
-allow the phone **May change settings**. What is on the phone already stays as it is. Keys are not copied: type them under
-Servers. Nor are the values of extra headers, or agents that run the Claude, Codex or Grok program. A server at `localhost`, such as Ollama, gets the computer's address, and must itself
+allow the phone **May change settings**. What is on the phone already stays as it is. With **Include keys**, the
+computer asks whether to send the keys and extra headers of its servers, and they are kept encrypted on the phone; it asks each time. If the
+phone is lost, replace those keys. Without it, type them under Servers. Importing again gives servers that lack a key the
+computer's, if their address is the same. Agents that run the Claude, Codex or Grok program are not copied. A server at `localhost`, such as Ollama, gets the computer's address, and must itself
 take connections from the network: for Ollama, set `OLLAMA_HOST=0.0.0.0` on the computer.
 
 It is text only: there are no calls, projects, code tasks, connectors, scenarios or memories. The keys are encrypted with a key that never

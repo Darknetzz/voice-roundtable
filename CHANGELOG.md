@@ -13,7 +13,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Windows notifications while the app is in the background: when the seats have replied, when work waits for you to run it, and when it is done or failed. A click opens the conversation. Not for muted conversations or the one in a call, and they never show what was said. **Notifications** under Settings, General turns them off
 - Android: Roundtable is in Android's Share menu. Share text, links, pictures or PDFs with it, pick a conversation, and they are put in its message box. Nothing is sent until you press Send
 - Android: **Back up** and **Restore**, in the settings of the conversations kept on the phone. A backup is one file with conversations, agents, presets, snippets and servers, but no keys. The app on the computer can import it, and the phone can restore one made there
-- Android: **Import from** your computer copies its servers and agents to the conversations kept on the phone, under Settings there. Keys are left out and typed again. The phone needs **May change settings** on the computer. Agents of the Claude, Codex and Grok programs stay on the computer
+- Android: **Import from** your computer copies its servers and agents to the conversations kept on the phone, under Settings there. With **Include keys** the servers' keys and extra headers come too, once you say yes on the computer, each time; without, type them on the phone, where a server's page now has its headers as well. Importing again fills in keys that are missing. The phone needs **May change settings** on the computer. Agents of the Claude, Codex and Grok programs stay on the computer
 
 ### Changed
 

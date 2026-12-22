@@ -427,7 +427,8 @@ fn without_clis(taken: &mut Taken) {
 }
 
 /// The servers and agents of a computer, for the engine on one of the user's phones.
-#[derive(Serialize, Deserialize, Default, Debug)]
+// No Debug: it may hold keys.
+#[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Setup {
     /// A `providers.toml` with no key in it.
@@ -436,10 +437,13 @@ pub struct Setup {
     pub agents: String,
     /// How many agents stay behind, since they run a CLI.
     pub left: usize,
+    /// What the names in `servers` stand for, where the user let the phone have that.
+    #[serde(skip_serializing_if = "config::Secrets::is_empty")]
+    pub secrets: config::Secrets,
 }
 
-/// What a phone may take over from this computer.
-pub fn hand_over(config: &Config) -> Result<Setup> {
+/// What a phone may take over from this computer: with `keys`, the servers' keys and header values too.
+pub fn hand_over(config: &Config, keys: bool) -> Result<Setup> {
     let mut config = config.clone();
     let all = config.seats.len();
     config.seats.retain(|seat| !config::Agent::SEATED.contains(&seat.agent));
@@ -448,18 +452,23 @@ pub fn hand_over(config: &Config) -> Result<Setup> {
     } else {
         settings_text(&config, Parts { agents: true, ..Parts::default() })?.unwrap_or_default()
     };
-    Ok(Setup { servers: Providers::handed(&config.base, &config.seats)?, agents, left: all - config.seats.len() })
+    let (servers, mut secrets) = Providers::handed(&config.base, &config.seats)?;
+    if !keys {
+        secrets.clear();
+    }
+    Ok(Setup { servers, agents, left: all - config.seats.len(), secrets })
 }
 
-/// Add what a computer handed over that is not here. `host` is where this phone reaches that computer.
-pub fn take_over(current: &Config, setup: &Setup, host: &str) -> Result<Taken> {
-    let servers = config::for_phone(&config::seen_from_afar(&setup.servers, host)?)?;
+/// Add what a computer handed over that is not here, and give the servers that are the keys they lack. `host` is where
+/// this phone reaches that computer. Returns how many got one, too.
+pub fn take_over(current: &Config, setup: &Setup, host: &str) -> Result<(Taken, usize)> {
+    let servers = config::redact(&config::seen_from_afar(&setup.servers, host)?)?;
     let parts = Parts { agents: true, servers: true, ..Parts::default() };
     // The agents first: if they cannot be read, nothing is written.
-    let files = vec![(SETTINGS.to_string(), setup.agents.clone()), (SERVERS.to_string(), servers)];
+    let files = vec![(SETTINGS.to_string(), setup.agents.clone()), (SERVERS.to_string(), servers.clone())];
     let mut taken = take_from(current, Path::new(""), &[], parts, files)?;
     without_clis(&mut taken);
-    Ok(taken)
+    Ok((taken, Providers::fill(&current.base, &servers)?))
 }
 
 fn take_from(

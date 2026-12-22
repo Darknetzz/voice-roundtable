@@ -3,7 +3,8 @@
 //!
 //! A phone sends only what it changes, by name, and each name must be on a list here. So it never
 //! sets where a seat's replies come from, and never sees keys, folders, plugins or the phones themselves.
-//! `setup` alone tells of the servers, for the engine on the phone, and without their keys.
+//! `setup` alone tells of the servers, for the engine on the phone, and without their keys; `setup_keys` with them,
+//! once the user has said yes to it on the computer, each time.
 
 use crate::backup::{self, Setup};
 use crate::config::{self, Agent, Config, Format, Preset, Seat, Server, Snippet};
@@ -36,7 +37,8 @@ const APP: &[&str] = &[
     "show_usage",
 ];
 /// Commands about the app's settings: for a phone the user allowed that.
-const APP_COMMANDS: &[&str] = &["settings", "setup", "set_settings", "edit_agent", "save_kept", "delete_kept"];
+const APP_COMMANDS: &[&str] =
+    &["settings", "setup", "setup_keys", "set_settings", "edit_agent", "save_kept", "delete_kept"];
 
 const MAX_INSTRUCTIONS: usize = 8_000;
 const MAX_ABOUT: usize = 2_000;
@@ -374,22 +376,40 @@ pub fn set_up(engine: &mut Engine, what: &str, args: &Value) -> Result<Option<St
     Ok((what == "add_agent").then(|| engine.config.seats.last().map(|seat| seat.name.clone())).flatten())
 }
 
-/// Take over the servers and agents a computer answered `setup` with, for a phone's own user. Says in a line what came.
-pub fn take_over(engine: &mut Engine, setup: &Setup, host: &str) -> Result<String, String> {
-    let before = engine.servers();
-    let mut taken = backup::take_over(&engine.config, setup, host).map_err(|e| format!("{e:#}"))?;
-    engine.restored(taken.config.take());
+/// Take over the servers and agents a computer answered `setup` or `setup_keys` with, for a phone's own user. Returns a
+/// line that says what came, and the names of the keys that are used here: the app keeps those.
+pub fn take_over(engine: &mut Engine, setup: &Setup, host: &str) -> Result<Value, String> {
+    if !setup.secrets.is_empty() {
+        return Err("a key is given by its name only".into());
+    }
+    let taken = backup::take_over(&engine.config, setup, host);
+    let (config, taken) = match taken {
+        Ok((mut taken, filled)) => (taken.config.take(), Ok((taken, filled))),
+        Err(e) => (None, Err(format!("{e:#}"))),
+    };
+    // What was written before something failed is there all the same.
+    engine.restored(config);
+    let (taken, filled) = taken?;
     let mut line = taken.line();
-    let new = |server: &&Server| !before.iter().any(|old| old.table == server.table);
-    if engine.servers().iter().filter(new).any(|server| server.key_unset) {
-        line += " Type the keys under Servers.";
+    match filled {
+        0 => {}
+        1 => line += " 1 server got its missing keys.",
+        n => line += &format!(" {n} servers got their missing keys."),
+    }
+    let servers = engine.servers();
+    if servers.iter().any(|server| server.key_unset || server.headers.iter().any(|header| header.unset)) {
+        line += " Some keys are missing: type them under Servers.";
     }
     match setup.left {
         0 => {}
         1 => line += " 1 agent runs a program on the computer and stays there.",
         n => line += &format!(" {n} agents run a program on the computer and stay there."),
     }
-    Ok(line)
+    let names = servers
+        .iter()
+        .flat_map(|server| std::iter::once(&server.key_from).chain(server.headers.iter().map(|header| &header.from)));
+    let names: Vec<&String> = names.filter(|name| !name.is_empty()).collect();
+    Ok(json!({ "line": line, "keys": names }))
 }
 
 /// The seat a phone asks the models of: one in the conversation, or an agent in the settings. What

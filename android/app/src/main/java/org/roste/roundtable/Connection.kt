@@ -407,8 +407,8 @@ class Connection(
     }
 
     /** Ask the computer to do something. Throws a `Refusal` that says why it did not. */
-    suspend fun ask(what: String, args: JSONObject = JSONObject()): Any? =
-        send { id, line -> line.send(request(id, what, args)) }
+    suspend fun ask(what: String, args: JSONObject = JSONObject(), time: Long = ANSWER_TIME): Any? =
+        send(time) { id, line -> line.send(request(id, what, args)) }
 
     /**
      * Attach a file to the message being typed. While the user picked it the connection may have

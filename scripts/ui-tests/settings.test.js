@@ -1390,3 +1390,32 @@ test("a late answer on updates does not take back what the app has told since", 
     assert.notEqual(late.elements.updates.children.at(-1).children.at(-1), "Checking…");
   }
 });
+
+test("a phone that asks for the keys is asked about once, and answered by its number", async () => {
+  const ui = start();
+  const now = { waiting: null, keys: [4, "Pixel"] };
+  const [asked, sent] = [[], []];
+  let gone = 0;
+  ui.context.invoke = async (command, args) => {
+    if (command === "phones") return { on: true, phones: [], link: null, waiting: now.waiting };
+    if (command === "phone_keys_asked") return now.keys;
+    sent.push([command, args.number, args.yes]);
+  };
+  ui.context.ask = (text, buttons) => asked.push({ text, buttons });
+  ui.context.unask = () => (gone += 1);
+  const changed = () => ui.window.phonesChanged();
+  await changed();
+  await changed();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].text, /keys.*Pixel/);
+  assert.equal(asked[0].buttons.at(-1)[0], "No", "what Enter presses");
+  asked[0].buttons[0][1]();
+  assert.deepEqual(sent, [["phone_keys", 4, true]]);
+  // Another question, which goes unanswered.
+  now.keys = [5, "Pixel"];
+  await changed();
+  assert.equal(asked.length, 2);
+  now.keys = null;
+  await changed();
+  assert.equal(gone, 1);
+});

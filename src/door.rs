@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -68,15 +69,41 @@ pub fn is_phone(label: &str) -> bool {
     label.starts_with(LABEL)
 }
 
+/// How long the user has to let a phone have the servers' keys.
+const KEYS_WITHIN: Duration = Duration::from_secs(60);
+
+/// A phone that asks for the servers' keys, and waits for the user to say so on the computer.
+struct KeysAsked {
+    /// Tells it from others: a late answer to one is none to the next.
+    number: u64,
+    phone: u64,
+    name: String,
+    answer: Sender<bool>,
+}
+
 /// The phones connected now, and where the call is: on one of them, maybe.
 pub struct Phones {
     links: Mutex<HashMap<u64, Link>>,
     site: Site,
+    keys: Mutex<Option<KeysAsked>>,
+    asked: AtomicU64,
 }
 
 impl Phones {
     pub fn new(site: Site) -> Phones {
-        Phones { links: Mutex::default(), site }
+        Phones { links: Mutex::default(), site, keys: Mutex::default(), asked: AtomicU64::new(0) }
+    }
+
+    /// The phone that asks for the servers' keys, if one does: the question's number, and its name.
+    pub fn keys_asked(&self) -> Option<(u64, String)> {
+        locked(&self.keys).as_ref().map(|asked| (asked.number, asked.name.clone()))
+    }
+
+    /// Answer that question. The phone has the keys this once.
+    pub fn allow_keys(&self, number: u64, yes: bool) {
+        if let Some(asked) = locked(&self.keys).take_if(|asked| asked.number == number) {
+            let _ = asked.answer.send(yes);
+        }
     }
 
     pub fn connected(&self) -> Vec<(u64, Link)> {
@@ -242,6 +269,38 @@ impl Door {
         Ok(json!({ "default": default, "models": models }))
     }
 
+    /// Whether the user lets this phone have the servers' keys. Waits for them to say.
+    fn may_have_keys(&self, phone: &Phone) -> Result<(), String> {
+        // The engine on a phone never gives its keys to a screen.
+        if phone.owner {
+            return Err("a phone cannot do that (setup_keys)".into());
+        }
+        let (answer, answered) = std::sync::mpsc::channel();
+        let number = self.phones.asked.fetch_add(1, Ordering::Relaxed) + 1;
+        {
+            // Under the lock `gone` takes, so one that is gone leaves no question behind.
+            let links = locked(&self.phones.links);
+            if !links.contains_key(&phone.id) {
+                return Err("not connected".into());
+            }
+            let mut keys = locked(&self.phones.keys);
+            if keys.is_some() {
+                return Err("the computer is already asked: answer that first".into());
+            }
+            *keys = Some(KeysAsked { number, phone: phone.id, name: phone.name.clone(), answer });
+        }
+        (self.told)(Changed::Phones);
+        let said = answered.recv_timeout(KEYS_WITHIN);
+        // Nobody answered: the question goes.
+        self.phones.allow_keys(number, false);
+        (self.told)(Changed::Phones);
+        match said {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("it was not allowed on the computer".into()),
+            Err(_) => Err("nobody allowed it on the computer in time".into()),
+        }
+    }
+
     /// Show the phone a conversation, saved or new, beside whatever the windows show.
     fn open(&self, phone: &Phone, find: impl FnOnce(&mut Engine) -> Result<Key, String>) -> Result<(), String> {
         let mut engine = locked(&self.engine);
@@ -278,6 +337,8 @@ impl Host for Door {
             return;
         }
         phones.remove(&phone);
+        // Whoever has its token next is not who the user is asked about.
+        let unasked = locked(&self.phones.keys).take_if(|asked| asked.phone == phone).is_some();
         // Before another connection of it can be there: its sound would be lost.
         if let Some(far) = self.phones.site.far().filter(|far| far.phone() == phone) {
             far.lose();
@@ -286,6 +347,9 @@ impl Host for Door {
         // Its conversation carries on until idle, as a closed window's does.
         locked(&self.windows).remove(&label(phone));
         let _ = self.wake.send(());
+        if unasked {
+            (self.told)(Changed::Phones);
+        }
     }
 
     fn asked(&self, phone: &Phone, what: &str, args: Value) -> Result<Answer, String> {
@@ -308,7 +372,7 @@ impl Host for Door {
                 let (setup, host) = (arg(&args, "setup")?, arg::<String>(&args, "host")?);
                 let line = settings::take_over(&mut locked(&self.engine), &setup, &host);
                 let _ = self.wake.send(());
-                line.map(|line| Answer::Value(line.into()))
+                line.map(Answer::Value)
             }
             "delete" => {
                 let id = arg(&args, "id")?;
@@ -498,9 +562,13 @@ impl Host for Door {
             }
             // The app's settings, for a phone that may change them: see `needs_leave`.
             "settings" => Ok(Answer::Value(settings::app(&locked(&self.engine)))),
-            "setup" => {
+            "setup" | "setup_keys" => {
+                let keys = what == "setup_keys";
+                if keys {
+                    self.may_have_keys(phone)?;
+                }
                 let config = locked(&self.engine).config.clone();
-                said(backup::hand_over(&config)).map(|setup| Answer::Value(json!(setup)))
+                said(backup::hand_over(&config, keys)).map(|setup| Answer::Value(json!(setup)))
             }
             "set_settings" | "edit_agent" | "save_kept" | "delete_kept" => {
                 let changed = settings::change_app(&mut locked(&self.engine), what, args);
@@ -524,8 +592,8 @@ impl Host for Door {
     }
 
     fn slow(&self, what: &str) -> bool {
-        // A CLI or a server is asked.
-        what == "models"
+        // A CLI or a server is asked, or the user.
+        ["models", "setup_keys"].contains(&what)
     }
 
     fn file(&self, phone: &Phone, name: &str, bytes: Vec<u8>) -> Result<(), String> {

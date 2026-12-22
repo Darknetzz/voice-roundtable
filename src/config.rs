@@ -1353,15 +1353,15 @@ impl Providers {
 
     /// The `providers.toml` in `base` for one of the user's phones (`for_phone`). The Ollama some of `seats` use without
     /// a table gets one: to a phone it is a server as any other.
-    pub fn handed(base: &Path, seats: &[Seat]) -> Result<String> {
+    pub fn handed(base: &Path, seats: &[Seat]) -> Result<(String, Secrets)> {
         let file = base.join("providers.toml");
         let text = if file.is_file() { std::fs::read_to_string(&file)? } else { String::new() };
-        let mut text = for_phone(&text).context("in providers.toml")?;
+        let (mut text, secrets) = for_phone(&text).context("in providers.toml")?;
         let here = Providers::load(base)?;
         if seats.iter().any(|seat| here.needs_no_table(seat)) {
             text += &format!("\n[{}]\nurl = \"{}\"\n", Agent::Ollama.key(), Provider::ollama().url);
         }
-        Ok(text)
+        Ok((text, secrets))
     }
 
     /// A new seat for each table not named after an agent: each server is offered as an agent.
@@ -1757,21 +1757,73 @@ fn parts_of(url: &str) -> Option<(&str, &str, &str, &str)> {
     Some((&url[..start], &url[start..user], &url[user..port], &url[port..]))
 }
 
-/// A `providers.toml` for one of the user's phones: as `redact`, but a key left out has a name of its own in its
-/// place, so that the phone says it is missing. No name or password stays in an address either.
-pub fn for_phone(text: &str) -> Result<String> {
+/// Secrets by the name `${NAME}` has them by.
+pub type Secrets = BTreeMap<String, String>;
+
+/// A `providers.toml` for one of the user's phones: each key and header value goes by a new name, and what they are
+/// is told apart from it. One that is set nowhere has its name alone, so that the phone says it is missing. No name or
+/// password stays in an address.
+pub fn for_phone(text: &str) -> Result<(String, Secrets)> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|_| anyhow::anyhow!("the file cannot be read"))?;
+    let mut secrets = Secrets::new();
+    let mut name = |item: &mut toml_edit::Item| {
+        let Some(said) = item.as_str().filter(|said| !said.trim().is_empty()) else { return };
+        let name = format!("KEY_{}", new_id());
+        if let Ok(secret) = expand(said) {
+            secrets.insert(name.clone(), secret);
+        }
+        *item = toml_edit::value(format!("${{{name}}}"));
+    };
     for (_, entry) in doc.iter_mut() {
-        let Some(key) = entry.as_table_like_mut().and_then(|entry| entry.get_mut("key")) else { continue };
-        if key.as_str().is_some_and(|said| !said.is_empty() && variable(said).is_none()) {
-            *key = toml_edit::value(format!("${{KEY_{}}}", new_id()));
+        let Some(entry) = entry.as_table_like_mut() else { continue };
+        if let Some(key) = entry.get_mut("key") {
+            name(key);
+        }
+        if let Some(headers) = entry.get_mut("headers").and_then(|headers| headers.as_table_like_mut()) {
+            headers.iter_mut().for_each(|(_, value)| name(value));
         }
     }
     readdress(&mut doc, |url| {
         let (scheme, user, host, rest) = parts_of(url)?;
         (!user.is_empty()).then(|| format!("{scheme}{host}{rest}"))
     });
-    redact(&doc.to_string())
+    // Whatever else could hold one.
+    Ok((redact(&doc.to_string())?, secrets))
+}
+
+/// `existing` with the keys and header values it lacks taken from the tables of `imported` with the same name and
+/// address: what is for one server never goes to another. Returns the text and in how many tables something was.
+fn fill_tables(existing: &str, imported: &str) -> Result<(String, usize)> {
+    use toml_edit::{DocumentMut, InlineTable, Item, TableLike, value};
+    let read = |text: &str| text.parse::<DocumentMut>().map_err(|_| anyhow::anyhow!("the servers cannot be read"));
+    let (mut doc, new) = (read(existing)?, read(imported)?);
+    let address = |entry: &dyn TableLike| {
+        entry.get("url").and_then(Item::as_str).unwrap_or_default().trim().trim_end_matches('/').to_string()
+    };
+    let fill = |to: &mut dyn TableLike, name: &str, from: Option<&Item>| {
+        let from = from.and_then(Item::as_str).filter(|said| variable(said).is_some_and(|name| !unset(name)));
+        let was = to.get(name).and_then(Item::as_str).unwrap_or_default();
+        let lacks = was.trim().is_empty() || variable(was).is_some_and(unset);
+        from.filter(|_| lacks).map(|said| to.insert(name, value(said))).is_some()
+    };
+    let mut filled = 0;
+    for (key, item) in doc.iter_mut() {
+        let Some(entry) = item.as_table_like_mut() else { continue };
+        let same = new.iter().find(|(other, _)| turns::tag(other) == turns::tag(key.get()));
+        let Some(from) =
+            same.and_then(|(_, item)| item.as_table_like()).filter(|from| address(*from) == address(entry))
+        else {
+            continue;
+        };
+        let mut some = fill(entry, "key", from.get("key"));
+        for (name, said) in from.get("headers").and_then(Item::as_table_like).iter().flat_map(|headers| headers.iter())
+        {
+            let headers = entry.entry("headers").or_insert(value(InlineTable::new()));
+            some |= headers.as_table_like_mut().is_some_and(|headers| fill(headers, name, Some(said)));
+        }
+        filled += usize::from(some);
+    }
+    Ok((doc.to_string(), filled))
 }
 
 /// A `providers.toml` from a computer, for use on another device: what is on that computer itself is at `host`.
@@ -1845,6 +1897,21 @@ impl Providers {
             replace_file(&file, &written)?;
         }
         Ok((added, there))
+    }
+
+    /// Give the servers here the keys and header values they lack from another `providers.toml` (`fill_tables`).
+    /// Returns to how many.
+    pub fn fill(base: &Path, imported: &str) -> Result<usize> {
+        let file = base.join("providers.toml");
+        if !file.is_file() {
+            return Ok(0);
+        }
+        let (written, filled) = fill_tables(&std::fs::read_to_string(&file)?, imported)?;
+        if filled > 0 {
+            toml::from_str::<Providers>(&written).map_err(|e| anyhow::anyhow!("servers: {}", e.message()))?;
+            replace_file(&file, &written)?;
+        }
+        Ok(filled)
     }
 }
 
@@ -3183,5 +3250,28 @@ mod tests {
         for elsewhere in ["https://localhost.example/v1", "http://[fd00::1]/v1", "http://box:1/localhost", "nothing"] {
             assert_eq!(at(elsewhere), elsewhere);
         }
+    }
+
+    #[test]
+    fn a_missing_key_is_filled_in_for_the_same_address_alone() {
+        hand("FILL_NEW", Some("new".into()));
+        hand("FILL_OLD", Some("old".into()));
+        let table = |url: &str, key: &str, header: &str| {
+            format!("[box]\nurl = \"{url}\"\nkey = \"{key}\"\nheaders = {{ apikey = \"{header}\" }}\n")
+        };
+        let new = table("http://a/v1", "${FILL_NEW}", "${FILL_NEW}");
+        let filled = |here: &str| fill_tables(here, &new).unwrap();
+        assert_eq!(
+            filled(&table("http://a/v1/", "", "${FILL_GONE}")),
+            (table("http://a/v1/", "${FILL_NEW}", "${FILL_NEW}"), 1)
+        );
+        let bare = filled("[Box]\nurl = \"http://a/v1\"\n");
+        assert!(bare.1 == 1 && bare.0.contains("apikey"), "{}", bare.0);
+        for stays in [table("http://b/v1", "", ""), table("http://a/v1", "${FILL_OLD}", "mine")] {
+            assert_eq!(filled(&stays), (stays.clone(), 0));
+        }
+        // A name with nothing behind it fills nothing.
+        let here = table("http://a/v1", "", "");
+        assert_eq!(fill_tables(&here, &table("http://a/v1", "${FILL_GONE}", "")).unwrap(), (here, 0));
     }
 }

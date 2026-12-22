@@ -1641,7 +1641,7 @@ function phonesBox() {
     return el("div", { className: "phone-row" }, symbol("lucide/smartphone"), el("span", {}, name, el("small", { className: "weak" }, seen)), el("div", { className: "may" }, el("label", { className: "check" }, run, "May run code tasks"), el("label", { className: "check" }, change, "May change settings")), out);
   });
   return [
-    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins, and can copy your servers, without their keys, and agents to the phone. All of them can read your conversations, write in them and change a conversation's own settings."),
+    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins, and can copy your servers and agents to the phone. It gets the servers' keys only when you say yes to it here, each time. All of them can read your conversations, write in them and change a conversation's own settings."),
     ...(rows.length ? rows : [el("p", { className: "weak" }, "None yet.")]),
     el("div", { className: "buttons" }, start),
     ...code,
@@ -1718,21 +1718,29 @@ function updateChanged(now) {
   toast(`Version ${now.version} is out: see About in the settings`);
 }
 
-let knocking = false; // the box that asks about a phone is open
-/// A phone came, went or waits to be let in: that is asked in any window, settings open or not.
+let knocking = null; // what the box open now asks about a phone, if it does
+/// A phone came, went, waits to be let in or asks for the keys: that is asked in any window, settings open or not.
 async function phonesChanged() {
-  await askPhones();
-  if (!phones.waiting) {
-    // Answered in another window, or it gave up.
-    if (knocking) unask();
-    knocking = false;
-    return;
+  const [keys] = await Promise.all([invoke("phone_keys_asked"), askPhones()]);
+  // One at a time: the other is asked once this one is answered, which is told here too.
+  const now = phones.waiting ? `in ${phones.waiting}` : keys ? `keys ${keys[0]}` : null;
+  if (now === knocking) return;
+  // Answered in another window, or it gave up.
+  if (knocking) unask();
+  knocking = now;
+  if (!now) return;
+  const say = (command, args) => () => ((knocking = null), invoke(command, args).catch(toast));
+  const both = (yes, command, args) => [[yes, say(command, { ...args, yes: true })], ["No", say(command, { ...args, yes: false })]];
+  if (phones.waiting) {
+    const [name, from] = phones.waiting;
+    ask(`Let the phone “${name}” (${from}) read your conversations and write in them?`, both("Let it in", "phone_allow", {}));
+  } else {
+    const [number, name] = keys;
+    ask(
+      `Send the keys of your servers to the phone “${name}”? They are kept on it, encrypted, and a phone that is lost has them until you replace them. Only say yes if you just asked for this on the phone. It counts for this once.`,
+      both("Send the keys", "phone_keys", { number }),
+    );
   }
-  if (knocking) return;
-  knocking = true;
-  const [name, from] = phones.waiting;
-  const say = (yes) => () => ((knocking = false), invoke("phone_allow", { yes }));
-  ask(`Let the phone “${name}” (${from}) read your conversations and write in them?`, [["Let it in", say(true)], ["No", say(false)]]);
 }
 
 /// A select of [value, text] options. What is chosen can change the page, so it is drawn again.

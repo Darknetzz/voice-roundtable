@@ -341,6 +341,7 @@ fn main() -> anyhow::Result<()> {
                 Changed::Settings => drop(pages.emit("settings-changed", ())),
                 Changed::Phones => drop(pages.emit("phones", ())),
             });
+            app.manage(phones.clone());
             app.manage(Remote::new(&base, Arc::new(Door { engine, windows, wake, phones, told })));
             if may_ring {
                 phone::follow(&app);
@@ -417,6 +418,8 @@ fn main() -> anyhow::Result<()> {
             phone::phones,
             phone::phone_pair,
             phone::phone_allow,
+            phone::phone_keys_asked,
+            phone::phone_keys,
             phone::phone_tasks,
             phone::phone_settings,
             phone::phone_forget,

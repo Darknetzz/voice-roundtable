@@ -402,26 +402,26 @@ mod tests {
         assert!(refused.unwrap().contains("may not change settings"));
         let Ok(Answer::Value(setup)) = computer.door.asked(&allowed, "setup", Value::Null) else { panic!() };
         let sent = setup.to_string();
-        assert!(!["sk-plain", "org-secret", "ann", "pass"].iter().any(|secret| sent.contains(secret)), "{sent}");
+        assert!(
+            !["sk-plain", "org-secret", "OWN_PC_KEY", "ann", "pass"].iter().any(|secret| sent.contains(secret)),
+            "{sent}"
+        );
 
         let own = started(&dir);
         let mut screen = Seen::of(&own);
         let args = json!({ "setup": setup, "host": "192.168.1.5" });
-        let line = screen.ask("take_setup", args.clone()).unwrap();
+        let line = screen.ask("take_setup", args.clone()).unwrap()["line"].clone();
         assert_eq!(
             line,
             format!(
-                "Imported 2 agents, 3 servers. Type the keys under Servers. \
+                "Imported 2 agents, 3 servers. Some keys are missing: type them under Servers. \
                  {clis} agents run a program on the computer and stay there."
             )
         );
         let servers = screen.ask("servers", json!({})).unwrap();
         let of = |table: &str| servers.as_array().unwrap().iter().find(|server| server["table"] == table).unwrap();
         assert_eq!((&of("box")["url"], &of("box")["key_unset"]), (&json!("http://192.168.1.5:1234/v1"), &json!(true)));
-        assert_eq!(
-            (&of("gemini")["url"], &of("gemini")["key_from"]),
-            (&json!("https://g.example/v1"), &json!("OWN_PC_KEY"))
-        );
+        assert_eq!((&of("gemini")["url"], &of("gemini")["key_unset"]), (&json!("https://g.example/v1"), &json!(true)));
         assert_eq!(
             (&of("ollama")["url"], &of("ollama")["key_unset"]),
             (&json!("http://192.168.1.5:11434/v1"), &json!(false))
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!((&agents[1]["name"], agents.as_array().unwrap().len()), (&json!("Llama"), 2));
 
         // Again: what is here stays as it is.
-        let again = screen.ask("take_setup", args).unwrap();
+        let again = screen.ask("take_setup", args).unwrap()["line"].clone();
         assert!(again.as_str().unwrap().starts_with("Nothing new imported. 5 were already here."), "{again}");
         for host in ["", "a/b", "me@there"] {
             assert!(screen.ask("take_setup", json!({ "setup": {}, "host": host })).is_err(), "{host}");
@@ -439,9 +439,78 @@ mod tests {
         // A computer with nothing to give.
         let nothing = json!({ "setup": { "servers": "", "agents": "", "left": 1 }, "host": "[fd00::1]" });
         assert_eq!(
-            screen.ask("take_setup", nothing).unwrap(),
-            "Nothing new imported. 1 agent runs a program on the computer and stays there."
+            screen.ask("take_setup", nothing).unwrap()["line"],
+            "Nothing new imported. Some keys are missing: type them under Servers. 1 agent runs a program on the computer and stays there."
         );
+        drop((screen, own, computer));
+        for dir in [dir, pc] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn keys_are_handed_over_once_the_user_says_so() {
+        let (dir, pc) = (folder("keyed"), folder("keys-pc"));
+        let table = "[box]\nurl = \"http://a.example/v1\"\nheaders = { apikey = \"sk-handed\" }\n";
+        std::fs::write(pc.join("providers.toml"), table).unwrap();
+        let computer = Own::with(|wake| stubbed(Config { base: pc.clone(), ..Config::default() }, wake));
+        let guest = Phone { id: 7, owner: false, ..phone() };
+        let ask = |phone: &Phone| computer.door.asked(phone, "setup_keys", Value::Null);
+        assert_eq!(ask(&guest).err().unwrap(), "not connected");
+        assert!(ask(&phone()).err().unwrap().contains("cannot do that"), "never to the screen of a phone's own engine");
+        computer.door.came(&guest, Link::new(1, Screen(|_| {})));
+        assert!(ask(&Phone { settings: false, ..guest.clone() }).err().unwrap().contains("may not change settings"));
+
+        // `Some` answers the question, None has the phone go.
+        let asked = |answer: Option<bool>| {
+            std::thread::scope(|scope| {
+                let waits = scope.spawn(|| ask(&guest));
+                let end = Instant::now() + Duration::from_secs(10);
+                let (number, name) = loop {
+                    if let Some(asked) = computer.door.phones.keys_asked() {
+                        break asked;
+                    }
+                    assert!(Instant::now() < end);
+                    std::thread::sleep(Duration::from_millis(5));
+                };
+                assert_eq!(name, guest.name);
+                assert!(ask(&guest).err().unwrap().contains("already"));
+                computer.door.phones.allow_keys(number + 1, true);
+                assert!(computer.door.phones.keys_asked().is_some(), "an answer to another question");
+                match answer {
+                    Some(yes) => computer.door.phones.allow_keys(number, yes),
+                    None => computer.door.gone(guest.id, 1),
+                }
+                let answer = waits.join().unwrap();
+                assert!(computer.door.phones.keys_asked().is_none());
+                answer
+            })
+        };
+        assert_eq!(asked(Some(false)).err().unwrap(), "it was not allowed on the computer");
+        let Ok(Answer::Value(mut setup)) = asked(Some(true)) else { panic!() };
+        assert!(asked(None).is_err());
+        let secrets = setup.as_object_mut().unwrap().remove("secrets").unwrap();
+        let (name, secret) = secrets.as_object().unwrap().iter().next().unwrap();
+        assert_eq!(secret, "sk-handed");
+        assert!(!setup.to_string().contains("sk-handed"));
+
+        // The phone has the server already, from an import without the keys.
+        let own = started(&dir);
+        std::fs::write(dir.join("providers.toml"), table.replace("sk-handed", "")).unwrap();
+        let mut screen = Seen::of(&own);
+        let args = |setup: &Value| json!({ "setup": setup, "host": "10.0.0.2" });
+        let mut open = setup.clone();
+        open["secrets"] = secrets.clone();
+        assert!(screen.ask("take_setup", args(&open)).is_err(), "a key in a message");
+        config::hand(name, Some("sk-handed".into()));
+        let taken = screen.ask("take_setup", args(&setup)).unwrap();
+        assert!(taken["line"].as_str().unwrap().contains("1 server got its missing keys."), "{taken}");
+        assert_eq!(taken["keys"], json!([name]));
+        let header = screen.ask("servers", json!({})).unwrap()[0]["headers"][0].clone();
+        assert_eq!((&header["set"], &header["unset"], &header["from"]), (&json!(true), &json!(false), &json!(name)));
+        assert!(!screen.all.contains("sk-handed"));
+        assert!(!std::fs::read_to_string(dir.join("providers.toml")).unwrap().contains("sk-handed"));
+        config::hand(name, None);
         drop((screen, own, computer));
         for dir in [dir, pc] {
             let _ = std::fs::remove_dir_all(&dir);

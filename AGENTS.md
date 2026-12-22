@@ -225,7 +225,10 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
   project files, terminals or Git, and `run_task` only where the user allowed that phone. It may change a conversation's settings,
   and the app's (`needs_leave`) where the user allowed that phone. Of either it sees and sends only the fields named in
   `door/settings.rs`: never pass on a whole `Seat` or `Config`, and check a new field's value there. The one exception is `setup`,
-  for such a phone's own engine (`take_setup`): servers and agents, which `config::for_phone` rids of every key and header value. A new command goes in
+  for such a phone's own engine (`take_setup`): servers and agents, in which `config::for_phone` has a name for every key and header value.
+  What the names stand for leaves the computer by `setup_keys` alone, and only once the user said yes to that very request there
+  (`Phones::allow_keys`, by its number): no setting may stand in for that, and a phone's own engine refuses it. Kotlin takes `secrets` out
+  and hands them over by `Native.hand` before `take_setup`, which refuses them. A new command goes in
   that list on purpose, never by passing names on to the Tauri commands. No port is open while the Phone
   plugin is off (`phone::follow`), and only near addresses are answered (`near`). A backup never turns it on. `phones.toml` holds the certificate's key and hashes of the
   tokens: git-ignored, in no backup, never shown or printed.

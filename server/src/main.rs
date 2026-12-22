@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, mpsc};
 const HELP: &str = "\
 pair                     show a code to pair a phone with
 yes, no                  let the phone that waits in, or not
+keys yes, keys no        let the phone that asks for the servers' keys have them this once, or not
 phones                   the phones that are paired
 settings <number> on|off whether that phone may change the settings
 forget <number>          cut that phone off for good
@@ -64,6 +65,7 @@ fn main() -> Result<()> {
     });
     let kept = Arc::downgrade(&door);
     std::thread::spawn(move || run(kept, woken));
+    let phones = door.phones.clone();
     let remote = Remote::new(&folder, door);
     remote.serve(Some(&phone));
     if let Some(problem) = remote.shown().problem {
@@ -80,7 +82,7 @@ fn main() -> Result<()> {
             let _ = tell.send(News::Typed(line));
         }
     });
-    let mut asked = None;
+    let (mut asked, mut keys) = (None, None);
     for news in news {
         match news {
             News::Phones => {
@@ -91,10 +93,17 @@ fn main() -> Result<()> {
                     }
                     asked = waiting;
                 }
+                let wants = phones.keys_asked();
+                if wants != keys {
+                    if let Some((_, name)) = &wants {
+                        println!("{name:?} asks for the keys of your servers, to keep them. Type keys yes or keys no");
+                    }
+                    keys = wants;
+                }
             }
             News::Typed(line) if line.trim() == "quit" => break,
             News::Typed(line) => {
-                if let Err(e) = carry_out(&remote, line.trim()) {
+                if let Err(e) = carry_out(&remote, &phones, line.trim()) {
                     println!("{e:#}");
                 }
             }
@@ -115,7 +124,7 @@ fn make(folder: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// Do what was typed.
-fn carry_out(remote: &Remote, line: &str) -> Result<()> {
+fn carry_out(remote: &Remote, phones: &Phones, line: &str) -> Result<()> {
     let words: Vec<&str> = line.split_whitespace().collect();
     match words[..] {
         [] => {}
@@ -129,6 +138,11 @@ fn carry_out(remote: &Remote, line: &str) -> Result<()> {
             let (name, _) = remote.shown().waiting.context("no phone waits")?;
             remote.allow(answer == "yes");
             println!("{name:?} was {}", if answer == "yes" { "let in" } else { "turned away" });
+        }
+        ["keys", answer @ ("yes" | "no")] => {
+            let (number, name) = phones.keys_asked().context("no phone asks for the keys")?;
+            phones.allow_keys(number, answer == "yes");
+            println!("{name:?} {} the keys", if answer == "yes" { "gets" } else { "does not get" });
         }
         ["phones"] => {
             for phone in remote.shown().phones {

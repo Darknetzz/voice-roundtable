@@ -61,6 +61,7 @@ fun ServerPage(
     var tools by rememberSaveable { mutableStateOf(there?.tools ?: "sent") }
     // Not kept when Android ends the app: a key is written nowhere but where it is encrypted.
     val key = remember { TextFieldState() }
+    val typed = remember(there?.headers) { there?.headers.orEmpty().associateWith { TextFieldState() } }
     var saving by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val needsKey = maker?.fixed == true
@@ -76,7 +77,9 @@ fun ServerPage(
                 server.put("table", table).put("was", there?.table.orEmpty())
                     .put("name", name.trim()).put("url", url.trim()).put("api", api).put("tools", tools)
                     .put("model", there?.model.orEmpty())
-                withKey(app, server, key.text.trim().toString(), there?.keyFrom.orEmpty()) { ask("save_server", JSONObject().put("server", it)) }
+                val headers = typed.mapValues { (_, value) -> value.text.trim().toString() }
+                val (sent, secrets) = withSecrets(server, key.text.trim().toString(), there?.keyFrom.orEmpty(), headers)
+                withKeys(app, secrets) { ask("save_server", JSONObject().put("server", sent)) }
                 if (there == null) added = ask("add_agent", JSONObject().put("server", table)) as? String
             }
             saving = false
@@ -114,6 +117,13 @@ fun ServerPage(
                 )
             },
         )
+        for ((header, value) in typed) OutlinedSecureTextField(
+            value,
+            box,
+            label = { Text("Header ${header.name}") },
+            placeholder = { if (!header.missing) Text("Type a new one to replace it") },
+            supportingText = { Text(if (header.missing) "It is missing: type it. This server may answer nobody without it." else "Set. It is never shown.") },
+        )
         if (!needsKey) {
             Choice("It speaks", api, FORMATS) { api = it }
             Choice("Tools", tools, TOOLS, "How its seats look things up in other conversations") { tools = it }
@@ -136,34 +146,36 @@ fun ServerPage(
         app.launch {
             val gone = doing.did { ask("delete_server", JSONObject().put("table", there.table)) }
             if (gone) {
-                if (there.keyFrom.isNotEmpty()) setKey(app, there.keyFrom, null)
+                val names = (there.headers.map { it.from } + there.keyFrom).filter { it.isNotEmpty() }
+                // They are worth nothing without it: that is no reason to say it is still there.
+                runCatching { setKeys(app, names.associateWith { null }) }
                 done(null)
             }
         }
     }
 }
 
-/** Save a server with the key typed, which goes by its name only. If that fails, the key is as it was. */
-private suspend fun withKey(app: App, server: JSONObject, key: String, from: String, save: suspend (JSONObject) -> Unit) {
-    if (key.isEmpty()) return save(server)
-    val name = from.ifEmpty { newKeyName() }
-    val was = withContext(Dispatchers.IO) { app.keys.all()[name] }
-    setKey(app, name, key)
+/** Do `save` with these keys in place. If that fails, they are as they were. */
+private suspend fun withKeys(app: App, keys: Map<String, String>, save: suspend () -> Unit) {
+    if (keys.isEmpty()) return save()
+    val before = withContext(Dispatchers.IO) { app.keys.all() }
+    setKeys(app, keys)
     try {
-        save(server.put("key", "\${$name}"))
+        save()
     } catch (e: Refusal) {
-        setKey(app, name, was)
+        setKeys(app, keys.mapValues { (name, _) -> before[name] })
         throw e
     }
 }
 
-private suspend fun setKey(app: App, name: String, key: String?) = withContext(Dispatchers.IO) {
+/** Keep these keys, encrypted, and give them to the engine. Null takes one away. */
+suspend fun setKeys(app: App, keys: Map<String, String?>) = withContext(Dispatchers.IO) {
     try {
-        app.keys.put(name, key)
+        app.keys.put(keys)
     } catch (_: Exception) {
         throw Refusal("The key could not be kept on this phone.")
     }
-    Native.hand(name, key)
+    keys.forEach { (name, secret) -> Native.hand(name, secret) }
 }
 
 /** Makes another agent for one of the servers. */

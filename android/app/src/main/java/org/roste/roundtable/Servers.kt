@@ -7,6 +7,9 @@ import java.security.SecureRandom
 
 // The servers of this phone, as `config::Server` writes them.
 
+/** A header a server is sent with every request, such as a gateway's own key. Its value is never here. */
+data class Extra(val name: String, val from: String, val missing: Boolean)
+
 data class Server(
     /** Its name in `providers.toml`. */
     val table: String,
@@ -22,12 +25,13 @@ data class Server(
     val keyFrom: String,
     /** The key is not on this phone any more. */
     val keyUnset: Boolean,
+    val headers: List<Extra>,
     /** As it was sent: it goes back with what is changed. */
     val raw: JSONObject,
 ) {
     val maker get() = MAKERS.find { it.fixed && it.url == url }
     val shown get() = name.ifEmpty { maker?.name ?: table }
-    val state get() = if (keyUnset || (maker != null && !hasKey)) "The key is missing: type it again" else if (maker == null) url else "Key set"
+    val state get() = if (keyUnset || headers.any { it.missing } || (maker != null && !hasKey)) "The key is missing: type it again" else if (maker == null) url else "Key set"
 }
 
 fun servers(all: JSONArray) = all.objects().map {
@@ -41,6 +45,9 @@ fun servers(all: JSONArray) = all.objects().map {
         hasKey = it.optBoolean("has_key"),
         keyFrom = it.optString("key_from"),
         keyUnset = it.optBoolean("key_unset"),
+        headers = it.optJSONArray("headers")?.objects().orEmpty().map { header ->
+            Extra(header.getString("name"), header.optString("from"), header.optBoolean("unset") || !header.optBoolean("set"))
+        },
         raw = it,
     )
 }
@@ -93,6 +100,26 @@ fun freeTable(called: String, taken: List<String>): String {
 fun isAddress(url: String): Boolean {
     val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
     return uri.scheme in listOf("http", "https") && !uri.host.isNullOrEmpty()
+}
+
+/**
+ * `server` as it is sent to be saved, with the names of the secrets typed for it, and these by their names: they go to
+ * the engine another way. `headers` is what was typed for its headers, by theirs. What is left empty stays as it is.
+ */
+fun withSecrets(server: JSONObject, key: String, keyFrom: String, headers: Map<Extra, String>): Pair<JSONObject, Map<String, String>> {
+    val out = JSONObject(server.toString())
+    val secrets = HashMap<String, String>()
+    val named = { secret: String, from: String ->
+        val name = from.ifEmpty { newKeyName() }
+        secrets[name] = secret
+        "\${$name}"
+    }
+    if (key.isNotEmpty()) out.put("key", named(key, keyFrom))
+    val all = out.optJSONArray("headers")?.objects().orEmpty()
+    for ((header, typed) in headers) {
+        if (typed.isNotEmpty()) all.find { it.getString("name") == header.name }?.put("value", named(typed, header.from))
+    }
+    return out to secrets
 }
 
 /** What `${NAME}` calls a new key. It says nothing of it. */
