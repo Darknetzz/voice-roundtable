@@ -406,11 +406,19 @@ window.addEventListener?.("unhandledrejection", (e) => toast(e.reason));
 /// Drag `grip`: `start` is called with the press and returns what each move of the pointer
 /// does, called with the move and the press. A move that returns false ends the drag.
 function dragged(grip, start) {
+  // Else the press selects text, or drags along what is selected, which ends the drag halfway.
+  grip.onmousedown = (e) => e.preventDefault();
   grip.onpointerdown = (e) => {
     grip.setPointerCapture(e.pointerId);
+    grip.classList.add("dragging");
     const move = start(e);
-    grip.onpointermove = (m) => move(m, e) === false && (grip.onpointermove = null);
-    grip.onpointerup = () => (grip.onpointermove = grip.onpointerup = null);
+    const end = () => {
+      grip.onpointermove = null;
+      grip.classList.remove("dragging");
+    };
+    grip.onpointermove = (m) => move(m, e) === false && end();
+    // However it ends: let go, or taken away.
+    grip.onlostpointercapture = end;
   };
 }
 

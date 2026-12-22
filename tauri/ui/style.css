@@ -1633,10 +1633,6 @@ button.square {
   z-index: 1;
 }
 
-#typed-grip:hover {
-  background: var(--edge);
-}
-
 /* The text box and, behind it, the same text with the @tags coloured (`shade` in app.js). */
 #write {
   position: relative;
@@ -3858,8 +3854,10 @@ body.update :is(#foot #about, #open-settings)::after {
   z-index: 1;
 }
 
-#grip:hover {
-  background: var(--edge);
+/* Every grip between two parts of the window shows while it is pointed at or dragged. */
+:is(#grip, #side-grip, #work-grip, #terms-grip, #typed-grip):is(:hover, .dragging),
+#tree-grip:is(:hover, .dragging)::after {
+  background: var(--accent);
 }
 
 /* Folded: a strip of buttons, icons only. */
@@ -3931,6 +3929,7 @@ body.update :is(#foot #about, #open-settings)::after {
 
 #kept {
   flex: 1;
+  min-height: 80px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -4812,10 +4811,6 @@ body.update :is(#foot #about, #open-settings)::after {
   right: -3px;
 }
 
-#work-grip:hover {
-  background: var(--edge);
-}
-
 #tree-right {
   flex: none;
   width: 200px;
@@ -4844,10 +4839,6 @@ body.update :is(#foot #about, #open-settings)::after {
   cursor: col-resize;
 }
 
-#tree-grip:hover::after {
-  background: var(--edge);
-}
-
 #work.wide #tree-right {
   border-right: 1px solid var(--edge);
 }
@@ -4866,13 +4857,24 @@ body.update :is(#foot #about, #open-settings)::after {
   background: var(--back);
 }
 
-/* In the list: under the conversations, taking half of it. */
+/* In the list: under the conversations, taking half of it or as high as it was dragged. */
 #tree-left {
   flex: 1;
-  min-height: 0;
+  position: relative;
+  min-height: 80px;
   display: flex;
   margin-top: 6px;
   border-top: 1px solid var(--edge);
+}
+
+#side-grip {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 6px;
+  cursor: row-resize;
 }
 
 #history.folded #tree-left {
@@ -5422,10 +5424,6 @@ body.update :is(#foot #about, #open-settings)::after {
   z-index: 2;
   height: 6px;
   cursor: row-resize;
-}
-
-#terms-grip:hover {
-  background: var(--edge);
 }
 
 #terms.alone #terms-grip {

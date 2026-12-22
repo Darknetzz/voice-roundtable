@@ -2181,7 +2181,7 @@ function scenarioBox(peek, failed, back) {
 
 // The list of conversations: folded to a strip of buttons, or as wide as it was dragged.
 // Both are kept in the page's own storage.
-const LIST_WIDTH = [170, 480];
+const LIST_WIDTH = [170, 0.45]; // the least, and the most as a part of the window's, as in style.css
 const FOLD_BELOW = 110; // dragged narrower than this, the list folds
 function listShape() {
   const folded = localStorage.getItem("list-folded") === "1";
@@ -2210,7 +2210,7 @@ dragged($("grip"), () => {
       else localStorage.removeItem("list-width");
       localStorage.setItem("list-folded", "1");
     } else {
-      localStorage.setItem("list-width", Math.round(Math.min(Math.max(want, LIST_WIDTH[0]), LIST_WIDTH[1])));
+      localStorage.setItem("list-width", Math.round(Math.min(Math.max(want, LIST_WIDTH[0]), innerWidth * LIST_WIDTH[1])));
     }
     listShape();
     return !fold;

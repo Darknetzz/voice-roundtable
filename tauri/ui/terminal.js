@@ -256,6 +256,11 @@
     };
   });
 
+  grip.ondblclick = () => {
+    localStorage.removeItem("terms-height");
+    work.place();
+  };
+
   // Another conversation: its terminals are closed, if the settings say so. Kept ones stay
   // in their tabs, and show again with the workspace.
   work.resets.push(() => {

@@ -6,6 +6,14 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Drag the edge between the conversations and the files under them to share the height as you like. A double click on it goes back to half each
+
+### Changed
+
+- The edges you can drag to resize the parts of the window light up when you point at them. The list of conversations and the file tree can be made wider than before, and a double click on the terminals' edge puts their height back
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

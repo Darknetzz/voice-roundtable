@@ -56,7 +56,9 @@
   // The least the transcript keeps of the window's width, as in style.css.
   const TALK_MIN = 340;
   // How wide the tree right of the transcript may be dragged, and the editor beside it.
-  const TREE = [140, 600, 200];
+  const TREE = [140, 1200, 200];
+  // The least height of the conversations and of the tree under them, as in style.css.
+  const STACK_MIN = 80;
   const MAIN_MIN = 200;
   const treeWidth = () => Number(localStorage.getItem("tree-width")) || TREE[2];
 
@@ -164,7 +166,10 @@
       const shown = work.treeShown();
       const left = view.layout.tree === "left";
       const slot = $(left ? "tree-left" : "tree-right");
-      if (side.parentElement !== slot) slot.replaceChildren(side);
+      if (side.parentElement !== slot) slot.append(side);
+      // Under the conversations: as high as it was dragged, else half.
+      const high = Number(localStorage.getItem("tree-height"));
+      $("tree-left").style.flex = high ? `0 1 ${high}px` : "";
       $("tree-left").hidden = !(shown && left);
       $("tree-right").hidden = left || !shown;
       // The pane's side, and the tree's within it: beside the transcript or at the far side.
@@ -489,6 +494,20 @@
   });
   $("tree-grip").ondblclick = () => {
     localStorage.removeItem("tree-width");
+    work.place();
+  };
+
+  // Between the conversations and the tree under them.
+  dragged($("side-grip"), () => {
+    const was = $("tree-left").offsetHeight;
+    const most = was + $("kept").offsetHeight - STACK_MIN;
+    return (m, e) => {
+      keep("tree-height", was + e.clientY - m.clientY, [STACK_MIN, Math.max(most, STACK_MIN)]);
+      work.place();
+    };
+  });
+  $("side-grip").ondblclick = () => {
+    localStorage.removeItem("tree-height");
     work.place();
   };
 
