@@ -71,7 +71,7 @@ if (-not $tagged) {
 
     # Committed before the build, so the exe's build line names this commit, not the one before.
     git add Cargo.toml Cargo.lock tauri/Cargo.toml tauri/tauri.conf.json CHANGELOG.md
-    git commit -m $Version -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+    git commit -m $Version -m 'Co-Authored-By: Claude Code <noreply@anthropic.com>'
     git tag -a $Tag -m $Version
 } elseif ((git rev-parse HEAD) -ne (git rev-parse "$Tag^{commit}")) {
     throw "$Tag exists and is not checked out: check it out to publish it"
