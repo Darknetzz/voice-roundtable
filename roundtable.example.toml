@@ -11,6 +11,7 @@ max_seats = 8                # most seats in one conversation (1-16)
 reply_language = "English"   # Kokoro has no Norwegian voice, so replies stay English
 request_timeout_secs = 60
 handoff_timeout_mins = 30    # work handed to a project's code agent is stopped after this
+handoff_auto = false         # true runs work a seat hands off without you pressing Run
 volume = 100                 # the seats' voices, percent
 sound_volume = 100           # the app's own sounds: a message that comes, a call that starts or ends, percent
 mic = true                   # false starts with the microphone muted

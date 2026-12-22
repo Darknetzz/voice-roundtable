@@ -65,6 +65,10 @@ pub struct Project {
     /// The next hand-off starts a session of its own from `session`, leaving that one as it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fork: bool,
+    /// Whether work a seat hands off here runs without you pressing Run. None: as the conversation
+    /// says (`Own::auto_run`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<bool>,
 }
 
 /// What a seat may look at, with the tools of this module: all of it only read.
@@ -116,6 +120,7 @@ impl Project {
             session: None,
             spent: None,
             fork: false,
+            auto: None,
         }
     }
 

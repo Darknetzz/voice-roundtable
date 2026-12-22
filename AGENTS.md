@@ -197,7 +197,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   conversation's projects, and the other conversations where that is on, never writing. A CLI's own file tools and shell stay off; it reads a
   project only through the `project` MCP server. The one exception is `handoff.rs`: work a seat
   hands off runs in a CLI of its own, in the project's folder, with the user's own settings for
-  it, and only after the user presses Run (`Engine::run_task`). Nothing else may start it.
+  it, and only after the user presses Run (`Engine::run_task`) or where they let it run without (`Engine::runs_alone`,
+  the one test of that: `Project::auto`, else `Own::auto_run`, else `Config::handoff_auto`, all off by default). Nothing else may start it.
+  No import, backup or phone turns that on.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
   are git-ignored; never commit them and never print their values, in an error message either.
@@ -493,6 +495,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   `raise` brings that window forward instead.
 - A seat's `<task project="...">` becomes a `Speaker::Task` line (`Job::Asked`), and the
   `Speaker::Worked` line of the report goes back to it to tell (`Turns::worked`, `reporting`).
+  What runs by itself goes through `Turns::queued`, filled only with what a reply just handed off, so turning it on
+  starts nothing old, and `run_queued`: one at a time in a project (they would share files and session), and no more than
+  `MAX_ALONE` since the user's last message (`Turns::handed_since_you`). A queued task is still `Asked`; `news.rs` leaves it out.
   Lines know tasks by index, and `Event::Worked` by the conversation's key: a conversation with
   a task running is never closed. A running task is `Failed` once its file is opened again
   after the app was closed. The session a

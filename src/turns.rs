@@ -497,6 +497,8 @@ pub struct Turns {
     /// Where memories are used, those the model that has the floor knows already, each as
     /// `memories::key` has it and whether it is a shared one. None where they are not.
     pub known: Option<Vec<(bool, String)>>,
+    /// The tasks that run by themselves once their project is free, by line: `Engine::run_queued` keeps it.
+    pub queued: Vec<usize>,
     /// What a reply has between single asterisks is what its character does: shown, not spoken.
     pub actions: bool,
     left: u32,
@@ -634,6 +636,7 @@ impl Turns {
             reacting: Vec::new(),
             known: None,
             groups: Vec::new(),
+            queued: Vec::new(),
             actions: false,
             left: 0,
             seats,
@@ -1839,6 +1842,8 @@ impl Turns {
             at += 1;
             lines.binary_search(&(at - 1)).is_err()
         });
+        self.queued.retain(|at| lines.binary_search(at).is_err());
+        self.queued.iter_mut().for_each(|at| *at -= lines.partition_point(|gone| gone < at));
         self.edition += 1;
         self.capped &= !rest;
         let mut actions = Vec::new();
@@ -1869,6 +1874,7 @@ impl Turns {
     pub fn clear(&mut self) -> Vec<Action> {
         let out = self.cut();
         self.lines.clear();
+        self.queued.clear();
         self.summary = Summary::default();
         self.held.clear();
         self.capped = false;
@@ -1897,6 +1903,25 @@ impl Turns {
             Speaker::Task { by, job } => Some((by, job, line.project.as_deref()?, &line.text)),
             _ => None,
         }
+    }
+
+    /// How many tasks seats handed off have been run since the user's last message.
+    pub fn handed_since_you(&self) -> usize {
+        let ran = |line: &&Line| match line.speaker {
+            Speaker::Task { by, job } => by != HUMAN && !matches!(job, Job::Asked | Job::Dropped),
+            _ => false,
+        };
+        self.since_you().iter().filter(ran).count()
+    }
+
+    /// The lines after the user's last message, aloud or private.
+    pub fn since_you(&self) -> &[Line] {
+        let yours = |line: &Line| match line.speaker {
+            Speaker::Human => true,
+            Speaker::Aside { from, .. } => from == HUMAN,
+            _ => false,
+        };
+        &self.lines[self.lines.iter().rposition(yours).map_or(0, |at| at + 1)..]
     }
 
     /// Move a task on: an asked one may run or be dropped, a running one may be dropped. Says
@@ -2037,7 +2062,7 @@ impl Turns {
     }
 
     /// A line as the transcript shows it, without the reactions to it. None for one it does not show.
-    fn entry(&self, line: &Line) -> Option<String> {
+    fn entry(&self, index: usize, line: &Line) -> Option<String> {
         Some(match line.speaker {
             Speaker::Human => match line.deed {
                 Deed::Said => format!("{}: {}{}", self.me, line.text, attached(line)),
@@ -2057,7 +2082,8 @@ impl Turns {
             Speaker::Task { by, job } => {
                 let by = if by == HUMAN { self.me.as_str() } else { by.name() };
                 let project = line.project.as_deref().unwrap_or("");
-                format!("({by} handed work to the code agent of {project}, {}: {})", job.said(), line.text)
+                let far = if self.queued.contains(&index) { "next in line to run" } else { job.said() };
+                format!("({by} handed work to the code agent of {project}, {far}: {})", line.text)
             }
             Speaker::Worked(by) => {
                 let project = line.project.as_deref().unwrap_or("");
@@ -2086,7 +2112,7 @@ impl Turns {
     pub fn stretch(&self, from: usize, to: usize, chars: usize) -> (String, usize) {
         let (mut text, mut left) = (String::new(), chars);
         for (index, line) in self.lines.iter().enumerate().take(to).skip(from) {
-            let Some(entry) = Some(line).filter(|line| summed(line)).and_then(|line| self.entry(line)) else {
+            let Some(entry) = Some(line).filter(|line| summed(line)).and_then(|line| self.entry(index, line)) else {
                 continue;
             };
             let long = entry.chars().count() + 1;
@@ -2112,7 +2138,7 @@ impl Turns {
         let mut kept: Vec<(usize, String, Option<String>)> = Vec::new();
         let mut chars = 0;
         for (index, line) in self.lines.iter().enumerate().rev() {
-            let Some(entry) = self.entry(line) else { continue };
+            let Some(entry) = self.entry(index, line) else { continue };
             let reactions = self.reactions(line).map(|all| match (line.speaker, line.deed) {
                 (Speaker::Model(who), _) => format!("(Reactions to what {} said: {all})", who.name()),
                 (_, Deed::Did | Deed::Happened) => format!("(Reactions to that: {all})"),
@@ -3318,6 +3344,9 @@ mod tests {
         assert!(
             t.transcript().contains("(Claude handed work to the code agent of app, waiting for approval: Add a test")
         );
+        t.queued = vec![at];
+        assert!(t.transcript().contains("the code agent of app, next in line to run: Add a test"));
+        t.queued.clear();
         // It cannot end before it runs, and a dropped one cannot run.
         assert!(t.worked(at, "Done.", true, None).is_empty());
         assert!(t.set_job(at, Job::Running));
@@ -3333,6 +3362,27 @@ mod tests {
         let mut u = two(4);
         u.load(lines);
         assert_eq!(u.task(at).unwrap().1, Job::Failed);
+    }
+
+    #[test]
+    fn work_run_is_counted_from_your_last_message() {
+        let mut t = two(4);
+        let claude = Who::new("Claude");
+        let run = |t: &mut Turns, by, job| {
+            let at = t.hand("app", "Fix it.").unwrap();
+            t.lines[at].speaker = Speaker::Task { by, job };
+        };
+        t.heard("Claude, go on");
+        for job in [Job::Running, Job::Done, Job::Failed, Job::Asked, Job::Dropped] {
+            run(&mut t, claude, job);
+        }
+        run(&mut t, HUMAN, Job::Done);
+        assert_eq!(t.handed_since_you(), 3, "what waits, was refused or is yours does not count");
+        t.tell(claude, "Psst", true);
+        assert_eq!(t.handed_since_you(), 0, "a private message is one too");
+        run(&mut t, claude, Job::Done);
+        t.heard("And again");
+        assert_eq!(t.handed_since_you(), 0);
     }
 
     #[test]

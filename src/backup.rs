@@ -373,6 +373,8 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
             mic: current.mic,
             sound: current.sound,
             phone: current.phone.clone(),
+            // Whether code agents run unasked is for this computer to say.
+            handoff_auto: current.handoff_auto,
             base: current.base.clone(),
             ..read.clone()
         };
@@ -606,6 +608,14 @@ mod tests {
                 assert_eq!(new.plugins["todos"], text.contains("todos"));
             }
         }
+    }
+
+    #[test]
+    fn a_backup_does_not_have_work_run_by_itself() {
+        let parts = Parts { settings: true, ..Parts::default() };
+        let text = "handoff_auto = true\nhandoff_timeout_mins = 45";
+        let new = merged(&Config::default(), text, parts, &mut Taken::default()).unwrap();
+        assert_eq!((new.handoff_auto, new.handoff_timeout_mins), (false, 45));
     }
 
     #[test]

@@ -548,6 +548,24 @@ pub fn run_task(window: WebviewWindow, call: State<Call>, index: usize, edition:
     said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.run_task(index))))
 }
 
+/// Let it run, and what is handed to its project after it without asking.
+#[tauri::command]
+pub fn always_run(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.always_run(index))))
+}
+
+/// Have work handed off in the conversation on screen run without Run or not, or (none) as the settings say.
+#[tauri::command]
+pub fn set_auto_run(window: WebviewWindow, call: State<Call>, on: Option<bool>) {
+    call.with(&window, |engine| engine.set_auto_run(on))
+}
+
+/// The same for one of its projects, or (none) as the conversation says.
+#[tauri::command]
+pub fn set_project_auto(window: WebviewWindow, call: State<Call>, project: String, on: Option<bool>) {
+    call.with(&window, |engine| engine.set_project_auto(&project, on))
+}
+
 /// Do not run the task at this line, or stop it.
 #[tauri::command]
 pub fn drop_task(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {

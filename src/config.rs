@@ -31,6 +31,9 @@ pub struct Config {
     pub request_timeout_secs: u64,
     /// Minutes before work handed to a project's code agent is stopped.
     pub handoff_timeout_mins: u64,
+    /// Work a seat hands to a project's code agent runs without you pressing Run, where neither the
+    /// project nor the conversation says.
+    pub handoff_auto: bool,
     /// Loudness of the voices, in percent.
     pub volume: u32,
     /// Loudness of the app's own sounds, in percent: a message that comes, a call that starts or ends.
@@ -2049,6 +2052,7 @@ impl Default for Config {
             reply_language: "English".into(),
             request_timeout_secs: 60,
             handoff_timeout_mins: 30,
+            handoff_auto: false,
             volume: 100,
             sound_volume: 100,
             mic: true,

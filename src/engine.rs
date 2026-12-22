@@ -154,6 +154,11 @@ struct Feed {
 /// Wakes the window when something happened that it should show.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
+/// How many tasks run by themselves after a message of yours, before the next one waits for Run: a seat is
+/// told how its work went and may hand off more, with nobody there to stop it.
+const MAX_ALONE: usize = 5;
+const ENOUGH: &str = "Five tasks have run since your last message, so more of them wait for you to press Run.";
+
 /// Tells the conversations open in an engine apart, whether or not they have a file yet.
 pub type Key = u64;
 
@@ -970,6 +975,12 @@ impl Engine {
                 for why in refused {
                     self.here.turns.note(&why);
                 }
+                // Only what was handed off just now: older work that waits is left for the user.
+                let asked = |at: &usize| matches!(self.here.turns.task(*at), Some((_, turns::Job::Asked, ..)));
+                let asked: Vec<usize> = (start..self.here.turns.lines.len()).filter(asked).collect();
+                self.here.turns.queued.extend(asked);
+                // Before the next seat is asked, which is told what runs.
+                self.run_queued();
                 self.act(actions);
                 // Closed already when it was spoken.
                 self.break_off(id);
@@ -1026,6 +1037,7 @@ impl Engine {
                     }
                     Err(why) => self.here.turns.worked(index, &why, false, None),
                 };
+                self.run_queued();
                 self.act(actions);
             }
             Event::Chimed => {
@@ -1165,11 +1177,11 @@ impl Engine {
         for c in open() {
             let (lines, edition) = (&c.turns.lines, c.turns.edition);
             let Some((_, told)) = told.iter_mut().find(|(key, _)| *key == c.key) else {
-                told.push((c.key, news::Told::all(lines, edition)));
+                told.push((c.key, news::Told::all(lines, &c.turns.queued, edition)));
                 continue;
             };
             let free = c.turns.phase() == Phase::Idle && c.turns.held().is_empty();
-            let Some(what) = told.news(lines, edition, free) else { continue };
+            let Some(what) = told.news(lines, &c.turns.queued, edition, free) else { continue };
             let saved = self.history.iter().find(|s| Some(s.id) == c.current);
             if Some(c.key) != call && !saved.is_some_and(|s| s.muted) {
                 let title = saved.map(|s| s.title.clone()).unwrap_or_default();
@@ -1804,6 +1816,7 @@ impl Engine {
         self.set_whispers(own.whispers);
         self.set_fair(own.fair);
         self.set_tag_space(own.tag_space);
+        self.set_auto_run(own.auto_run);
     }
 
     fn written(&self) -> Written {
@@ -2182,6 +2195,21 @@ impl Engine {
     pub fn set_fair(&mut self, on: Option<bool>) {
         self.here.own.fair = on;
         self.here.turns.fair = on.unwrap_or(self.config.fair_rotation);
+    }
+
+    /// Have work handed off in the conversation on screen run without Run or not, or (`None`) as the
+    /// settings say, where its project does not say. Work that waits already is left waiting.
+    pub fn set_auto_run(&mut self, on: Option<bool>) {
+        self.here.own.auto_run = on;
+        self.run_queued();
+    }
+
+    /// The same for one project, or (`None`) as the conversation says.
+    pub fn set_project_auto(&mut self, name: &str, on: Option<bool>) {
+        if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name) {
+            project.auto = on;
+        }
+        self.run_queued();
     }
 
     /// Have the seats in the conversation on screen encouraged to whisper to each other or not,
@@ -2639,6 +2667,7 @@ impl Engine {
             let flow = engine.here.own.flow.unwrap_or_else(|| engine.config.flow());
             engine.here.turns.flow(flow);
             engine.here.turns.fair = engine.here.own.fair.unwrap_or(engine.config.fair_rotation);
+            engine.run_queued();
             engine.here.turns.set_me(&engine.config.me());
         });
         let new = &self.config;
@@ -2748,6 +2777,48 @@ impl Engine {
         memories::add(&self.config.base, new).map(|_| ())
     }
 
+    /// Whether work a seat hands to this project runs without you pressing Run: as the project says,
+    /// else the conversation, else the settings.
+    pub fn runs_alone(&self, project: &Project) -> bool {
+        let on = project.auto.or(self.here.own.auto_run).unwrap_or(self.config.handoff_auto);
+        on && plugin::is_on(&self.config, "handoff")
+    }
+
+    /// Run what is queued in projects where nothing runs: two at once would change the same files and
+    /// go on in the same session. What is not to run by itself, or no more of it, waits for you.
+    fn run_queued(&mut self) {
+        for index in std::mem::take(&mut self.here.turns.queued) {
+            let turns = &self.here.turns;
+            let Some((_, turns::Job::Asked, name, _)) = turns.task(index) else { continue };
+            let same = |other: &str| other.eq_ignore_ascii_case(name);
+            if !self.here.projects.iter().any(|p| same(&p.name) && self.runs_alone(p)) {
+                continue;
+            }
+            if self.here.running.iter().any(|(at, _)| turns.task(*at).is_some_and(|task| same(task.2))) {
+                self.here.turns.queued.push(index);
+            } else if turns.handed_since_you() < MAX_ALONE {
+                self.run_task(index);
+            } else if !turns.since_you().iter().any(|line| line.text == ENOUGH) {
+                self.here.turns.note(ENOUGH);
+            }
+        }
+    }
+
+    /// Let the task at this line run, and from now on what is handed to its project without asking.
+    pub fn always_run(&mut self, index: usize) {
+        let Some((_, turns::Job::Asked, name, _)) = self.here.turns.task(index) else { return };
+        let same = |other: &str| other.eq_ignore_ascii_case(name);
+        let busy = self.here.running.iter().any(|(at, _)| self.here.turns.task(*at).is_some_and(|task| same(task.2)));
+        if let Some(project) = self.here.projects.iter_mut().find(|p| same(&p.name)) {
+            project.auto = Some(true);
+        }
+        if !busy {
+            self.run_task(index);
+        } else if !self.here.turns.queued.contains(&index) {
+            self.here.turns.queued.push(index);
+        }
+    }
+
     /// Let the task at this line run, once you have read it.
     pub fn run_task(&mut self, index: usize) {
         let Some((_, crate::turns::Job::Asked, project, _)) = self.here.turns.task(index) else { return };
@@ -2759,6 +2830,7 @@ impl Engine {
             self.here.turns.set_job(index, crate::turns::Job::Dropped);
             return self.here.turns.note(&format!("There is no project {project} in this conversation."));
         }
+        self.here.turns.queued.retain(|at| *at != index);
         self.here.turns.set_job(index, crate::turns::Job::Running);
         self.start(index);
     }
@@ -2768,6 +2840,7 @@ impl Engine {
         if let Some((_, stop)) = self.here.running.iter().find(|(at, _)| *at == index) {
             stop.store(true, Ordering::Relaxed);
         } else {
+            self.here.turns.queued.retain(|at| *at != index);
             self.here.turns.set_job(index, crate::turns::Job::Dropped);
         }
     }
@@ -5111,6 +5184,111 @@ pub(crate) mod tests {
         assert!(rig.here.turns.lines.last().unwrap().text.contains("Code hand-off is off"));
     }
 
+    /// A project whose folder is not there, so that work in it fails before a code agent starts.
+    fn nowhere(rig: &mut Rig, name: &str) {
+        let path = rig.dir.join("gone").join(name);
+        rig.here.projects.push(Project::new(name, &path));
+    }
+
+    /// A seat's reply that hands off work to each of these projects comes in. Returns the tasks' lines.
+    fn hands_off(rig: &mut Rig, to: &[&str]) -> Vec<usize> {
+        let before = rig.here.turns.lines.len();
+        let actions = rig.here.turns.typed("go on");
+        let Some(Action::Ask { id, .. }) = actions.last() else { panic!("{actions:?}") };
+        let text = to.iter().map(|name| format!("<task project=\"{name}\">Fix it.</task>")).collect::<String>();
+        let key = rig.here.key;
+        let result = Ok(Answer { text, ..Answer::default() });
+        rig.handle(Event::Reply { key, id: *id, result, used: Vec::new() });
+        (before..rig.here.turns.lines.len()).filter(|at| rig.here.turns.task(*at).is_some()).collect()
+    }
+
+    fn job(rig: &Rig, at: usize) -> turns::Job {
+        rig.here.turns.task(at).unwrap().1
+    }
+
+    #[test]
+    fn the_project_has_the_last_say_on_running_alone_then_the_conversation() {
+        let mut rig = rig();
+        nowhere(&mut rig, "app");
+        for app in [false, true] {
+            rig.config.handoff_auto = app;
+            for own in [None, Some(false), Some(true)] {
+                rig.set_auto_run(own);
+                for project in [None, Some(false), Some(true)] {
+                    rig.set_project_auto("app", project);
+                    let on = rig.runs_alone(&rig.here.projects[0]);
+                    assert_eq!(on, project.or(own).unwrap_or(app), "{app} {own:?} {project:?}");
+                }
+            }
+        }
+        rig.config.plugins.insert("handoff".into(), false);
+        assert!(!rig.runs_alone(&rig.here.projects[0]));
+    }
+
+    #[test]
+    fn work_runs_alone_only_where_it_may_and_one_at_a_time() {
+        let mut rig = rig();
+        rig.add("Claude");
+        nowhere(&mut rig, "app");
+        nowhere(&mut rig, "site");
+        let old = hands_off(&mut rig, &["app"])[0];
+        assert_eq!(job(&rig, old), turns::Job::Asked, "it is off at first");
+        assert!(rig.here.turns.queued.is_empty());
+        rig.set_project_auto("app", Some(true));
+        let tasks = hands_off(&mut rig, &["app", "app", "site", "elsewhere"]);
+        let jobs: Vec<_> = tasks.iter().map(|at| job(&rig, *at)).collect();
+        assert_eq!(jobs, [turns::Job::Running, turns::Job::Asked, turns::Job::Asked, turns::Job::Asked]);
+        assert_eq!(rig.here.turns.queued, [tasks[1]], "the others wait for the user");
+        rig.settle_until(|rig| job(rig, tasks[1]) == turns::Job::Failed);
+        assert!(rig.here.turns.queued.is_empty());
+        let waits = [old, tasks[2], tasks[3]];
+        assert!(waits.iter().all(|at| job(&rig, *at) == turns::Job::Asked), "what waited is not run by turning it on");
+    }
+
+    #[test]
+    fn queued_work_waits_for_you_once_it_is_not_to_run_alone() {
+        let mut rig = rig();
+        rig.add("Claude");
+        nowhere(&mut rig, "app");
+        rig.set_auto_run(Some(true));
+        let tasks = hands_off(&mut rig, &["app", "app", "app"]);
+        assert_eq!(rig.here.turns.queued, tasks[1..]);
+        rig.drop_task(tasks[1]);
+        assert_eq!((job(&rig, tasks[1]), rig.here.turns.queued.as_slice()), (turns::Job::Dropped, &tasks[2..]));
+        rig.set_auto_run(None);
+        assert!(rig.here.turns.queued.is_empty());
+        assert_eq!(job(&rig, tasks[2]), turns::Job::Asked);
+    }
+
+    #[test]
+    fn always_run_runs_this_and_what_comes_after() {
+        let mut rig = rig();
+        rig.add("Claude");
+        nowhere(&mut rig, "app");
+        let tasks = hands_off(&mut rig, &["app", "app"]);
+        rig.always_run(tasks[0]);
+        assert_eq!((job(&rig, tasks[0]), job(&rig, tasks[1])), (turns::Job::Running, turns::Job::Asked));
+        assert_eq!(rig.here.projects[0].auto, Some(true));
+        rig.always_run(tasks[1]);
+        assert_eq!(rig.here.turns.queued, [tasks[1]], "after the one that runs");
+    }
+
+    #[test]
+    fn after_five_tasks_the_next_waits_until_you_say_something() {
+        let mut rig = rig();
+        rig.add("Claude");
+        nowhere(&mut rig, "app");
+        rig.set_auto_run(Some(true));
+        let tasks = hands_off(&mut rig, &["app"; 7]);
+        rig.settle_until(|rig| rig.here.running.is_empty() && rig.here.turns.queued.is_empty());
+        let ran = tasks.iter().filter(|at| job(&rig, **at) == turns::Job::Failed).count();
+        assert_eq!(ran, MAX_ALONE);
+        assert_eq!(rig.here.turns.lines.iter().filter(|line| line.text == ENOUGH).count(), 1, "said once");
+        rig.settle();
+        let next = hands_off(&mut rig, &["app"])[0];
+        assert_eq!(job(&rig, next), turns::Job::Running);
+    }
+
     #[test]
     fn a_conversation_with_a_task_running_is_not_idle() {
         let mut conversation = Conversation::new(1, &Config::default(), Vec::new());
@@ -5253,8 +5431,10 @@ pub(crate) mod tests {
         rig.here.running.push((task, run.clone()));
         let at = rig.here.turns.lines.iter().position(|l| l.speaker == Speaker::Human).unwrap();
         assert!(rig.delete_line(at, true).is_err(), "its task runs");
+        rig.here.turns.queued.push(task);
         rig.delete_line(at, false).unwrap();
         assert_eq!(rig.here.running[0].0, task - 1);
+        assert_eq!(std::mem::take(&mut rig.here.turns.queued), [task - 1]);
         let result = Err("no such agent".to_string());
         let key = rig.here.key;
         rig.handle(Event::Worked { key, run, project: "app".into(), result });

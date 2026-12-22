@@ -89,10 +89,12 @@ setInterval(() => {
 /// How far work handed to a code agent got, in words.
 const JOBS = { asked: "Waiting for you", running: "Running…", done: "Done", failed: "Failed", dropped: "Not run" };
 
+/// The project a task names, if the conversation has it: seats need not mind capitals.
+const shelfOf = (project) => view.projects.find((p) => p.name.toLowerCase() === project?.toLowerCase());
+
 /// Who does the work handed to a project, by name.
 function coderOf(project) {
-  const shelf = view.projects.find((p) => p.name === project);
-  return shelf?.coder === "codex" ? "Codex" : "Claude Code";
+  return shelfOf(project)?.coder === "codex" ? "Codex" : "Claude Code";
 }
 
 /// A message's buttons: Reply to a seat still here, or Edit (`messages.js`), React (`reactions.js`), and a ⋮ with the rest in
@@ -182,31 +184,39 @@ function line(shown, tags, whole, picture) {
     else opensYou(who);
     const state = document.createElement("span");
     state.className = `job ${shown.job}`;
-    state.textContent = JOBS[shown.job];
+    state.textContent = shown.queued ? "Next in line" : JOBS[shown.job];
     head.append(who, ` → ${coder} in ${shown.project}`, state);
     const text = document.createElement("div");
     text.className = "text";
     text.textContent = shown.text;
     el.append(head, text);
     const index = view.lines.indexOf(shown);
+    const row = document.createElement("div");
+    row.className = "pick";
     if (shown.job === "asked") {
+      el.classList.toggle("waits", !shown.queued);
       const run = document.createElement("button");
-      run.textContent = "Run";
+      run.className = "accent run";
+      run.append(symbol("play"), "Run");
       run.title = `Let ${coder} do this in ${shown.project}: it may change files there`;
       run.onclick = () => invoke("run_task", { index, edition: view.edition });
       const no = document.createElement("button");
-      no.textContent = "Don't run";
+      no.className = "refuse";
+      no.append(symbol("x"), "Don't run");
       no.onclick = () => invoke("drop_task", { index, edition: view.edition });
-      const row = document.createElement("div");
-      row.className = "pick";
-      row.append(...(pluginOn("handoff") ? [run] : []), no);
+      const always = document.createElement("button");
+      always.className = "always";
+      always.append(symbol("lucide/fast-forward"), `Always run in ${shown.project}`);
+      always.title = `Run this, and from now on whatever a seat hands to ${coder} in ${shown.project}, without asking you. Projects in the conversation's settings turns it off`;
+      always.onclick = () => invoke("always_run", { index, edition: view.edition });
+      const shelf = shelfOf(shown.project);
+      row.append(...(pluginOn("handoff") ? [run] : []), no, ...(pluginOn("handoff") && shelf && !shelf.alone ? [always] : []));
       el.append(row);
     } else if (shown.job === "running") {
       const stop = document.createElement("button");
-      stop.textContent = "Stop";
+      stop.className = "danger";
+      stop.append(symbol("square"), "Stop");
       stop.onclick = () => invoke("drop_task", { index, edition: view.edition });
-      const row = document.createElement("div");
-      row.className = "pick";
       row.append(stop);
       el.append(row);
     }
@@ -733,7 +743,7 @@ function draw(next) {
   const lines = $("lines");
   const tags = new Map(view.tags);
   // The colours are part of what a line was drawn from: a new setting redraws them all.
-  const style = JSON.stringify([view.tags, view.whole, view.picture, view.fold_notes, view.unfold_thinking, view.remembers]);
+  const style = JSON.stringify([view.tags, view.whole, view.picture, view.fold_notes, view.unfold_thinking, view.remembers, view.projects.map((p) => [p.name, p.coder, p.alone])]);
   forgetPictures();
   view.lines.forEach((shown, i) => {
     const key = JSON.stringify(shown) + style;

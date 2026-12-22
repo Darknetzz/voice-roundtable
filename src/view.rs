@@ -132,6 +132,8 @@ pub struct View {
     fair: Option<bool>,
     /// Whether a tag picked gets a space after it, where it does not follow the settings.
     tag_space: Option<bool>,
+    /// Whether work handed off in it runs without Run, where it does not follow the settings.
+    auto_run: Option<bool>,
     /// Whether it gets one here.
     spaced: bool,
     /// Every connector, and how it stands in the conversation on screen.
@@ -175,6 +177,9 @@ pub struct Shelf {
     thinking: String,
     session: Option<String>,
     fork: bool,
+    /// Whether work handed off here runs without Run: what the project says, if it does, and what holds.
+    auto: Option<bool>,
+    alone: bool,
 }
 
 /// A connector in the conversation on screen: whether it is on, and each seat with a table for
@@ -265,6 +270,8 @@ pub struct Shown {
     /// For `task`, work handed to a project's code agent: how far it got (`asked`, `running`,
     /// `done`, `failed`, `dropped`). `worked` is what the code agent reported.
     job: Option<turns::Job>,
+    /// For a `task` that is `asked`: it runs by itself once the one before it is done.
+    queued: bool,
     /// For `remember`, a memory a seat proposes: whether it is for everyone, and what became of it.
     proposed: Option<(bool, turns::Fate)>,
     /// The project a task or report is about.
@@ -474,6 +481,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             who,
             seat,
             job,
+            queued: engine.here.turns.queued.contains(&index),
             project,
             files,
             retry,
@@ -557,6 +565,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         whispers: engine.here.own.whispers,
         fair: engine.here.own.fair,
         tag_space: engine.here.own.tag_space,
+        auto_run: engine.here.own.auto_run,
         spaced: engine.here.own.tag_space.unwrap_or(config.tag_space),
         connectors: engine
             .connected()
@@ -579,6 +588,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
                 thinking: p.thinking.clone(),
                 session: p.session.clone(),
                 fork: p.fork,
+                auto: p.auto,
+                alone: engine.runs_alone(p),
             })
             .collect(),
         layout: config.workspace,

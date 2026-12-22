@@ -1211,6 +1211,44 @@ button.danger:hover:not(:disabled) {
   margin-top: 6px;
 }
 
+/* Work that waits for you stands out from what was only said. */
+.line.task.waits {
+  border: 2px solid var(--accent);
+}
+
+.line.task.waits .job {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.line.task .pick {
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+
+.line.task .pick button {
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+
+.line.task .pick .run {
+  padding-inline: 26px;
+}
+
+.line.task .pick .refuse {
+  border-color: var(--weak);
+}
+
+.line.task .pick .always {
+  background: none;
+  color: var(--accent);
+}
+
+.line.task .pick .always:hover {
+  background: var(--button-over);
+}
+
 .line.remember .weak {
   margin-top: 4px;
   font-size: 12px;

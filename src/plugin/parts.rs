@@ -150,7 +150,7 @@ impl Plugin for Handoff {
 
     fn features(&self) -> &'static [&'static str] {
         &[
-            "A seat writes down the work, and it runs once you press Run. You can hand over work yourself under Projects.",
+            "A seat writes down the work, and it runs once you press Run, or by itself where you say so. You can hand over work yourself under Projects.",
             "The code agent works in the project's folder with your own settings for it, and its report comes back to the conversation.",
             "Turned off, seats are not told they can hand work over. Work that is running finishes.",
         ]

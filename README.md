@@ -460,7 +460,19 @@ Nothing runs yet:
 - **Run** starts it. While it runs the line says so, and **Stop** ends it.
 - **Don't run** leaves it as it is, marked Not run.
 
-A seat's work never runs without that click. Work you hand off yourself does: under each project
+- **Always run in** the project starts it too, and from then on whatever a seat hands to that project,
+  without asking.
+
+A seat's work runs without that click only where you say so: **Run without asking**, for each project
+or for the whole conversation on its Projects page, or for all of them (`handoff_auto`, Settings →
+Turns & limits). The project's say goes before the conversation's, and that before the settings'. All
+are off at first. Turning it on starts nothing that waits already. In each project one piece runs at a
+time and the next is marked Next in line. After five pieces since your last message more of it waits
+for **Run**, since a seat that is told how its work went may hand off more. The code agent then changes
+files before you have read what it is to do, and a message from a paired phone can lead to it too.
+An imported conversation or settings backup never turns it on.
+
+Work you hand off yourself runs at once: under each project
 on the Projects page there is a box for it and **Hand off**.
 
 When the code agent is done, what it said is a line of its own ("Claude Code in
@@ -493,7 +505,7 @@ Unlike a seat, the code agent is the CLI as you have it set up, with your own se
 Its model and how much it thinks are those your settings name, unless you pick others for the
 project on the Projects page.
 
-So check what your settings let it do before you press Run. With Claude Code, a command your
+So check what your settings let it do before you press Run, or let work run without asking. With Claude Code, a command your
 `permissions.allow` does not list is refused and reported. Your instructions still hold: if your
 `CLAUDE.md` says to commit and push, it will try, and say so when it cannot.
 

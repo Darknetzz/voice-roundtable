@@ -1028,15 +1028,6 @@ const pages = {
     };
     nextBy.disabled = !own;
     until.onchange = nextBy.onchange = sendFlow;
-    // On, off, or as in the settings (none); also at once.
-    const ownSay = (now, app, command) => {
-      const said = { true: "on", false: "off" }[now] ?? "app";
-      const pick = el("select", {},
-        ...[["app", `As in Settings (${app ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
-          el("option", { value, selected: value === said }, label)));
-      pick.onchange = () => invoke(command, { on: pick.value === "app" ? null : pick.value === "on" });
-      return pick;
-    };
     const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
     const spaced = ownSay(view?.tag_space, draft?.tag_space, "set_tag_space");
     const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
@@ -1176,6 +1167,11 @@ const pages = {
               "Stop handed-off work after",
               slider(...bind(draft, "handoff_timeout_mins"), { min: 5, max: 120, show: (v) => `${v} min` }),
               "Work a project's code agent was given.",
+            ],
+            [
+              "Run handed-off work",
+              check(...bind(draft, "handoff_auto"), "Without asking"),
+              `${RUNS_ALONE} A conversation and each of its projects can say otherwise.`,
             ],
           ]
         : []),
@@ -1700,7 +1696,7 @@ function phonesBox() {
     return el("div", { className: "phone-row" }, symbol("lucide/smartphone"), el("span", {}, name, el("small", { className: "weak" }, seen)), el("div", { className: "may" }, el("label", { className: "check" }, run, "May run code tasks"), el("label", { className: "check" }, change, "May change settings")), out);
   });
   return [
-    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins, and can copy your servers and agents to the phone. It gets the servers' keys only when you say yes to it here, each time. All of them can read your conversations, write in them and change a conversation's own settings."),
+    headed("h3", "Paired phones", "A phone that may run code tasks can press Run on work a seat hands to Claude Code or Codex. Where work runs without asking, a message from any of them can lead a seat to start some. One that may change settings can change you, turns and replies, agents, presets and snippets, but no servers, keys or plugins, and can copy your servers and agents to the phone. It gets the servers' keys only when you say yes to it here, each time. All of them can read your conversations, write in them and change a conversation's own settings."),
     ...(rows.length ? rows : [el("p", { className: "weak" }, "None yet.")]),
     el("div", { className: "buttons" }, start),
     ...code,
@@ -3317,12 +3313,25 @@ function plugsPage() {
   ];
 }
 
+/// On, off, or as `whose` say (none), which is `app` now; sent at once, with `more`.
+function ownSay(now, app, command, whose = "Settings", more = {}) {
+  const said = { true: "on", false: "off" }[now] ?? "app";
+  const pick = el("select", {},
+    ...[["app", `As in ${whose} (${app ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
+      el("option", { value, selected: value === said }, label)));
+  pick.onchange = () => invoke(command, { ...more, on: pick.value === "app" ? null : pick.value === "on" });
+  return pick;
+}
+
+/// What running work without Run means, for the ? of each place that sets it.
+const RUNS_ALONE = "Work a seat hands off starts without asking you, so its code agent changes files in the project before you have read what it is to do. One piece runs at a time in each project. After five since your last message, more of it waits for you to press Run.";
+
 /// The folders the conversation's seats may read: each with a button to take it away, and one to
 /// pick another. The app picks the folder; the page never names one.
 function projectsPage() {
   const hands = pluginOn("handoff");
   const rows = el("div", { className: "stack plugs" });
-  for (const { name, path, coder, model, thinking, session, fork } of view.projects) {
+  for (const { name, path, coder, model, thinking, session, fork, auto } of view.projects) {
     const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
     remove.onclick = () => {
       // Its files in the editor are closed with it.
@@ -3365,6 +3374,7 @@ function projectsPage() {
               el("div", { className: "pick" }, el("span", {}, "Model"), models.box, el("span", {}, "Thinking"), think),
               models.hint,
               ...(coder === "claude" || session ? sessionPicker(name, coder, session, fork) : []),
+              el("div", { className: "pick" }, el("span", {}, "Run without asking"), ownSay(auto, view.auto_run ?? draft?.handoff_auto, "set_project_auto", "this conversation", { project: name })),
               task,
               el("div", { className: "pick" }, hand),
             ]
@@ -3379,8 +3389,9 @@ function projectsPage() {
       "h2",
       "Projects",
       "Code the seats may read in this conversation, to talk about it. They can list, read and search its files, and cannot change them. Files git ignores, .env files and keys are never read.",
-      ...(hands ? ["To change code, a seat hands the work to the project's code agent, which runs once you press Run. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow."] : []),
+      ...(hands ? ["To change code, a seat hands the work to the project's code agent, which runs once you press Run, or by itself with Run without asking on. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow."] : []),
     ),
+    ...(hands ? [grid(["Run without asking", ownSay(view.auto_run, draft?.handoff_auto, "set_auto_run"), `${RUNS_ALONE} Each project can say otherwise.`])] : []),
     view.projects.length ? rows : el("p", { className: "weak" }, "No projects yet."),
     el("div", { className: "pick add" }, add),
   ];

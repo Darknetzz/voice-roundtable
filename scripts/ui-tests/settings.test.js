@@ -659,6 +659,23 @@ test("a project's code agent has the same list, its default not named", async ()
   assert.equal(ui.said.find(([command]) => command === "tune_coder")[1].model, "small");
 });
 
+test("whether work runs without asking is said by the app, the conversation and each project", async () => {
+  const ui = start();
+  ui.view.projects = [{ name: "app", path: "C:/app", coder: "codex", model: "", thinking: "", session: null, fork: false, auto: false }];
+  ui.view.auto_run = true;
+  await opened(ui, "conversation:projects");
+  const [own, project] = ["As in Settings (off)", "As in this conversation (on)"].map((label) =>
+    pick(ui.elements.page, (node) => node.tagName === "SELECT" && holds(node, label)));
+  assert.deepEqual([own, project].map((list) => list.children.find((each) => each.selected).value), ["on", "off"]);
+  const sent = (command) => ui.said.filter(([said]) => said === command).map(([, args]) => ({ ...args }));
+  own.value = "app";
+  own.onchange();
+  assert.deepEqual(sent("set_auto_run"), [{ on: null }]);
+  project.value = "on";
+  project.onchange();
+  assert.deepEqual(sent("set_project_auto"), [{ project: "app", on: true }]);
+});
+
 test("a seat's connector that is off in the conversation is unticked and cannot be ticked", async () => {
   const ui = start();
   const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "", without: ["chess"] };

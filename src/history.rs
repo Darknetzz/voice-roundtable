@@ -35,6 +35,10 @@ pub struct Own {
     /// off there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memories: Option<bool>,
+    /// Whether work its seats hand off runs without you pressing Run, where the project does not
+    /// say (`Project::auto`, `Config::handoff_auto`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_run: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1052,13 +1056,15 @@ impl Imported {
         conversation.past = false;
         // Nor to the memories here.
         conversation.own.memories = Some(false);
+        // Nor does work its seats hand off run by itself.
+        conversation.own.auto_run = None;
         // Nor does it have an agent here write on.
         conversation.summary.on = false;
         conversation.folder = conversation.folder.as_deref().and_then(crate::config::folder);
         conversation.tags = crate::config::tags(&conversation.tags);
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
-            let own = Own { memories: Some(false), ..there.own };
+            let own = Own { memories: Some(false), auto_run: None, ..there.own };
             let summary = Earlier { on: false, ..there.summary.clone() };
             Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, own, summary, ..there }).ok())
         };
@@ -1912,12 +1918,14 @@ mod tests {
         // An imported conversation's seats are not let into those here, and it is known again.
         let mut open = read(&file(&dir, 1)).unwrap();
         open.past = true;
+        open.own.auto_run = Some(true);
         let text = serde_json::to_string(&open).unwrap();
         let into = dir.join("into");
         std::fs::create_dir_all(&into).unwrap();
         let mut imported = Imported::default();
         assert!(imported.take(&into, &text).is_some() && !load(&into, 1).unwrap().past);
         assert_eq!(load(&into, 1).unwrap().own.memories, Some(false), "nor to the memories");
+        assert_eq!(load(&into, 1).unwrap().own.auto_run, None, "and no work runs by itself");
 
         assert!(imported.take(&into, &text).is_none());
         assert_eq!((imported.added, imported.skipped), (1, 1));
