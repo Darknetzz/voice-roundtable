@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
 ### Added
 
 - React to messages with an emoji: the smiley on a message, or a long press on it in the Android app. Pick one of six or type any other, and click it again to take it off. The seats see it on their next turn, but do not answer because of it
@@ -494,7 +496,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.22.0...dev
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.23.0...dev
+[0.23.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.23.0
 [0.22.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.22.0
 [0.21.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.21.0
 [0.20.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.20.0
