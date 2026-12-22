@@ -113,6 +113,16 @@ impl Conversation {
     }
 }
 
+impl Conversation {
+    /// Nothing was put in it: nobody is in it, nothing was said, and it has no name, folder, tag, project
+    /// or wording of its own.
+    fn empty(&self) -> bool {
+        let marked = self.named || self.archived || self.folder.is_some() || !self.tags.is_empty();
+        let seated = self.seats.as_ref().is_some_and(|seats| !seats.is_empty());
+        !marked && !seated && !said(&self.lines) && self.projects.is_empty() && self.prompt.is_empty()
+    }
+}
+
 /// What the list shows of a conversation. `id` is when it started, in milliseconds since
 /// 1970, and names its file.
 #[derive(Clone, PartialEq, Debug)]
@@ -558,6 +568,20 @@ pub fn delete(dir: &Path, id: u64) -> Result<()> {
     // Its attached files go with it.
     let _ = std::fs::remove_dir_all(crate::attach::folder(dir, id));
     Ok(())
+}
+
+/// Delete a conversation if nothing was put in it. Whether it was.
+pub fn drop_empty(dir: &Path, id: u64) -> bool {
+    read(&file(dir, id)).is_ok_and(|conversation| conversation.empty()) && delete(dir, id).is_ok()
+}
+
+/// Delete every conversation nothing was put in, such as one on screen as the app was closed.
+pub fn sweep(dir: &Path) {
+    // Read to the end first: the folder changes as they go.
+    let empty: Vec<u64> = saved(dir).filter(Conversation::empty).map(|conversation| conversation.id).collect();
+    for id in empty {
+        let _ = delete(dir, id);
+    }
 }
 
 /// Every conversation's attached files: the name each has in an export, under

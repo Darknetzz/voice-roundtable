@@ -390,6 +390,68 @@ test("Servers and Connectors are drawn with something in their lists", async () 
   assert.ok(holds(ui.elements.page, "[chess]"));
 });
 
+test("a preset or snippet with nothing put in it is not saved and is gone once its page is left", async () => {
+  for (const kind of ["preset", "snippet"]) {
+    const ui = start();
+    const open = ui.window.settingsOpen(`${kind}s`);
+    await settled();
+    const item = (name, text = "") => ({ name, text });
+    ui.asked.splice(0)[0].answer({ config: { ...answer().config, [kind]: [item("Kept", "words")] } });
+    await open;
+    const page = ui.elements.page;
+    const type = (text) => {
+      const box = seekNode(page, (node) => node.tagName === "INPUT");
+      box.value = text;
+      box.oninput();
+    };
+    await press(ui, `Add a ${kind}`);
+    shows(ui, "app", `${kind}-1`);
+    ui.window.settingsClose();
+    await settled();
+    const sent = () => ui.said.filter(([command]) => command === "apply_settings").at(-1)[1].config[kind].map(({ name }) => name);
+    assert.deepEqual(sent(), ["Kept"], "the blank one is not sent");
+
+    ui.asked.splice(0).forEach((each) => each.answer());
+    const again = ui.window.settingsOpen(`${kind}s`);
+    await settled();
+    ui.asked.splice(0).forEach((each) => each.answer({ config: { ...answer().config, [kind]: [item("Kept", "words")] } }));
+    await again;
+    await press(ui, `Add a ${kind}`);
+    await press(ui, `${kind[0].toUpperCase()}${kind.slice(1)}s`);
+    shows(ui, "app", `${kind}s`);
+    assert.ok(holds(page, "Kept") && !holds(page, `New ${kind}`), "gone from the list gone back to");
+    await press(ui, `Add a ${kind}`);
+    await press(ui, "Duplicate");
+    shows(ui, "app", `${kind}-1`);
+    assert.ok(holds(page, `New ${kind} (copy)`), "the copy moved up with its page");
+    type("Mine");
+    ui.window.settingsClose();
+    await settled();
+    assert.deepEqual(sent(), ["Kept", "Mine"], "a name is something put in");
+  }
+});
+
+test("a scenario's page tells the app when it is left, but not when it starts", async () => {
+  const ui = start();
+  const data = { title: "New scenario", summary: "", tags: [], shared: "", opening: "", characters: [["Someone", ""]], players: [], genders: [], groups: [], real: [], modifiers: [] };
+  ui.held.scenario_get = ui.held.scenarios = null;
+  ui.window.scenarioStart = () => {};
+  const left = () => ui.said.filter(([command]) => command === "scenario_left").length;
+  const open = async () => {
+    await opened(ui, "scenario-New");
+    ui.held.scenario_get(structuredClone(data));
+    await settled();
+  };
+  await open();
+  await press(ui, "Scenarios");
+  await settled();
+  assert.equal(left(), 1);
+  await open();
+  await press(ui, "Start");
+  await settled();
+  assert.equal(left(), 1);
+});
+
 /// The first node under `node` that `is`.
 const seekNode = (node, is) => (node.children ?? []).map((child) => (is(child) ? child : seekNode(child, is))).find(Boolean);
 

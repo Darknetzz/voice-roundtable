@@ -233,6 +233,9 @@ a program of their own, `roundtable-check` (`src/main.rs`), with no window.
 - What a seat is given of another conversation goes through `history::shareable` (`shared_text`): never private
   messages, notes, reasoning, tool lines or briefs, nor a title taken from one. It stays under
   `attach::MAX_TEXT_CHARS`, past which `attach::written` leaves a file out whole. The page names the conversation by id.
+- What is made with a click and left with nothing put in it goes: a conversation (`history::drop_empty`, unless `keep_empty`), a
+  scenario (`scenario::drop_blank`), both also at start (`sweep` in `Engine::wired`), and a preset or snippet, which `filled` in
+  `settings.js` never sends. Something new that can be put in one goes in `Conversation::empty` or `blankKept` too.
 - A conversation's folder and tags are the user's: no seat is told of them. `history::search` looks through them, not
   `found`, which `Past` uses too. A folder is only the name its conversations hold (`Engine::file_under` keeps one spelling).
 - Seats look things up in other conversations through `history::Past` alone (`project::PAST_TOOLS`, on the `project`

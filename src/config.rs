@@ -57,7 +57,7 @@ pub struct Config {
     pub check_updates: bool,
     /// Which versions it looks for.
     pub update_channel: Channel,
-    /// A conversation left with nothing said in it stays in the list.
+    /// A conversation left with nobody in it and nothing said stays in the list (`history::drop_empty`).
     pub keep_empty: bool,
     /// A reply from a message's Reply buttons quotes it, not only names who it is for.
     pub reply_quote: bool,
@@ -1892,7 +1892,7 @@ impl Default for Config {
             past_conversations: false,
             check_updates: true,
             update_channel: Channel::default(),
-            keep_empty: true,
+            keep_empty: false,
             reply_quote: true,
             show_thinking: false,
             unfold_thinking: false,

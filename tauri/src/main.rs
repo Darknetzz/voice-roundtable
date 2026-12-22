@@ -434,6 +434,7 @@ fn main() -> anyhow::Result<()> {
             scenarios::scenario_get,
             scenarios::scenario_save,
             scenarios::scenario_new,
+            scenarios::scenario_left,
             scenarios::scenario_copy,
             scenarios::scenario_delete,
             scenarios::scenario_import,

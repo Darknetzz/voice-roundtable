@@ -73,6 +73,10 @@ const keptOf = (key) => {
   for (const kind of Object.keys(KEPT)) if (keptAt(kind, key) >= 0) return [kind, keptAt(kind, key)];
   return null;
 };
+/// Whether nothing was put in a preset or snippet since it was added: such a one is never saved.
+const blankKept = (kind, { name, text, tags }) => !text.trim() && !tags?.length && ["", `New ${kind}`].includes(name.trim());
+/// The settings less the presets and snippets nothing was put in.
+const filled = (config) => ({ ...config, ...Object.fromEntries(Object.keys(KEPT).map((kind) => [kind, config[kind].filter((item) => !blankKept(kind, item))])) });
 /// A plugin's own page: "plugin-git", opened from Plugins.
 const pluginKey = (id) => `plugin-${id}`;
 /// The plugin whose page `key` is, or null.
@@ -267,8 +271,9 @@ async function apply() {
   if (!draftEdited) return;
   draftEdited = false;
   const sent = draft;
-  asRead.draft = structuredClone(draft);
-  const applied = await invoke("apply_settings", { config: sent }).catch((e) => (showUnsaved(e), null));
+  const config = filled(draft);
+  asRead.draft = structuredClone(config);
+  const applied = await invoke("apply_settings", { config }).catch((e) => (showUnsaved(e), null));
   if (!applied) return;
   // A name that was taken comes back with a number. A name being typed is left alone.
   // Edited again meanwhile, the names are old: the next answer has the right ones.
@@ -781,6 +786,7 @@ function placeName(place) {
 async function goBack() {
   if (!draft || !trail.length) return;
   const place = trail.pop();
+  dropBlank();
   here = null; // the page gone back from is not kept
   // Another server or connector may have been opened since: its edits are not this one's.
   if (editing?.was !== place.name) editing = null;
@@ -1098,7 +1104,7 @@ const pages = {
     grid([
       "Empty conversations",
       check(...bind(draft, "keep_empty"), "Keep them in the list"),
-      "Off removes one from the list when it is left with nothing said in it.",
+      "Off removes one with nobody in it and nothing said when you leave it, and as the app starts.",
     ]),
   ],
 
@@ -3843,16 +3849,37 @@ let sceneNote = ""; // what the last action on the list said
 const sceneKey = (id) => `scenario-${id}`;
 const sceneOf = (key) => (key.startsWith("scenario-") ? key.slice(9) : null);
 
-/// Save the open scenario now if a change is waiting.
+/// Save the open scenario now if a change is waiting, and wait for a save under way.
 function flushScene() {
-  if (!scene?.timer) return Promise.resolve();
+  if (!scene?.timer) return scene?.saving ?? Promise.resolve();
   clearTimeout(scene.timer);
   scene.timer = null;
   return saveScene();
 }
 
-async function saveScene() {
-  const { id, data } = scene;
+/// Its page is left: it is saved, and removed if nothing was filled in.
+async function leaveScene() {
+  const left = scene;
+  const saved = flushScene();
+  scene = null;
+  await saved;
+  // What was typed is not in the files.
+  if (left.failed) return;
+  const gone = await invoke("scenario_left", { id: left.id }).catch(() => false);
+  if (!gone) return;
+  scenes = null;
+  forget(sceneKey(left.id));
+  if (!draft) return;
+  if (page === "scenarios") show();
+  else backButton();
+}
+
+function saveScene() {
+  return (scene.saving = storeScene(scene));
+}
+
+async function storeScene(open) {
+  const { id, data } = open;
   try {
     // Here a character is [name, text, agent, gender, groups, real name], so those move with it; the app keeps them apart.
     const characters = data.characters.map(([name, text]) => [name, text]);
@@ -3861,10 +3888,12 @@ async function saveScene() {
     const groups = data.characters.map(([, , , , groups]) => groups ?? []);
     const real = data.characters.map(([, , , , , real]) => real ?? "");
     await invoke("scenario_save", { id, scenario: { ...data, characters, players, genders, groups, real } });
+    open.failed = false;
     scenes = null;
     sceneState("");
     showSaved();
   } catch (e) {
+    open.failed = true;
     sceneState(`Not saved: ${e}`);
   }
 }
@@ -3962,7 +3991,7 @@ function realOf(item) {
 /// Open a scenario's page after the list changed under it.
 function toScene(id) {
   scenes = null;
-  scene = null;
+  if (scene) leaveScene();
   sceneNote = "";
   page = sceneKey(id);
   show();
@@ -3971,6 +4000,8 @@ function toScene(id) {
 /// Start a scenario: settings close and the window asks who plays whom.
 async function startScene(id) {
   await flushScene();
+  // It is to be read again as it starts, so it stays even with nothing filled in.
+  scene = null;
   settingsClose();
   window.scenarioStart(id);
 }
@@ -4449,13 +4480,22 @@ function catchUp() {
   if (stale && draft && !pressed && !busy()) show();
 }
 
+/// Drop the preset or snippet whose page is left if nothing was put in it. Those after it move up,
+/// the one to be shown too.
+function dropBlank() {
+  const [kind] = (here && draft && keptOf(here.page)) || [];
+  const at = kind ? draft[kind].indexOf(here.item) : -1;
+  if (at < 0 || !blankKept(kind, here.item)) return;
+  draft[kind].splice(at, 1);
+  here = null;
+  if (keptAt(kind, page) > at) page = keptKey(kind, keptAt(kind, page) - 1);
+}
+
 /// Draw the page on show.
 function show() {
   // A scenario left is saved now, not when its timer runs out.
-  if (scene && sceneOf(page) !== scene.id) {
-    flushScene();
-    scene = null;
-  }
+  if (scene && sceneOf(page) !== scene.id) leaveScene();
+  if (here?.scope !== scope || here.page !== page) dropBlank();
   // A seat that has been removed leaves its page.
   const server = serverAt(page);
   if (server >= 0 && !editing) editing = meta.servers[server] ? structuredClone(meta.servers[server]) : null;
@@ -4600,6 +4640,7 @@ async function open(where = "app", to = null) {
 async function load(where) {
   const mine = ++loads;
   if (draft) {
+    dropBlank();
     remember(left());
     here = null;
     settingsClose(true);
@@ -4647,6 +4688,7 @@ async function load(where) {
 /// With `back`, the pages left can still be gone back to.
 function settingsClose(back = false) {
   if (!draft) return false;
+  dropBlank();
   if (!back) {
     trail = [];
     here = null;
@@ -4660,8 +4702,8 @@ function settingsClose(back = false) {
   last.then(async () => invoke("set_volume", { percent: (await invoke("settings")).config.volume }));
   saveBrief();
   saveWording();
-  flushScene();
-  scene = scenes = null;
+  if (scene) leaveScene();
+  scenes = null;
   invoke("hush");
   // An agent hidden or a server added may be all that was missing.
   applying.then(() => window.askSetup?.());

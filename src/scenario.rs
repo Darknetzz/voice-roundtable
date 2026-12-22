@@ -666,12 +666,30 @@ pub fn add(dir: &Path, scenario: &Scenario) -> Result<String> {
     Ok(id)
 }
 
+/// What a new scenario is called until it is given a title.
+const NEW_TITLE: &str = "New scenario";
+
+/// A scenario called `title` with one character to fill in.
+fn blank(title: &str) -> Scenario {
+    Scenario { title: title.into(), characters: vec![("Someone".into(), String::new())], ..Scenario::default() }
+}
+
 /// A new scenario called `title`, with one character to fill in.
 pub fn create(dir: &Path, title: &str) -> Result<String> {
-    let title = if title.trim().is_empty() { "New scenario" } else { title.trim() };
-    let scenario =
-        Scenario { title: title.into(), characters: vec![("Someone".into(), String::new())], ..Scenario::default() };
-    add(dir, &scenario)
+    let title = title.trim();
+    add(dir, &blank(if title.is_empty() { NEW_TITLE } else { title }))
+}
+
+/// Remove scenario `id` if it is as `create` made it, with nothing filled in. Whether it was.
+pub fn drop_blank(dir: &Path, id: &str) -> bool {
+    load(dir, id).is_ok_and(|scenario| scenario == blank(NEW_TITLE)) && delete(dir, id).is_ok()
+}
+
+/// Remove every scenario with nothing filled in, such as one open as the app was closed.
+pub fn sweep(dir: &Path) {
+    for entry in list(dir) {
+        drop_blank(dir, &entry.id);
+    }
 }
 
 /// Copy the scenario in `from` into `dir`, with the rules and modifiers it takes from beside it.
@@ -759,6 +777,43 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    #[cfg(feature = "desk")]
+    fn a_new_scenario_is_dropped_only_while_nothing_is_filled_in() {
+        let dir = folder("blank");
+        let id = create(&dir, "").unwrap();
+        // As the settings page saves it: a place for each character's agent and the like.
+        let shown = Scenario {
+            players: vec![String::new()],
+            genders: vec![Gender::Unset],
+            groups: vec![Vec::new()],
+            real: vec![String::new()],
+            ..blank(NEW_TITLE)
+        };
+        save(&dir, &id, &shown).unwrap();
+        assert!(drop_blank(&dir, &id) && list(&dir).is_empty());
+        let someone = |text: &str| vec![("Someone".to_string(), text.to_string())];
+        for filled in [
+            blank("Duel"),
+            Scenario { summary: "Two".into(), ..blank(NEW_TITLE) },
+            Scenario { tags: vec!["short".into()], ..blank(NEW_TITLE) },
+            Scenario { actions: true, ..blank(NEW_TITLE) },
+            Scenario { shared: "Rules".into(), ..blank(NEW_TITLE) },
+            Scenario { opening: "Hi".into(), ..blank(NEW_TITLE) },
+            Scenario { characters: someone("Role: Guard"), ..blank(NEW_TITLE) },
+            Scenario { genders: vec![Gender::Woman], ..blank(NEW_TITLE) },
+            Scenario { modifiers: vec![("Night".into(), String::new())], ..blank(NEW_TITLE) },
+        ] {
+            let id = add(&dir, &filled).unwrap();
+            assert!(!drop_blank(&dir, &id), "{filled:?}");
+        }
+        let kept = list(&dir).len();
+        create(&dir, "").unwrap();
+        sweep(&dir);
+        assert_eq!(list(&dir).len(), kept);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("roundtable-scenario-{name}-{}", std::process::id()));

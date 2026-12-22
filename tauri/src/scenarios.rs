@@ -76,6 +76,12 @@ pub fn scenario_copy(call: State<Call>, id: String) -> Result<String, String> {
     said(scenario::copy(&library(&call)?, &id))
 }
 
+/// The page of a scenario was left: one with nothing filled in goes. Whether it did.
+#[tauri::command(async)]
+pub fn scenario_left(call: State<Call>, id: String) -> Result<bool, String> {
+    Ok(scenario::drop_blank(&library(&call)?, &id))
+}
+
 /// Move a scenario to the recycle bin.
 #[tauri::command(async)]
 pub fn scenario_delete(call: State<Call>, id: String) -> Result<(), String> {

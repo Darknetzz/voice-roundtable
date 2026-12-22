@@ -17,6 +17,9 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- A new conversation with nobody in it and nothing said is removed from the list when you leave it, and as the app starts. Settings, Turns & limits, **Empty conversations** keeps them; it is now off unless your settings already have it on
+- A conversation with somebody in it stays in the list though nothing was said, also with **Empty conversations** off
+- Presets, snippets and scenarios you add and leave without filling anything in are discarded
 - Ctrl+click on a conversation selects it. A window of its own is still a middle click away, or in the ⋮ menu
 
 ### Fixed

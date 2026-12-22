@@ -558,6 +558,12 @@ impl Engine {
         });
         let folder = config.path("conversations".as_ref());
         history::adopt(&folder, &config.seats, &connectors.defaults());
+        if !config.keep_empty {
+            history::sweep(&folder);
+        }
+        if plugin::is_on(&config, "scenarios") {
+            crate::scenario::sweep(&config.path("scenarios".as_ref()));
+        }
         // A conversation starts with nobody in it: seats are added from the bar above it.
         let mut here = Conversation::new(1, &config, connectors.defaults());
         for problem in problems {
@@ -2084,16 +2090,16 @@ impl Engine {
         }
     }
 
-    /// Remove the conversation on screen from the list if nothing was said in it and it has no
-    /// name, folder or tag of its own, when the settings say not to keep those.
+    /// Remove the conversation on screen from the list if nothing was put in it (`history::drop_empty`,
+    /// which goes by its file: `keep` it first), when the settings say not to keep those.
     fn leave_empty(&mut self) {
         let Some(id) = self.here.current else { return };
-        let marked = |s: &history::Summary| s.named || s.folder.is_some() || !s.tags.is_empty();
-        let marked = self.history.iter().any(|s| s.id == id && marked(s));
-        if self.config.keep_empty || marked || history::said(&self.here.turns.lines) {
+        // What could not be written is not in the file.
+        let used = !self.here.attached.is_empty() || history::said(&self.here.turns.lines);
+        if self.config.keep_empty || used {
             return;
         }
-        if history::delete(&self.folder(), id).is_ok() {
+        if history::drop_empty(&self.folder(), id) {
             self.history.retain(|s| s.id != id);
             self.here.current = None;
         }
@@ -3596,19 +3602,44 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_empty_conversation_with_a_folder_or_a_tag_is_kept() {
+    fn an_empty_conversation_is_kept_once_anything_was_put_in_it() {
         let mut rig = rig();
-        rig.config.keep_empty = false;
-        for mark in [None, Some("folder"), Some("tag")] {
+        for mark in [None, Some("folder"), Some("tag"), Some("name"), Some("seat"), Some("brief"), Some("file")] {
+            std::thread::sleep(Duration::from_millis(3));
             rig.new_listed();
             let id = rig.here.current.unwrap();
             match mark {
                 Some("folder") => rig.file_under(id, "Work"),
-                Some(_) => rig.tag(id, &["a".into()]),
+                Some("tag") => rig.tag(id, &["a".into()]),
+                Some("name") => rig.rename(id, "Plans"),
+                Some("seat") => rig.add("Claude"),
+                Some("brief") => assert!(rig.here.turns.set_brief("Be kind")),
+                Some(_) => rig.here.attached.push(attach::upload("a.txt", b"hello".to_vec()).unwrap()),
                 None => {}
             }
+            rig.keep();
             rig.leave_empty();
             assert_eq!(rig.history.iter().any(|s| s.id == id), mark.is_some(), "{mark:?}");
+            rig.new_conversation();
+        }
+    }
+
+    #[test]
+    fn empty_conversations_left_behind_are_gone_at_the_next_start() {
+        for keep_empty in [false, true] {
+            let mut rig = rig();
+            rig.new_listed();
+            let empty = rig.here.current.unwrap();
+            std::thread::sleep(Duration::from_millis(3));
+            rig.open_aside(None);
+            let key = *rig.keys().last().unwrap();
+            rig.focus(key);
+            rig.add("Claude");
+            rig.keep();
+            let seated = rig.here.current.unwrap();
+            let (again, _) = start(Config { keep_empty, ..rig.config.clone() });
+            let listed = |id| again.history.iter().any(|s| s.id == id);
+            assert_eq!((listed(empty), listed(seated)), (keep_empty, true));
         }
     }
 
