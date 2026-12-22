@@ -249,7 +249,8 @@ Rules for the page part:
 5. `tauri/ui/plugins/<id>.js`, a `<script>` for it in `index.html`, styles in `style.css`.
 6. In `settings.js`, its settings (`PLUGIN_PAGES`), if it has any, and its drawing (`PLUGIN_ART`).
 7. `CHANGELOG.md`, the plugin's section in `README.md`, and the layout table in `AGENTS.md`.
-8. `cargo clippy --all-targets --workspace` and `cargo test --workspace`.
+8. `cargo check --workspace --all-targets` and the plugin's own tests, then push: CI runs clippy and the full
+   suite ("Testing a change" in `AGENTS.md`).
 
 ## A part of the app
 

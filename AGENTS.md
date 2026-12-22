@@ -7,9 +7,11 @@ app does and how to build it; this file is what to know before changing the code
 ## Commands
 
 ```powershell
-cargo clippy --all-targets --workspace   # must be clean before committing
-cargo test --workspace                   # turn rules, speech detector, text handling, config, API and MCP parsing
 cargo fmt --all                          # rustfmt.toml: max_width 120, use_small_heuristics "Max"
+cargo check --workspace --all-targets    # before a push, with fmt and the tests of what changed ("Testing a change")
+cargo test -p roundtable --lib turns::   # the tests of one module
+cargo clippy --all-targets --workspace   # CI runs this on every push: a warning fails it
+cargo test --workspace                   # and this: turn rules, speech detector, text handling, config, API and MCP parsing
 cargo run --release                      # the app (Tauri window), `roundtable.exe`
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
@@ -43,6 +45,19 @@ whisper.cpp and takes several minutes.
 DeepSeek seats a `providers.toml`. `--probe` is how a change to the prompts is measured: run it on a
 small model's seat before and after. The checks are
 a program of their own, `roundtable-check` (`src/main.rs`), with no window.
+
+## Testing a change
+
+The full suite is GitLab CI's job, not this PC's: several sessions work here at once, beside other projects that need the memory.
+
+- Before a push: `cargo fmt --all`, `cargo check --workspace --all-targets`, the tests of the modules that changed, and
+  for a change in `tauri/ui/` the page's tests (`node --test scripts/ui-tests/*.test.js`).
+- Build in the shared `D:/Temp/rt`. A `CARGO_TARGET_DIR` of your own compiles every dependency again, while in the
+  shared one cargo has builds wait for each other.
+- After the push, find the commit's pipeline on gitlab.kriss.li (`kriss/voice-roundtable`; the mirror can take some minutes) and
+  wait for its `test` stage in the background. The change is done when that is green: until then say that it is pending.
+- Red: fix it at once, with a new commit. Cancelled by a newer push: the newer pipeline counts.
+- Run the full suite here only when CI cannot be reached. `scripts/release.ps1` still runs it itself.
 
 ## Layout
 
