@@ -10,6 +10,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - The list of conversations can be grouped by date, or not at all, instead of by folder, and leave out those with no message for 7 days, a month, three months or a year. Both are in the menu of the filter button. **Show older** at the end of the list shows those left out, a search still finds them, and one that is open, at work or unread is always listed
 
+### Changed
+
+- Settings, Workspace has a tab each for Files, Editor and Terminals, with where the part sits beside its other settings. The preview is on all three
+
 ## [0.23.0] - 2026-12-22
 
 ### Added

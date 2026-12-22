@@ -593,17 +593,18 @@ and change nothing but through a hand-off.
 
 ### Your own layout
 
-**Settings → Workspace** says where things sit and how they behave:
+**Settings → Workspace** says where things sit and how they behave, with a tab for each part and a
+preview of the window over them:
 
-- The editor right or left of the conversation; the files between the two, at the editor's far
-  side, or in the list on the left, under the conversations; the terminals under the editor, under
-  the conversation, or under both.
-- Files: whether what git ignores is shown, coloured icons, row spacing, and whether the projects
-  start open.
-- Editor: wrapping of long lines, line numbers, and what Tab indents with. A file that is already
-  indented keeps its own way, unless that is turned off. The font is under Appearance.
-- Terminals: the shell (`cmd.exe`, or the full path of another) and what it is started with, the
-  scrollback, the cursor, and copying what is selected at once.
+- Files: between the conversation and the editor, at the editor's far side, or in the list on the
+  left, under the conversations. Whether what git ignores is shown, coloured icons, row spacing,
+  and whether the projects start open.
+- Editor: right or left of the conversation. Wrapping of long lines, line numbers, and what Tab
+  indents with. A file that is already indented keeps its own way, unless that is turned off. The
+  font is under Appearance.
+- Terminals: under the editor, under the conversation, or under both. The shell (`cmd.exe`, or the
+  full path of another) and what it is started with, the scrollback, the cursor, and copying what
+  is selected at once.
 
 ## Plugins
 

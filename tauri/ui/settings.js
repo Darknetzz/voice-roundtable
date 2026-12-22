@@ -86,7 +86,7 @@ const PLUGIN_PAGES = {
   scenarios: () => pageLink("scenarios", "Scenarios…"),
   memories: () => pageLink("memories", "See and change them…"),
   workspace: () => pageLink("workspace", "Where the files sit…"),
-  terminal: () => pageLink("workspace", "Where terminals sit, and the shell…"),
+  terminal: () => pageLink("workspace-terminal", "Where terminals sit, and the shell…"),
   phone: () => pageLink("phone", "Pair a phone, and the port…"),
   git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
@@ -97,7 +97,7 @@ const pluginSet = (id) => {
   return !!draft.plugins[id] && (!whole || pluginSet(whole));
 };
 /// The app's pages that are a plugin's, there only while it is on: page, then plugin.
-const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace", phone: "phone", memories: "memories" };
+const PLUGIN_OWNS = { scenarios: "scenarios", workspace: "workspace", "workspace-editor": "workspace", "workspace-terminal": "terminal", phone: "phone", memories: "memories" };
 const pageOff = (key) => {
   const owner = PLUGIN_OWNS[sceneOf(key) !== null ? "scenarios" : key];
   // Closed while something was still on its way, there are no settings to go by.
@@ -789,6 +789,7 @@ function placeName(place) {
   if (pluginOf(key)) return pluginOf(key).name;
   if (sceneOf(key) !== null) return listedScenes?.find((each) => each.id === sceneOf(key))?.title || "the scenario";
   if (key === "call" && !pluginSet("voice")) return "Sound";
+  if (inWorkspace(key)) return workspaceTitle(key);
   return { brief: "Instructions", transfer: "Import/Export" }[key] ?? key[0].toUpperCase() + key.slice(1);
 }
 
@@ -1210,18 +1211,8 @@ const pages = {
       allOff(),
     ];
   },
-  workspace: () => [
-    headed("h2", "Workspace", "The files, editor and terminals of a conversation's projects: where they sit, and how they behave."),
-    workspacePreview(),
-    grid(
-      [
-        "Editor",
-        layoutCards("editor", [
-          ["right", "Right of the conversation"],
-          ["left", "Left of the conversation"],
-        ]),
-        "Which side of the conversation the editor sits on.",
-      ],
+  workspace: () =>
+    workspaceTab(
       [
         "Files",
         layoutCards("tree", [
@@ -1231,22 +1222,6 @@ const pages = {
         ]),
         "Where the file tree sits.",
       ],
-      ...(pluginSet("terminal")
-        ? [
-            [
-              "Terminals",
-              layoutCards("terminal", [
-                ["right", "Under the editor"],
-                ["bottom", "Under the conversation"],
-                ["wide", "Under both"],
-              ]),
-              "Where terminals sit.",
-            ],
-          ]
-        : []),
-    ),
-    el("h3", {}, "Files"),
-    grid(
       ["", check(...bind(draft.files, "ignored"), "Show files ignored by git"), "They are dimmed. The seats never read them, shown or not."],
       ["", check(...bind(draft.files, "colours"), "Coloured icons"), "Icons are tinted by the kind of file."],
       ["", check(...bind(draft.files, "open_projects"), "Open the projects' folders at start"), "Off, each project starts folded when a conversation opens."],
@@ -1259,8 +1234,16 @@ const pages = {
         ]),
       ],
     ),
-    el("h3", {}, "Editor"),
-    grid(
+  "workspace-editor": () =>
+    workspaceTab(
+      [
+        "Editor",
+        layoutCards("editor", [
+          ["right", "Right of the conversation"],
+          ["left", "Left of the conversation"],
+        ]),
+        "Which side of the conversation the editor sits on.",
+      ],
       ["", check(...bind(draft.editor, "wrap"), "Wrap long lines"), "Diffs shown side by side are never wrapped: their rows would stop lining up."],
       ["", check(...bind(draft.editor, "line_numbers"), "Line numbers")],
       ["", check(...bind(draft.editor, "detect_indent"), "Take the indent from the file"), "A file that is already indented keeps its own way. The two settings below are for the others."],
@@ -1274,8 +1257,19 @@ const pages = {
       ["Indent width", slider(...bind(draft.editor, "indent"), { min: 1, max: 8, onInput: () => $("workspace-preview")?.replaceWith(workspacePreview()) }), "Columns of an indent. A tab is drawn this wide in every file."],
       ["Font", pageLink("appearance", "Code font and size…"), "The editor and the terminals share the code font."],
     ),
-    ...(pluginSet("terminal") ? [el("h3", {}, "Terminals"), grid(...terminalRows())] : []),
-  ],
+  "workspace-terminal": () =>
+    workspaceTab(
+      [
+        "Terminals",
+        layoutCards("terminal", [
+          ["right", "Under the editor"],
+          ["bottom", "Under the conversation"],
+          ["wide", "Under both"],
+        ]),
+        "Where terminals sit.",
+      ],
+      ...terminalRows(),
+    ),
 
   appearance: () => {
     const look = draft.appearance;
@@ -1849,7 +1843,42 @@ function keyBox(what) {
   return el("div", { className: "keys" }, box, clear, el("span", { id: `key-${what}`, className: "bad" }, meta.hotkeys?.[what] ?? ""));
 }
 
-/// The Workspace page's settings of the terminals, there while they are on.
+/// The tab of the Workspace page on show: the tabs, the preview all of them have, and its settings.
+function workspaceTab(...rows) {
+  return [
+    headed("h2", "Workspace", "The files, editor and terminals of a conversation's projects: where they sit, and how they behave."),
+    workspaceTabs(),
+    workspacePreview(),
+    grid(...rows),
+  ];
+}
+
+/// The tabs themselves. The arrows go from one to the next, as a click does, and the focus stays on the one on show.
+function workspaceTabs() {
+  const tabs = WORKSPACE_TABS.filter(([key]) => !pageOff(key));
+  const go = (key) => ((page = key), show(), $("workspace-tab")?.focus());
+  const strip = el(
+    "div",
+    { className: "page-tabs", role: "tablist", ariaLabel: "Workspace" },
+    ...tabs.map(([key, name, face]) => {
+      const on = key === page;
+      const tab = el("button", { className: on ? "on" : "", role: "tab", ariaSelected: String(on), tabIndex: on ? 0 : -1 }, symbol(face), name);
+      if (on) tab.id = "workspace-tab";
+      tab.onclick = () => go(key);
+      return tab;
+    }),
+  );
+  strip.onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step || e.altKey || e.ctrlKey) return; // Alt+Left is Back
+    e.preventDefault();
+    const at = tabs.findIndex(([key]) => key === page);
+    go(tabs[(at + step + tabs.length) % tabs.length][0]);
+  };
+  return strip;
+}
+
+/// The Workspace page's settings of the terminals, on their tab.
 function terminalRows() {
   const args = area(() => draft.terminal.args.join("\n"), (v) => (draft.terminal.args = v.split("\n").filter((arg) => arg.trim())), "--login");
   // They belong to a shell of one's own.
@@ -4316,6 +4345,16 @@ const APP_PAGES = [
   ["Data", [["transfer", "Import/Export", "arrow-down-up"]]],
 ];
 
+/// The tabs of the Workspace page, each a page of its own under that one entry: key, name and icon.
+const WORKSPACE_TABS = [
+  ["workspace", "Files", "lucide/folder-tree"],
+  ["workspace-editor", "Editor", "lucide/file-code"],
+  ["workspace-terminal", "Terminals", "lucide/square-terminal"],
+];
+const inWorkspace = (key) => WORKSPACE_TABS.some(([tab]) => tab === key);
+/// What a tab is called away from the page: "Workspace: Editor".
+const workspaceTitle = (key) => `Workspace: ${WORKSPACE_TABS.find(([tab]) => tab === key)[1]}`;
+
 /// Those there are now: less what belongs to a plugin that is off.
 const appPages = () =>
   APP_PAGES.map(([heading, items]) => [
@@ -4329,7 +4368,7 @@ function nav() {
   if (scope === "conversation") return conversationNav();
   // An agent's own page counts as Agents. A seat of the conversation has no entry: its page is
   // opened from the conversation.
-  const at = kindOf(page)?.entry?.(page) ?? page;
+  const at = inWorkspace(page) ? "workspace" : kindOf(page)?.entry?.(page) ?? page;
   const item = (key, label, name) => {
     const button = el("button", { className: at === key ? "on" : "" }, symbol(name), label);
     button.onclick = () => ((page = key), key === "scenarios" && (scenes = null), show());
@@ -4410,7 +4449,8 @@ function settingsIndex() {
       add(key, title, name, about, nth);
     }
   };
-  for (const [key, title] of appPages().flatMap(([, items]) => items)) {
+  const tabs = WORKSPACE_TABS.filter(([key]) => !pageOff(key)).map(([key]) => [key, workspaceTitle(key)]);
+  for (const [key, title] of appPages().flatMap(([, items]) => items.flatMap((each) => (each[0] === "workspace" ? tabs : [each])))) {
     if (!UNDRAWN.some(([undrawn, name]) => undrawn === key && !name)) read(key, title, pages[key]());
     const there = ([, name]) => pluginSet("voice") || !["Voice", "Speed"].includes(name);
     for (const [undrawn, name, about] of UNDRAWN.filter(there)) if (undrawn === key) add(key, title, name, about);

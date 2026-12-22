@@ -337,28 +337,31 @@ test("what new seats get has a page of its own, with the voices to pick from", a
 /// Whether `text` is somewhere under `node`.
 const holds = (node, text) => (node.children ?? []).some((child) => child === text || holds(child, text));
 
+/// The settings opened on a tab of the Workspace page, with `more` set in them.
+async function workspaceAt(tab, more = {}) {
+  const ui = start();
+  const open = ui.window.settingsOpen(tab);
+  await settled();
+  const { config } = answer();
+  const [read] = ui.asked.splice(0);
+  read.answer({
+    plugins: ["workspace", "terminal"].map((id) => ({ id, name: id, tags: [], requires: null })),
+    config: {
+      ...config,
+      plugins: { workspace: true, terminal: more.on ?? true },
+      workspace: { editor: "right", tree: "right", terminal: "right" },
+      files: { ignored: true, colours: true, open_projects: true, rows: "normal", ...more.files },
+      editor: { wrap: false, line_numbers: true, detect_indent: true, tabs: false, indent: 4, ...more.editor },
+      terminal: { shell: "", args: [], close_on_switch: true, copy_on_select: false, blink: true, cursor: "block", scrollback: 5000 },
+    },
+  });
+  await open;
+  shows(ui, "app", tab);
+  return ui;
+}
+
 test("the Workspace page's samples are drawn as the settings being edited say", async () => {
-  const drawn = async (more = {}) => {
-    const ui = start();
-    const open = ui.window.settingsOpen("workspace");
-    await settled();
-    const { config } = answer();
-    const [read] = ui.asked.splice(0);
-    read.answer({
-      plugins: ["workspace", "terminal"].map((id) => ({ id, name: id, tags: [], requires: null })),
-      config: {
-        ...config,
-        plugins: { workspace: true, terminal: more.on ?? true },
-        workspace: { editor: "right", tree: "right", terminal: "right" },
-        files: { ignored: true, colours: true, open_projects: true, rows: "normal", ...more.files },
-        editor: { wrap: false, line_numbers: true, detect_indent: true, tabs: false, indent: 4, ...more.editor },
-        terminal: { shell: "", args: [], close_on_switch: true, copy_on_select: false, blink: true, cursor: "block", scrollback: 5000 },
-      },
-    });
-    await open;
-    shows(ui, "app", "workspace");
-    return ui.elements.page;
-  };
+  const drawn = async (more) => (await workspaceAt("workspace", more)).elements.page;
   const cursor = (page) => seekNode(page, (node) => node.className === "cursor cursor-block blink");
   let page = await drawn();
   assert.ok(holds(page, "target") && holds(page, "ideas.md") && holds(page, "main.rs false true"));
@@ -368,6 +371,32 @@ test("the Workspace page's samples are drawn as the settings being edited say", 
   assert.ok(!holds(page, "target") && !holds(page, "ideas.md") && holds(page, "main.rs false false"));
   assert.ok(holds(page, "\t\t") && !holds(page, "Spaces: 4") && !holds(page, "6"));
   assert.ok(!cursor(page), "no terminal while they are off");
+});
+
+test("the Workspace page's tabs hold a part's settings each, all under one entry", async () => {
+  const OWN = { workspace: "Coloured icons", "workspace-editor": "Line numbers", "workspace-terminal": "Blinking cursor" };
+  const strip = (ui) => seekNode(ui.elements.page, (node) => node.className === "page-tabs");
+  const names = (ui) => strip(ui).children.map((tab) => tab.children.at(-1));
+  for (const tab of Object.keys(OWN)) {
+    const ui = await workspaceAt(tab);
+    for (const [key, text] of Object.entries(OWN)) assert.equal(holds(ui.elements.page, text), key === tab, `${text} on ${tab}`);
+    assert.ok(seekNode(ui.elements.page, (node) => node.id === "workspace-preview"), "each has the preview");
+    assert.deepEqual(names(ui), ["Files", "Editor", "Terminals"]);
+    assert.deepEqual(ui.elements.nav.children.filter((node) => node.className === "on").map((node) => node.children.at(-1)), ["Workspace"]);
+  }
+  const ui = await workspaceAt("workspace");
+  strip(ui).children[1].onclick();
+  shows(ui, "app", "workspace-editor");
+  assert.match(ui.elements.back.title, /^Back to Workspace: Files/);
+  const press = (key, more) => strip(ui).onkeydown({ key, preventDefault() {}, ...more });
+  press("ArrowRight");
+  shows(ui, "app", "workspace-terminal");
+  press("ArrowRight");
+  shows(ui, "app", "workspace");
+  press("ArrowLeft", { altKey: true });
+  shows(ui, "app", "workspace"); // that is the Back button's
+  const off = await workspaceAt("workspace", { on: false });
+  assert.deepEqual(names(off), ["Files", "Editor"]);
 });
 
 test("Servers and Connectors are drawn with something in their lists", async () => {
@@ -907,24 +936,28 @@ test("every setting of the Workspace page is there, and saved as it is set", asy
   await open;
   const all = (node) => (node.children ?? []).flatMap((child) => [child, ...all(child)]);
   const page = () => all(ui.elements.page);
-  // Drawn again after each: what is ticked, picked or clicked is found anew.
-  for (const label of ["Under both", "At the editor's far side", "Left of the conversation"]) page().find((e) => e.title === label).onclick();
-  const ticks = () => page().filter((e) => e.type === "checkbox");
-  for (let i = 0; i < 9; i++) {
-    const box = ticks()[i];
-    box.checked = !box.checked;
-    box.onchange();
-  }
-  assert.equal(ticks().length, 9);
-  ["roomy", "tabs", "bar"].forEach((value, i) => {
-    const select = page().filter((e) => e.tagName === "SELECT")[i];
-    select.value = value;
+  const tabs = () => page().filter((e) => e.role === "tab");
+  assert.equal(tabs().length, 3);
+  // Each tab: where the part sits, its list and its slider. The last one's shell comes after.
+  [["At the editor's far side", "roomy"], ["Left of the conversation", "tabs", 2], ["Under both", "bar", 900]].forEach(([place, picked, slid], at) => {
+    tabs()[at].onclick();
+    // Drawn again after each: what is ticked, picked or clicked is found anew.
+    page().find((e) => e.title === place).onclick();
+    const ticks = () => page().filter((e) => e.type === "checkbox");
+    assert.equal(ticks().length, 3);
+    for (let i = 0; i < 3; i++) {
+      const box = ticks()[i];
+      box.checked = !box.checked;
+      box.onchange();
+    }
+    const [select, ...selects] = page().filter((e) => e.tagName === "SELECT");
+    select.value = picked;
     select.onchange();
-  });
-  [2, 900].forEach((value, i) => {
-    const slider = page().filter((e) => e.type === "range")[i];
-    slider.value = value;
-    slider.oninput();
+    const sliders = page().filter((e) => e.type === "range");
+    assert.deepEqual([selects.length, sliders.length], [0, slid ? 1 : 0]);
+    if (!slid) return;
+    sliders[0].value = slid;
+    sliders[0].oninput();
   });
   const shell = page().find((e) => e.type === "text");
   const args = page().find((e) => e.tagName === "TEXTAREA");
@@ -974,12 +1007,12 @@ test("the drawings of the layouts hold every part once, in whole blocks", async 
 
 test("a row's hint is behind a ? after its label, or after its tick box without one", async () => {
   const ui = start();
-  const open = ui.window.settingsOpen("workspace");
+  const open = ui.window.settingsOpen("workspace-terminal");
   await settled();
   ui.asked.splice(0)[0].answer({ config: { ...answer().config, ...WORKSPACE() } });
   await open;
   const grid = ui.elements.page.children.at(-1);
-  const [shell, , , , bare, ticked] = grid.children;
+  const [, , shell, , , , bare, ticked] = grid.children; // after where terminals sit
   assert.deepEqual(helps(shell).map((mark) => mark.ariaLabel), ["Help: Shell"]);
   assert.equal(helps(bare).length, 0);
   assert.match(helps(ticked)[0].about, /^Off, terminals stay open/);

@@ -5637,6 +5637,39 @@ button.layout {
 
 /* The preview on the Workspace page (`workspacePreview` in settings.js): the window with the samples
    below in the places set. It stays in sight as the page scrolls, where the window has the height. */
+.page-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.page-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 6px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--weak);
+}
+
+.page-tabs button:is(:hover, .on) {
+  color: var(--text);
+}
+
+.page-tabs button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.page-tabs button.on {
+  border-bottom-color: var(--accent);
+}
+
 .plugin-art.workspace-preview {
   /* The lines between the parts are the gaps, where this shows through. */
   gap: 1px;
@@ -5657,7 +5690,7 @@ button.layout {
   }
 
   /* What is scrolled to is not left behind it. */
-  #page[data-page="workspace"] {
+  #page[data-page^="workspace"] {
     scroll-padding-top: 336px;
   }
 }
