@@ -43,6 +43,8 @@ data class Listed(
     val id: Long,
     val title: String,
     val archived: Boolean,
+    /** Listed above the others. Null from a computer whose app has no pins yet. */
+    val pinned: Boolean?,
     /** The folder of the list it is in. */
     val folder: String?,
     val tags: List<String>,
@@ -60,6 +62,10 @@ fun foldered(all: List<Listed>): Pair<List<Pair<String, List<Listed>>>, List<Lis
     val inside = all.filter { it.folder != null }.groupBy { it.folder.orEmpty().lowercase() }.toSortedMap()
     return inside.values.map { it.first().folder.orEmpty() to it } to all.filter { it.folder == null }
 }
+
+/** Folders, as [foldered] gives them, with the pinned ones before the others. */
+fun <T> pinnedFirst(folders: List<Pair<String, T>>, isPinned: (String) -> Boolean) =
+    folders.partition { (name) -> isPinned(name) }.let { (pinned, others) -> pinned + others }
 
 /** Every tag in use, each once with case ignored, sorted. */
 fun tagsOf(all: List<Listed>) = all.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
@@ -225,6 +231,7 @@ private fun listed(it: JSONObject) = Listed(
     id = it.getLong("id"),
     title = it.getString("title"),
     archived = it.optBoolean("archived"),
+    pinned = it.flag("pinned"),
     folder = it.text("folder"),
     tags = it.optJSONArray("tags").strings(),
     cast = it.optJSONArray("cast").arrays().map(::named),

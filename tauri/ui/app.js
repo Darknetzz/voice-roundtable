@@ -1000,6 +1000,24 @@ function foldFolder(name, folded) {
   localStorage.setItem("folded-folders", JSON.stringify([...kept]));
 }
 
+/// The folders that are pinned, by name in lower case. Kept as the folded ones are.
+function pinnedFolders() {
+  const kept = keptAs("pinned-folders");
+  return new Set(Array.isArray(kept) ? kept : []);
+}
+/// List a folder before the others, or among them again. One that is gone is forgotten.
+function pinFolder(name, on) {
+  const there = new Set(view.history.flatMap((c) => (c.folder ? [c.folder.toLowerCase()] : [])));
+  const kept = new Set([...pinnedFolders()].filter((one) => there.has(one)));
+  if (on) kept.add(name.toLowerCase());
+  else kept.delete(name.toLowerCase());
+  localStorage.setItem("pinned-folders", JSON.stringify([...kept]));
+  conversations();
+}
+/// Whether the conversations pinned are folded away under their heading.
+const pinsFolded = () => localStorage.getItem("pins-folded") === "1";
+const foldPins = (folded) => localStorage.setItem("pins-folded", folded ? "1" : "0");
+
 /// The dates of the list that are folded, by the keys `dated` gives them. Kept as the folders are.
 function foldedDates() {
   const kept = keptAs("folded-dates");
@@ -1037,8 +1055,10 @@ function foldRow(name, inside, folded, [shut, opened], what, count, fold) {
 function folderRow(name, inside, folded, all) {
   const count = all > inside.length ? `${inside.length} of ${all}` : `${all}`;
   const row = foldRow(name, inside, folded, ["lucide/folder", "lucide/folder-open"], "the folder", count, (shut) => foldFolder(name, shut));
+  const pinned = pinnedFolders().has(name.toLowerCase());
   const menu = (at) =>
     popup(at, [
+      [pinned ? "Unpin folder" : "Pin folder", () => pinFolder(name, !pinned), false, pinned ? "lucide/pin-off" : "lucide/pin"],
       ["Rename folder…", () => folderBox("Rename the folder", name, "Rename", (to) => renameFolder(name, to)), false, "pencil"],
       ["Take apart", () => invoke("rename_folder", { from: name, to: "" }), false, "lucide/folder-minus", null, "Its conversations go back to the list. None is deleted."],
     ]);
@@ -1051,17 +1071,26 @@ function folderRow(name, inside, folded, all) {
     const at = e.currentTarget.getBoundingClientRect();
     menu({ clientX: at.left, clientY: at.bottom });
   });
+  if (pinned) {
+    const mark = symbol("lucide/pin");
+    mark.classList.add("project-mark");
+    mark.title = "Pinned";
+    row.append(mark);
+  }
   row.append(more);
   return row;
 }
 
-/// Give a folder another name. It stays folded if it was; made one with another, it is as that one is.
+/// Give a folder another name. It stays folded and pinned if it was; made one with another, it is as that
+/// one is.
 function renameFolder(from, to) {
   const folds = foldedFolders();
+  const pins = pinnedFolders();
   const name = to.trim().replace(/\s+/g, " ").toLowerCase();
   const there = view.history.some((c) => c.folder?.toLowerCase() === name);
   // Before the app is told, so that the list is never drawn with it open.
   if (folds.has(from.toLowerCase()) && !there) localStorage.setItem("folded-folders", JSON.stringify([...folds, name]));
+  if (name && pins.has(from.toLowerCase()) && !there) localStorage.setItem("pinned-folders", JSON.stringify([...pins, name]));
   return invoke("rename_folder", { from, to });
 }
 
@@ -1155,7 +1184,7 @@ function lastMessage(open, { title, named, ago, last, cast, tags }) {
 }
 
 function row(conversation) {
-  const { id, title, age, archived, withheld, muted, cast, last, tags } = conversation;
+  const { id, title, age, archived, withheld, muted, pinned, cast, last, tags } = conversation;
   // The one on screen may have projects it has not been saved with yet.
   const projects = id === view.current ? view.projects.map((p) => p.name) : conversation.projects;
   const character = id === view.current ? view.character : conversation.character;
@@ -1222,6 +1251,8 @@ function row(conversation) {
   else if (conversation.working) mark("lucide/loader-circle", "Working");
   if (conversation.elsewhere) mark("lucide/app-window", "Open in another window");
   if (archived && filters.archived) mark("archive", "Archived", "project-mark");
+  // Among the pinned ones the heading says it.
+  if (pinned && (archived || finding || filtered())) mark("lucide/pin", "Pinned", "project-mark");
   if (muted) mark("lucide/bell-off", "Muted: no sound when a message comes", "project-mark");
   if (withheld && !character) mark("lucide/eye-off", "Kept from other conversations", "project-mark");
   if (character) mark("lucide/drama", "A scenario: its seats play characters", "project-mark");
@@ -1412,7 +1443,7 @@ function takeMoved(one) {
 
 /// The menu a conversation's ⋮ button or a right click on it opens.
 function menu(at, conversation) {
-  const { id, title, archived, withheld, muted, character, tags } = conversation;
+  const { id, title, archived, withheld, muted, pinned, character, tags } = conversation;
   // On one of several selected, it is about them all.
   if (selection.has(id) && selection.size > 1) return selectionMenu(at, selectedOnes());
   popup(at, [
@@ -1421,6 +1452,7 @@ function menu(at, conversation) {
     ["Open in new window", () => inWindow(id), false, "lucide/app-window"],
     [selection.has(id) ? "Unselect" : "Select", () => select(id), false, "lucide/square-check"],
     null,
+    [pinned ? "Unpin" : "Pin", () => invoke("pin_conversation", { id, pinned: !pinned }), false, pinned ? "lucide/pin-off" : "lucide/pin"],
     ["Folder", folderEntries([conversation]), false, "lucide/folder"],
     ["Tags…", () => tagsOfConversation({ id, title, tags }), false, "lucide/tag"],
     null,
@@ -1543,19 +1575,21 @@ function unseen() {
 }
 let unread = new Set();
 // Another window saw one.
-addEventListener("storage", (e) => ["seen", "folded-folders", "folded-dates", "arrange-conversation"].includes(e.key) && view && conversations());
+addEventListener("storage", (e) => ["seen", "folded-folders", "pinned-folders", "pins-folded", "folded-dates", "arrange-conversation"].includes(e.key) && view && conversations());
 
 /// The list as it stands: `rows`, all that is listed in order, for a search or filters, else
 /// `folders` with whether each is folded and how many are in it, or `dates` with whether each is folded;
-/// `loose`, `archived`, and `older`, how many are left out for their age, or would be.
+/// `pinned`, `loose`, `archived`, and `older`, how many are left out for their age, or would be.
 function arrangedList() {
   if (finding || filtered()) return { rows: view.history.filter(shows) };
   const { group, age } = listing();
-  const all = view.history.filter((c) => !c.archived);
+  const here = view.history.filter((c) => !c.archived);
+  const pinned = here.filter((c) => c.pinned);
+  const all = here.filter((c) => !c.pinned);
   // What is open, at work or not read yet is listed however old it is.
   const { shown, older } = recent(all, age, Date.now(), (c) => c.id === view.current || c.calling || c.working || c.elsewhere || unread.has(c.id));
   const kept = showOlder ? all : shown;
-  const now = { folders: [], dates: [], loose: [], archived: view.history.filter((c) => c.archived), older: older.length };
+  const now = { pinned, folders: [], dates: [], loose: [], archived: view.history.filter((c) => c.archived), older: older.length };
   if (group === "date") {
     const folded = foldedDates();
     return { ...now, dates: dated(kept, Date.now()).map(([key, label, inside]) => [key, label, inside, folded.has(key)]) };
@@ -1563,18 +1597,24 @@ function arrangedList() {
   if (group === "none") return { ...now, loose: kept };
   const folded = foldedFolders();
   const listed = new Set(kept);
-  const { folders, loose } = foldered(all);
+  // A folder stays though all in it are pinned: there is still something to drop on, and its menu.
+  const { folders } = foldered(here);
+  const { loose } = foldered(all);
+  const left = ([name, held]) => {
+    const inside = held.filter((c) => !c.pinned);
+    return [name, inside.filter((c) => listed.has(c)), folded.has(name.toLowerCase()), inside.length];
+  };
   return {
     ...now,
-    folders: folders.map(([name, inside]) => [name, inside.filter((c) => listed.has(c)), folded.has(name.toLowerCase()), inside.length]),
+    folders: pinnedFirst(folders, pinnedFolders()).map(left),
     loose: loose.filter((c) => listed.has(c)),
   };
 }
 /// The ids of the conversations that can be seen in the list, from the top down.
 function shownIds() {
-  const { rows, folders, dates, loose, archived } = arrangedList();
+  const { rows, pinned, folders, dates, loose, archived } = arrangedList();
   const open = ([, inside, shut]) => (shut ? [] : inside);
-  return (rows ?? [...folders.flatMap(open), ...dates.flatMap(([, ...date]) => open(date)), ...loose, ...(showArchived ? archived : [])]).map((c) => c.id);
+  return (rows ?? [...(pinsFolded() ? [] : pinned), ...folders.flatMap(open), ...dates.flatMap(([, ...date]) => open(date)), ...loose, ...(showArchived ? archived : [])]).map((c) => c.id);
 }
 
 function conversations() {
@@ -1590,7 +1630,7 @@ function conversations() {
   // A tag no conversation has any more is let go, or nothing would show and nothing be there to untick.
   const used = new Set(conversationTags().map((tag) => tag.toLowerCase()));
   for (const tag of [...filters.tags]) if (!used.has(tag)) filters.tags.delete(tag);
-  const how = [listing(), [...foldedFolders()], [...foldedDates()], showOlder, new Date().toDateString()];
+  const how = [listing(), [...foldedFolders()], [...pinnedFolders()], pinsFolded(), [...foldedDates()], showOlder, new Date().toDateString()];
   $("filter-conv").classList.toggle("on", !!filtered());
   onlyShown();
   const key = JSON.stringify([view.history, view.current, view.projects.length, view.character, view.dots, view.last, view.list_tags, how, renaming, showArchived, [...unread], finding, found && [...found], filters, [...filters.seats], [...filters.agents], [...filters.tags], [...selection]]);
@@ -1618,7 +1658,7 @@ function conversations() {
     } else renaming = null;
     return;
   }
-  const { folders, dates, loose, archived, older } = now;
+  const { pinned, folders, dates, loose, archived, older } = now;
   const files = listing().group === "folder";
   const movable = (c) => {
     const one = row(c);
@@ -1632,11 +1672,20 @@ function conversations() {
     if (!shut && inside.length) group.append(make("div", "inside", ...inside.map(movable)));
     return group;
   };
-  const rows = folders.map(([name, inside, shut, all]) => {
-    const group = grouped(folderRow(name, inside, shut, all), inside, shut);
-    group.dataset.folder = name;
-    return group;
-  });
+  const rows = [];
+  if (pinned.length) {
+    const shut = pinsFolded();
+    const group = grouped(foldRow("Pinned", pinned, shut, ["lucide/pin", "lucide/pin"], "the pinned ones", `${pinned.length}`, foldPins), pinned, shut);
+    group.dataset.pins = "";
+    rows.push(group);
+  }
+  rows.push(
+    ...folders.map(([name, inside, shut, all]) => {
+      const group = grouped(folderRow(name, inside, shut, all), inside, shut);
+      group.dataset.folder = name;
+      return group;
+    }),
+  );
   const calendar = ["lucide/calendar", "lucide/calendar-days"];
   rows.push(
     ...dates.map(([key, label, inside, shut]) =>

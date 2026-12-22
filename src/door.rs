@@ -429,14 +429,14 @@ impl Host for Door {
                 let _ = self.wake.send(());
                 Ok(done(()))
             }
-            "set_folder" | "set_tags" => {
+            "set_folder" | "set_tags" | "pin" => {
                 let id = arg(&args, "id")?;
                 let mut engine = locked(&self.engine);
                 known(&engine, id)?;
-                if what == "set_folder" {
-                    engine.file_under(id, &arg::<String>(&args, "folder")?);
-                } else {
-                    engine.tag(id, &arg::<Vec<String>>(&args, "tags")?);
+                match what {
+                    "set_folder" => engine.file_under(id, &arg::<String>(&args, "folder")?),
+                    "set_tags" => engine.tag(id, &arg::<Vec<String>>(&args, "tags")?),
+                    _ => engine.pin(id, arg(&args, "pinned")?),
                 }
                 drop(engine);
                 let _ = self.wake.send(());

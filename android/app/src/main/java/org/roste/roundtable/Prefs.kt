@@ -68,6 +68,19 @@ class Prefs(context: Context) {
         kept.edit { putStringSet("folded", folds) }
     }
 
+    private var pins by mutableStateOf(kept.getStringSet("pinned", null).orEmpty().toSet())
+
+    /** Whether a folder of the list is listed before the others. */
+    fun isPinned(folder: String) = folder.lowercase() in pins
+
+    fun pin(folder: String, pinned: Boolean) {
+        pins = if (pinned) pins + folder.lowercase() else pins - folder.lowercase()
+        kept.edit { putStringSet("pinned", pins) }
+    }
+
+    /** The pinned conversations are folded away under their heading. */
+    var pinsFolded: Boolean by Switched("pins-folded", false)
+
     /** A switch the screens follow as it changes. */
     private inner class Switched(private val key: String, first: Boolean) {
         private var now by mutableStateOf(kept.getBoolean(key, first))

@@ -27,6 +27,12 @@ function foldered(items) {
   return { folders: groups.map(([name, list]) => [name, held(list)]), loose: held(loose) };
 }
 
+/// Folders, as `foldered` gives them, with those in `pins` (a set of names, lower case) before the others.
+function pinnedFirst(folders, pins) {
+  const isPinned = ([name]) => pins.has(name.toLowerCase());
+  return [...folders.filter(isPinned), ...folders.filter((folder) => !isPinned(folder))];
+}
+
 /// Midnight, local time, `days` before the day `now` (Unix ms) is in. By the calendar: a day is not
 /// always 24 hours long.
 function midnight(now, days = 0) {

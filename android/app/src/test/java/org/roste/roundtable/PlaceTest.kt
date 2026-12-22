@@ -38,7 +38,7 @@ class PlaceTest {
     private fun place(own: Boolean, seen: Memory) = Place(own, Connection(CoroutineScope(Dispatchers.Default), "Pixel", {}), seen)
 
     private fun listed(id: Long, changed: Long) =
-        Listed(id, "A talk", false, null, emptyList(), emptyList(), "1 min", null, changed, fromSeat = true, working = false, calling = false)
+        Listed(id, "A talk", false, null, null, emptyList(), emptyList(), "1 min", null, changed, fromSeat = true, working = false, calling = false)
 
     @Test
     fun whatIsTypedAndReadInOnePlaceIsNotOfTheOther() {

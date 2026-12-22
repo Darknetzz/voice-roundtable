@@ -46,6 +46,13 @@ test("conversations are put in their folders, case ignored, and those in none co
   assert.equal(JSON.stringify(ids(loose)), "[2]");
 });
 
+test("pinned folders come before the others, case ignored, each part in its order", () => {
+  const { folders } = page.foldered(["work", "Art", "Zoo", "Home"].map((folder, id) => ({ id, folder })));
+  const names = (...pins) => page.pinnedFirst(folders, new Set(pins)).map(([name]) => name).join(" ");
+  assert.equal(names(), "Art Home work Zoo");
+  assert.equal(names("zoo", "home", "gone"), "Home Zoo Art work");
+});
+
 test("only conversations not in a folder yet are put in it, case ignored", () => {
   const list = [{ id: 1, folder: "Work" }, { id: 2, folder: null }, { id: 3, folder: "Art" }, { id: 4 }];
   const ids = (folder, items = list) => [...page.toFile(items, folder)].map(({ id }) => id);

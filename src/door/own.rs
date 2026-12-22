@@ -287,6 +287,9 @@ mod tests {
         assert!(screen.ask("react", react(edition + 1)).is_err(), "the lines are others by now");
         screen.ask("react", react(edition)).unwrap();
         screen.until(|seen| seen.all.contains(r#""reactions":[["🎉",["You"],true]]"#));
+        assert!(screen.ask("pin", json!({ "id": 1, "pinned": true })).is_err(), "no such conversation");
+        screen.ask("pin", json!({ "id": id, "pinned": true })).unwrap();
+        screen.until(|seen| seen.state["history"][0]["pinned"] == true);
         drop((screen, own));
 
         // Again, as after the app was closed.

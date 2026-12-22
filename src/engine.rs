@@ -1694,11 +1694,12 @@ impl Engine {
         self.here.saved = now;
         let id = self.here.current.unwrap_or_else(|| self.new_id());
         let listed = self.history.iter().find(|s| s.id == id);
-        let (archived, withheld, muted) = listed.map_or((false, false, false), |s| (s.archived, s.withheld, s.muted));
+        let (archived, withheld) = listed.map_or((false, false), |s| (s.archived, s.withheld));
+        let (muted, pinned) = listed.map_or((false, false), |s| (s.muted, s.pinned));
         let name = listed.filter(|s| s.named).map(|s| s.title.clone());
         let (folder, tags) = listed.map(|s| (s.folder.clone(), s.tags.clone())).unwrap_or_default();
         let (folder, tags) = (folder.as_deref(), &tags[..]);
-        let marks = history::Marks { archived, withheld, muted, folder, tags, name: name.as_deref() };
+        let marks = history::Marks { archived, withheld, muted, pinned, folder, tags, name: name.as_deref() };
         let kept = history::Kept {
             lines: &self.here.turns.lines,
             seats: self.here.turns.seats(),
@@ -2532,6 +2533,17 @@ impl Engine {
         }
         if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
             listed.muted = muted;
+        }
+    }
+
+    /// List a conversation above the others, or among them again. It keeps its folder.
+    pub fn pin(&mut self, id: u64, pinned: bool) {
+        if let Err(e) = history::pin(&self.folder(), id, pinned) {
+            self.here.turns.note(&format!("{e:#}"));
+            return;
+        }
+        if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+            listed.pinned = pinned;
         }
     }
 
@@ -4068,6 +4080,30 @@ pub(crate) mod tests {
         assert_eq!(withheld(&rig), (true, true), "also once it is written again");
         rig.withhold(id, false);
         assert_eq!(withheld(&rig), (false, false));
+    }
+
+    #[test]
+    fn a_pinned_conversation_stays_pinned_and_in_its_folder() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        rig.say("hello");
+        rig.settle();
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        rig.file_under(id, "Work");
+        rig.pin(id, true);
+        rig.say("more");
+        rig.settle();
+        rig.keep();
+        let marks = |rig: &Rig| {
+            let there = history::list(&rig.folder());
+            assert_eq!(there, rig.history, "the list is as the files are");
+            (there[0].pinned, there[0].folder.clone())
+        };
+        assert_eq!(marks(&rig), (true, Some("Work".into())), "also once written again");
+        rig.pin(id, false);
+        assert_eq!(marks(&rig), (false, Some("Work".into())));
     }
 
     #[test]

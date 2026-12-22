@@ -197,6 +197,8 @@ pub struct Listed {
     withheld: bool,
     /// Its messages come without a sound.
     muted: bool,
+    /// Listed above the others.
+    pinned: bool,
     /// The folder of the list it is in.
     folder: Option<String>,
     tags: Vec<String>,
@@ -331,6 +333,7 @@ pub fn listed(engine: &Engine, elsewhere: &[Key]) -> Vec<Listed> {
             archived: s.archived,
             withheld: s.withheld,
             muted: s.muted,
+            pinned: s.pinned,
             folder: s.folder.clone(),
             tags: s.tags.clone(),
             cast: s.who.iter().map(one).collect(),

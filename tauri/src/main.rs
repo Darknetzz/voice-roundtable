@@ -472,6 +472,7 @@ fn main() -> anyhow::Result<()> {
             conversation::archive_conversation,
             conversation::withhold_conversation,
             conversation::mute_conversation,
+            conversation::pin_conversation,
             conversation::file_conversation,
             conversation::rename_folder,
             conversation::tag_conversation,

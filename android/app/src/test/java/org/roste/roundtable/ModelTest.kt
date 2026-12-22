@@ -103,6 +103,14 @@ class ModelTest {
     }
 
     @Test
+    fun pinsAreReadAndPinnedFoldersComeFirst() {
+        val read = Table().after("{\"history\":[{\"id\":1,\"title\":\"T\",\"pinned\":true},{\"id\":2,\"title\":\"U\",\"pinned\":false},{\"id\":3,\"title\":\"V\"}]}")
+        assertEquals("an older computer says nothing of pins", listOf(true, false, null), read.history.map { it.pinned })
+        val folders = listOf("Art", "Home", "work", "Zoo").map { it to 0 }
+        assertEquals(listOf("Home", "Zoo", "Art", "work"), pinnedFirst(folders) { it.lowercase() in setOf("zoo", "home") }.map { it.first })
+    }
+
+    @Test
     fun tagsInUseAreOfferedAndPutIn() {
         val used = listOf("Ideas", "Idle", "Work")
         assertEquals(used, offered("", used))

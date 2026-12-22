@@ -345,6 +345,12 @@ pub fn mute_conversation(window: WebviewWindow, call: State<Call>, id: u64, mute
     call.with(&window, |engine| engine.mute(id, muted))
 }
 
+/// List a conversation above the others, or among them again.
+#[tauri::command]
+pub fn pin_conversation(window: WebviewWindow, call: State<Call>, id: u64, pinned: bool) {
+    call.with(&window, |engine| engine.pin(id, pinned))
+}
+
 /// Put a conversation in the folder of the list called this, or in none if it is empty.
 #[tauri::command]
 pub fn file_conversation(window: WebviewWindow, call: State<Call>, id: u64, folder: String) {

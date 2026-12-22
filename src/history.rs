@@ -49,6 +49,9 @@ struct Conversation {
     /// Its messages come without a sound (`Config::message_sound`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     muted: bool,
+    /// Listed above the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
     /// The folder of the list it is in, if any: one is there while a conversation names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder: Option<String>,
@@ -104,6 +107,7 @@ impl Conversation {
             archived: self.archived,
             withheld: self.withheld,
             muted: self.muted,
+            pinned: self.pinned,
             folder: self.folder.clone(),
             tags: self.tags.clone(),
             named: self.named,
@@ -118,10 +122,11 @@ impl Conversation {
 }
 
 impl Conversation {
-    /// Nothing was put in it: nobody is in it, nothing was said, and it has no name, folder, tag, project
-    /// or wording of its own.
+    /// Nothing was put in it: nobody is in it, nothing was said, it is not pinned, and it has no name,
+    /// folder, tag, project or wording of its own.
     fn empty(&self) -> bool {
-        let marked = self.named || self.archived || self.folder.is_some() || !self.tags.is_empty();
+        let listed = self.archived || self.pinned || self.folder.is_some();
+        let marked = self.named || listed || !self.tags.is_empty();
         let seated = self.seats.as_ref().is_some_and(|seats| !seats.is_empty());
         !marked && !seated && !said(&self.lines) && self.projects.is_empty() && self.prompt.is_empty()
     }
@@ -139,6 +144,8 @@ pub struct Summary {
     pub withheld: bool,
     /// Its messages come without a sound.
     pub muted: bool,
+    /// Listed above the others.
+    pub pinned: bool,
     /// The folder of the list it is in, if any.
     pub folder: Option<String>,
     pub tags: Vec<String>,
@@ -414,13 +421,14 @@ pub struct Kept<'a> {
 }
 
 /// What the list knows of a conversation that its file is written with: whether it is archived,
-/// whether it is kept from other conversations, whether it is muted, its folder and tags, and the title
-/// typed in for it, if one was.
+/// whether it is kept from other conversations, whether it is muted, whether it is pinned, its folder
+/// and tags, and the title typed in for it, if one was.
 #[derive(Clone, Copy, Default)]
 pub struct Marks<'a> {
     pub archived: bool,
     pub withheld: bool,
     pub muted: bool,
+    pub pinned: bool,
     pub folder: Option<&'a str>,
     pub tags: &'a [String],
     pub name: Option<&'a str>,
@@ -445,7 +453,7 @@ pub fn create(dir: &Path, id: u64, kept: Kept) -> Result<Summary> {
 fn blank(id: u64) -> Conversation {
     let (title, archived, named, changed) = (String::new(), false, false, id);
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
-    let (withheld, muted, character, actions, past) = (false, false, false, false, false);
+    let (withheld, muted, pinned, character, actions, past) = (false, false, false, false, false, false);
     let (own, prompt) = (Own::default(), OwnWordings::new());
     let (folder, tags, summary) = (None, Vec::new(), Earlier::default());
     Conversation {
@@ -454,6 +462,7 @@ fn blank(id: u64) -> Conversation {
         archived,
         withheld,
         muted,
+        pinned,
         folder,
         tags,
         named,
@@ -476,7 +485,7 @@ fn blank(id: u64) -> Conversation {
 /// by the first thing the user said otherwise. Returns `None`, writing nothing, while nobody
 /// has said anything, unless it is listed already (`create`): then it is `UNTITLED`.
 pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summary>> {
-    let Marks { archived, withheld, muted, folder, tags, name } = marks;
+    let Marks { archived, withheld, muted, pinned, folder, tags, name } = marks;
     let (folder, tags) = (folder.map(str::to_string), tags.to_vec());
     let lines: Vec<Line> = kept.lines.iter().filter(|l| l.speaker != Speaker::Note).cloned().collect();
     let path = file(dir, id);
@@ -499,6 +508,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
         archived,
         withheld,
         muted,
+        pinned,
         folder,
         tags,
         named,
@@ -552,6 +562,14 @@ pub fn mute(dir: &Path, id: u64, muted: bool) -> Result<()> {
     let path = file(dir, id);
     let mut conversation = read(&path)?;
     conversation.muted = muted;
+    write(&path, &conversation)
+}
+
+/// List a conversation above the others, or among them again.
+pub fn pin(dir: &Path, id: u64, pinned: bool) -> Result<()> {
+    let path = file(dir, id);
+    let mut conversation = read(&path)?;
+    conversation.pinned = pinned;
     write(&path, &conversation)
 }
 
@@ -1813,6 +1831,23 @@ mod tests {
         assert!(found.starts_with("129 ·") && found.contains("… and older ones"));
         assert_eq!(found.matches("Many").count(), MAX_PAST);
         std::fs::remove_dir_all(&past.folder).unwrap();
+    }
+
+    #[test]
+    fn a_pinned_conversation_is_not_swept_away_though_empty() {
+        let dir = std::env::temp_dir().join(format!("roundtable-pinned-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for id in [1, 2] {
+            // As written before there were pins.
+            std::fs::write(file(&dir, id), format!(r#"{{"id":{id},"title":"T","seats":[],"lines":[]}}"#)).unwrap();
+        }
+        assert!(list(&dir).iter().all(|one| !one.pinned));
+        pin(&dir, 1, true).unwrap();
+        sweep(&dir);
+        assert_eq!(list(&dir).iter().map(|one| (one.id, one.pinned)).collect::<Vec<_>>(), [(1, true)]);
+        pin(&dir, 1, false).unwrap();
+        assert!(drop_empty(&dir, 1));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

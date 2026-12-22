@@ -103,8 +103,13 @@ fun ListScreen(
         }
     }
     // Searched, narrowed or archived, the list is without its folders, as in the window.
-    val (filed, loose) = remember(shown, sought, archived, narrowed) {
-        if (sought.isEmpty() && !archived && narrowed.isEmpty()) foldered(shown) else emptyList<Pair<String, List<Listed>>>() to shown
+    val grouped = sought.isEmpty() && !archived && narrowed.isEmpty()
+    val pinned = if (grouped) shown.filter { it.pinned == true } else emptyList()
+    val (filed, loose) = remember(shown, grouped) {
+        if (!grouped) return@remember emptyList<Pair<String, List<Listed>>>() to shown
+        // A folder stays though all in it are pinned, as in the window.
+        val (all, others) = foldered(shown)
+        all.map { (name, inside) -> name to inside.filter { it.pinned != true } } to others.filter { it.pinned != true }
     }
     val open = { what: suspend Connection.() -> Unit -> doing { app.openFor(what) } }
     val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -143,7 +148,12 @@ fun ListScreen(
                 narrowed.forEach { tag -> TagButton(tag, "Stop filtering by $tag", R.drawable.ic_x) { picked = narrowed - tag } }
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = below + 88.dp)) {
-                filed.forEach { (name, inside) ->
+                if (pinned.isNotEmpty()) {
+                    val folded = app.prefs.pinsFolded
+                    item(key = "pinned") { Heading(app, "Pinned", R.drawable.ic_pin, pinned, folded, { app.prefs.pinsFolded = !folded }) }
+                    if (!folded) items(pinned, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, filed = true) }
+                }
+                pinnedFirst(filed, app.prefs::isPinned).forEach { (name, inside) ->
                     val folded = app.prefs.isFolded(name)
                     item(key = "folder ${name.lowercase()}") { FolderHeading(app, name, inside, folded) }
                     if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, filed = true) }
@@ -238,21 +248,53 @@ private fun TagFilter(tags: List<String>, picked: List<String>, close: () -> Uni
     dismissButton = { if (picked.isNotEmpty()) TextButton(onClick = { pick(emptyList()) }) { Text("Clear") } },
 )
 
-/** A folder's heading: a touch folds it or opens it. Folded, it says when something in it is unread or goes on. */
+/** A folder's heading, with its menu at a long press. */
 @Composable
 private fun FolderHeading(app: App, name: String, inside: List<Listed>, folded: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    val pinned = app.prefs.isPinned(name)
+    Box {
+        Heading(app, name, R.drawable.ic_folder, inside, folded, { app.prefs.fold(name, !folded) }, pinned) { menu = true }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text(if (pinned) "Unpin folder" else "Pin folder") }, {
+                menu = false
+                app.prefs.pin(name, !pinned)
+            }, leadingIcon = { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) })
+        }
+    }
+}
+
+/** The heading of a group: a touch folds it or opens it. Folded, it says when something in it is unread or goes on. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Heading(
+    app: App,
+    name: String,
+    icon: Int,
+    inside: List<Listed>,
+    folded: Boolean,
+    fold: () -> Unit,
+    pinned: Boolean = false,
+    held: (() -> Unit)? = null,
+) {
     val weak = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier.fillMaxWidth()
-            .clickable(onClickLabel = if (folded) "Open" else "Fold") { app.prefs.fold(name, !folded) }
+            .combinedClickable(
+                onClickLabel = if (folded) "Open" else "Fold",
+                onLongClickLabel = held?.let { "Menu" },
+                onLongClick = held,
+                onClick = fold,
+            )
             .heightIn(min = 48.dp)
             .padding(16.dp, 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(if (folded) R.drawable.ic_chevron_right else R.drawable.ic_chevron_down), null, Modifier.size(18.dp), weak)
-        Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(18.dp), weak)
+        Icon(painterResource(icon), null, Modifier.size(18.dp), weak)
         Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (pinned) Icon(painterResource(R.drawable.ic_pin), "Pinned", Modifier.size(14.dp), weak)
         if (folded) {
             if (inside.any { it.calling }) Icon(painterResource(R.drawable.ic_phone), "In a call", Modifier.size(14.dp))
             if (inside.any { it.working }) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
@@ -377,6 +419,12 @@ private fun Entry(
                 menu = false
                 renaming = true
             }, leadingIcon = { Glyph(R.drawable.ic_pencil) })
+            it.pinned?.let { pinned ->
+                DropdownMenuItem({ Text(if (pinned) "Unpin" else "Pin") }, {
+                    menu = false
+                    doing { ask("pin", JSONObject().put("id", it.id).put("pinned", !pinned)) }
+                }, leadingIcon = { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) })
+            }
             DropdownMenuItem({ Text("Folder") }, {
                 menu = false
                 filing = true

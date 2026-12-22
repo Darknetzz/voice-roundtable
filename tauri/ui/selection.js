@@ -1,5 +1,5 @@
 // Several conversations of the list selected at once: Ctrl+click and Shift+click, the bar above the
-// list, and what can be done with all of them; and dragging them, or one, into a folder. The app is
+// list, and what can be done with all of them; and dragging them, or one, into a folder or among the pinned. The app is
 // told of one after the other.
 
 /// The conversations selected, by id: only ones the list shows (`onlyShown`).
@@ -61,15 +61,24 @@ function folderEntries(list) {
 /// would take the row held out of it, and end the drag.
 let dragging = null;
 
-/// Let conversations be dragged in the list `box`: onto a folder to put them in it, elsewhere to take
-/// them out of theirs. One of several selected takes the others with it.
+/// Pin conversations, or let them go when all are pinned: what it is called, does and looks like.
+function pinSeveral(list) {
+  const off = list.every((c) => c.pinned);
+  return [off ? "Unpin" : "Pin", () => each(list, "pin_conversation", () => ({ pinned: !off })), false, off ? "lucide/pin-off" : "lucide/pin"];
+}
+
+/// Let conversations be dragged in the list `box`: onto a folder to put them in it, onto the pinned ones
+/// to pin them, elsewhere to take them out of their folder. One of several selected takes the others with it.
 function dragFiling(box) {
   const clear = () => [box, ...box.querySelectorAll(".into")].forEach((one) => one.classList.remove("into"));
-  /// What the pointer is over, the folder that is, and which of those dragged are not in it yet.
+  /// What the pointer is over, the folder that is or whether it is the pinned ones, and which of those
+  /// dragged are not in it yet.
   const over = (e) => {
     const group = e.target.closest?.(".folder-group");
     const folder = group?.dataset.folder ?? "";
-    return { target: group ?? box, folder, moved: toFile(view.history.filter((c) => dragging.has(c.id)), folder) };
+    const pins = group?.dataset.pins !== undefined;
+    const held = view.history.filter((c) => dragging.has(c.id));
+    return { target: group ?? box, folder, pins, moved: pins ? held.filter((c) => !c.pinned) : toFile(held, folder) };
   };
   box.addEventListener("dragstart", (e) => {
     const id = Number(e.target.dataset?.id);
@@ -94,8 +103,10 @@ function dragFiling(box) {
   box.addEventListener("drop", (e) => {
     if (!dragging) return;
     e.preventDefault();
-    const { folder, moved } = over(e);
-    if (moved.length) fileUnder(moved, folder);
+    const { folder, pins, moved } = over(e);
+    if (!moved.length) return;
+    if (pins) each(moved, "pin_conversation", () => ({ pinned: true }));
+    else fileUnder(moved, folder);
   });
   box.addEventListener("dragend", () => {
     dragging = null;
@@ -163,6 +174,7 @@ function selectionMenu(at, list) {
   const withheld = open.every((c) => c.withheld);
   popup(at, [
     `${list.length} conversations`,
+    pinSeveral(list),
     ["Folder", folderEntries(list), false, "lucide/folder"],
     ["Tags…", () => tagsOfSeveral(list), false, "lucide/tag"],
     null,
