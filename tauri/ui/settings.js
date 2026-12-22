@@ -1201,6 +1201,7 @@ const pages = {
   },
   workspace: () => [
     headed("h2", "Workspace", "The files, editor and terminals of a conversation's projects: where they sit, and how they behave."),
+    workspacePreview(),
     grid(
       [
         "Editor",
@@ -1234,7 +1235,6 @@ const pages = {
         : []),
     ),
     el("h3", {}, "Files"),
-    filesSample(),
     grid(
       ["", check(...bind(draft.files, "ignored"), "Show files ignored by git"), "They are dimmed. The seats never read them, shown or not."],
       ["", check(...bind(draft.files, "colours"), "Coloured icons"), "Icons are tinted by the kind of file."],
@@ -1249,7 +1249,6 @@ const pages = {
       ],
     ),
     el("h3", {}, "Editor"),
-    editorSample(),
     grid(
       ["", check(...bind(draft.editor, "wrap"), "Wrap long lines"), "Diffs shown side by side are never wrapped: their rows would stop lining up."],
       ["", check(...bind(draft.editor, "line_numbers"), "Line numbers")],
@@ -1261,10 +1260,10 @@ const pages = {
           ["tabs", "Tabs"],
         ]),
       ],
-      ["Indent width", slider(...bind(draft.editor, "indent"), { min: 1, max: 8, onInput: () => $("editor-sample")?.replaceWith(editorSample()) }), "Columns of an indent. A tab is drawn this wide in every file."],
+      ["Indent width", slider(...bind(draft.editor, "indent"), { min: 1, max: 8, onInput: () => $("workspace-preview")?.replaceWith(workspacePreview()) }), "Columns of an indent. A tab is drawn this wide in every file."],
       ["Font", pageLink("appearance", "Code font and size…"), "The editor and the terminals share the code font."],
     ),
-    ...(pluginSet("terminal") ? [el("h3", {}, "Terminals"), terminalSample(), grid(...terminalRows())] : []),
+    ...(pluginSet("terminal") ? [el("h3", {}, "Terminals"), grid(...terminalRows())] : []),
   ],
 
   appearance: () => {
@@ -1992,7 +1991,7 @@ function diagnosticsArt() {
   );
 }
 
-// The samples on the Workspace page: made-up files, code and a terminal, drawn as the settings
+// The preview on the Workspace page and the samples in it: made-up files, code and a terminal, drawn as the settings
 // being edited say. Plain elements, since the page is drawn again at each change and once more
 // for the search: an editor or a terminal of its own would be left behind each time.
 
@@ -2034,9 +2033,7 @@ function editorSample() {
   ]);
   const code = part(`code${wrap ? " wrap" : ""}${line_numbers ? " numbered" : ""}`, ...lines.flat());
   code.style.tabSize = indent;
-  const sample = artwork("editor-sample", code, part("facts", tabs ? "Tabs" : `Spaces: ${indent}`));
-  sample.id = "editor-sample";
-  return sample;
+  return artwork("editor-sample", code, part("facts", tabs ? "Tabs" : `Spaces: ${indent}`));
 }
 
 /// A terminal after a command, its cursor waiting for the next one.
@@ -2051,6 +2048,24 @@ function terminalSample() {
     part("text-line", "test greets_nobody ... ", part("ansi-red", "FAILED")),
     part("text-line", prompt(), part(`cursor cursor-${cursor}${blink ? " blink" : ""}`, " ")),
   );
+}
+
+/// The window with the three samples where the settings put them, beside a conversation.
+function workspacePreview() {
+  const said = (...widths) => part("said", ...widths.map((width) => bar(width)));
+  const mine = (width) => part("said mine", bar(width));
+  const preview = artwork(
+    "workspace-preview",
+    part("list", ...[70, 85, 55].map((width) => bar(width))),
+    part("talk", mine(80), said(90, 60), said(75), mine(60), said(85, 90, 40)),
+    part("entry", part("box")),
+    filesSample(),
+    editorSample(),
+    ...(pluginSet("terminal") ? [terminalSample()] : []),
+  );
+  preview.id = "workspace-preview";
+  Object.assign(preview.style, layoutAreas(draft.workspace, PREVIEW_SIZES));
+  return preview;
 }
 
 /// The Git plugin's own settings, on its page.
@@ -2144,22 +2159,36 @@ function themeCards() {
   );
 }
 
-/// The grid of a small drawing of the window with the workspace's parts at these places, as
-/// `place()` in workspace.js puts them: columns of three rows, with a fourth for wide terminals.
-function layoutAreas({ editor, tree, terminal }) {
-  const files = tree === "left" ? [] : [["26px", ["files", "files", "files"]]];
+/// How wide each column of a drawing of the window is, and how high its rows: the first two of what
+/// is above the terminals, then the terminals, the message box, and terminals under both.
+const CARD_SIZES = { list: "34px", talk: "1fr", files: "26px", code: "56px", rows: ["3fr", "1fr", "22px", "12px"], wide: "20px" };
+const PREVIEW_SIZES = {
+  list: "minmax(0, 170fr)",
+  talk: "minmax(0, 200fr)",
+  files: "minmax(0, 170fr)",
+  code: "minmax(0, 360fr)",
+  rows: ["44px", "minmax(0, 1fr)", "84px", "28px"],
+  wide: "86px",
+};
+
+/// The grid of a drawing of the window with the workspace's parts at these places, as `place()` in
+/// workspace.js puts them: columns of four rows, with a fifth for wide terminals. With the Terminal
+/// plugin off, what is beside the terminals has their room.
+function layoutAreas({ editor, tree, terminal: placed }, sizes = CARD_SIZES) {
+  const terminal = pluginSet("terminal") ? placed : null;
+  const files = tree === "left" ? [] : [[sizes.files, ["files", "files", "files", "files"]]];
   const under = terminal === "right" ? "terms" : "editor";
-  const code = ["56px", ["editor", under, under]];
+  const code = [sizes.code, ["editor", "editor", under, under]];
   const pane = tree === "edge" ? [code, ...files] : [...files, code];
-  const talk = ["1fr", ["talk", terminal === "bottom" ? "terms" : "talk", "entry"]];
-  const list = ["34px", tree === "left" ? ["list", "files", "files"] : ["list", "list", "list"]];
+  const talk = [sizes.talk, ["talk", "talk", terminal === "bottom" ? "terms" : "talk", "entry"]];
+  const list = [sizes.list, tree === "left" ? ["list", "files", "files", "files"] : ["list", "list", "list", "list"]];
   const main = editor === "left" ? [...pane.reverse(), talk] : [talk, ...pane];
-  const rows = [0, 1, 2].map((row) => [list, ...main].map(([, parts]) => parts[row]).join(" "));
+  const rows = [0, 1, 2, 3].map((row) => [list, ...main].map(([, parts]) => parts[row]).join(" "));
   const wide = terminal === "wide";
-  if (wide) rows.push([list[1][2], ...main.map(() => "terms")].join(" "));
+  if (wide) rows.push([list[1][3], ...main.map(() => "terms")].join(" "));
   return {
     gridTemplateColumns: [list, ...main].map(([width]) => width).join(" "),
-    gridTemplateRows: `1fr 22px 12px${wide ? " 20px" : ""}`,
+    gridTemplateRows: [...sizes.rows, ...(wide ? [sizes.wide] : [])].join(" "),
     gridTemplateAreas: rows.map((row) => `"${row}"`).join(" "),
   };
 }
@@ -2173,7 +2202,7 @@ function layoutCards(key, options) {
     ...options.map(([value, label]) => {
       const on = draft.workspace[key] === value;
       const lit = { editor: "editor", tree: "files", terminal: "terms" }[key];
-      const parts = ["list", "talk", "entry", "files", "editor", "terms"];
+      const parts = ["list", "talk", "entry", "files", "editor", ...(pluginSet("terminal") ? ["terms"] : [])];
       const sample = el("span", { className: "sample" }, ...parts.map((part) => el("i", { className: part === lit ? `${part} lit` : part })));
       Object.assign(sample.style, layoutAreas({ ...draft.workspace, [key]: value }));
       const card = el("button", { className: `layout${on ? " on" : ""}`, title: label }, sample, el("span", {}, label));

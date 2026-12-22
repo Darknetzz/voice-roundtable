@@ -11,6 +11,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Talk over a seat: with **Talk over the seats** on (Settings, Call), the mic stays open while one speaks, and speaking cuts it off. For headphones: without them the seats would hear themselves. The Android app has a switch of its own, under Settings, This phone. Off by default
 - Hotkeys that work while another program has the focus, under Settings, Call: cut off whoever speaks, mute the mic, and hold to talk, with which the mic is open only while the key is held down. None is set until you pick one
 
+### Changed
+
+- Settings, Workspace: one preview shows the files, editor and terminal together, where they are set to sit and as they are set to look. It stays in sight as you scroll, and takes the place of the three separate samples
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

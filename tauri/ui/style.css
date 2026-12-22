@@ -5521,7 +5521,121 @@ button.layout {
   background: var(--accent);
 }
 
-/* The samples on the Workspace page (`filesSample` and the others in settings.js). The rows of the
+/* The preview on the Workspace page (`workspacePreview` in settings.js): the window with the samples
+   below in the places set. It stays in sight as the page scrolls, where the window has the height. */
+.plugin-art.workspace-preview {
+  /* The lines between the parts are the gaps, where this shows through. */
+  gap: 1px;
+  max-width: 900px;
+  height: 320px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--edge);
+}
+
+@media (min-height: 761px) {
+  .plugin-art.workspace-preview {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    /* What scrolls past does not show at its corners. */
+    outline: 5px solid var(--panel);
+  }
+
+  /* What is scrolled to is not left behind it. */
+  #page[data-page="workspace"] {
+    scroll-padding-top: 336px;
+  }
+}
+
+.workspace-preview > * {
+  min-width: 0;
+  min-height: 0;
+  background: var(--back);
+}
+
+.workspace-preview > .plugin-art {
+  max-width: none;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.workspace-preview > :is(.list, .talk) {
+  --mark: var(--weak);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow: hidden;
+}
+
+.workspace-preview > .list {
+  grid-area: list;
+  background: var(--panel);
+}
+
+.workspace-preview > .talk {
+  grid-area: talk;
+}
+
+.workspace-preview > .entry {
+  grid-area: entry;
+  display: grid;
+  padding: 5px 8px;
+}
+
+.workspace-preview .box {
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--panel);
+}
+
+.workspace-preview > .tree-sample {
+  grid-area: files;
+  align-content: start;
+}
+
+.workspace-preview > .editor-sample {
+  grid-area: editor;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.workspace-preview .code {
+  align-content: start;
+  overflow: hidden;
+}
+
+.workspace-preview > .term-sample {
+  grid-area: terms;
+  /* The last lines are the ones in sight, as in a terminal. */
+  align-content: end;
+  grid-auto-rows: max-content;
+  padding: 4px 10px;
+}
+
+.workspace-preview .bar {
+  flex: none;
+  opacity: 0.6;
+}
+
+.workspace-preview .said {
+  display: grid;
+  flex: none;
+  gap: 5px;
+  width: 75%;
+  padding: 7px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+}
+
+.workspace-preview .said.mine {
+  align-self: end;
+  width: 55%;
+  background: var(--panel);
+}
+
+/* The samples in it (`filesSample` and the others in settings.js). The rows of the
    tree's are styled with the real ones, under #tree. */
 .plugin-art:is(.tree-sample, .editor-sample, .term-sample) {
   gap: 0;
