@@ -52,6 +52,20 @@ abstract class CargoNdk @Inject constructor(private val exec: ExecOperations) : 
     }
 }
 
+/** Puts one file among the app's assets, without the rest of its folder. */
+abstract class AssetFile @Inject constructor(private val files: FileSystemOperations) : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val from: RegularFileProperty
+    @get:OutputDirectory abstract val into: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        files.sync {
+            from(this@AssetFile.from)
+            into(this@AssetFile.into)
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     val name = variant.name.replaceFirstChar(Char::uppercase)
     val task = tasks.register<CargoNdk>("cargoNdk$name") {
@@ -62,6 +76,10 @@ androidComponents.onVariants { variant ->
         ndk = androidComponents.sdkComponents.ndkDirectory
     }
     variant.sources.jniLibs?.addGeneratedSourceDirectory(task, CargoNdk::into)
+    val changelog = tasks.register<AssetFile>("changelog$name") {
+        from = rootProject.layout.projectDirectory.file("../CHANGELOG.md")
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(changelog, AssetFile::into)
 }
 
 android {

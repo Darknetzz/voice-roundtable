@@ -31,6 +31,7 @@ private const val YOU = "you"
 private const val TURNS = "turns"
 private const val AGENTS = "agents"
 const val SERVERS = "servers"
+private const val CHANGELOG = "changelog"
 
 /** What presets and snippets are called, by what the computer calls them. */
 private enum class Kind(val key: String, val list: String, val one: String) {
@@ -87,6 +88,7 @@ fun SettingsScreen(
         val here = page
         when {
             here == PHONE -> Page("This phone", up) { ThisPhone(app) }
+            here == CHANGELOG -> ChangelogPage(up)
             here == MAIN || known == null -> Page("Settings", up) { Main(app, status, known, servers, trouble, doing, { changed++ }) { page = it } }
             here == YOU -> Page("You", up, above) { You(app, known, put) }
             here == TURNS -> Page("Turns & replies", up, above) { Turns(app, known, put) }
@@ -209,6 +211,7 @@ private fun Main(
     if (Updater.POSSIBLE) Leads("Updates", app.updater.found?.let { "$now. Version ${it.version} is out" } ?: now, { Glyph(R.drawable.ic_download) }) {
         app.updater.open = true
     } else Hint(now)
+    Leads("Changelog", "What each version brought", { Glyph(R.drawable.ic_scroll_text) }) { open(CHANGELOG) }
 
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },

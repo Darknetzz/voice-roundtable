@@ -6,6 +6,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ## [Unreleased]
 
+### Added
+
+- Android app: **Changelog** in the settings, under About, shows what each version brought
+
 ### Changed
 
 - Android app: who is thinking or speaking is shown in a strip over the message box, in the seat's colour, instead of in small text under the title

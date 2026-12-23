@@ -799,6 +799,7 @@ The app looks for a newer version of itself among the releases on GitHub at star
 itself** (Settings, Updates) is off. **Update** there downloads it, checks it against the SHA-256 GitHub lists, and hands it to
 Android, which asks you to allow installs from the app the first time and takes no app signed with another key. Play
 Protect may ask about an app it has not seen. **Versions** there picks whether development builds are offered too.
+**Changelog** in the settings shows what each version brought.
 
 ### Notifications from the computer
 
