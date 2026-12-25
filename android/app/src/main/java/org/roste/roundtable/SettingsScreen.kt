@@ -30,6 +30,7 @@ private const val PHONE = "phone"
 private const val YOU = "you"
 private const val TURNS = "turns"
 private const val AGENTS = "agents"
+private const val VOICES = "voices"
 const val SERVERS = "servers"
 private const val CHANGELOG = "changelog"
 
@@ -76,7 +77,7 @@ fun SettingsScreen(
 
     val known = settings
     val at = page.substringAfter('/', "")
-    val up = { if (page == MAIN) close() else page = page.substringBeforeLast('/', MAIN) }
+    val up = { if (page == MAIN) close() else page = if (page == VOICES) AGENTS else page.substringBeforeLast('/', MAIN) }
     BackHandler(onBack = up)
     val agent = known?.agents?.getOrNull(at.toIntOrNull() ?: -1).takeIf { page.startsWith("$AGENTS/") }
     // Gone, or another is in its place.
@@ -110,7 +111,9 @@ fun SettingsScreen(
                         changed++
                     }
                 }
+                auto(known.app)?.let { Added(app, it, known, put) { page = VOICES } }
             }
+            here == VOICES -> Page("Voices to pick from", up, above) { auto(known.app)?.let { Voices(app, it, known.voices, put) } }
             here == SERVERS -> Page("Servers", up, above) {
                 ServerList(servers, nearby, askNearby) { page = it }
                 Bring(app, doing) { changed++ }
@@ -309,6 +312,32 @@ private fun Turns(app: App, settings: AppSettings, put: suspend (String, JSONObj
     Heading("Shown")
     toggle("show_thinking", "Reasoning", "What a seat thought before it answered")
     toggle("show_usage", "Tokens", "What each reply took")
+}
+
+/** What a seat is given when it is added to a conversation: its agent's own, or picked for it. */
+@Composable
+private fun Added(app: App, auto: Auto, settings: AppSettings, put: suspend (String, JSONObject) -> Boolean, voices: () -> Unit) {
+    val set = { value: JSONObject -> app.launch { put("set_settings", changes("auto", value)) } }
+    val voice = settings.voice
+    Heading("When added to a conversation")
+    Choice(if (voice) "Name and voice" else "Name", auto.since, RECASTS) { set(recast(it, auto, voice)) }
+    if (auto.since != "never") {
+        Choice("New names", auto.name, namings(voice, auto.name)) { set(JSONObject().put("name", it)) }
+        if (voice) Leads("Voices to pick from", "${settings.voices.count { it !in auto.excluded }} of ${settings.voices.size}", open = voices)
+    }
+    Toggle("A colour at random", auto.colour, "One unlike the others in the conversation") { set(JSONObject().put("colour", it)) }
+}
+
+@Composable
+private fun Voices(app: App, auto: Auto, voices: List<String>, put: suspend (String, JSONObject) -> Boolean) {
+    // As ticked here, so that two ticks in a row both count.
+    var out by remember(auto) { mutableStateOf(auto.excluded.toSet()) }
+    Hint("With all of them in use, two seats share one.")
+    for (each in voices) Toggle(voiceLabel(each), each !in out) { on ->
+        out = if (on) out - each else out + each
+        val sent = JSONObject().put("excluded", JSONArray(out.sorted()))
+        app.launch { put("set_settings", changes("auto", sent)) }
+    }
 }
 
 @Composable

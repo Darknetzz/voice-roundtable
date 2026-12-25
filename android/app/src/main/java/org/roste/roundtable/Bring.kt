@@ -116,4 +116,4 @@ private const val REACHED = 20_000L
 private const val ANSWERED = 20_000L
 
 /** A little more than the computer gives its user to answer. */
-private const val ALLOWED = 70_000L
+private const val ALLOWED = 190_000L

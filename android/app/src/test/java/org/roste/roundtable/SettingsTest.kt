@@ -58,6 +58,18 @@ class SettingsTest {
     }
 
     @Test
+    fun whatAddedSeatsAreGivenIsRead() {
+        assertNull("an older computer", auto(JSONObject("{}")))
+        val read = auto(JSONObject("""{"auto":{"when":"never","name":"voice","excluded":["am_adam"],"colour":true}}"""))!!
+        assertEquals(Auto("never", "voice", listOf("am_adam"), true), read)
+        assertEquals(listOf("random", "numbered"), namings(false, "random").map { it.first })
+        assertEquals(listOf("voice", "random", "numbered"), namings(false, "voice").map { it.first })
+        assertEquals(4, namings(true, "random").size)
+        assertEquals("random", recast("always", read, false).getString("name"))
+        for (kept in listOf(recast("always", read, true), recast("never", read, false))) assertEquals(1, kept.length())
+    }
+
+    @Test
     fun coloursTagsAndNamesAreReadAsTyped() {
         assertEquals(0x5AAAFF, hexColour(" #5aaaff"))
         for (wrong in listOf("", "5AAAF", "5AAAFFF", "-5AAAF", "GGGGGG")) assertNull(wrong, hexColour(wrong))

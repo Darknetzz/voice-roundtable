@@ -9,11 +9,13 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 ### Added
 
 - Android app: **Changelog** in the settings, under About, shows what each version brought
+- Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window
 
 ### Changed
 
 - Android app: who is thinking or speaking is shown in a strip over the message box, in the seat's colour, instead of in small text under the title
 - Android app: the seats under a conversation's title have their icons and colours, and what a seat thought is smaller and fainter than what it said
+- Android app: importing servers with their keys waits three minutes for **Send the keys** on the computer, not one
 
 ## [0.25.0] - 2026-12-22
 

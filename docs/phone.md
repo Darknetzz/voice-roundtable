@@ -132,11 +132,11 @@ And of the app's settings, where the user allowed this phone that:
 
 | Request | Arguments | Does |
 |---|---|---|
-| `settings` | | You, turns and replies (`app`), the agents (with `icon`), presets and snippets |
-| `set_settings` | `changes` | Changes those under `app` |
+| `settings` | | You, turns and replies, and what added seats are given (`auto`), all in `app`; the agents (with `icon`), presets and snippets |
+| `set_settings` | `changes` | Changes those under `app`. Of `auto` only the fields sent |
 | `edit_agent` | `name`, `changes` | Changes an agent. Answers with its name as it is now |
 | `setup` | | What the engine on the phone can take over: `servers` (a `providers.toml` with `${NAME}` for every key and header value), `agents` (a `roundtable.toml` with those alone) and `left`, how many agents run a CLI and are not in it |
-| `setup_keys` | | The same with `secrets`, what the names stand for. The user is asked on the computer each time and has a minute to say yes. One phone at a time; what is asked next goes on beside it |
+| `setup_keys` | | The same with `secrets`, what the names stand for. The user is asked on the computer each time and has three minutes to say yes. One phone at a time; what is asked next goes on beside it |
 | `save_kept`, `delete_kept` | `kind`, `index`, `was`, `item` | A preset or snippet. `was` is what the phone has at `index`: refused if another is there now. Without `index` it is a new one |
 | `models` | `name`, `agent`: true | The models that agent can be given |
 

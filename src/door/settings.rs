@@ -36,6 +36,7 @@ const APP: &[&str] = &[
     "request_timeout_secs",
     "show_thinking",
     "show_usage",
+    "auto",
 ];
 /// Commands about the app's settings: for a phone the user allowed that.
 const APP_COMMANDS: &[&str] =
@@ -54,7 +55,7 @@ pub fn needs_leave(what: &str, args: &Value) -> bool {
     APP_COMMANDS.contains(&what) || (what == "models" && args["agent"] != false)
 }
 
-/// `was` with these changes, each of them to a field in `may`.
+/// `was` with these changes, each of them to a field in `may`. Of a group of settings only what is sent changes.
 fn patched<T: Serialize + DeserializeOwned>(was: &T, changes: &Value, may: &[&str]) -> Result<T, String> {
     let changes = changes.as_object().ok_or("changes are missing")?;
     let mut all = serde_json::to_value(was).map_err(|e| e.to_string())?;
@@ -62,7 +63,10 @@ fn patched<T: Serialize + DeserializeOwned>(was: &T, changes: &Value, may: &[&st
         if !may.contains(&name.as_str()) {
             return Err(format!("a phone cannot change {name}"));
         }
-        all[name] = value.clone();
+        match (&mut all[name], value) {
+            (Value::Object(there), Value::Object(new)) => there.extend(new.clone()),
+            (there, new) => *there = new.clone(),
+        }
     }
     serde_json::from_value(all).map_err(|_| "a value is wrong".into())
 }
@@ -129,6 +133,10 @@ fn app_with(config: &Config, changes: &Value) -> Result<Config, String> {
     within(&changes["reply_cap"], 1..=config::MAX_REPLY_CAP.into(), "The reply cap")?;
     within(&changes["max_seats"], 1..=config::MAX_SEATS_LIMIT as u64, "The number of seats")?;
     within(&changes["request_timeout_secs"], TIMEOUT_SECS, "The time for a reply")?;
+    let voices = config.voices();
+    if new.auto.excluded.iter().any(|voice| !voices.contains(voice) && !config.auto.excluded.contains(voice)) {
+        return Err("there is no such voice".into());
+    }
     Ok(new)
 }
 
@@ -498,6 +506,24 @@ mod tests {
             json!({ "about": "a".repeat(MAX_ABOUT + 1) }),
         ] {
             assert!(app_with(&config, &wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn what_added_seats_are_given_changes_one_by_one() {
+        use crate::config::{Auto, Naming, Recast};
+        let auto = Auto { excluded: vec!["am_gone".into()], ..Auto::default() };
+        let config = Config { auto: auto.clone(), ..Config::default() };
+        let new = app_with(&config, &json!({ "auto": { "when": "always", "name": "random" } })).unwrap();
+        assert_eq!(new.auto, Auto { when: Recast::Always, name: Naming::Random, ..auto.clone() });
+        assert_eq!(
+            app_with(&new, &json!({ "auto": { "colour": true } })).unwrap().auto,
+            Auto { colour: true, ..new.auto }
+        );
+        // One excluded before may stay, though its file is gone.
+        assert!(app_with(&config, &json!({ "auto": { "excluded": ["am_gone"] } })).is_ok());
+        for wrong in [json!({ "when": "often" }), json!({ "other": 1 }), json!({ "excluded": ["../x"] }), json!(true)] {
+            assert!(app_with(&config, &json!({ "auto": wrong })).is_err(), "{wrong}");
         }
     }
 

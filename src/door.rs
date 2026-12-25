@@ -71,7 +71,7 @@ pub fn is_phone(label: &str) -> bool {
 }
 
 /// How long the user has to let a phone have the servers' keys.
-const KEYS_WITHIN: Duration = Duration::from_secs(60);
+const KEYS_WITHIN: Duration = Duration::from_secs(180);
 
 /// A phone that asks for the servers' keys, and waits for the user to say so on the computer.
 struct KeysAsked {

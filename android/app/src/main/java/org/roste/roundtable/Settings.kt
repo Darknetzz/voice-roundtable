@@ -71,6 +71,21 @@ data class AppSettings(
     val snippets: List<Kept>,
 )
 
+/** What a seat gets when it is added to a conversation, in place of its agent's own. */
+data class Auto(
+    /** `never`, `clash` or `always`. */
+    val since: String,
+    val name: String,
+    /** Voices that are never picked. */
+    val excluded: List<String>,
+    val colour: Boolean,
+)
+
+/** None from a computer that does not say. */
+fun auto(app: JSONObject): Auto? = app.optJSONObject("auto")?.let {
+    Auto(it.optString("when"), it.optString("name"), it.optJSONArray("excluded").strings(), it.optBoolean("colour"))
+}
+
 /** The models a seat can be given, each with what it is shown as, and which it has when it names none. */
 data class Models(val default: String?, val models: List<Pair<String, String>>)
 
@@ -162,4 +177,25 @@ fun levelLabel(level: String) = when (level) {
 }
 
 val NEXT_BY = listOf("order" to "Next in seating order", "quietest" to "Whoever spoke least lately")
+val RECASTS = listOf(
+    "never" to "Its own; a name that is taken gets a number",
+    "clash" to "New when its own is taken",
+    "always" to "Always new",
+)
+private val NAMINGS = listOf(
+    "voice" to "The voice's name: Bella",
+    "agent" to "The agent's and the voice's: Claude Bella",
+    "random" to "A name at random",
+    "numbered" to "The agent's with a number: Claude 2",
+)
+private val BY_VOICE = listOf("voice", "agent")
+
+/** What a new name can be made from: not from the voice where there are none, unless it is now. */
+fun namings(voice: Boolean, now: String) = NAMINGS.filter { (key) -> voice || key !in BY_VOICE || key == now }
+
+/** What to send for new names from now on. Where there are no voices to name seats by, they are names at random. */
+fun recast(since: String, auto: Auto, voice: Boolean): JSONObject = JSONObject().put("when", since).apply {
+    if (!voice && since != "never" && auto.name in BY_VOICE) put("name", "random")
+}
+
 val PRESET_KINDS = listOf("any" to "Any", "group" to "Group", "personality" to "Personality")
