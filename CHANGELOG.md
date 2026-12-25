@@ -17,6 +17,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Android app: the seats under a conversation's title have their icons and colours, and what a seat thought is smaller and fainter than what it said
 - Android app: importing servers with their keys waits three minutes for **Send the keys** on the computer, not one
 
+### Fixed
+
+- Android app: an agent whose server has no default model, such as Claude with a key from Anthropic, says that a model must be picked, not that it uses the default
+
 ## [0.25.0] - 2026-12-22
 
 ### Added

@@ -97,7 +97,8 @@ fun SettingsScreen(
                 Hint("What a new seat starts as. Those already in a conversation stay as they are.")
                 known.agents.forEachIndexed { index, each ->
                     val badge = @Composable { Badge(Named(each.name, each.colour, each.icon), 36) }
-                    Leads(each.name, if (each.enabled) each.plays else "${each.plays} · hidden", badge) {
+                    val plays = if (each.needsModel) "No model: pick one" else each.plays
+                    Leads(each.name, if (each.enabled) plays else "$plays · hidden", badge) {
                         named = each.name
                         page = "$AGENTS/$index"
                     }
@@ -129,7 +130,7 @@ fun SettingsScreen(
                 }
             }
             agent != null -> Page(agent.name, up, above) {
-                if (app.place.own && agent.model.isEmpty()) Hint("Pick its model below: none is chosen for you.")
+                if (agent.needsModel) Hint("Pick its model below: its server has no default. Seats already in a conversation have a model of their own.")
                 SeatForm(app, "app/$here", agent, true, known.voices, known.voice, known.presets) { sent ->
                     // The name as it is now: it may have been changed since the page was drawn.
                     val name = if (page == here) named else agent.name

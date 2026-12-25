@@ -42,7 +42,7 @@ impl Api {
     /// The server for one seat: its model, or without one the provider's.
     pub fn new(provider: Provider, model: &str, timeout_secs: u64, connectors: Vec<Mcp>) -> Result<Api> {
         let model = if model.trim().is_empty() { provider.model.trim() } else { model.trim() }.to_string();
-        anyhow::ensure!(!model.is_empty(), "no model: set one for the seat or in providers.toml");
+        anyhow::ensure!(!model.is_empty(), "no model: pick one in its settings");
         anyhow::ensure!(provider.url.starts_with("http"), "its url in providers.toml is not a web address");
         // A server that cannot take tools is never offered any.
         let connectors = if provider.tools == Tools::None { Vec::new() } else { connectors };

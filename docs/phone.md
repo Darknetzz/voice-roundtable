@@ -119,7 +119,7 @@ Of the conversation it shows, any phone may ask:
 
 | Request | Arguments | Does |
 |---|---|---|
-| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
+| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `has_default`: whether it has a model when it names none; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
 | `set_brief` | `text` | Its instructions |
 | `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `open_notes`, `tag_space`, where null is as in the app's settings |
 | `set_flow` | `flow` | `{"until_tagged", "next_by"}`, or null for as in the app's settings |

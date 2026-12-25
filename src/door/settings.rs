@@ -202,11 +202,18 @@ fn levels_of(engine: &Engine, seat: &Seat) -> Vec<&'static str> {
     levels(seat.agent, engine.server_of(seat).map(|server| server.api).unwrap_or_default())
 }
 
+/// Whether a seat that names no model has one all the same: a CLI has its own, a server only what its table names.
+fn has_default(engine: &Engine, seat: &Seat) -> bool {
+    let named = || engine.server_of(seat).is_some_and(|server| !server.model.trim().is_empty());
+    Agent::SEATED.contains(&seat.agent) || named()
+}
+
 fn drawn(engine: &Engine, seat: &Seat, may: &[&str]) -> Map<String, Value> {
     let mut fields = only(seat, may);
     fields.insert("agent".into(), seat.agent.name().into());
     fields.insert("icon".into(), seat.icon().into());
     fields.insert("levels".into(), levels_of(engine, seat).into());
+    fields.insert("has_default".into(), has_default(engine, seat).into());
     fields.insert("plays".into(), engine.played_by(seat).into());
     fields
 }

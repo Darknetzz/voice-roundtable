@@ -58,6 +58,18 @@ class SettingsTest {
     }
 
     @Test
+    fun aSeatWithoutAModelIsKnown() {
+        val read = { model: String, more: String ->
+            val agent = """{"name":"Claude","model":"$model"$more}"""
+            talkSettings(JSONObject("""{"seats":[$agent],"app":{}}""")).seats.single().needsModel
+        }
+        assertEquals(true, read("", ""","has_default":false"""))
+        assertEquals(false, read("opus", ""","has_default":false"""))
+        assertEquals(false, read("", ""","has_default":true"""))
+        assertEquals("an older computer", false, read("", ""))
+    }
+
+    @Test
     fun whatAddedSeatsAreGivenIsRead() {
         assertNull("an older computer", auto(JSONObject("{}")))
         val read = auto(JSONObject("""{"auto":{"when":"never","name":"voice","excluded":["am_adam"],"colour":true}}"""))!!

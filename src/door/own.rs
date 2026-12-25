@@ -335,6 +335,25 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_whose_server_names_no_model_is_said_to_have_none() {
+        let dir = folder("default");
+        let own = started(&dir);
+        let mut screen = Seen::of(&own);
+        let mut bare = server("bare", "");
+        bare["server"]["model"] = json!("");
+        for server in [server("local", ""), bare] {
+            screen.ask("save_server", server).unwrap();
+        }
+        for table in ["local", "bare"] {
+            screen.ask("add_agent", json!({ "server": table })).unwrap();
+        }
+        let agents = screen.ask("settings", json!({})).unwrap()["agents"].clone();
+        assert_eq!((&agents[0]["has_default"], &agents[1]["has_default"]), (&json!(true), &json!(false)));
+        drop((screen, own));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_screen_is_told_who_replied_but_not_what() {
         let dir = folder("news");
         let own = started(&dir);

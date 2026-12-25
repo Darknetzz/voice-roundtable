@@ -19,13 +19,18 @@ data class SeatSettings(
     val instructions: String,
     /** The levels of thinking its model can be told: "" is the model's own. */
     val levels: List<String>,
+    /** Naming no model, it has its CLI's or its server's. Said to be so by a computer that does not say. */
+    val hasDefault: Boolean,
     /** What answers for it now, such as "Claude · opus". */
     val plays: String,
     /** It has spoken or been spoken to, so its name stays. */
     val fixed: Boolean,
     /** Offered under Add a seat. */
     val enabled: Boolean,
-)
+) {
+    /** It cannot answer until a model is picked. */
+    val needsModel get() = model.isEmpty() && !hasDefault
+}
 
 /** Text kept under a name. */
 data class Kept(
@@ -133,6 +138,7 @@ private fun seatSettings(it: JSONObject) = SeatSettings(
     speed = it.optDouble("speed", 1.0),
     instructions = it.optString("instructions"),
     levels = it.optJSONArray("levels").strings(),
+    hasDefault = it.optBoolean("has_default", true),
     plays = it.optString("plays"),
     fixed = it.optBoolean("fixed"),
     enabled = it.optBoolean("enabled", true),

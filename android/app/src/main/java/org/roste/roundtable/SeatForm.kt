@@ -77,7 +77,7 @@ private fun ModelRow(app: App, seat: SeatSettings, agent: Boolean, set: (String)
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clickable { open = true }.padding(20.dp, 8.dp)) {
         Text("Model")
-        Weak(seat.model.ifEmpty { "The default" })
+        Weak(seat.model.ifEmpty { if (seat.hasDefault) "The default" else "None: pick one" })
     }
     if (open) ModelPick(app, seat, agent, { open = false }) { if (it != seat.model) set(it) }
 }
@@ -112,10 +112,10 @@ private fun ModelPick(app: App, seat: SeatSettings, agent: Boolean, close: () ->
                     Text("Asking for its models…")
                 }
                 else -> {
-                    val default = "" to listOfNotNull("The default", got.default).joinToString(" · ")
+                    val default = if (seat.hasDefault) listOf("" to listOfNotNull("The default", got.default).joinToString(" · ")) else emptyList()
                     val unlisted = seat.model.isNotEmpty() && got.models.none { (id) -> id == seat.model }
                     val own = if (unlisted) listOf(seat.model to "${seat.model} · not listed") else emptyList()
-                    Options(seat.model, listOf(default) + got.models + own) {
+                    Options(seat.model, default + got.models + own) {
                         close()
                         set(it)
                     }
