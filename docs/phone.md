@@ -92,7 +92,7 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 ## What a phone may ask for
 
 The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
-`set_folder`, `set_tags`, `pin`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `react`, `cut`, `unattach`, `picture`, `add_seat`, `start_call`,
+`set_folder`, `set_tags`, `pin`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `react`, `cut`, `unattach`, `picture`, `file`, `add_seat`, `start_call`,
 `end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
 below. `push`, which is about the phone itself, is taken by `remote.rs`. Changing servers, plugins, project files, terminals and Git are out of its reach, and so are keys but for `setup_keys`.
 
@@ -110,6 +110,8 @@ read from: a message edited or deleted since raises that, and the request is ref
 `reactable` takes one, and text that is not one emoji is refused. A line's `reactions` are `[emoji, names, mine]` each, and are left out
 with none. They raise no `edition`.
 
+`picture` and `file` (`name`) answer with the bytes of a file kept in the conversation shown: `picture` of a picture alone, `file` of any.
+
 ### Settings
 
 A phone never sends a whole seat or all the settings, only what it changes, by name: `{"changes": {"model": "opus"}}`.
@@ -119,7 +121,7 @@ Of the conversation it shows, any phone may ask:
 
 | Request | Arguments | Does |
 |---|---|---|
-| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `has_default`: whether it has a model when it names none; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
+| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `has_default`: whether it has a model when it names none; `files`: whether it may hand over files; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
 | `set_brief` | `text` | Its instructions |
 | `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `open_notes`, `tag_space`, where null is as in the app's settings |
 | `set_flow` | `flow` | `{"until_tagged", "next_by"}`, or null for as in the app's settings |

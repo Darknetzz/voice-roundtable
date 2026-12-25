@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 /// What a phone may change of a seat in a conversation.
-const SEAT: &[&str] = &["name", "colour", "model", "thinking", "voice", "speed", "instructions"];
+const SEAT: &[&str] = &["name", "colour", "model", "thinking", "voice", "speed", "instructions", "files"];
 /// And of an agent in the settings.
-const AGENT: &[&str] = &["name", "colour", "model", "thinking", "voice", "speed", "instructions", "enabled"];
+const AGENT: &[&str] = &["name", "colour", "model", "thinking", "voice", "speed", "instructions", "files", "enabled"];
 /// What it may see and change of the app's own settings.
 const APP: &[&str] = &[
     "name",
@@ -210,6 +210,8 @@ fn has_default(engine: &Engine, seat: &Seat) -> bool {
 
 fn drawn(engine: &Engine, seat: &Seat, may: &[&str]) -> Map<String, Value> {
     let mut fields = only(seat, may);
+    // A file of settings leaves it out when it is off.
+    fields.insert("files".into(), seat.files.into());
     fields.insert("agent".into(), seat.agent.name().into());
     fields.insert("icon".into(), seat.icon().into());
     fields.insert("levels".into(), levels_of(engine, seat).into());
@@ -464,10 +466,14 @@ mod tests {
 
     #[test]
     fn only_what_is_listed_can_be_changed() {
-        for name in ["provider", "agent", "id", "without", "files", "reacts", "engine", "enabled", "icon", "nothing"] {
+        for name in ["provider", "agent", "id", "without", "reacts", "engine", "enabled", "icon", "nothing"] {
             assert_eq!(seat(json!({ name: "x" }), SEAT), Err(format!("a phone cannot change {name}")));
         }
         assert!(!seat(json!({ "enabled": false }), AGENT).unwrap().enabled);
+        assert!(
+            seat(json!({ "files": true }), SEAT).unwrap().files && seat(json!({ "files": true }), AGENT).unwrap().files
+        );
+        assert!(seat(json!({ "files": "yes" }), SEAT).is_err());
         let config = Config::default();
         for name in ["phone", "plugins", "seat", "preset", "terminal", "base", "stt", "prompt", "ask_where"] {
             assert_eq!(app_with(&config, &json!({ name: 1 })).err(), Some(format!("a phone cannot change {name}")));

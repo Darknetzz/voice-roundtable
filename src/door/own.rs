@@ -354,6 +354,29 @@ mod tests {
     }
 
     #[test]
+    fn a_file_in_the_conversation_is_given_and_no_other() {
+        let dir = folder("file");
+        let own = started(&dir);
+        let mut screen = Seen::of(&own);
+        screen.ask("save_server", server("local", "")).unwrap();
+        let name = screen.ask("add_agent", json!({ "server": "local" })).unwrap();
+        screen.ask("edit_agent", json!({ "name": name, "changes": { "files": true } })).unwrap();
+        screen.ask("new", json!({})).unwrap();
+        screen.ask("add_seat", json!({ "name": name })).unwrap();
+        let seats = screen.ask("talk_settings", json!({})).unwrap()["seats"].clone();
+        assert_eq!(seats[0]["files"], true, "a seat has it from its agent");
+        own.door.file(&phone(), "plan.md", b"# Plan".to_vec()).unwrap();
+        screen.ask("say", json!({ "to": [], "text": "Here", "answer": false })).unwrap();
+        let given = |name: &str| own.door.asked(&phone(), "file", json!({ "name": name }));
+        assert!(matches!(given("plan.md"), Ok(Answer::Bytes(bytes)) if bytes == b"# Plan"));
+        for other in ["none.md", "../../providers.toml", "providers.toml"] {
+            assert!(given(other).is_err(), "{other}");
+        }
+        drop((screen, own));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_screen_is_told_who_replied_but_not_what() {
         let dir = folder("news");
         let own = started(&dir);

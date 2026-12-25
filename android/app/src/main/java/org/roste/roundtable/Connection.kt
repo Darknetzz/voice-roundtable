@@ -422,6 +422,9 @@ class Connection(
         send(SEND_TIME) { id, line -> line.send(fileMessage(id, name, bytes)) }
     }
 
+    /** The bytes of a file in the conversation shown, which may be large. */
+    suspend fun file(name: String): Any? = ask("file", JSONObject().put("name", name), SEND_TIME)
+
     /** Send what the microphone heard, unless the line is so slow that it would come far too late. */
     fun hear(pcm: ByteArray) {
         val line = synchronized(this) { socket } ?: return

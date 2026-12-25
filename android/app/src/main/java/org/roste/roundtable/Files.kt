@@ -1,5 +1,6 @@
 package org.roste.roundtable
 
+import android.content.ClipData
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -7,27 +8,38 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +47,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -44,6 +60,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 
 private val PICTURE = Regex(""".*\.(png|jpe?g|gif|webp)""", RegexOption.IGNORE_CASE)
 
@@ -59,11 +78,13 @@ private val pictures = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
-/** A line's files: a picture as one, the rest by name. Nothing a message links to is fetched. */
+/** A line's files: a picture as one, the rest by name, opened with a tap. Nothing a message links to is fetched. */
 @Composable
 fun Files(app: App, conversation: Long?, names: List<String>) {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    open?.let { FileBox(app, it) { open = null } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (name in names) if (PICTURE.matches(name)) Picture(app, conversation, name) else Chip(name)
+        for (name in names) if (PICTURE.matches(name)) Picture(app, conversation, name) else Chip(name, open = { open = name })
     }
 }
 
@@ -89,12 +110,94 @@ private fun Picture(app: App, conversation: Long?, name: String) {
     }
 }
 
+/** A file of a message: its text, as plain text whatever it holds, to read and copy, and any file to save. */
 @Composable
-fun Chip(name: String, size: String? = null, drop: (() -> Unit)? = null) {
+private fun FileBox(app: App, name: String, close: () -> Unit) {
+    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    var text by remember { mutableStateOf<String?>(null) }
+    var said by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboard.current
+    LaunchedEffect(name) {
+        try {
+            val got = fetched(app, name)
+            text = withContext(Dispatchers.Default) { textOf(got) }
+            bytes = got
+        } catch (e: Refusal) {
+            said = e.message
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { to: Uri? ->
+        // Android may have ended the app while the place was picked: then the file is asked for again.
+        if (to != null) app.launch {
+            said = try {
+                val got = bytes ?: fetched(app, name)
+                withContext(Dispatchers.IO) {
+                    val out = app.contentResolver.openOutputStream(to, "wt") ?: throw IOException()
+                    out.use { it.write(got) }
+                }
+                "Saved."
+            } catch (e: Refusal) {
+                e.message
+            } catch (_: IOException) {
+                "The file could not be written."
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(name, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val read = text
+                when {
+                    read != null -> {
+                        val pieces = remember(read) { pieces(read) }
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                            items(pieces) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                    bytes != null -> Text("It cannot be shown here. Save it to open it in another app.")
+                    said == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+                said?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { save.launch(name) }, enabled = bytes != null) { Text("Save") } },
+        dismissButton = {
+            Row {
+                text?.let {
+                    TextButton(onClick = {
+                        app.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(name, it))) }
+                    }) { Text("Copy") }
+                }
+                TextButton(onClick = close) { Text("Close") }
+            }
+        },
+    )
+}
+
+private suspend fun fetched(app: App, name: String): ByteArray =
+    app.connection.file(name) as? ByteArray ?: throw Refusal("$name did not come.")
+
+/** The bytes as text, or null if they are none. */
+fun textOf(bytes: ByteArray): String? = try {
+    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().takeIf { '\u0000' !in it }?.removePrefix("\uFEFF")
+} catch (_: CharacterCodingException) {
+    null
+}
+
+/** Text in pieces short enough to be drawn as they come on screen: its lines, a very long one in several. */
+fun pieces(text: String): List<String> = text.lines().flatMap { if (it.length <= PIECE) listOf(it) else it.chunked(PIECE) }
+
+private const val PIECE = 1000
+
+@Composable
+fun Chip(name: String, size: String? = null, drop: (() -> Unit)? = null, open: (() -> Unit)? = null) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Row(
-        Modifier.background(colours.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(10.dp, 6.dp),
+        Modifier.clip(RoundedCornerShape(8.dp)).background(colours.surfaceContainerHighest)
+            .then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier).padding(10.dp, 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

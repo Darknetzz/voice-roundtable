@@ -520,6 +520,11 @@ impl Host for Door {
                 let path = self.with(phone, |engine| engine.file_path(&name))?.ok_or("that file is gone")?;
                 picture(&path).map(Answer::Bytes)
             }
+            "file" => {
+                let name: String = arg(&args, "name")?;
+                let path = self.with(phone, |engine| engine.file_path(&name))?.ok_or("that file is gone")?;
+                said(std::fs::read(path)).map(Answer::Bytes)
+            }
             "add_seat" => {
                 let name: String = arg(&args, "name")?;
                 self.with(phone, |engine| settings::add(engine, &name))?.map(done)

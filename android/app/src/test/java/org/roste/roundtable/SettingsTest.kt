@@ -70,6 +70,23 @@ class SettingsTest {
     }
 
     @Test
+    fun whetherASeatMayHandOverFilesIsRead() {
+        val read = { more: String -> talkSettings(JSONObject("""{"seats":[{"name":"Ada"$more}],"app":{}}""")).seats.single().files }
+        assertEquals(true, read(""","files":true"""))
+        assertEquals(false, read(""","files":false"""))
+        assertNull("an older computer", read(""))
+    }
+
+    @Test
+    fun aFileIsShownOnlyIfItIsText() {
+        assertEquals("Blåbær\n", textOf("\uFEFFBlåbær\n".toByteArray()))
+        assertNull(textOf(byteArrayOf(0x25, 0xFF.toByte(), 0xFE.toByte())))
+        assertNull(textOf(byteArrayOf(65, 0, 66)))
+        assertEquals(listOf("a", "", "b"), pieces("a\r\n\nb"))
+        assertEquals(listOf(1000, 1000, 5), pieces("x".repeat(2005)).map { it.length })
+    }
+
+    @Test
     fun whatAddedSeatsAreGivenIsRead() {
         assertNull("an older computer", auto(JSONObject("{}")))
         val read = auto(JSONObject("""{"auto":{"when":"never","name":"voice","excluded":["am_adam"],"colour":true}}"""))!!

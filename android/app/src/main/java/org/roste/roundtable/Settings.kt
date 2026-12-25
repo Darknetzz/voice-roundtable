@@ -21,6 +21,8 @@ data class SeatSettings(
     val levels: List<String>,
     /** Naming no model, it has its CLI's or its server's. Said to be so by a computer that does not say. */
     val hasDefault: Boolean,
+    /** It may hand over files in its replies. Null from a computer that does not say. */
+    val files: Boolean?,
     /** What answers for it now, such as "Claude · opus". */
     val plays: String,
     /** It has spoken or been spoken to, so its name stays. */
@@ -139,6 +141,7 @@ private fun seatSettings(it: JSONObject) = SeatSettings(
     instructions = it.optString("instructions"),
     levels = it.optJSONArray("levels").strings(),
     hasDefault = it.optBoolean("has_default", true),
+    files = if (it.has("files")) it.optBoolean("files") else null,
     plays = it.optString("plays"),
     fixed = it.optBoolean("fixed"),
     enabled = it.optBoolean("enabled", true),

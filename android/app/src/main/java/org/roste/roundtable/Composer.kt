@@ -150,7 +150,7 @@ fun Composer(
             }
             if (table.attached.isNotEmpty()) Sideways {
                 table.attached.forEachIndexed { index, file ->
-                    Chip(file.name, file.size) { doing { ask("unattach", JSONObject().put("index", index)) } }
+                    Chip(file.name, file.size, drop = { doing { ask("unattach", JSONObject().put("index", index)) } })
                 }
             }
             if (here.isNotEmpty()) To(table.cast, to) { write(draft.copy(to = it)) }

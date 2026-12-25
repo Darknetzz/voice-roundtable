@@ -62,6 +62,13 @@ fun SeatForm(
         }
     }
 
+    seat.files?.let { on ->
+        Heading("What it may do")
+        Toggle("May hand you files", on, "Code, notes, tables and drawings. Leave it off for small models: what it writes costs them context.") {
+            put("files", it)
+        }
+    }
+
     Heading("Instructions")
     Written(
         app, "$key/instructions", "For this seat alone", seat.instructions,
