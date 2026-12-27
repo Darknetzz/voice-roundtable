@@ -770,9 +770,9 @@ const MODELS = "https://gitlab.roste.org/claude/voice-roundtable#build";
 const NEEDS = {
   speech: ["Speech recognition", "Download the Whisper model into the models folder.", "How", MODELS],
   voice: ["Voices", "Download the Kokoro model and its voices into the models folder.", "How", MODELS],
-  microphone: ["Microphone", "Plug one in and make it the default in Windows' sound settings. Typing works without."],
+  microphone: ["Microphone", `Plug one in and make it the default in ${LINUX ? "the system's" : "Windows'"} sound settings. Typing works without.`],
   claude: ["Claude", "Install Claude Code and sign in.", "Claude Code", "https://code.claude.com/docs/en/setup"],
-  gpt: ["GPT", "Install Codex from the Microsoft Store and sign in.", "Codex", "https://developers.openai.com/codex"],
+  gpt: ["GPT", LINUX ? "Install Codex and sign in." : "Install Codex from the Microsoft Store and sign in.", "Codex", "https://developers.openai.com/codex"],
   grok: ["Grok", "Install Grok's CLI and sign in.", "Grok's CLI", "https://docs.x.ai/build/overview"],
   providers: ["Servers", "Only for Gemini, DeepSeek and servers of your own: add one under Settings, Servers."],
 };
@@ -2783,6 +2783,7 @@ document.addEventListener("contextmenu", (e) => {
   await listen("state", (e) => draw(e.payload));
   // Appearance changed in another window's settings.
   await listen("look", (e) => window.appearance(e.payload));
+  await listen("hotkeys", (e) => window.hotkeysChanged(e.payload));
   await listen("phones", () => window.phonesChanged());
   await listen("settings-changed", () => window.settingsChanged());
   await listen("update", (e) => window.updateChanged(e.payload));

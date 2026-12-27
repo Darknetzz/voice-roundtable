@@ -3,6 +3,7 @@
 
 use crate::workspace::Unsaved;
 use crate::{Call, locked};
+use roundtable::backend::own_exe;
 use roundtable::terminal::Terminals;
 use roundtable::update::{self, Release};
 use serde::Serialize;
@@ -120,7 +121,7 @@ pub fn changed(app: &AppHandle) {
 pub fn follow(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Ok(exe) = std::env::current_exe() {
+        if let Ok(exe) = own_exe() {
             // The version before may still be closing.
             for _ in 0..10 {
                 if update::tidy(&exe) {
@@ -167,7 +168,7 @@ pub fn update_install(app: AppHandle) {
     let version = &release.version;
     let far = |percent| tell(&app, Status::Downloading { version: version.clone(), percent });
     far(0);
-    let done = std::env::current_exe()
+    let done = own_exe()
         .map_err(Into::into)
         .and_then(|exe| update::download(&release, &exe, far).and_then(|()| update::swap(&exe)));
     let status = match done {

@@ -134,15 +134,15 @@ fn font_name(typed: &str) -> String {
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The font families installed in Windows, for yourself and for everyone, sorted.
+/// The font families installed, for yourself and for everyone, sorted.
 pub fn fonts() -> Vec<String> {
-    let mut families: Vec<String> = installed().iter().filter_map(|entry| family(entry)).collect();
+    let mut families = installed();
     families.sort_by_key(|name| name.to_lowercase());
     families.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     families
 }
 
-/// The value names under the registry's Fonts keys, such as "Arial Bold (TrueType)".
+/// From the value names under the registry's Fonts keys, such as "Arial Bold (TrueType)".
 #[cfg(windows)]
 fn installed() -> Vec<String> {
     use winreg::RegKey;
@@ -152,16 +152,32 @@ fn installed() -> Vec<String> {
         .into_iter()
         .filter_map(|root| RegKey::predef(root).open_subkey(FONTS).ok())
         .flat_map(|key| key.enum_values().filter_map(Result::ok).map(|(name, _)| name).collect::<Vec<_>>())
+        .filter_map(|entry| family(&entry))
         .collect()
 }
 
-#[cfg(not(windows))]
+/// From fontconfig, which every desktop has.
+#[cfg(target_os = "linux")]
+fn installed() -> Vec<String> {
+    let mut list = crate::backend::quiet(std::path::Path::new("fc-list"));
+    let printed = list.args(["--format", "%{family[0]}\\n"]).output().map(|out| out.stdout).unwrap_or_default();
+    listed(&String::from_utf8_lossy(&printed))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn installed() -> Vec<String> {
     Vec::new()
 }
 
+/// The families `fc-list` printed, one to a line. Those that begin with a dot are the system's own.
+#[cfg(any(target_os = "linux", test))]
+fn listed(printed: &str) -> Vec<String> {
+    printed.lines().map(font_name).filter(|name| !name.is_empty() && !name.starts_with('.')).collect()
+}
+
 /// The family of a font file's registry name: without the format in brackets and the style
 /// words at the end. A collection ("Cambria & Cambria Math") is its first family.
+#[cfg(any(windows, test))]
 fn family(entry: &str) -> Option<String> {
     const STYLES: [&str; 22] = [
         "regular",
@@ -210,6 +226,11 @@ mod tests {
         assert_eq!(family("Arial Black (TrueType)").as_deref(), Some("Arial"));
         assert_eq!(family("Bold (TrueType)").as_deref(), Some("Bold"));
         assert_eq!(family(" (TrueType)"), None);
+    }
+
+    #[test]
+    fn fontconfig_names_families_whole() {
+        assert_eq!(listed("Arial Black\n\n.LastResort\nNoto  Sans\n"), ["Arial Black", "Noto Sans"]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Voice Roundtable: a Windows desktop app (Rust 2024) where one person talks and Claude, GPT
+Voice Roundtable: a desktop app for Windows and Linux (Rust 2024) where one person talks and Claude, GPT
 and Grok (through their CLIs) and Gemini, DeepSeek, Ollama and any other server (through an API) answer out loud, each of them in one seat or several. A conversation's seats can read its code projects and hand changes to Claude Code or Codex. The window is a Tauri 2 webview. `README.md` describes what the
 app does and how to build it; this file is what to know before changing the code.
 
@@ -18,6 +18,7 @@ cargo run --release -p roundtable -- --live --project . "Claude, what does src/t
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
 cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts] [--summary] [--open-notes]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
+scripts/linux.sh <any cargo command>     # on Linux: cargo without the Windows folders of .cargo/config.toml
 cargo run --release -p roundtable-server -- <folder>   # no window, for phones alone; on Linux set CARGO_TARGET_DIR
 cd android; ./gradlew check assembleRelease      # the Android app: tests, lint (warnings are errors), builds, with the engine in it (cargo-ndk)
 cargo ndk -t arm64-v8a clippy -p roundtable-android   # the engine as the phone has it, without voice, desk and phones (ANDROID_NDK_HOME)
@@ -108,6 +109,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/check.rs` | The headless checks behind `--selftest`, `--say`, `--hear`, `--live`, `--handoff`, `--probe`; what the app needs and whether it is there (`setup`), for an empty conversation |
 | `src/engine.rs` | The call without a window: turns wired to mic, models and voices (`Engine`), for every conversation open (`Conversation`) |
 | `src/update.rs` | A newer version of the app: found among the GitHub releases, downloaded beside the exe, checked, swapped in; what is left tidied at the next start |
+| `src/login.rs` | On Linux: the environment of the user's login shell, for its `PATH` (`adopt_path`, first in `main`) and variables with keys |
 | `src/lib.rs` | The modules above as a library, for the window and the checks |
 | `src/main.rs` | The `roundtable-check` program: runs the checks, no window |
 | `tauri/src/main.rs` | The Tauri windows: owns the `Engine` (`Call`), ticks it and sends each window `state` and `level` for its conversation (`pump`), makes windows, registers the commands; `said` makes an error the text the page shows |
@@ -116,7 +118,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/src/workspace.rs` | The `ws_*`, `term_*` and `plugin` commands |
 | `tauri/src/phone.rs` | The Phone page's commands, and the phones' server kept as the settings say (`follow`) |
 | `tauri/src/hotkeys.rs` | The keys that work in every program (`[hotkeys]`): registered, and what they do |
-| `tauri/src/notify.rs` | Windows' notifications of what `news.rs` finds, and what a click on one opens |
+| `tauri/src/notify.rs`, `notify/` | The desktop's notifications of what `news.rs` finds, and what a click on one opens: Windows' toasts, or D-Bus on Linux |
+| `tauri/src/desktop.rs` | Linux: the app's entry in the user's applications folder, by which the desktop knows it |
+| `tauri/src/portal.rs` | Linux: hotkeys under Wayland, asked of the desktop's portal; `hotkeys::answered` hears what came of it |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
@@ -695,6 +699,10 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   the one on screen, and files it for that one if not. A conversation is known by `current`, or by `key` until it has one.
 - The page's scripts share one scope, and of two functions with one name the last wins without a word: look for a
   name before giving it to a new function outside a script's own `(() => {`.
+- The running exe is `backend::own_exe`, never `current_exe`: on Linux that follows the file, so after an update it names `.old`.
+- The page's wording differs by system through `LINUX`, `BIN` and `SUPER` (`dom.js`), from `window.platform`, which `make_window` sets.
+- Under Wayland a hotkey's fate comes later (`hotkeys` event), and the desktop may give another key than the one asked for.
+- The Linux app is built on the oldest system it is to run on (`.desktop` in `.gitlab-ci.yml`): a newer image means a newer glibc for everyone.
 - `tauri/ui/` is built into the exe: a change to the page shows only after a rebuild.
 - An update renames the running exe (`.old`) and puts the new one in its place, so until the restart what the app starts
   from its own path, such as the project server, is the new version already.
@@ -716,12 +724,12 @@ commit that makes it, in its Keep a Changelog section (`### Added`, `Changed`, `
 the heading if it is not there yet). `scripts/release.ps1 <version>` moves those lines under the version, bumps
 `Cargo.toml`, `tauri/Cargo.toml` and `tauri.conf.json`, runs fmt, clippy and the tests, commits
 and tags `v<version>` on `dev`, builds (so the exe's build line names that commit), pushes, moves `main` up to it, and creates the release with `roundtable.exe` on GitLab
-(`glab`) and then on GitHub (`gh`, once the mirror has the tag), with the Android app if
+(`glab`) and then on GitHub (`gh`, once the mirror has the tag), then adds the Linux app that CI built of that commit, with the Android app if
 `android/keystore.properties` is there to sign it. Run with a tag that exists, it
 only publishes what is missing. A release is published: ask before running it.
 
 Every push to `dev` is tested, then built, by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`; a test that fails publishes nothing): the exe on the Windows runner, the
-Android app in Docker, and both replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
+Linux and Android apps in Docker, and all three replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
 `dev` there and on GitLab. The file names stay the same. The apps offer it only where Development builds are picked, and read
 its title, file names and notes: keep `publish-dev.sh` in step with `update.rs` and `Update.kt`. `windows-tools.ps1` installs what the runner lacks: keep its folders and `.cargo/config.toml`'s the same.
 It runs on gitlab.kriss.li, a mirror of `origin` (`kr-win11` and `kr-docker01`), so a few minutes may pass before it starts.

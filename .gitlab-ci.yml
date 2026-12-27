@@ -1,4 +1,4 @@
-# Every push to `dev` runs the tests, builds the app for Windows and Android and replaces the files of the
+# Every push to `dev` runs the tests, builds the app for Windows, Linux and Android and replaces the files of the
 # `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
 # hand, with scripts/release.ps1.
 #
@@ -78,6 +78,48 @@ build:windows:
     - cargo build --release --locked
     - New-Item -ItemType Directory -Force dist | Out-Null
     - Copy-Item -Force "$env:CARGO_TARGET_DIR/release/roundtable.exe" dist/roundtable-dev-windows-x64.exe
+  artifacts:
+    paths: [dist/]
+    expire_in: 3 days
+
+# The oldest system the app is to run on: a program needs the C library it was built with, or a newer one.
+.desktop:
+  extends: .linux
+  image: ubuntu:24.04
+  timeout: 2h
+  variables:
+    # In place of the Windows folder in .cargo/config.toml.
+    CARGO_TARGET_DIR: $CI_PROJECT_DIR/.rust-desk/target
+    CARGO_HOME: $CI_PROJECT_DIR/.rust-desk/cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR/.rust-desk/rustup
+    # As on Windows: not for the runner's own processor alone.
+    GGML_NATIVE: "OFF"
+  cache:
+    key:
+      prefix: $CI_JOB_NAME_SLUG
+      files: [Cargo.lock, scripts/ci/linux-tools.sh]
+    paths: [.rust-desk/]
+  before_script:
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - scripts/ci/linux-tools.sh
+
+test:linux:
+  extends: .desktop
+  stage: test
+  variables:
+    CARGO_PROFILE_DEV_DEBUG: "0"
+  script:
+    - scripts/linux.sh clippy --all-targets --workspace --locked -- -D warnings
+    - scripts/linux.sh test --workspace --locked
+
+build:linux:
+  extends: .desktop
+  stage: build
+  script:
+    - scripts/linux.sh build --release --locked
+    - mkdir -p dist
+    - cp "$CARGO_TARGET_DIR/release/roundtable" dist/roundtable-dev-linux-x64
+    - strip dist/roundtable-dev-linux-x64
   artifacts:
     paths: [dist/]
     expire_in: 3 days

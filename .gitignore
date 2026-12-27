@@ -1,5 +1,6 @@
 target/
 .rust-home/
+.rust-desk/
 models/
 bin/
 obj/

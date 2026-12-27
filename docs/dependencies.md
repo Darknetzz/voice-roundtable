@@ -28,7 +28,7 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `notify` | 9.0.0 | CC0-1.0 | Watching the projects' folders |
 | `ort` | 2.0.0-rc.15 | MIT or Apache-2.0 | ONNX Runtime, which runs the Kokoro voices. A release candidate |
 | `pdf-extract` | 0.12.1 | MIT | Text of attached PDFs |
-| `portable-pty` | 0.9.0 | MIT | The terminal's pseudo-terminal (ConPTY) |
+| `portable-pty` | 0.9.0 | MIT | The terminal's pseudo-terminal (ConPTY on Windows) |
 | `qrcode` | 0.15.0 | MIT or Apache-2.0 | The code a phone is paired with |
 | `aws-lc-rs` | 1.20.0 | ISC and (Apache-2.0 or ISC) | Encrypts notifications to phones; TLS uses it too |
 | `rcgen` | 0.14.12 | MIT or Apache-2.0 | The certificate phones know the app by |
@@ -41,7 +41,7 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `tokio-tungstenite` | 0.30.0 | MIT | WebSockets for it |
 | `toml` | 1.2.3 | MIT or Apache-2.0 | Settings files |
 | `toml_edit` | 0.25.21 | MIT or Apache-2.0 | Rewriting `providers.toml` and `connectors.toml` with their comments kept |
-| `trash` | 5.4.2 | MIT | Deleting to the recycle bin |
+| `trash` | 5.4.2 | MIT | Deleting to the recycle bin or trash |
 | `ureq` | 3.6.0 | MIT or Apache-2.0 | HTTP: API seats and MCP |
 | `whisper-rs` | 0.16.0 | Unlicense | Speech to text, through whisper.cpp |
 | `winreg` | 0.56.0 | MIT | Reading the Windows registry, such as the installed fonts, and writing the app's name there for notifications |
@@ -59,6 +59,10 @@ Also uses `anyhow`, `serde` and `serde_json`, at the versions above.
 | `tauri-winrt-notification` | 0.8.1 | Apache-2.0 or MIT | Windows' notifications |
 | `tauri-plugin-opener` | 2.7.3 | Apache-2.0 or MIT | Opening links and folders outside the app |
 | `rfd` | 0.18.0 | MIT | File and folder dialogs |
+| `ashpd` (Linux) | 0.14.3 | MIT | Hotkeys under Wayland, from the desktop's portal |
+| `futures-util` (Linux) | 0.3.34 | MIT or Apache-2.0 | Waiting for those |
+| `notify-rust` (Linux) | 4.19.1 | MIT or Apache-2.0 | The desktop's notifications |
+| `pollster` (Linux) | 1.0.3 | MIT or Apache-2.0 | Runs what waits for the portal |
 | `tauri-build` (build) | 2.8.1 | Apache-2.0 or MIT | Tauri's build step |
 
 ### Native code and webview they bring

@@ -4,7 +4,7 @@
 
 A spoken group chat: you talk; Claude, GPT and Grok answer out loud and can talk to each
 other, and Gemini, DeepSeek, Ollama or any server of your own can be given a seat too. They can
-read a code project with you, and hand changes to Claude Code or Codex. Windows, Rust,
+read a code project with you, and hand changes to Claude Code or Codex. Windows and Linux, Rust,
 everything except the models runs locally.
 
 The window is a webview (Tauri).
@@ -67,7 +67,7 @@ The window is a webview (Tauri).
 - **Hotkeys** (`[hotkeys]`, in Settings, Call) work while another program has the focus: one cuts off whoever speaks, one
   mutes the mic, and with one for **Hold to talk** the mic is open only while it is held down, also over a seat that
   speaks. None is set at first, since a key taken here is gone from every other program.
-- **Notifications** (`notifications`, in Settings, General): while the app is in the background, Windows tells you when
+- **Notifications** (`notifications`, in Settings, General): while the app is in the background, Windows or your Linux desktop tells you when
   the seats have replied, when work waits for you to run it, and when it is done or failed. Only who and which
   conversation, not what was said; a click opens it. Muted conversations and the one in a call are left out. For this the
   app writes its name and icon to `HKCU\Software\Classes\AppUserModelId\roundtable.voice`.
@@ -594,7 +594,7 @@ are underlined while the [Diagnostics](#diagnostics) plugin is on.
 
 **Open terminal here**, in the menu of a folder or a project in the tree, starts a shell in that
 folder, in a tab under the editor; the **+** beside the tabs starts one in a project's own
-folder. It is a real terminal: PowerShell (`pwsh` if it is installed, else Windows' own) with
+folder. It is a real terminal: PowerShell (`pwsh` if it is installed, else Windows' own; on Linux your login shell) with
 your profile, colours, programs that draw the whole screen, and a size that follows the pane.
 
 - Ctrl+C copies what is selected, and stops the program when nothing is. Ctrl+V pastes.
@@ -912,7 +912,7 @@ keyPassword=...
 
 ## Build
 
-Needs, besides Rust and the MSVC build tools:
+On Linux see [below](#on-linux). On Windows it needs, besides Rust and the MSVC build tools:
 
 - Vulkan SDK (GPU transcription): `winget install KhronosGroup.VulkanSDK`
 - LLVM (bindgen for whisper.cpp): `winget install LLVM.LLVM`
@@ -968,12 +968,43 @@ The exes land in `D:/Temp/rt/release`. They look for `roundtable.toml` and `mode
 working folder, then beside the exe and up to three folders above it, then in the folder
 they were built from.
 
+### On Linux
+
+The same app, built and tested on Ubuntu. To run the file from a release (x64, glibc 2.39 or newer: Ubuntu 24.04, Debian 13
+and later):
+
+```sh
+sudo apt install libwebkit2gtk-4.1-0 libvulkan1 mesa-vulkan-drivers libasound2-plugins espeak-ng xdg-desktop-portal
+chmod +x roundtable-dev-linux-x64 && ./roundtable-dev-linux-x64
+```
+
+Put it in a folder of its own that you may write in, with `models/` beside it. `claude`, `codex` and `grok` are found on the
+`PATH` of your login shell, also when the app is started from the menu, and so are the variables that hold your keys.
+
+To build it, with Rust:
+
+```sh
+sudo apt install build-essential clang cmake curl fontconfig git glslc libasound2-dev libclang-dev libgtk-3-dev \
+  librsvg2-dev libssl-dev libvulkan-dev libwebkit2gtk-4.1-dev libxdo-dev ninja-build pkg-config spirv-headers
+scripts/linux.sh run --release   # cargo, with Linux' folders in place of those in .cargo/config.toml
+```
+
+What is different there:
+
+- At its first start the app writes `~/.local/share/applications/roundtable.voice.desktop`, so that the desktop knows it by name:
+  notifications and hotkeys need that, and it puts the app in the menu. One that starts a program that is still there is left alone.
+- **Hotkeys**: under X11 they work as on Windows. Under Wayland the desktop gives them out (its portal's GlobalShortcuts, which
+  KDE Plasma, GNOME 48 and Hyprland have): it asks you first, and may keep a key you set there. Where there is no such portal,
+  Settings, Call says so beside the key.
+- File dialogs are the desktop's own, through its portal, else `zenity`'s.
+- What you delete goes to the trash.
+
 ### Updating
 
 The app looks for a newer version among the [releases on GitHub](https://github.com/Darknetzz/voice-roundtable/releases)
 at start and once a day, unless `check_updates` (Settings, General) is off. **Update** on the About page downloads the
-exe beside the one that runs, checks it against the SHA-256 GitHub lists for it, and puts it in place;
-the version before is kept as `roundtable.exe.old` until the new one has started. The app must be in a folder you may write in.
+app beside the one that runs, checks it against the SHA-256 GitHub lists for it, and puts it in place;
+the version before is kept beside it with `.old` after its name until the new one has started. The app must be in a folder you may write in.
 The models are not part of an update.
 
 **Versions** (Settings, General; `update_channel`) picks what it looks for: Stable, the numbered releases, or Development
@@ -982,7 +1013,7 @@ builds, the one below as well. The Android app has the same choice of its own un
 ### Development builds
 
 [dev-rolling](https://github.com/Darknetzz/voice-roundtable/releases/tag/dev-rolling) always holds the latest build of the
-`dev` branch, for Windows and Android. It may be broken. It goes by the number of the version before it, with its
+`dev` branch, for Windows, Linux and Android. It may be broken. It goes by the number of the version before it, with its
 commit on the About page. With Versions set to Development builds, **Update** takes the app to each new one, told by the
 time of its commit; set to Stable, a development build waits for the next version. There is no way back to an older one.
 

@@ -3,6 +3,12 @@
 
 const $ = (id) => document.getElementById(id);
 
+/// The app runs on Linux, not on Windows: said by the app before the page loads.
+const LINUX = window.platform === "linux";
+/// Where what is deleted goes, and the key with the system's sign on it.
+const BIN = LINUX ? "trash" : "recycle bin";
+const SUPER = LINUX ? "Super" : "Win";
+
 /// Give an `.icon` element its picture, by the file's name in `icons/`.
 function icon(el, name) {
   el.style.maskImage = `url(icons/${name}.svg)`;

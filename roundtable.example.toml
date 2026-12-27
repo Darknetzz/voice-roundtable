@@ -18,7 +18,7 @@ sound_volume = 100           # the app's own sounds: a message that comes, a cal
 mic = true                   # false starts with the microphone muted
 sound = true                 # false starts with replies as text only
 message_sound = true         # a short sound when a seat's message comes that is not spoken
-notifications = true         # Windows tells of replies and work while the app is in the background
+notifications = true         # the desktop tells of replies and work while the app is in the background
 zoom = 100                   # size of text and controls, percent (75-200)
 colour_messages = false      # true colours a whole message, not only the name
 list_dots = true             # coloured dots in the conversation list for who took part
@@ -35,7 +35,7 @@ show_usage = false           # true shows the tokens each reply took, and the co
 show_roles = false           # true shows a character's role beside its name, or a seat's agent and model
 show_role_models = false     # true shows the agent and model beside a role too
 fold_notes = false           # true folds the seats' notes: only who wrote one shows until opened
-name = ""                    # what the models call you; empty is your Windows account name
+name = ""                    # what the models call you; empty is your account's name
 picture = ""                 # an emoji for you in the window; empty shows your initials
 colour = [255, 255, 255]     # your own colour: red, green, blue
 about = ""                   # who you are, in your own words; every model is told
@@ -240,8 +240,8 @@ detect_indent = true         # take the indent from the file, where it has one
 
 # The terminal opened in a project's folder.
 [terminal]
-shell = ""                   # the program it runs; empty is PowerShell (pwsh if installed,
-                             # else Windows' own). "cmd.exe", or a full path
+shell = ""                   # the program it runs, such as "cmd.exe" or a full path; empty is
+                             # PowerShell (pwsh if installed), on Linux your login shell
 args = []                    # what a shell of your own is started with, such as ["--login"]
 close_on_switch = true       # terminals are closed when another conversation opens
 scrollback = 5000            # lines kept to scroll back to (500-50000)

@@ -35,6 +35,7 @@ function start(lines) {
     make: (tag, className, ...children) => node(tag, { className }, ...children),
     $: () => menu,
     innerWidth: 800,
+    LINUX: false,
     menuLine: null,
     rowButton: (icon, title, act) => node("button", { icon, title, act }),
     popup: () => (menu = node("div")),

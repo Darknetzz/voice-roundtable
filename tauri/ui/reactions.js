@@ -23,7 +23,7 @@ function reactMenu(button, shown, index) {
   const quick = REACTIONS.map((emoji) =>
     el("button", { className: mine.has(emoji) ? "emoji mine" : "emoji", title: mine.has(emoji) ? "Take it off" : "", onclick: () => pick(emoji) }, emoji),
   );
-  const other = el("input", { className: "find", placeholder: "Other", title: "Any emoji: Win+. opens Windows' own list", ariaLabel: "Another emoji", spellcheck: false });
+  const other = el("input", { className: "find", placeholder: "Other", title: LINUX ? "Any emoji, typed or pasted" : "Any emoji: Win+. opens Windows' own list", ariaLabel: "Another emoji", spellcheck: false });
   other.onkeydown = (e) => {
     if (e.key !== "Enter" || !other.value.trim()) return;
     e.preventDefault();

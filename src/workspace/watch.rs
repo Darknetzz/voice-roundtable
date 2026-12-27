@@ -90,8 +90,12 @@ mod tests {
 
     #[test]
     fn a_change_is_told_by_its_folder() {
-        let roots = [PathBuf::from(r"C:\one"), PathBuf::from(r"C:\two")];
-        let at = |path: &str| changed_in(&roots, Path::new(path));
+        // As this system writes them.
+        let here = |path: &str| {
+            PathBuf::from(if cfg!(windows) { path.to_string() } else { path.replace("C:", "").replace('\\', "/") })
+        };
+        let roots = [here(r"C:\one"), here(r"C:\two")];
+        let at = |path: &str| changed_in(&roots, &here(path));
         assert_eq!(at(r"C:\two\src\deep\main.rs"), Some((1, "src/deep".into())));
         assert_eq!(at(r"C:\one\README.md"), Some((0, String::new())));
         assert_eq!(at(r"C:\one\.git\index.lock"), None);

@@ -7,10 +7,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod conversation;
+#[cfg(target_os = "linux")]
+mod desktop;
 mod export;
 mod hotkeys;
 mod notify;
 mod phone;
+#[cfg(target_os = "linux")]
+mod portal;
 mod scenarios;
 mod settings;
 mod update;
@@ -166,7 +170,7 @@ fn pump(
             (frames, calls, quiet, news, engine.mic_open())
         };
         let (news, here) = news;
-        if !news.is_empty() && !notify::in_front() {
+        if !news.is_empty() && !notify::in_front(&app) {
             app.state::<Remote>().tell(news.clone());
             if here {
                 notify::tell(&app, news);
@@ -272,12 +276,16 @@ fn free_label(windows: &HashMap<String, Key>, key: Key) -> String {
 }
 
 /// A window from the one in `tauri.conf.json`, drawn in the theme from the start, not dark
-/// first: the page reads it as it loads.
+/// first: the page reads it as it loads, and what system it is on.
 fn make_window(app: &AppHandle, label: &str, appearance: &Appearance) -> anyhow::Result<()> {
     let mut made =
         app.config().app.windows.first().ok_or_else(|| anyhow::anyhow!("no window in tauri.conf.json"))?.clone();
     made.label = label.to_string();
-    let look = format!("window.appearanceAtStart = {};", serde_json::to_string(appearance)?);
+    let look = format!(
+        "window.appearanceAtStart = {}; window.platform = {:?};",
+        serde_json::to_string(appearance)?,
+        std::env::consts::OS
+    );
     tauri::WebviewWindowBuilder::from_config(app, &made)?.initialization_script(&look).build()?;
     Ok(())
 }
@@ -306,6 +314,7 @@ fn main() -> anyhow::Result<()> {
     if roundtable::project::serve_if_asked() {
         return Ok(());
     }
+    roundtable::login::adopt_path();
     let config = Config::load()?;
     let size = config.zoom;
     let appearance = config.appearance.clone();
@@ -380,6 +389,10 @@ fn main() -> anyhow::Result<()> {
                 phone::follow(&app);
             }
             update::follow(&app);
+            #[cfg(target_os = "linux")]
+            if let Err(e) = desktop::introduce(&app) {
+                eprintln!("the desktop was not told of the app: {e:#}");
+            }
             hotkeys::follow(&app);
             std::thread::spawn(move || pump(app, pumped, shown, woken, again, ringing));
             Ok(())

@@ -509,7 +509,7 @@ pub fn call(reach: &Reach, tool: &str, arguments: &Value) -> Result<String> {
 /// The command line that serves the tools for this reach: the exe running now, with `FLAG` and
 /// what `parsed` reads.
 pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
-    let exe = std::env::current_exe().context("finding the app's own exe")?;
+    let exe = crate::backend::own_exe().context("finding the app's own exe")?;
     let mut args = vec![FLAG.to_string()];
     for plugin in &reach.plugins {
         args.extend([PLUGIN_FLAG.to_string(), plugin.clone()]);

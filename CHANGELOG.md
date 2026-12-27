@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- **Linux**: the app itself, with calls, terminals, notifications, hotkeys and updates as on Windows. x64, for Ubuntu 24.04, Debian 13 and later: see On Linux in the README. Under Wayland the desktop gives out the hotkeys, where it can
 - **Images** plugin: seats send you pictures. A seat describes one in its reply, and ComfyUI or a server with OpenAI's image API draws it. Off by default, under Settings, Plugins
 - Android app: **Changelog** in the settings, under About, shows what each version brought
 - Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window

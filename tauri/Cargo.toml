@@ -23,5 +23,16 @@ tauri-plugin-opener = "2.7.3"
 # The save and folder dialogs of an export, opened from this side: the page gets no plugin.
 rfd = { version = "0.18.0", default-features = false }
 tauri-plugin-global-shortcut = "2"
+
+[target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8.1"
 winreg = "0.56.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Hotkeys under Wayland, where only the desktop's portal gives them out. On async-io, as the others on zbus are.
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "global_shortcuts"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+notify-rust = "4.19.1"
+pollster = "1.0.3"
+# The desktop's own dialogs, else zenity's.
+rfd = { version = "0.18.0", default-features = false, features = ["wayland", "xdg-portal"] }

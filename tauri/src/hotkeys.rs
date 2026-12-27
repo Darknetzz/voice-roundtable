@@ -1,5 +1,5 @@
 //! Keys that work while another program has the focus (`[hotkeys]`). The page has no part in them but to
-//! show which are set: they are registered here alone, by the plugin's Rust side.
+//! show which are set: they are registered here alone, by the plugin's Rust side, and under Wayland by the desktop (`portal`).
 
 use crate::{Call, locked};
 use roundtable::config::Config;
@@ -15,7 +15,10 @@ pub type Problems = BTreeMap<&'static str, String>;
 
 /// The keys registered last, and what was wrong with them.
 #[derive(Default)]
-pub struct Hotkeys(Mutex<(Vec<(&'static str, String)>, Problems)>);
+pub struct Hotkeys(Mutex<(Wanted, Problems)>);
+
+/// Each key as it is written in the settings, with what it is for.
+pub type Wanted = Vec<(&'static str, String)>;
 
 /// Register the keys the settings name in place of those before. Without calls only `cut` is of use.
 /// Not with the engine locked: the main thread, which registers them, may be waiting for it.
@@ -26,6 +29,22 @@ pub fn follow(app: &AppHandle) -> Problems {
     // Registered again a key held down would be let go of, so not at every change of a setting.
     if wanted == now.0 {
         return now.1.clone();
+    }
+    #[cfg(target_os = "linux")]
+    if crate::portal::needed() {
+        // Until the desktop has given them out, a talk key must not keep the microphone shut.
+        locked(&app.state::<Call>().engine).talk_key(None);
+        let _ = app.state::<Call>().wake.send(());
+        let (mut keys, mut problems) = (Vec::new(), Problems::new());
+        for (what, typed) in &wanted {
+            match parsed(typed) {
+                Ok(key) => keys.push((*what, key)),
+                Err(why) => drop(problems.insert(what, why)),
+            }
+        }
+        *now = (wanted.clone(), problems.clone());
+        crate::portal::follow(app, wanted, keys);
+        return problems;
     }
     let keys = app.global_shortcut();
     let _ = keys.unregister_all();
@@ -55,7 +74,24 @@ pub fn problems(app: &AppHandle) -> Problems {
     locked(&app.state::<Hotkeys>().0).1.clone()
 }
 
-fn wanted(config: &Config) -> Vec<(&'static str, String)> {
+/// What the desktop said to the keys asked of it, a while after `follow`: the open settings show it. Nothing where
+/// others are wanted by now.
+#[cfg(target_os = "linux")]
+pub fn answered(app: &AppHandle, asked: &Wanted, talk: bool, found: Problems) {
+    use tauri::Emitter;
+    let state = app.state::<Hotkeys>();
+    let mut now = locked(&state.0);
+    if now.0 != *asked {
+        return;
+    }
+    now.1.extend(found);
+    let call = app.state::<Call>();
+    locked(&call.engine).talk_key(talk.then_some(false));
+    let _ = call.wake.send(());
+    let _ = app.emit("hotkeys", &now.1);
+}
+
+fn wanted(config: &Config) -> Wanted {
     let keys = &config.hotkeys;
     let voiced = plugin::is_on(config, "voice");
     [("cut", &keys.cut, true), ("mute", &keys.mute, voiced), ("talk", &keys.talk, voiced)]
@@ -73,10 +109,14 @@ fn parsed(typed: &str) -> Result<Shortcut, String> {
     let name = key.key.to_string();
     let spare = matches!(key.key, Code::Pause | Code::ScrollLock)
         || name.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
-    if held || spare { Ok(key) } else { Err("Needs Ctrl, Alt or Win, or a function key".into()) }
+    if held || spare {
+        Ok(key)
+    } else {
+        Err(format!("Needs Ctrl, Alt or {}, or a function key", if cfg!(windows) { "Win" } else { "Super" }))
+    }
 }
 
-fn pressed(app: &AppHandle, what: &str, down: bool) {
+pub fn pressed(app: &AppHandle, what: &str, down: bool) {
     let call = app.state::<Call>();
     {
         let mut engine = locked(&call.engine);

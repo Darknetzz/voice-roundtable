@@ -290,8 +290,7 @@ async function apply() {
     }
   }
   if (applied.hotkeys && meta) {
-    meta.hotkeys = applied.hotkeys;
-    for (const what of Object.keys(HOTKEYS)) $(`key-${what}`)?.replaceChildren(meta.hotkeys[what] ?? "");
+    window.hotkeysChanged(applied.hotkeys);
   }
   if (applied.kept) {
     if (draft) {
@@ -303,6 +302,13 @@ async function apply() {
   if (applied.saved) showSaved();
   else showUnsaved("in effect, but roundtable.toml could not be written");
 }
+
+/// What is wrong with the hotkeys, beside each. Under Wayland the desktop says so later, by an event of its own.
+window.hotkeysChanged = (problems) => {
+  if (!meta) return;
+  meta.hotkeys = problems;
+  for (const what of Object.keys(HOTKEYS)) $(`key-${what}`)?.replaceChildren(problems[what] ?? "");
+};
 
 /// Say that the settings were not saved, and why. It stays until the next save.
 function showUnsaved(why) {
@@ -1104,7 +1110,7 @@ const pages = {
       ],
       [
         "Notifications",
-        check(...bind(draft, "notifications"), "Windows tells you of replies while the app is in the background"),
+        check(...bind(draft, "notifications"), `${LINUX ? "Your desktop" : "Windows"} tells you of replies while the app is in the background`),
         "Also of work that waits for you to run it, and of work that is done or failed. It says who and which conversation, not what was said. A click opens the conversation. Muted conversations and the one in a call are left out.",
       ],
       [
@@ -1206,7 +1212,7 @@ const pages = {
       el("h2", {}, "You"),
       card,
       grid(
-        ["Your name", text(() => draft.name, (v) => ((draft.name = v), redraw()), meta.account), "What the models call you. Empty uses your Windows name."],
+        ["Your name", text(() => draft.name, (v) => ((draft.name = v), redraw()), meta.account), "What the models call you. Empty uses your account's name on this computer."],
         ["Your picture", text(() => draft.picture, (v) => ((draft.picture = v), redraw()), "An emoji"), "Before your messages. Empty shows your initials."],
         ["Your colour", colourPick(() => draft.colour, (v) => ((draft.colour = v), redraw())), "Your name, and your @tag in a message."],
         ["About you", aboutYou(redraw), "Told to every model in every conversation."],
@@ -1367,7 +1373,7 @@ const pages = {
           }),
           "Text and controls. Changes when you let go.",
         ],
-        ["Window font", fontPick(...bind(look, "ui_font"), "Segoe UI"), "Any font installed in Windows."],
+        ["Window font", fontPick(...bind(look, "ui_font"), LINUX ? "The system's" : "Segoe UI"), "Any font installed on this computer."],
         ["Message font", fontPick(...bind(look, "message_font"), "As the window's")],
         [
           "Message size",
@@ -1498,7 +1504,7 @@ const pages = {
           // One that is no port is left out until it is typed in full.
           (v) => Number(v) >= 1024 && Number(v) <= 65535 && Number.isInteger(Number(v)) && (draft.phone.port = Number(v)),
         ),
-        "From 1024 to 65535. Windows may ask to let the app through its firewall: allow private networks. A phone paired already has to be paired again after a change.",
+        `From 1024 to 65535. ${LINUX ? "A firewall here has to let it through, from your own network" : "Windows may ask to let the app through its firewall: allow private networks"}. A phone paired already has to be paired again after a change.`,
       ],
       ["Another address", text(...bind(draft.phone, "address"), "None"), "A name or address the phone tries besides this computer's own, such as one a VPN gives it. Counts for phones paired after."],
     ),
@@ -1871,7 +1877,7 @@ function hotkeys() {
 }
 
 /// A key as it is shown: `Ctrl+Shift+KeyM` is Ctrl+Shift+M.
-const keyShown = (key) => key.replace(/\b(Key|Digit)(?=.$)/, "").replace("Super", "Win");
+const keyShown = (key) => key.replace(/\b(Key|Digit)(?=.$)/, "").replace("Super", SUPER);
 
 /// The keys held in a `keydown`, as the settings write them: null while only Ctrl and such are, or for one other
 /// programs cannot do without.
@@ -1889,7 +1895,7 @@ function keyBox(what) {
   let waiting = false;
   const draw = () => {
     const key = draft.hotkeys[what];
-    box.textContent = waiting ? "Press Ctrl, Alt or Win and a key, or F1 to F24" : key ? keyShown(key) : "Pick a key";
+    box.textContent = waiting ? `Press Ctrl, Alt or ${SUPER} and a key, or F1 to F24` : key ? keyShown(key) : "Pick a key";
     clear.hidden = !key;
   };
   const set = (key) => {
@@ -1956,8 +1962,8 @@ function terminalRows() {
   return [
     [
       "Shell",
-      text(() => draft.terminal.shell, (v) => ((draft.terminal.shell = v), own()), "PowerShell"),
-      "The program a terminal runs, such as cmd.exe or a full path. Empty is PowerShell.",
+      text(() => draft.terminal.shell, (v) => ((draft.terminal.shell = v), own()), LINUX ? "Your login shell" : "PowerShell"),
+      `The program a terminal runs, such as ${LINUX ? "fish" : "cmd.exe"} or a full path. Empty is ${LINUX ? "your login shell" : "PowerShell"}.`,
     ],
     [
       "Shell arguments",
@@ -4383,8 +4389,8 @@ function scenariosPage() {
     const count = el("span", { className: "weak" }, characters === 1 ? "1 character" : `${characters} characters`);
     const start = el("button", { title: `Start a conversation from ${title}` }, symbol("play"), "Start");
     start.onclick = () => startScene(id);
-    const drop = confirming(`Move ${title} to the recycle bin`, () => `Move “${title}” to the recycle bin?`, async () => {
-      sceneNote = await invoke("scenario_delete", { id }).then(() => `${title} is in the recycle bin.`, (e) => `Not removed: ${e}`);
+    const drop = confirming(`Move ${title} to the ${BIN}`, () => `Move “${title}” to the ${BIN}?`, async () => {
+      sceneNote = await invoke("scenario_delete", { id }).then(() => `${title} is in the ${BIN}.`, (e) => `Not removed: ${e}`);
       scenes = null;
       forget(sceneKey(id));
       show();
@@ -4469,12 +4475,12 @@ function scenarioPage(id) {
       sceneState(`Not copied: ${e}`);
     }
   };
-  const remove = confirming("Move this scenario to the recycle bin", () => `Move “${data.title}” to the recycle bin?`, async () => {
+  const remove = confirming(`Move this scenario to the ${BIN}`, () => `Move “${data.title}” to the ${BIN}?`, async () => {
     clearTimeout(scene.timer);
     scene.timer = null;
     try {
       await invoke("scenario_delete", { id });
-      sceneNote = `${data.title} is in the recycle bin.`;
+      sceneNote = `${data.title} is in the ${BIN}.`;
       scene = null;
       scenes = null;
       forget(sceneKey(id));

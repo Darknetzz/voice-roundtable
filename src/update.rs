@@ -19,9 +19,15 @@ const RELEASES: &str = "https://api.github.com/repos/Darknetzz/voice-roundtable/
 const FILES: &str = "https://github.com/Darknetzz/voice-roundtable/releases/download/";
 /// How `scripts/release.ps1` ends the notes it publishes: the same for each version.
 const FOOT: &str = "\n\nWindows x64. Needs the models";
-/// The release with the latest build of `dev`, and its exe, as `scripts/ci/publish-dev.sh` puts them there.
+/// The release with the latest build of `dev`, as `scripts/ci/publish-dev.sh` puts it there.
 const ROLLING: &str = "dev-rolling";
-const ROLLING_EXE: &str = "roundtable-dev-windows-x64.exe";
+/// How the name of the app's file ends, for the system this one is built for. There is one for x64 alone:
+/// another processor finds no update.
+const SYSTEM: &str = match (cfg!(windows), cfg!(target_arch = "x86_64")) {
+    (true, _) => "windows-x64.exe",
+    (false, true) => "linux-x64",
+    (false, false) => "linux-other",
+};
 /// Where its notes begin to say what is new.
 const SINCE: &str = "## Since ";
 /// How long GitHub has to answer with the list, and to send the exe.
@@ -65,6 +71,11 @@ struct Asset {
     browser_download_url: String,
     size: u64,
     digest: Option<String>,
+}
+
+/// The app's file in a release, by its version or `dev`.
+fn file(version: &str) -> String {
+    format!("roundtable-{version}-{SYSTEM}")
 }
 
 /// `v0.18.0` or `0.18.0` as numbers, to compare. None for any other tag.
@@ -119,7 +130,7 @@ fn newest(list: &str, current: &str, committed: &str, channel: Channel) -> Resul
     };
     if channel == Channel::Dev {
         let build = rolling.iter().find(|release| later(&release.created_at, committed));
-        let exe = |release: &&Listed| release.assets.iter().position(|asset| asset.name == ROLLING_EXE);
+        let exe = |release: &&Listed| release.assets.iter().position(|asset| asset.name == file("dev"));
         if let Some((release, at)) = build.and_then(|release| Some((release, exe(&release)?))) {
             let version = release.name.clone().filter(|name| !name.is_empty()).unwrap_or_else(|| ROLLING.into());
             let body = body(release);
@@ -130,7 +141,7 @@ fn newest(list: &str, current: &str, committed: &str, channel: Channel) -> Resul
     }
     // The name `scripts/release.ps1` gives the exe.
     let exe = |(number, release): &([u32; 3], Listed)| {
-        let name = format!("roundtable-{}-windows-x64.exe", named(*number));
+        let name = file(&named(*number));
         release.assets.iter().position(|asset| asset.name == name)
     };
     let Some((at, asset)) = newer.iter().enumerate().find_map(|(at, release)| Some((at, exe(release)?))) else {
@@ -235,6 +246,11 @@ pub fn swap(exe: &Path) -> Result<()> {
         .map(|n| beside(exe, &if n == 0 { ".old".into() } else { format!(".old{n}") }))
         .find(|old| !old.exists() || fs::remove_file(old).is_ok())
         .context("the versions before could not be removed")?;
+    // A download may not be run on Linux until it is said that it may.
+    #[cfg(unix)]
+    fs::metadata(exe)
+        .and_then(|now| fs::set_permissions(&new, now.permissions()))
+        .context("the download cannot be made a program")?;
     fs::rename(exe, &old).with_context(|| format!("{} cannot be replaced", exe.display()))?;
     if let Err(e) = fs::rename(&new, exe) {
         fs::rename(&old, exe).with_context(|| format!("the app is now {}: rename it back", old.display()))?;
@@ -266,7 +282,7 @@ mod tests {
     use serde_json::{Value, json};
 
     fn release(version: &str) -> Value {
-        let exe = format!("roundtable-{version}-windows-x64.exe");
+        let exe = file(version);
         json!({
             "tag_name": format!("v{version}"), "name": version, "created_at": "2026-12-01T00:00:00Z", "draft": false, "prerelease": false,
             "body": format!("- News of {version}\r\n\r\nWindows x64. Needs the models in `models/`."),
@@ -286,7 +302,7 @@ mod tests {
             "tag_name": ROLLING, "name": "0.9.0-dev+abc1234", "created_at": committed, "draft": false, "prerelease": true,
             "body": "The latest build of `dev`.\r\n\r\n## Since 0.9.0\r\n\r\n### Added\r\n\r\n- More\r\n",
             "assets": [{
-                "name": ROLLING_EXE, "browser_download_url": format!("{FILES}{ROLLING}/{ROLLING_EXE}"),
+                "name": file("dev"), "browser_download_url": format!("{FILES}{ROLLING}/{}", file("dev")),
                 "size": 5, "digest": format!("sha256:{}", "b".repeat(64)),
             }],
         })
@@ -451,6 +467,21 @@ mod tests {
         assert!(tidy(&exe));
         assert!(!folder.join("app.exe.old1").exists());
         assert!(folder.join("app.exe.older").exists() && exe.exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// It may be run as the one before could.
+    #[cfg(unix)]
+    #[test]
+    fn the_new_exe_is_a_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = folder("mode");
+        let exe = folder.join("app");
+        fs::write(&exe, "one").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(folder.join("app.new"), "two").unwrap();
+        swap(&exe).unwrap();
+        assert_eq!(fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
         fs::remove_dir_all(folder).unwrap();
     }
 

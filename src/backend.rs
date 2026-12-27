@@ -342,7 +342,7 @@ impl Cli {
     }
 
     fn claude() -> Result<Cli> {
-        let exe = find("claude.exe").context("claude.exe not found on PATH or in ~/.local/bin")?;
+        let exe = find("claude.exe").context("Claude Code (claude) was not found on PATH or in ~/.local/bin")?;
         let args = [
             "-p",
             "--tools",
@@ -370,9 +370,7 @@ impl Cli {
     }
 
     fn codex() -> Result<Cli> {
-        let exe = find("codex.exe")
-            .or_else(codex_store_install)
-            .context("codex.exe not found on PATH or as the Codex Store app")?;
+        let exe = find("codex.exe").or_else(codex_store_install).context(NO_CODEX)?;
         let args = [
             "exec",
             "--ephemeral",
@@ -405,7 +403,8 @@ impl Cli {
     }
 
     fn grok() -> Result<Cli> {
-        let exe = find("grok.exe").or_else(|| in_home(".grok/bin/grok.exe")).context("grok.exe not found")?;
+        let exe =
+            find("grok.exe").or_else(|| in_home(".grok/bin/grok.exe")).context("Grok's CLI (grok) was not found")?;
         // Which tools it gets is said for each reply, in `connect`.
         let args = ["-p", "--disable-web-search", "--no-memory", "--no-subagents", "--no-plan"];
         Ok(Cli {
@@ -1138,6 +1137,24 @@ fn run_child_told(
         let _ = writer.join();
     }
     Ok(Ok(Ran { status, out: out.join().unwrap_or_default(), err: err.join().unwrap_or_default() }))
+}
+
+/// Where Codex was looked for.
+pub(crate) const NO_CODEX: &str = if cfg!(windows) {
+    "Codex (codex) was not found on PATH or as the Codex Store app"
+} else {
+    "Codex (codex) was not found on PATH or in ~/.local/bin"
+};
+
+/// The file this program was started from. Asked once, at the start: on Linux the answer follows the file when an
+/// update moves it aside, and what is started later must be the one in its place, as it is on Windows.
+pub fn own_exe() -> std::io::Result<PathBuf> {
+    static EXE: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(exe) = EXE.get() {
+        return Ok(exe.clone());
+    }
+    let exe = std::env::current_exe()?;
+    Ok(EXE.get_or_init(|| exe).clone())
 }
 
 /// A program by its file name on Windows, where the PATH or the home folder has it.

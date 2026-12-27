@@ -232,7 +232,7 @@ impl Plugin for Phone {
         &[
             "Read and write in your conversations, attach files, and hold a call with the phone as microphone and loudspeaker.",
             "Settings, Phone is where phones are paired and removed. This computer has to be on, with this app open.",
-            "It opens a port that answers paired phones only. Windows may ask to let the app through its firewall: allow private networks.",
+            "It opens a port that answers paired phones only. A firewall may have to let it through (Windows asks): allow private networks.",
             "Turned off, the port is closed and phones are cut off. Those that are paired are kept for when it is on again.",
         ]
     }

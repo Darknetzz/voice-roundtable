@@ -299,7 +299,8 @@ pub fn delete(projects: &[Project], actor: Actor, index: usize, path: &str) -> R
 /// To the recycle bin. A build without one deletes nothing: it could not be brought back.
 pub(crate) fn recycle(full: &Path) -> Result<()> {
     #[cfg(feature = "desk")]
-    return trash::delete(plain(full)).map_err(|e| anyhow::anyhow!("not moved to the recycle bin: {e}"));
+    return trash::delete(plain(full))
+        .map_err(|e| anyhow::anyhow!("not moved to the {}: {e}", if cfg!(windows) { "recycle bin" } else { "trash" }));
     #[cfg(not(feature = "desk"))]
     bail!("{} was not deleted: there is no recycle bin here", plain(full).display())
 }

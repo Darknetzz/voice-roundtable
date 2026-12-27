@@ -335,7 +335,7 @@
   }
 
   function remove(project, path, dir) {
-    askDelete(`Move ${leaf(path)}${dir ? " and all that is in it" : ""} to the recycle bin?`, async () => {
+    askDelete(`Move ${leaf(path)}${dir ? " and all that is in it" : ""} to the ${BIN}?`, async () => {
       if (await act("ws_delete", { project, path }, folderOf(path))) for (const gone of work.gone) gone(project, path);
     });
   }

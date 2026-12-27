@@ -574,7 +574,9 @@ mod tests {
     fn paths_stay_in_the_project_and_secrets_out() {
         assert_eq!(checked(r"src\main.rs").unwrap(), "src/main.rs");
         assert_eq!(checked("/").unwrap(), "");
-        for path in ["../x", "src/../../x", "C:/x", ".env", "a/.git/config", "keys/server.PEM"] {
+        // On Linux `C:` is a folder like any other.
+        let outside = if cfg!(windows) { "C:/x" } else { "../C:/x" };
+        for path in ["../x", "src/../../x", outside, ".env", "a/.git/config", "keys/server.PEM"] {
             assert!(checked(path).is_err(), "{path}");
         }
         assert!(specs(&["a b".into()]).contains(&":(literal)a b".to_string()));

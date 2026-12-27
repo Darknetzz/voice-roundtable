@@ -45,7 +45,7 @@ pub struct Config {
     pub sound: bool,
     /// A short sound when a seat's message comes that is not spoken.
     pub message_sound: bool,
-    /// Windows tells of replies and work while no window of the app has the focus.
+    /// The desktop tells of replies and work while no window of the app has the focus.
     pub notifications: bool,
     /// Size of text and controls, in percent.
     pub zoom: u32,
@@ -82,7 +82,7 @@ pub struct Config {
     pub show_role_models: bool,
     /// A seat's notes to itself or to another seat are folded: only who wrote one shows.
     pub fold_notes: bool,
-    /// What the models call you. Empty is your Windows account name.
+    /// What the models call you. Empty is your account's name on this computer.
     pub name: String,
     /// An emoji drawn for you in the window. Empty draws your initials.
     pub picture: String,
@@ -1836,9 +1836,10 @@ fn saved_var(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// The one the user's login shell sets, which an app started from the desktop's menu does not have.
 #[cfg(not(windows))]
-fn saved_var(_: &str) -> Option<String> {
-    None
+fn saved_var(name: &str) -> Option<String> {
+    crate::login::var(name)
 }
 
 /// `providers.toml` or `connectors.toml` without its secrets, for a backup: a server's `key` and
@@ -2343,7 +2344,7 @@ impl Config {
     /// the executable and up to three folders above it, then in the source folder.
     pub fn load() -> Result<Config> {
         let mut places = vec![std::env::current_dir()?];
-        if let Ok(exe) = std::env::current_exe() {
+        if let Ok(exe) = crate::backend::own_exe() {
             places.extend(exe.ancestors().skip(1).take(4).map(Path::to_path_buf));
         }
         // Last resort: the folder this was built from, since build output lives elsewhere.
@@ -2513,9 +2514,10 @@ impl Config {
         self.seat(who).map_or([200, 200, 200], |seat| seat.colour)
     }
 
-    /// What the models call you: the name you set, else your Windows account name, else "Me".
+    /// What the models call you: the name you set, else your account's name on this computer, else "Me".
     pub fn me(&self) -> String {
-        let account = std::env::var("USERNAME").map(|name| plain_name(&name)).unwrap_or_default();
+        let account = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" });
+        let account = account.map(|name| plain_name(&name)).unwrap_or_default();
         [plain_name(&self.name), account]
             .into_iter()
             .find(|name| !turns::tag(name).is_empty())

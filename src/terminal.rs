@@ -1,5 +1,5 @@
-//! Terminals in a project's folder: a shell on a pseudo-terminal (ConPTY, so no console window
-//! shows), for the user alone. What it prints goes to whoever opened it and nowhere else: no
+//! Terminals in a project's folder: a shell on a pseudo-terminal (on Windows ConPTY, so no console
+//! window shows), for the user alone. What it prints goes to whoever opened it and nowhere else: no
 //! seat sees a terminal or types in one. Where a terminal may start is not decided here: the
 //! window gets the folder from `workspace::folder`.
 
@@ -9,7 +9,10 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// What a terminal tells whoever opened it.
 pub enum Told {
@@ -36,9 +39,12 @@ struct Inner {
 }
 
 /// The program a terminal runs and what it is started with: the one in the settings, else
-/// PowerShell, the new one (`pwsh`) if it is installed.
-pub fn shell(settings: &config::Terminal, has_pwsh: bool) -> (String, Vec<String>) {
+/// PowerShell, the new one (`pwsh`) if it is installed. Not on Windows, it is the user's own shell (`login`).
+pub fn shell(settings: &config::Terminal, has_pwsh: bool, login: Option<String>) -> (String, Vec<String>) {
     match settings.shell.trim() {
+        "" if !cfg!(windows) => {
+            (login.filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/sh".into()), Vec::new())
+        }
         "" if has_pwsh => ("pwsh.exe".into(), vec!["-NoLogo".into()]),
         "" => ("powershell.exe".into(), vec!["-NoLogo".into()]),
         own => (own.into(), settings.args.clone()),
@@ -64,7 +70,7 @@ impl Terminals {
         rows: u16,
         tell: impl Fn(u32, Told) + Send + Sync + 'static,
     ) -> Result<u32> {
-        let (exe, args) = shell(settings, crate::backend::find("pwsh.exe").is_some());
+        let (exe, args) = shell(settings, crate::backend::find("pwsh.exe").is_some(), std::env::var("SHELL").ok());
         let pair = native_pty_system().openpty(size(cols, rows)).context("opening a terminal")?;
         let mut command = CommandBuilder::new(&exe);
         command.args(&args);
@@ -86,7 +92,21 @@ impl Terminals {
         };
         // Reads until the pseudo-terminal closes, so the last of what was printed comes before
         // the end is told.
+        let tell = Arc::new(tell);
+        let end = {
+            let (all, tell, told) = (self.clone(), tell.clone(), AtomicBool::new(false));
+            Arc::new(move || {
+                if !told.swap(true, Ordering::Relaxed) {
+                    all.inner().open.remove(&id);
+                    tell(id, Told::Ended);
+                }
+            })
+        };
+        let (reading, read) = mpsc::channel::<()>();
+        let at_end = end.clone();
         std::thread::spawn(move || {
+            // Dropped as the reading ends, which the thread below hears.
+            let _reading = reading;
             let mut chunk = [0u8; 16 * 1024];
             while let Ok(n) = reader.read(&mut chunk) {
                 if n == 0 {
@@ -94,13 +114,18 @@ impl Terminals {
                 }
                 tell(id, Told::Printed(chunk[..n].to_vec()));
             }
-            tell(id, Told::Ended);
+            // On Linux the reading ends by itself with the shell, maybe before the thread below knows of it.
+            at_end();
         });
         let all = self.clone();
         std::thread::spawn(move || {
             let _ = child.wait();
-            // Dropping its end closes the pseudo-terminal, which ends the reading above.
+            // Dropping its end closes the pseudo-terminal, which ends the reading above. Not on Linux: there it goes on
+            // while something the shell left in the background holds the terminal, so the end is told without it.
             all.inner().open.remove(&id);
+            if cfg!(unix) && read.recv_timeout(Duration::from_millis(500)) == Err(RecvTimeoutError::Timeout) {
+                end();
+            }
         });
         Ok(id)
     }
@@ -145,13 +170,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shell_is_powershell_unless_set() {
+    fn the_shell_is_the_systems_unless_set() {
         let mut settings = config::Terminal::default();
-        assert_eq!(shell(&settings, true).0, "pwsh.exe");
-        assert_eq!(shell(&settings, false), ("powershell.exe".to_string(), vec!["-NoLogo".to_string()]));
+        let shell = |settings: &config::Terminal, has_pwsh| super::shell(settings, has_pwsh, Some("/bin/zsh".into()));
         // Arguments belong to a shell of one's own.
         settings.args = vec!["--login".into()];
-        assert_eq!(shell(&settings, true).1, ["-NoLogo"]);
+        if cfg!(windows) {
+            assert_eq!(shell(&settings, true).0, "pwsh.exe");
+            assert_eq!(shell(&settings, false), ("powershell.exe".to_string(), vec!["-NoLogo".to_string()]));
+            assert_eq!(shell(&settings, true).1, ["-NoLogo"]);
+        } else {
+            assert_eq!(shell(&settings, true), ("/bin/zsh".to_string(), Vec::new()));
+            assert_eq!(super::shell(&settings, false, None).0, "/bin/sh");
+        }
         settings.shell = r" C:\Program Files\Git\bin\bash.exe ".into();
         assert_eq!(
             shell(&settings, true),
@@ -167,12 +198,16 @@ mod tests {
     }
 
     /// A real shell: it starts in the folder, prints, takes what is typed and ends.
-    #[cfg(windows)]
     #[test]
     fn a_shell_runs_in_its_folder() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
         let folder = crate::workspace::plain(&folder);
-        let settings = config::Terminal { shell: "cmd.exe".into(), args: vec!["/Q".into()], ..Default::default() };
+        let (exe, args, typed) = if cfg!(windows) {
+            ("cmd.exe", vec!["/Q".into()], &b"echo it-works & cd\r\nexit\r\n"[..])
+        } else {
+            ("/bin/sh", Vec::new(), &b"echo it-works; pwd; exit\n"[..])
+        };
+        let settings = config::Terminal { shell: exe.into(), args, ..Default::default() };
         let (send, heard) = std::sync::mpsc::channel();
         let terminals = Terminals::default();
         let id = terminals
@@ -180,7 +215,7 @@ mod tests {
                 let _ = send.send((id, told));
             })
             .unwrap();
-        terminals.write(id, b"echo it-works & cd\r\nexit\r\n").unwrap();
+        terminals.write(id, typed).unwrap();
         let mut printed = Vec::new();
         let ended = loop {
             match heard.recv_timeout(std::time::Duration::from_secs(20)) {
@@ -204,5 +239,23 @@ mod tests {
         assert!(printed.contains(&name), "{printed}");
         assert_eq!(terminals.count(), 0);
         assert!(terminals.write(id, b"x").is_err());
+    }
+    /// What a shell leaves running holds the terminal: its end is told all the same, once.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_ends_though_a_job_of_it_runs() {
+        let settings = config::Terminal { shell: "/bin/sh".into(), ..Default::default() };
+        let (send, heard) = mpsc::channel();
+        let terminals = Terminals::default();
+        let id = terminals
+            .open(&settings, &std::env::temp_dir(), 80, 24, move |_, told| {
+                let _ = matches!(told, Told::Ended).then(|| send.send(()));
+            })
+            .unwrap();
+        // Deaf to the hangup the shell's end brings.
+        terminals.write(id, b"(trap '' HUP; exec sleep 8) & sleep 1; exit\n").unwrap();
+        assert!(heard.recv_timeout(Duration::from_secs(6)).is_ok(), "the end was not told");
+        assert_eq!(terminals.count(), 0);
+        assert!(heard.recv_timeout(Duration::from_secs(10)).is_err(), "it was told twice");
     }
 }

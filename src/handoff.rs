@@ -73,10 +73,8 @@ fn args(project: &Project) -> Vec<String> {
 /// Run the work, until it is done, `limit` passes or `cancel` is set.
 pub fn run(project: &Project, prompt: &str, limit: Duration, cancel: &AtomicBool) -> Result<Report> {
     let exe = match project.coder {
-        Coder::Claude => find("claude.exe").context("claude.exe not found on PATH or in ~/.local/bin")?,
-        Coder::Codex => find("codex.exe")
-            .or_else(codex_store_install)
-            .context("codex.exe not found on PATH or as the Codex Store app")?,
+        Coder::Claude => find("claude.exe").context("Claude Code (claude) was not found on PATH or in ~/.local/bin")?,
+        Coder::Codex => find("codex.exe").or_else(codex_store_install).context(crate::backend::NO_CODEX)?,
     };
     anyhow::ensure!(project.path.is_dir(), "the folder {} is gone", project.path.display());
     let mut command = quiet(&exe);

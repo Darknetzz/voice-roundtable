@@ -28,6 +28,7 @@ pub mod engine;
 pub mod handoff;
 pub mod history;
 pub mod line;
+pub mod login;
 pub mod markdown;
 pub mod mcp;
 pub mod memories;

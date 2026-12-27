@@ -13,7 +13,7 @@ sha=$CI_COMMIT_SHA
 short=${sha:0:7}
 [[ -n "${GH_TOKEN:-}" ]] || { echo "The CI variable GH_TOKEN is not set (see .gitlab-ci.yml)" >&2; exit 1; }
 [[ -n "${ORIGIN_TOKEN:-}" ]] || { echo "The CI variable ORIGIN_TOKEN is not set (see .gitlab-ci.yml)" >&2; exit 1; }
-files=(dist/roundtable-dev-windows-x64.exe dist/roundtable-dev-android.apk)
+files=(dist/roundtable-dev-windows-x64.exe dist/roundtable-dev-linux-x64 dist/roundtable-dev-android.apk)
 ls -l "${files[@]}"
 
 # GitHub gets the commit from GitLab's mirror, which can take some minutes.
