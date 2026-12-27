@@ -1,0 +1,1 @@
+A plague hospital, nailed shut from the outside. Forty patients, six doses and one night. Five of the staff choose who is treated, who is put down and who goes to the furnace, and one of them is infected.

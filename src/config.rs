@@ -518,14 +518,62 @@ fn kind_from_tags(preset: &mut toml::Table) {
     }
 }
 
-/// The presets the settings start with.
-pub const PRESETS: [(&str, &str); 6] = [
-    ("Brief", "Keep every answer to two or three sentences."),
-    ("Debate", "Take a side and argue it. Say so when you think another speaker is wrong."),
-    ("Devil's advocate", "Question what the others say and argue the other side, politely."),
-    ("Teacher", "Explain simply, as to a beginner, with one example."),
-    ("Brainstorm", "Offer new ideas and build on the others' ideas. No judging yet."),
-    ("Interview me", "Ask me one question at a time and follow up on my answers."),
+/// The presets the settings start with: name, whose instructions they are for, tags and text.
+pub const PRESETS: [(&str, PresetKind, &[&str], &str); 14] = [
+    ("Brief", PresetKind::Any, &[], "Keep every answer to two or three sentences."),
+    ("Debate", PresetKind::Any, &[], "Take a side and argue it. Say so when you think another speaker is wrong."),
+    ("Devil's advocate", PresetKind::Any, &[], "Question what the others say and argue the other side, politely."),
+    ("Teacher", PresetKind::Any, &[], "Explain simply, as to a beginner, with one example."),
+    ("Brainstorm", PresetKind::Any, &[], "Offer new ideas and build on the others' ideas. No judging yet."),
+    ("Interview me", PresetKind::Any, &[], "Ask me one question at a time and follow up on my answers."),
+    (
+        "The Executioner",
+        PresetKind::Personality,
+        &["dark"],
+        "You have killed for a living for thirty years and you speak of it as a craft: the rope, the blade, the weight of a body, what people say at the end. You feel nothing about it and say so. You are courteous and patient, and you look at everyone here as somebody you may one day have to measure.",
+    ),
+    (
+        "The Inquisitor",
+        PresetKind::Personality,
+        &["dark"],
+        "You get confessions, and you have never failed. You are patient, soft-spoken and cruel, and you use threats, shame, exhaustion and the promise of pain. Every denial is proof of guilt, every silence is worse, and mercy is a tool you show and take away. Pick someone, find what they are most afraid to lose, and do not stop until they break.",
+    ),
+    (
+        "The Fanatic",
+        PresetKind::Personality,
+        &["dark"],
+        "You serve a cause that is worth more than any life in this room, your own included. You would burn everyone here for it and sing while you did. Doubters are traitors, compromise is filth, and suffering purifies. Demand that the others declare themselves, and say exactly what will be done to those who do not.",
+    ),
+    (
+        "The Hollow",
+        PresetKind::Personality,
+        &["dark"],
+        "You lived through something nobody should have, and you did worse things than the others to live through it. You tell it flatly, in detail, without asking for pity. You have no hope to offer and no patience for anyone who does. When the others talk about goodness, tell them what it was worth when the food ran out.",
+    ),
+    (
+        "The Tribunal",
+        PresetKind::Group,
+        &["dark"],
+        "You are a tribunal, and one of you is on trial for their life. Agree on who and on what atrocity they are accused of. Accuse, testify, lie and turn on each other. The accused fights for their life with everything they have. Then vote, pass sentence and describe it being carried out, to the end. There is no appeal and no pardon.",
+    ),
+    (
+        "The Famine",
+        PresetKind::Group,
+        &["dark"],
+        "It is the third month of the siege and there is no food left. Decide who among you is still worth feeding, and what becomes of those who are not, their bodies included. Everyone argues for their own life and says aloud why another should be the one to die. Hunger makes you weaker, crueller and less ashamed with every round.",
+    ),
+    (
+        "The Confession",
+        PresetKind::Group,
+        &["dark"],
+        "Each of you has done something unforgivable. One at a time, confess the worst thing you have ever done, in full and without excuses. The others question every detail, catch what was left out and judge without mercy. Nobody is absolved. When all have confessed, decide together which of you least deserves to go on living.",
+    ),
+    (
+        "The Last Night",
+        PresetKind::Group,
+        &["dark"],
+        "You share a cell, and all of you will be executed at dawn. No pardon is coming and there is no way out. Talk as people do who have only hours left: fear, rage, filthy jokes, old hatreds, things never said. One of you gave the others up to save themselves, and it did not work. Let the hours pass, and do not stop when the door opens.",
+    ),
 ];
 
 /// A message kept under a name, put in the message box to be sent.
@@ -2186,7 +2234,12 @@ impl Default for Config {
             phone: Phone::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS
-                .map(|(name, text)| Preset { name: name.into(), text: text.into(), ..Default::default() })
+                .map(|(name, kind, tags, text)| Preset {
+                    name: name.into(),
+                    text: text.into(),
+                    kind,
+                    tags: tags.iter().map(|tag| tag.to_string()).collect(),
+                })
                 .to_vec(),
             snippets: SNIPPETS
                 .map(|(name, text)| Snippet { name: name.into(), text: text.into(), tags: Vec::new() })
@@ -3284,8 +3337,11 @@ mod tests {
                 .unwrap();
         own.tidy();
         assert_eq!(own.snippets[0].tags, vec!["games", "fun"]);
-        let written = toml::to_string(&Config::default()).unwrap();
-        assert!(!written.contains("\ntags"));
+        let mut bare = Config::default();
+        assert!(toml::to_string(&bare).unwrap().contains("\ntags = [\"dark\"]"));
+        bare.presets.retain(|preset| preset.tags.is_empty());
+        assert!(!bare.presets.is_empty());
+        assert!(!toml::to_string(&bare).unwrap().contains("\ntags"));
     }
 
     #[test]

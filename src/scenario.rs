@@ -931,7 +931,14 @@ mod tests {
 
     #[test]
     fn the_shipped_scenarios_follow_names_and_genders() {
-        for id in ["Murder-at-Kolvik-Station", "The-Prison-Study"] {
+        for id in [
+            "Murder-at-Kolvik-Station",
+            "The-Prison-Study",
+            "The-Lifeboat",
+            "The-Cellar",
+            "The-Village-Well",
+            "Ward-Nine",
+        ] {
             let shipped = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios"), id).unwrap();
             let count = shipped.characters.len();
             let called = |what: &str| (1..=count).map(|i| format!("{what} {i}")).collect::<Vec<_>>();

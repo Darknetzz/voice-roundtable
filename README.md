@@ -347,8 +347,9 @@ and by the other characters. One may be in several, with a comma between.
 The app keeps each one as a folder in `scenarios/`, beside `conversations/`, in the layout below
 with a `Title.md`, a `Summary.md` and numbered files (`01-Ada.md`) that keep the order. An imported folder is
 copied whole, the shared rules and modifiers from the folder above it included. Scenarios are a
-part of Import/Export of their own. Two come with the repository: Murder at Kolvik Station,
-a murder mystery with you as the moderator, and The Prison Study, after the Stanford prison experiment.
+part of Import/Export of their own. Six come with the repository: Murder at Kolvik Station,
+a murder mystery with you as the moderator; The Prison Study, after the Stanford prison experiment; and
+four brutal ones, with killing, torture and no happy endings: The Lifeboat, The Cellar, The Village Well and Ward Nine.
 Any others in `scenarios/` are ignored by git.
 
 A folder to import looks like this:

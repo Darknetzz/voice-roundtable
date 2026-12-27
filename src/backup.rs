@@ -649,7 +649,7 @@ mod tests {
             held,
             Held {
                 conversations: 1,
-                presets: 7,
+                presets: 15,
                 snippets: 6,
                 agents: 3,
                 settings: false,
@@ -683,7 +683,7 @@ mod tests {
         assert!(!std::fs::read_to_string(to.join(SERVERS)).unwrap().contains("sk-secret"));
         assert_eq!(
             taken.line(),
-            "Imported 1 conversation, 1 preset, 1 snippet, 1 agent, 2 servers. 13 were already here."
+            "Imported 1 conversation, 1 preset, 1 snippet, 1 agent, 2 servers. 21 were already here."
         );
     }
 

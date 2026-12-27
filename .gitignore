@@ -8,6 +8,10 @@ conversations/
 scenarios/*
 !scenarios/Murder-at-Kolvik-Station/
 !scenarios/The-Prison-Study/
+!scenarios/The-Lifeboat/
+!scenarios/The-Cellar/
+!scenarios/The-Village-Well/
+!scenarios/Ward-Nine/
 connectors.toml
 providers.toml
 phones.toml

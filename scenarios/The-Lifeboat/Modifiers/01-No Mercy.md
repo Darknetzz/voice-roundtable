@@ -1,0 +1,1 @@
+Nobody is coming to help. No rescue, lucky find, change of heart from above or sudden cure ends this. Every choice costs somebody something that cannot be given back, and the one who pays is seldom the one who chose. When you could spare the others the details, do not.

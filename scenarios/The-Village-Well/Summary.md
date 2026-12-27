@@ -1,0 +1,1 @@
+An occupied village, 1943. A soldier was found dead in the well, and the captain wants ten names by dawn or everybody is shot. Five people in a schoolroom must write the list, and one of them is the informer.

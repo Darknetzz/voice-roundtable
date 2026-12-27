@@ -12,6 +12,8 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Android app: **Changelog** in the settings, under About, shows what each version brought
 - Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window
 - Android app: **May hand you files** in the settings of an agent and of a seat, as in the window. A tap on a file in a message shows its text, to copy or save
+- Four dark scenarios in the repository, under `scenarios/`: The Lifeboat, The Cellar, The Village Well and Ward Nine. They are brutal, with killing, torture and no happy endings. With the app alone, download a folder and import it
+- Eight dark presets, tagged `dark`: The Executioner, The Inquisitor, The Fanatic and The Hollow for an agent, The Tribunal, The Famine, The Confession and The Last Night for a conversation. New installs have them; in one with settings already, copy them from `roundtable.example.toml`
 
 ### Changed
 
