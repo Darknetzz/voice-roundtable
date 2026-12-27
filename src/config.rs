@@ -120,6 +120,8 @@ pub struct Config {
     pub git: Git,
     /// The Diagnostics plugin's own settings.
     pub diagnostics: Diagnostics,
+    /// The Images plugin's own settings.
+    pub images: Images,
     /// Where phones connect.
     pub phone: Phone,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
@@ -292,6 +294,70 @@ pub struct Diagnostics {
 impl Default for Diagnostics {
     fn default() -> Self {
         Diagnostics { on_save: true, clippy: false, cargo: true, tsc: true, eslint: true, ruff: true }
+    }
+}
+
+/// What draws the pictures seats describe, while the Images plugin is on (`plugin/images.rs`).
+#[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Images {
+    pub kind: Drawer,
+    /// Where ComfyUI is.
+    pub address: String,
+    /// The table in `providers.toml` of a server that draws as OpenAI's does. Its key stays there.
+    pub server: String,
+    /// The model of that server.
+    pub model: String,
+    /// The model of ComfyUI.
+    pub checkpoint: String,
+    /// Width and height, such as `1024x1024`. Empty leaves it to the server, and is 1024x1024 with ComfyUI.
+    pub size: String,
+    /// ComfyUI: how many steps a picture takes, and how closely it keeps to the description.
+    pub steps: u32,
+    pub cfg: f32,
+    /// ComfyUI: what is not to be on a picture.
+    pub negative: String,
+    /// ComfyUI: a workflow of the user's own in its API format, in place of the app's.
+    pub workflow: String,
+}
+
+/// What a picture is asked of.
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Drawer {
+    Comfyui,
+    /// Any server with OpenAI's `images/generations`.
+    Openai,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        Images {
+            kind: Drawer::Comfyui,
+            address: "http://127.0.0.1:8188".into(),
+            server: String::new(),
+            model: String::new(),
+            checkpoint: String::new(),
+            size: "1024x1024".into(),
+            steps: 25,
+            cfg: 6.0,
+            negative: String::new(),
+            workflow: String::new(),
+        }
+    }
+}
+
+impl Images {
+    /// The width and height, or None where no size is set.
+    pub fn sides(&self) -> Result<Option<(u32, u32)>> {
+        let size = self.size.trim();
+        if size.is_empty() {
+            return Ok(None);
+        }
+        let side = |text: &str| text.trim().parse().ok().filter(|side| (64..=4096).contains(side));
+        let sides = size.split_once(['x', 'X']).and_then(|(wide, high)| Some((side(wide)?, side(high)?)));
+        let why = || format!("the size \"{size}\" is not a width and height from 64 to 4096, such as 1024x1024");
+        sides.map(Some).with_context(why)
     }
 }
 
@@ -1342,6 +1408,11 @@ impl Providers {
         read.map_err(|e| anyhow::anyhow!("{}", e.message())).with_context(|| format!("in {}", file.display()))
     }
 
+    /// The table of this name.
+    pub fn table(&self, name: &str) -> Option<&Provider> {
+        self.0.get(name)
+    }
+
     /// The server for this seat: the table its `provider` names, or without one the table named
     /// after the seat ("Gemini 2" is `gemini2`), then the one named after its agent. An Ollama
     /// seat with none of them talks to Ollama on this machine.
@@ -2106,10 +2177,12 @@ impl Default for Config {
                 ("diagnostics".into(), false),
                 ("todos".into(), false),
                 ("memories".into(), false),
+                ("images".into(), false),
             ]),
             hotkeys: Hotkeys::default(),
             git: Git::default(),
             diagnostics: Diagnostics::default(),
+            images: Images::default(),
             phone: Phone::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS
@@ -2315,6 +2388,8 @@ impl Config {
         self.volume = self.volume.min(100);
         self.sound_volume = self.sound_volume.min(100);
         self.appearance.tidy();
+        self.images.steps = self.images.steps.clamp(1, 150);
+        self.images.cfg = if self.images.cfg.is_finite() { self.images.cfg.clamp(0.0, 30.0) } else { 6.0 };
         self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);
         self.editor.indent = self.editor.indent.clamp(INDENT.0, INDENT.1);
         self.terminal.scrollback = self.terminal.scrollback.clamp(SCROLLBACK.0, SCROLLBACK.1);

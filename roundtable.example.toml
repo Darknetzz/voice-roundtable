@@ -244,6 +244,7 @@ diagnostics = false          # runs the projects' compiler and linters on save, 
                              # Needs workspace
 todos = false                # TODO, FIXME, HACK and XXX comments listed in a panel; seats may list them
 memories = false             # short facts seats know in every conversation, each approved by you
+images = false               # seats describe pictures, and the server under [images] draws them
 
 # The Git plugin.
 [git]
@@ -260,6 +261,21 @@ cargo = true                 # by Cargo.toml
 tsc = true                   # by tsconfig.json, with tsc in node_modules
 eslint = true                # by an eslint config, with eslint in node_modules
 ruff = true                  # by ruff.toml or [tool.ruff] in pyproject.toml, with ruff on PATH
+
+# The Images plugin: what draws the pictures seats describe.
+[images]
+kind = "comfyui"             # "comfyui", or "openai": a server with OpenAI's images/generations
+address = "http://127.0.0.1:8188"   # where ComfyUI is
+server = ""                  # for "openai": its table in providers.toml, which has the key
+model = ""                   # for "openai": the server's model
+checkpoint = ""              # ComfyUI: its model
+size = "1024x1024"           # width and height; "" leaves it to the server (ComfyUI: 1024x1024)
+steps = 25                   # ComfyUI: more takes longer
+cfg = 6.0                    # ComfyUI: how closely a picture keeps to its description
+negative = ""                # ComfyUI: what is not to be on a picture
+workflow = ""                # ComfyUI: a workflow of your own, exported with Export (API), with {prompt}
+                             # where the description goes; also {negative}, {model}, {width},
+                             # {height} and {seed}
 
 # The Phone plugin: phones with the Android app, on this network or a VPN into it. They are paired on the Phone
 # page of the settings. phones.toml keeps which ones: never share it.

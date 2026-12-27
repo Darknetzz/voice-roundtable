@@ -700,6 +700,22 @@ Off by default. Seats remember short facts from one conversation to the next, su
 - **Use memories**, under Instructions in a conversation's settings, turns them off there. Character mode never uses them.
 - They are kept in `memories.json` beside the settings, and are a part of Import/Export. Turning the plugin off deletes nothing.
 
+### Images
+
+Off by default. Seats send you pictures: a seat describes one in its reply, an image server of yours draws it, and it
+is on the reply as an attached file. Any seat can do it, since it only writes text.
+
+- **ComfyUI**: start it, give its address and pick a checkpoint on the plugin's page. For a model the app's own steps do
+  not fit, paste a workflow exported with Export (API), with `{prompt}` where the description goes.
+- **A server like OpenAI's**: any under **Settings → Servers** that has `images/generations`. It has to send the picture
+  itself: an address in its answer is never fetched.
+- **Draw it**, under Try it on the page, shows whether it works.
+- A reply is shown once its pictures are drawn: at most two, five minutes each. You can speak meanwhile. Stopping it
+  drops the reply, but for what was already said aloud, and stops the drawing. A server like OpenAI's may still finish a
+  picture it has begun, and charge for it. A picture over 5 MB is not kept.
+- The descriptions go to the image server, those in private replies too. The seat that asked for a picture is sent it
+  with its later replies, if its model takes images; other seats only if they may hand you files.
+
 ### TODOs
 
 Off by default. It lists the comments left for later in a conversation's projects: `TODO`, `FIXME`, `HACK`
@@ -744,6 +760,7 @@ On by default. It shows Markdown files in the editor as they read.
 | `src/plugin.rs` | Plugins built into the app, on or off: tools for seats, commands from the page | `Plugin` trait |
 | `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
+| `src/plugin/images.rs` | Images: what seats describe, drawn by ComfyUI or a server like OpenAI's | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
 | `src/plugin/markdown.rs` | Markdown: the pictures of a project that a previewed file shows | |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo, tsc, eslint and ruff run for you; seats read the last report | |

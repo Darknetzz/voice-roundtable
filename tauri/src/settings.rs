@@ -192,6 +192,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             general: &config.instructions,
             own: &seat.instructions,
             files: seat.files,
+            images: plugin::is_on(&config, plugin::images::ID),
             reacts: seat.reacts,
             whispers: config.whispers,
             open_notes: config.open_notes,

@@ -56,6 +56,8 @@ pub struct Told<'a> {
     pub actions: bool,
     /// It may hand the user a file.
     pub files: bool,
+    /// It may have pictures drawn.
+    pub images: bool,
     /// It may put an emoji on a message.
     pub reacts: bool,
     /// It is encouraged to write to the other seats alone, not only told that it can.
@@ -158,7 +160,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 35] = [
+pub const TEXTS: [Text; 36] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -404,6 +406,14 @@ pub const TEXTS: [Text; 35] = [
          drawing written as SVG (name.svg) is shown as a picture.",
     )
     .needing(r#"<file name="name.ext">"#),
+    joined(
+        ("images", "Images", "With the Images plugin on"),
+        "images",
+        "To send {human} a picture, write <image name=\"name.png\">a full description of it</image>: an image \
+         generator draws it from those words alone, so put in all that is to be seen and the style. The description \
+         is not shown or read aloud: say in a few words what you sent.",
+    )
+    .needing(r#"<image name="name.png">"#),
 ];
 
 /// What stands in the wording for names and lists, each `{word}` with what it is in this call.
@@ -536,6 +546,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "handoff" => !projects.is_empty() && told.handoff,
         "past" => past,
         "files" => told.files,
+        "images" => told.images,
         "reactions" => told.reacts,
         "remember" => memories.is_some(),
         "memories" => !pinned.is_empty(),
@@ -627,6 +638,7 @@ mod tests {
                     character: on(5),
                     actions: on(6),
                     files: on(7),
+                    images: on(8),
                     reacts: on(7),
                     whispers: on(8),
                     open_notes: on(9),
@@ -781,6 +793,15 @@ mod tests {
         assert!(!off.contains("<file"), "{off}");
         let on = system_prompt(claude, &Told { human: "Ada", language: "English", files: true, ..Told::default() });
         assert!(on.contains(r#"<file name="name.ext">"#) && on.contains("SVG"), "{on}");
+    }
+
+    #[test]
+    fn seats_are_told_of_pictures_only_where_they_are_drawn() {
+        let told = |images| {
+            system_prompt(Who::new("Bo"), &Told { human: "Ada", language: "English", images, ..Told::default() })
+        };
+        assert!(!told(false).contains("<image"));
+        assert!(told(true).contains(r#"To send Ada a picture, write <image name="name.png">"#), "{}", told(true));
     }
 
     #[test]

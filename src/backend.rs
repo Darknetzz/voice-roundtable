@@ -4,6 +4,7 @@
 use crate::api::Api;
 use crate::attach::{self, Attachment, Kind as FileKind};
 use crate::config::{Agent, Mcp, Providers, Seat};
+use crate::plugin::images::Drawn;
 use crate::project::{self, Reach};
 use crate::turns::{Held, Part, Turns, Usage, Used, Who};
 use anyhow::{Context, Result, bail};
@@ -47,6 +48,8 @@ pub struct Answer {
     pub held: Option<Held>,
     /// The agent and model it is from (`Line::by`): put on by the engine.
     pub by: String,
+    /// The pictures it asked for, taken out of its text and drawn by the engine.
+    pub drawn: Drawn,
 }
 
 impl Answer {

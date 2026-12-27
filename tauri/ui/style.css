@@ -4751,6 +4751,14 @@ body.update :is(#foot #about, #open-settings)::after {
   }
 }
 
+/* The picture of Try it on the Images page. */
+.drawn {
+  display: block;
+  max-width: min(100%, 512px);
+  margin: 10px 0;
+  border-radius: 5px;
+}
+
 /* The Phone page: its code, dark on white for any camera, and the paired phones. */
 .pair-code {
   display: block;

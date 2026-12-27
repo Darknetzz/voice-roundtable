@@ -89,7 +89,8 @@ const PLUGIN_PAGES = {
   workspace: () => pageLink("workspace", "Where the files sit…"),
   terminal: () => pageLink("workspace-terminal", "Where terminals sit, and the shell…"),
   phone: () => pageLink("phone", "Pair a phone, and the port…"),
-  git: () => gitSettings(), diagnostics: () => diagnosticsSettings() };
+  git: () => gitSettings(), diagnostics: () => diagnosticsSettings(),
+  images: () => imagesSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
 const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt(), markdown: () => markdownArt() };
 /// Whether a plugin is on in the settings being edited, and the one it is part of too.
@@ -2227,6 +2228,113 @@ function diagnosticsSettings() {
   );
 }
 
+/// Try it on the Images page, kept while the page is drawn again: what is to be drawn, and what came of it.
+const tried = { text: "", url: "", said: "", bad: false, busy: false };
+
+/// Show what came of it, in `out` or where the page on screen has it.
+function showTried(out = $("images-tried")) {
+  if (!out) return;
+  if (tried.url) out.replaceChildren(el("img", { className: "drawn", alt: tried.text, src: tried.url }));
+  else out.replaceChildren(el("span", { className: tried.bad ? "bad" : "weak" }, tried.said));
+  const go = $("images-try");
+  if (go) go.disabled = tried.busy || !pluginSet("images");
+}
+
+/// The Images plugin's own settings, on its page. Nothing is asked of the image server before a button is pressed.
+function imagesSettings() {
+  const it = draft.images;
+  const comfy = it.kind === "comfyui";
+  const chosen = comfy ? "checkpoint" : "model";
+  const ask = (name, more = {}) => invoke("plugin", { id: "images", name, args: { images: it, ...more } });
+
+  const model = text(...bind(it, chosen), comfy ? "such as model.safetensors" : "the model's name");
+  const list = el("button", { title: "Ask the image server for its models", disabled: !pluginSet("images") }, symbol("refresh-cw"));
+  const hint = el("div", { className: "hint" });
+  const models = el("div", { className: "stack" }, el("div", { className: "pick" }, model, list), hint);
+  list.onclick = async () => {
+    list.disabled = true;
+    hint.replaceChildren(el("span", { className: "weak" }, "Asking for its models…"));
+    try {
+      const names = await ask("models");
+      hint.replaceChildren();
+      if (!names.length) return hint.append(el("span", { className: "weak" }, "It lists no models."));
+      const pick = el("select", { ariaLabel: "Models it has" }, el("option", { value: "" }, "Pick one it has…"));
+      for (const name of names) pick.append(el("option", { value: name, selected: name === it[chosen] }, name));
+      pick.onchange = () => pick.value && ((model.value = it[chosen] = pick.value), edited());
+      hint.append(pick);
+    } catch (error) {
+      hint.replaceChildren(el("span", { className: "bad" }, `No list of models: ${error}`));
+    } finally {
+      list.disabled = false;
+    }
+  };
+
+  const number = (key, min, max, step) => {
+    const input = el("input", { type: "number", min, max, step, value: it[key] });
+    input.onchange = () => {
+      const value = Number(input.value);
+      if (input.value && value >= min && value <= max) ((it[key] = step === 1 ? Math.round(value) : value), edited());
+      input.value = it[key];
+    };
+    return input;
+  };
+
+  const workflow = area(...bind(it, "workflow"), "Empty: the app's own steps, from a checkpoint to a picture");
+  workflow.spellcheck = false;
+
+  const servers = meta.servers.map((server) => [server.table, server.name || server.table]);
+  if (it.server && !servers.some(([table]) => table === it.server)) servers.push([it.server, `${it.server} · not there`]);
+
+  const what = el("input", { type: "text", value: tried.text, placeholder: "What to draw, such as: a cabin in the snow at night", ariaLabel: "What to draw" });
+  what.oninput = () => (tried.text = what.value);
+  const go = el("button", { id: "images-try", disabled: tried.busy || !pluginSet("images") }, symbol("lucide/image"), "Draw it");
+  const out = el("div", { id: "images-tried", role: "status" });
+  showTried(out);
+  go.onclick = async () => {
+    if (tried.url) URL.revokeObjectURL(tried.url);
+    Object.assign(tried, { url: "", said: "Drawing… The first picture takes longest, while the model loads.", bad: false, busy: true });
+    showTried();
+    try {
+      const bytes = Uint8Array.from(atob(await ask("try", { text: tried.text })), (c) => c.charCodeAt(0));
+      tried.url = URL.createObjectURL(new Blob([bytes]));
+    } catch (error) {
+      Object.assign(tried, { said: `${error}`, bad: true });
+    }
+    tried.busy = false;
+    // The settings may be closed by now.
+    if (draft) showTried();
+  };
+  what.onkeydown = (e) => e.key === "Enter" && !go.disabled && go.click();
+
+  return el(
+    "div",
+    {},
+    grid(
+      ["Drawn by", choice(...bind(it, "kind"), [["comfyui", "ComfyUI"], ["openai", "A server like OpenAI's"]]), "ComfyUI is a free program that runs image models on your own computer. The other is any server with OpenAI's images/generations."],
+      comfy
+        ? ["Address", text(...bind(it, "address"), "http://127.0.0.1:8188"), "Where ComfyUI is. It has to be running when a picture is asked for."]
+        : ["Server", choice(...bind(it, "server"), [["", "Pick one…"], ...servers]), "One of those under Settings, Servers, which has its address and key."],
+      ["Model", models, comfy ? "One of ComfyUI's checkpoints. In a workflow of your own it is {model}, if that has it." : "The image model, by the name the server has for it."],
+      ["Size", text(...bind(it, "size"), comfy ? "1024x1024" : "the server's own"), `Width x height, such as 1024x1024. Pictures over 5 MB are not kept, so do not go far over that. ${comfy ? "Empty is 1024x1024." : "Empty it for a server that takes no size."}`],
+      ...(comfy
+        ? [
+            ["Steps", number("steps", 1, 150, 1), "More takes longer. Models made to be fast want few. A workflow of your own has its own."],
+            ["Guidance", number("cfg", 0, 30, 0.1), "How closely a picture keeps to its description (CFG). A workflow of your own has its own."],
+          ]
+        : []),
+      ...(comfy
+        ? [
+            ["Leave out", text(...bind(it, "negative"), "such as: text, watermark"), "What is not to be on a picture: the negative prompt. In a workflow of your own it is {negative}."],
+            ["Workflow", workflow, "A workflow of your own, for models the app's steps do not fit. In ComfyUI export it with Export (API), paste it here, and write {prompt} where the description goes. {negative}, {model}, {width}, {height} and {seed} are filled in too."],
+          ]
+        : []),
+    ),
+    headed("h3", "Try it", "Draws one picture with the settings above. It is shown here and kept nowhere in this app. The plugin has to be on."),
+    el("div", { className: "pick" }, what, go),
+    out,
+  );
+}
+
 // The Appearance page's own controls.
 
 const THEMES = [
@@ -3523,6 +3631,7 @@ const SOURCES = {
   handoff: ["Code hand-off", "--git-changed", "plugin-handoff", "app:plugin-handoff"],
   past: ["Previous conversations", "--voice", "general", "brief"],
   files: ["Files", "--syn-string", "seat", "seat"],
+  images: ["Images", "--syn-type", "plugin-images", "app:plugin-images"],
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
   reactions: ["Reactions", "--syn-keyword", "seat", "seat"],
   about: ["About you", "--good", "you", "app:you"],

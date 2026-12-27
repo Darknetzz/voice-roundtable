@@ -84,6 +84,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo check or clippy, tsc, eslint and ruff run in a project's folder for the user; the last report kept in the temp folder for seats to read |
 | `src/plugin/memories.rs` | Memories: the search seats get, and the page's list, add, change and delete |
 | `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
+| `src/plugin/images.rs` | Images: the `<image>` blocks of a reply taken out (`take`) and drawn by ComfyUI or a server with OpenAI's `images/generations` (`Artist`) |
 | `src/plugin/todos.rs` | TODOs: the `TODO`, `FIXME`, `HACK` and `XXX` comments in the projects, for the panel and for seats |
 | `src/plugin/markdown.rs` | Markdown: reads the projects' pictures a previewed file shows (`workspace::picture`); the page draws the file |
 | `src/stt.rs`, `src/stt/whisper.rs` | Mic, end-of-speech detection (`Transcriber` trait); whisper.cpp |
@@ -296,6 +297,11 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
   reply's line (`Turns::replied_with`). Their text goes back to the seat that wrote them and to
   seats with `files` on (`Turns::files_for`'s `reads`); the others see the name alone.
+- Pictures (`plugin/images.rs`): a seat only writes `<image name="...">` with a description, and no CLI's own image tool is turned on for it.
+  `Engine::ask` has them drawn on the reply's thread, before `Event::Reply`, so a stop ends it (`cancel`) and ComfyUI's job with it, by its id
+  alone; a request to a server like OpenAI's is only let go of. `Event::Drawing` lets go of the voice meanwhile (`Conversation::paused`, `Turns::pause`),
+  or the mic would stay shut: what the voice reports next is then not the end of the reply. What comes back goes through `attach::upload` and must be an image by its bytes; an address in an answer is never fetched. The key is
+  the server's in `providers.toml`: `[images]` holds only the table's name. What a description may say is not the app's to judge: no filter.
 - The app updates itself (`update.rs`) only when the user presses Update, only from this repository's GitHub releases over
   HTTPS, and only with a file that has the SHA-256 GitHub lists. `update_channel` says which: numbered versions by their number,
   or `dev-rolling` as well, by the time of its commit (`created_at` against `BUILD_COMMITTED`), never an older one. The page names no version, address or file, and a phone

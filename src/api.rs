@@ -499,7 +499,7 @@ fn headed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::Req
 }
 
 /// A request with the key, the provider's own headers, and what its format wants said.
-fn keyed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::RequestBuilder<B> {
+pub(crate) fn keyed<B>(request: ureq::RequestBuilder<B>, provider: &Provider) -> ureq::RequestBuilder<B> {
     let mut request = headed(request, provider);
     if !provider.key.is_empty() {
         request = request.header("Authorization", format!("Bearer {}", provider.key));
@@ -824,7 +824,7 @@ fn reason(answer: &Value) -> Option<String> {
 }
 
 /// A server's answer, or what it said was wrong.
-fn answered(status: u16, text: &str) -> Result<Value> {
+pub(crate) fn answered(status: u16, text: &str) -> Result<Value> {
     let answer: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if let Some(why) = reason(&answer) {
         bail!("the server said {status}: {why}");

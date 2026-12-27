@@ -12,6 +12,7 @@ use crate::memories::{self, Known};
 use crate::news::{self, News};
 use crate::place::{Far, Place, Site};
 use crate::plugin;
+use crate::plugin::images::{Artist, Drawn};
 use crate::project::{Project, Reach};
 use crate::prompt::{self, Block, OwnWordings, Recalled, Told};
 use crate::scenario::Gender;
@@ -49,6 +50,11 @@ enum Event {
         key: Key,
         id: u64,
         text: String,
+    },
+    /// A reply is written, and its pictures are being drawn: nothing more of it is said before they are.
+    Drawing {
+        key: Key,
+        id: u64,
     },
     Spoken {
         key: Key,
@@ -199,6 +205,9 @@ pub struct Conversation {
     cancel: Arc<AtomicBool>,
     /// The reply the voice is being given, until all of it is.
     feed: Option<Feed>,
+    /// The reply whose voice was let go of while its pictures are drawn, until the voice is done with
+    /// what it had. What it reports then is not the end of the reply.
+    paused: Option<u64>,
     /// The conversation's file, once it has been given one.
     pub current: Option<u64>,
     /// Line count and last line's length when the conversation was last written.
@@ -234,6 +243,7 @@ impl Conversation {
             unsummed: None,
             cancel: Arc::new(AtomicBool::new(false)),
             feed: None,
+            paused: None,
             current: None,
             saved,
             stamped: 0,
@@ -905,6 +915,7 @@ impl Engine {
         let heard = self.audible();
         // Taken now: the seat may be given another model before the reply is in.
         let by = self.seat_of(who).map(|seat| self.played_by(seat)).unwrap_or_default();
+        let artist = Artist::of(&self.config, &self.providers);
         std::thread::spawn(move || {
             let uses = Uses::default();
             // Read here, off the window's thread: images and PDFs can be large.
@@ -920,7 +931,20 @@ impl Engine {
             } else {
                 backend.reply(&system, &prompt, &cancel, &uses)
             };
-            let result = result.map(|answer| Answer { by, ..answer }).map_err(|e| format!("{e:#}"));
+            // Drawn before the reply is in, so that it comes whole and the next seat is asked after it.
+            let result = result.and_then(|answer| {
+                let Some(artist) = &artist else { return Ok(Answer { by, ..answer }) };
+                let begins = || {
+                    let _ = send.send(Event::Drawing { key, id });
+                    wake();
+                };
+                let (text, drawn) = artist.draw_all(&answer.text, &cancel, &begins);
+                // With nothing else in it, why there is no picture is why there is no reply.
+                let nothing = text.trim().is_empty() && drawn.pictures.is_empty() && !drawn.refused.is_empty();
+                anyhow::ensure!(!nothing, "{}", drawn.refused.join("; "));
+                Ok(Answer { by, text, drawn, ..answer })
+            });
+            let result = result.map_err(|e| format!("{e:#}"));
             if !cancel.load(Ordering::Relaxed) {
                 let used = std::mem::take(&mut *uses.lock().unwrap_or_else(|e| e.into_inner()));
                 let _ = send.send(Event::Reply { key, id, result, used });
@@ -934,6 +958,7 @@ impl Engine {
         let key = match event {
             Event::Reply { key, .. }
             | Event::Part { key, .. }
+            | Event::Drawing { key, .. }
             | Event::Spoken { key, .. }
             | Event::VoiceFailed { key, .. }
             | Event::Summed { key, .. }
@@ -952,7 +977,7 @@ impl Engine {
         match event {
             Event::Reply { id, result: Ok(answer), used, .. } => {
                 self.here.turns.used(id, &used);
-                let (text, files, refused) = self.files_in(id, answer.text);
+                let (text, files, refused) = self.files_in(id, answer.text, answer.drawn);
                 let before = self.here.turns.lines.len();
                 let seat = self.here.turns.asked(id).and_then(|who| self.seat_of(who));
                 let known = seat.and_then(|seat| self.tables().known(seat)).map(|known| known.keys());
@@ -998,6 +1023,19 @@ impl Engine {
                 self.here.turns.used(id, &used);
                 let actions = self.here.turns.failed(id, &why);
                 self.act(actions);
+            }
+            Event::Drawing { id, .. } => {
+                if self.here.feed.take_if(|feed| feed.id == id).is_some() {
+                    self.here.paused = Some(id);
+                }
+            }
+            // A voice that failed fails again on the rest, once the reply is there to read.
+            Event::Spoken { id, .. } | Event::VoiceFailed { id, .. } if self.here.paused == Some(id) => {
+                self.here.paused = None;
+                if self.calling() && !self.talks_over() {
+                    self.quiet_until = Instant::now() + Duration::from_millis(400);
+                }
+                self.here.turns.pause(id);
             }
             Event::VoiceFailed { id, why, .. } => {
                 let actions = self.here.turns.failed(id, &why);
@@ -1418,13 +1456,20 @@ impl Engine {
     }
 
     /// The files a reply hands over, from a seat that may: taken out of its text and kept with
-    /// the conversation. Returns the rest of the text, the kept names, and notes on any left out.
-    fn files_in(&mut self, id: u64, text: String) -> (String, Vec<String>, Vec<String>) {
-        let Some(who) = self.here.turns.asked(id).filter(|who| self.seat_of(*who).is_some_and(|seat| seat.files))
-        else {
-            return (text, Vec::new(), Vec::new());
+    /// the conversation, as the pictures drawn for it are. Returns the rest of the text, the kept names, and notes on any left out.
+    fn files_in(&mut self, id: u64, text: String, drawn: Drawn) -> (String, Vec<String>, Vec<String>) {
+        let Some(who) = self.here.turns.asked(id) else { return (text, Vec::new(), Vec::new()) };
+        let (rest, mut files, mut refused) = match self.seat_of(who) {
+            Some(seat) if seat.files => attach::take_files(&text),
+            _ => (text, Vec::new(), Vec::new()),
         };
-        let (rest, files, mut refused) = attach::take_files(&text);
+        refused.extend(drawn.refused);
+        for (name, bytes) in drawn.pictures {
+            match attach::upload(&name, bytes) {
+                Ok(picture) => files.push(picture),
+                Err(why) => refused.push(format!("{why:#}")),
+            }
+        }
         if files.is_empty() {
             return (rest, Vec::new(), refused);
         }
@@ -2034,6 +2079,7 @@ impl Engine {
             character: self.here.character,
             actions: turns.actions,
             files: seat.files,
+            images: plugin::is_on(&self.config, plugin::images::ID),
             reacts: seat.reacts,
             whispers: self.whispers(),
             open_notes: self.open_notes(),
@@ -5457,6 +5503,54 @@ pub(crate) mod tests {
         let who = seats[0].who();
         rig.edit(seats);
         assert_eq!(rig.here.turns.reacting, [who]);
+    }
+
+    #[test]
+    fn the_user_can_speak_while_pictures_are_drawn_and_the_rest_is_said_after() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.start_call();
+        let actions = rig.here.turns.typed("a cabin, please");
+        let Some(Action::Ask { id, .. }) = actions.last() else { panic!("{actions:?}") };
+        let (key, id) = (rig.here.key, *id);
+        let begun = "Here is your cabin in the snow, as you asked. ";
+        rig.handle(Event::Part { key, id, text: begun.into() });
+        assert!(matches!(rig.here.turns.phase(), Phase::Speaking(_)));
+        rig.handle(Event::Drawing { key, id });
+        assert!(rig.here.feed.is_none(), "the voice can end");
+        assert!(matches!(rig.here.turns.phase(), Phase::Speaking(_)), "it is not done yet");
+        rig.handle(Event::Spoken { key, id });
+        assert!(matches!(rig.here.turns.phase(), Phase::Thinking(_)));
+        let result = Ok(Answer { text: format!("{begun}Do you like it?"), ..Answer::default() });
+        rig.handle(Event::Reply { key, id, result, used: Vec::new() });
+        assert!(matches!(rig.here.turns.phase(), Phase::Speaking(_)));
+        let mut said = Vec::new();
+        while let Ok(job) = rig.jobs.try_recv() {
+            if let Voicing::Say { text, .. } = job {
+                said.push(text.try_iter().collect::<String>());
+            }
+        }
+        assert_eq!(said, [begun.trim(), "Do you like it?"]);
+        rig.handle(Event::Spoken { key, id });
+        assert!(matches!(rig.here.turns.phase(), Phase::Idle));
+    }
+
+    #[test]
+    fn a_picture_drawn_for_a_reply_is_kept_on_its_line_whether_or_not_the_seat_may_send_files() {
+        let mut rig = rig();
+        rig.add("Claude");
+        let actions = rig.here.turns.typed("a cabin, please");
+        let Some(Action::Ask { id, .. }) = actions.last() else { panic!("{actions:?}") };
+        let png = b"\x89PNG\r\n\x1a\nnot much of one".to_vec();
+        let refused = vec!["b.png was not drawn: timed out".to_string()];
+        let drawn = Drawn { pictures: vec![("a.png".into(), png.clone())], refused: refused.clone() };
+        let result = Ok(Answer { text: "Here.".into(), drawn, ..Answer::default() });
+        let key = rig.here.key;
+        rig.handle(Event::Reply { key, id: *id, result, used: Vec::new() });
+        let line = rig.here.turns.lines.iter().find(|l| matches!(l.speaker, Speaker::Model(_))).unwrap();
+        assert_eq!((line.text.as_str(), line.files.as_slice()), ("Here.", ["a.png".to_string()].as_slice()));
+        assert_eq!(std::fs::read(rig.file_path("a.png").unwrap()).unwrap(), png);
+        assert!(rig.here.turns.lines.iter().any(|l| l.text == refused[0]));
     }
 
     #[test]

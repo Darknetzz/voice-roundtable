@@ -450,6 +450,8 @@ struct Current {
     private: bool,
     /// What the voice was given of its reply while that was still being written (`Turns::ready`).
     begun: String,
+    /// The voice has said what was begun, and the rest is still to come: nobody speaks meanwhile.
+    paused: bool,
     /// How many lines there were when it was asked: those after are not what it answers.
     from: usize,
 }
@@ -881,8 +883,16 @@ impl Turns {
     pub fn phase(&self) -> Phase {
         match &self.current {
             None => Phase::Idle,
-            Some(c) if c.speaking || !c.begun.is_empty() => Phase::Speaking(c.who),
+            Some(c) if c.speaking || !c.begun.is_empty() && !c.paused => Phase::Speaking(c.who),
             Some(c) => Phase::Thinking(c.who),
+        }
+    }
+
+    /// The voice is done with what it had of this reply, whose pictures are still being drawn: until the
+    /// reply is in, its seat counts as thinking, so that the user can speak.
+    pub fn pause(&mut self, id: u64) {
+        if let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) {
+            cur.paused = true;
         }
     }
 
@@ -2455,6 +2465,7 @@ impl Turns {
             passes: false,
             private,
             begun: String::new(),
+            paused: false,
             from: self.lines.len(),
         });
         vec![Action::Ask { id, who, solo: private || self.solo }]

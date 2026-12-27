@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- **Images** plugin: seats send you pictures. A seat describes one in its reply, and ComfyUI or a server with OpenAI's image API draws it. Off by default, under Settings, Plugins
 - Android app: **Changelog** in the settings, under About, shows what each version brought
 - Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window
 - Android app: **May hand you files** in the settings of an agent and of a seat, as in the window. A tap on a file in a message shows its text, to copy or save

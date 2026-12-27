@@ -11,6 +11,7 @@ use serde_json::Value;
 
 pub mod diagnostics;
 pub mod git;
+pub mod images;
 pub mod markdown;
 pub mod memories;
 pub mod parts;
@@ -61,7 +62,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 11] {
+pub fn all() -> [&'static dyn Plugin; 12] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -74,6 +75,7 @@ pub fn all() -> [&'static dyn Plugin; 11] {
         &diagnostics::Diagnostics,
         &todos::Todos,
         &memories::Memories,
+        &images::Images,
     ]
 }
 
