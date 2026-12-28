@@ -75,7 +75,8 @@ The window is a webview (Tauri).
   **Send now** on it cuts the model off and sends it at once.
 - A seat's reply that failed or timed out has **Try again** on its line: the seat is asked
   again once the floor is free.
-- You can speak English or Norwegian. Replies are in English: Kokoro has no Norwegian voice.
+- You can speak English or Norwegian. Replies are in the language you used last, unless you set one: **Reply language** in
+  Settings, General (`reply_language`). Kokoro has no Norwegian voice and reads it as if it were English: set English for calls if that bothers you.
 - **Mic** mutes your microphone (typing still works). The speaker button
   beside it opens two volumes, **Call** for the voices (`volume`) and **App sounds** for messages that come and calls that
   start or end (`sound_volume`), and **Mute**; a right click on it mutes at once. Muted, replies

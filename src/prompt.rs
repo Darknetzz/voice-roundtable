@@ -31,6 +31,7 @@ pub struct Told<'a> {
     /// The user addressed only this model.
     pub solo: bool,
     pub goes_on: bool,
+    /// What it answers in: empty for the language the user used last.
     pub language: &'a str,
     /// Who the user says they are, told to every model.
     pub about: &'a str,
@@ -510,7 +511,13 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         ("tags", tags("@")),
         ("names", tags("")),
         ("groups", groups.join(" or ")),
-        ("language", told.language.to_string()),
+        (
+            "language",
+            match told.language.trim() {
+                "" => format!("the language {human} used last"),
+                language => language.to_string(),
+            },
+        ),
         ("servers", servers.join(" and ")),
         ("projects", projects.join(" and ")),
         ("search", search.to_string()),
@@ -753,6 +760,15 @@ mod tests {
                 assert_eq!(told.contains(r#"<note to="name">"#), !others.is_empty(), "{told}");
                 assert_eq!(told.contains("its name, gpt or grok2:"), !others.is_empty(), "{told}");
             }
+        }
+    }
+
+    #[test]
+    fn replies_are_in_the_language_set_or_the_users_own() {
+        let told = |language| system_prompt(Who::new("Bo"), &Told { human: "Ada", language, ..Told::default() });
+        assert!(told("Norwegian").contains("always reply in Norwegian."));
+        for none in ["", " "] {
+            assert!(told(none).contains("always reply in the language Ada used last."), "{}", told(none));
         }
     }
 

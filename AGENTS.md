@@ -574,7 +574,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - The name and voice of an added seat are picked once, in `Engine::add`, by `config::recast`
   (`[auto]` in the settings), and with `colour` on its colour by `config::random_colour`. Both are pure: the roll comes from the caller. The names for a random
   one live in `config.rs`, and the page gets them from there (`meta.names`), a phone from `talk_settings`.
-  A phone's own engine begins with `Auto::own`; `Config::load_own` gives it to older settings once, and the file `auto-begun` says that it has.
+  A phone's own engine begins with `Auto::own`; `Config::load_own` gives it to older settings once, and the file `auto-begun` says that it has. An empty `reply_language`, the default, is the language the user used last. `free_language` took the old default, English, out of all saved settings once: `language-begun`.
 - Conversation files from before they kept their seats are given them once, at start
   (`history::adopt`), from the settings as they are then, and likewise their connectors. A file
   is never adopted twice for either.

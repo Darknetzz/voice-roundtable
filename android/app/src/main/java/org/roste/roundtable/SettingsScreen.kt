@@ -290,7 +290,11 @@ private fun Turns(app: App, settings: AppSettings, put: suspend (String, JSONObj
         hint = "Such as: keep it brief",
         presets = settings.presets.offeredFor("group"),
     ) { save("instructions", it) }
-    Written(app, "app/reply_language", "Reply language", now.optString("reply_language")) { save("reply_language", it) }
+    Written(
+        app, "app/reply_language", "Reply language", now.optString("reply_language"),
+        hint = "Same as yours",
+        under = "Such as Norwegian. Empty: the language you write or speak",
+    ) { save("reply_language", it) }
 
     Heading("Turns")
     Hint("A conversation can choose its own.")

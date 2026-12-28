@@ -14,6 +14,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - Android app: **Changelog** in the settings, under About, shows what each version brought
 - Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window. In the conversations on the phone itself names and colours are at random from the start. A phone that still has the old default is switched once, and turning it off keeps it off
 - Android app: dice beside a seat's name, and in the box to pick a colour, pick one at random
+- Seats answer in the language you use, such as Norwegian, unless you choose one under **Reply language**. It was English before: settings that still say so are switched once. The Kokoro voices speak only English well, so set it back to English if you want that in calls
 - Android app: a tap on a seat's name in a conversation, or on an @tag of it, opens its settings, as in the window
 - Android app: **Copy conversation** and **Export**, as Markdown or JSON, in the menu of a conversation and at a long press in the list
 - Android app: **Select text** in the menu of a message, to select and copy a part of it

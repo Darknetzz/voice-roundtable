@@ -706,6 +706,18 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_answers_in_your_language_until_another_is_set() {
+        let dir = folder("language");
+        let load = || Config::load_own(dir.clone()).unwrap();
+        assert_eq!(load().reply_language, "", "a new phone");
+        Config { reply_language: "English".into(), ..load() }.save().unwrap();
+        assert_eq!(load().reply_language, "English", "chosen, it stays");
+        std::fs::remove_file(dir.join("language-begun")).unwrap();
+        assert_eq!(load().reply_language, "", "settings from before");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_phones_settings_begin_empty_and_stay_so() {
         let dir = folder("settings");
         for _ in 0..2 {

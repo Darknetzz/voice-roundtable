@@ -1090,8 +1090,8 @@ const pages = {
     grid(
       [
         "Reply language",
-        text(...bind(draft, "reply_language")),
-        pluginSet("voice") && "The Kokoro voices only speak English well.",
+        text(...bind(draft, "reply_language"), "Same as yours"),
+        `Empty: the language you write or speak.${pluginSet("voice") ? " The Kokoro voices only speak English well." : ""}`,
       ],
       [
         "Instructions",

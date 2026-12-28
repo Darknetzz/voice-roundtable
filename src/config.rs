@@ -27,7 +27,7 @@ pub struct Config {
     pub tag_space: bool,
     /// Most seats in one conversation.
     pub max_seats: usize,
-    /// Language the models are told to answer in. Kokoro has no Norwegian voice.
+    /// Language the models are told to answer in: the one you use last when empty. Kokoro has no Norwegian voice.
     pub reply_language: String,
     /// Seconds before a model request is abandoned.
     pub request_timeout_secs: u64,
@@ -2172,7 +2172,7 @@ impl Default for Config {
             open_notes: false,
             tag_space: true,
             max_seats: 8,
-            reply_language: "English".into(),
+            reply_language: String::new(),
             request_timeout_secs: 60,
             handoff_timeout_mins: 30,
             handoff_auto: false,
@@ -2289,6 +2289,27 @@ impl Auto {
 
 /// Beside the settings of a phone's own engine once they have had `Auto::own`.
 const AUTO_BEGUN: &str = "auto-begun";
+/// Beside any settings once the old default for `reply_language`, English, was taken out of them.
+const LANGUAGE_BEGUN: &str = "language-begun";
+
+/// Settings saved while English was the default have it written in them, chosen or not. Take it out once, so that
+/// replies are in the user's language; whoever sets English after that keeps it. The rest of the file stays as it is.
+fn free_language(base: &Path) -> Result<()> {
+    let (file, begun) = (base.join("roundtable.toml"), base.join(LANGUAGE_BEGUN));
+    if begun.is_file() {
+        return Ok(());
+    }
+    if file.is_file() {
+        // One that cannot be read is reported by who loads it.
+        let Ok(mut doc) = std::fs::read_to_string(&file)?.parse::<toml_edit::DocumentMut>() else { return Ok(()) };
+        if doc.get("reply_language").and_then(|language| language.as_str()) == Some("English") {
+            doc["reply_language"] = toml_edit::value("");
+            replace_file(&file, &doc.to_string())?;
+        }
+    }
+    std::fs::write(begun, "")?;
+    Ok(())
+}
 
 impl Default for Seat {
     fn default() -> Self {
@@ -2364,6 +2385,10 @@ impl Config {
             .find(|p| p.join("roundtable.toml").is_file() || p.join("models").is_dir())
             .cloned()
             .unwrap_or_else(|| places[0].clone());
+        // A folder that cannot be written to is no reason not to start.
+        if let Err(e) = free_language(&base) {
+            eprintln!("the reply language was left as it is: {e:#}");
+        }
         Config::load_from(base)
     }
 
@@ -2394,6 +2419,7 @@ impl Config {
             config.save()?;
         }
         let begun = base.join(AUTO_BEGUN);
+        free_language(&base)?;
         let mut config = Config::load_from(base)?;
         if !begun.is_file() {
             if config.auto == Auto::default() {
@@ -3419,6 +3445,34 @@ mod tests {
         assert_eq!(volumes("volume = 50\nsound_volume = 20"), (50, 20));
         assert_eq!(volumes("sound_volume = 20"), (100, 20));
         assert_eq!(volumes("volume = 500\nsound_volume = 900"), (100, 100));
+    }
+
+    #[test]
+    fn english_from_before_is_taken_out_of_the_settings_once() {
+        let dir = std::env::temp_dir().join(format!("roundtable-language-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("roundtable.toml");
+        let freed = |text: &str, again: bool| {
+            if again {
+                let _ = std::fs::remove_file(dir.join(LANGUAGE_BEGUN));
+            }
+            std::fs::write(&file, text).unwrap();
+            free_language(&dir).unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let english = "# mine\nreply_cap = 3\nreply_language = \"English\"\n\n[auto]\ncolour = true\n";
+        assert_eq!(freed(english, true), english.replace("English", ""), "the rest stays");
+        assert_eq!(freed(english, false), english, "set again, it stays");
+        for other in ["reply_language = \"German\"\n", "reply_cap = 3\n", "not settings"] {
+            assert_eq!(freed(other, true), other);
+        }
+        // With no settings yet, English is chosen later or not at all.
+        std::fs::remove_file(&file).unwrap();
+        let _ = std::fs::remove_file(dir.join(LANGUAGE_BEGUN));
+        free_language(&dir).unwrap();
+        assert!(dir.join(LANGUAGE_BEGUN).is_file() && !file.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
