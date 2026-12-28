@@ -809,6 +809,7 @@ that is lost is removed on the same page, which disconnects it at once.
 
 **Copy conversation** and **Export** in a conversation's ⋮ menu, or at a long press in the list, write it out as Markdown or JSON.
 A long press on a message has **Select text**, to copy a part of it.
+A tap on a seat's name or @tag in a conversation opens that seat's settings.
 
 Text, links, pictures and PDFs can be shared to it from other apps with Android's Share: pick a conversation, or start
 one, and they are put in its message box, sent only when you press Send. During a call they go to the conversation in it.

@@ -23,6 +23,7 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,6 +43,24 @@ import androidx.compose.ui.unit.dp
 
 private val TAG = Regex("""(?<![\p{L}\p{N}])@([\p{L}\p{N}]+)""")
 
+/** The seats whose names open their page, those who left as well, and what opens it. */
+class People(seats: List<Named>, val open: (name: String) -> Unit) {
+    private val names = seats.associate { tagOf(it.name).lowercase() to it.name }
+
+    /** What a touch on this name or tag does: nothing for yours, a group's or everyone's. */
+    fun opener(name: String): (() -> Unit)? = names[tagOf(name).lowercase()]?.let { { open(it) } }
+}
+
+/** None where names are only text. */
+val LocalPeople = compositionLocalOf<People?> { null }
+
+/** `text`, which names a seat: a touch opens its page. */
+fun AnnotatedString.Builder.seat(name: String, text: String, look: SpanStyle, people: People?) {
+    val open = people?.opener(name)
+    if (open == null) withStyle(look) { append(text) }
+    else withLink(LinkAnnotation.Clickable(name, TextLinkStyles(look)) { open() }) { append(text) }
+}
+
 /** A message's text. `ending` is the tag it ended on, which was taken out of it. */
 @Composable
 fun Prose(
@@ -56,7 +75,7 @@ fun Prose(
         val last = blocks.lastOrNull() as? Block.Para
         ProvideTextStyle(style) {
             for (block in blocks) Drawn(block, tags, ending.takeIf { block === last })
-            if (ending != null && last == null) Text("@${ending.first}", color = ending.second, fontWeight = FontWeight.SemiBold)
+            if (ending != null && last == null) Text(styled(emptyList(), tags, ending))
         }
     }
 }
@@ -122,7 +141,8 @@ private fun Drawn(block: Block, tags: Map<String, Color>, ending: Pair<String, C
 private fun styled(spans: List<Span>, tags: Map<String, Color>, ending: Pair<String, Color>? = null): AnnotatedString {
     val colours = MaterialTheme.colorScheme
     val (accent, code, text) = Triple(colours.primary, colours.surfaceContainerHighest, LocalContentColor.current)
-    return remember(spans, tags, ending, accent, code, text) {
+    val people = LocalPeople.current
+    return remember(spans, tags, ending, accent, code, text, people) {
         buildAnnotatedString {
             for (span in spans) {
                 val look = SpanStyle(
@@ -137,13 +157,13 @@ private fun styled(spans: List<Span>, tags: Map<String, Color>, ending: Pair<Str
                             append(span.text)
                         }
                         span.code -> append(span.text)
-                        else -> tagged(span.text, tags, text)
+                        else -> tagged(span.text, tags, text, people)
                     }
                 }
             }
             if (ending != null) {
-                append(" ")
-                withStyle(SpanStyle(ending.second, fontWeight = FontWeight.SemiBold)) { append("@${ending.first}") }
+                if (spans.isNotEmpty()) append(" ")
+                seat(ending.first, "@${ending.first}", SpanStyle(ending.second, fontWeight = FontWeight.SemiBold), people)
             }
         }
     }
@@ -154,13 +174,13 @@ private val LINK = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Unde
 private fun TextLinkStyles.copy(style: SpanStyle?) = TextLinkStyles(style)
 
 /** The text with each `@tag` that names somebody in their colour. */
-private fun AnnotatedString.Builder.tagged(text: String, tags: Map<String, Color>, plain: Color) {
+private fun AnnotatedString.Builder.tagged(text: String, tags: Map<String, Color>, plain: Color, people: People?) {
     var from = 0
     for (found in TAG.findAll(text)) {
         val name = found.groupValues[1].lowercase()
         val colour = tags[name] ?: plain.takeIf { name == EVERYONE } ?: continue
         append(text.substring(from, found.range.first))
-        withStyle(SpanStyle(colour, fontWeight = FontWeight.SemiBold)) { append(found.value) }
+        seat(name, found.value, SpanStyle(colour, fontWeight = FontWeight.SemiBold), people)
         from = found.range.last + 1
     }
     append(text.substring(from))

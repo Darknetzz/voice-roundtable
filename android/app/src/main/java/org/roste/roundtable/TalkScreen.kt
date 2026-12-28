@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.InlineTextContent
@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +84,10 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     var renaming by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var settings by rememberSaveable(opened.number) { mutableStateOf(false) }
+    // The seat whose page they open at, when its name was touched.
+    var about by rememberSaveable(opened.number) { mutableStateOf<String?>(null) }
+    // Kept while they are open.
+    val list = rememberSaveable(opened.number, saver = LazyListState.Saver) { LazyListState() }
     var ending by remember { mutableStateOf(false) }
     val call = rememberCalling(doing)
     val export = rememberExport(app, doing)
@@ -99,7 +104,16 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
     }
-    if (settings) return TalkSettingsScreen(app, opened, table, status, doing) { settings = false }
+    if (settings) return TalkSettingsScreen(app, opened, table, status, doing, about) {
+        settings = false
+        about = null
+    }
+    val people = remember(table.cast, table.absent) {
+        People(table.absent + table.cast) {
+            about = it
+            settings = true
+        }
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
@@ -136,7 +150,9 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
         )
         Connected(app, status)
         CallBar(app, table, doing, call)
-        if (opened.ready) Talk(app, opened, table, status, doing) { adding = true }
+        if (opened.ready) CompositionLocalProvider(LocalPeople provides people) {
+            Talk(app, opened, table, status, doing, list) { adding = true }
+        }
         else Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
     }
 
@@ -188,7 +204,7 @@ private fun Cast(cast: List<Named>) {
 }
 
 @Composable
-private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: Doing, add: () -> Unit) {
+private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: Doing, list: LazyListState, add: () -> Unit) {
     // What is typed stays with its conversation, whichever screen is on.
     val place = table.current ?: -opened.number.toLong()
     var draft by remember(opened.number) { mutableStateOf(app.place.drafts[place] ?: Draft()) }
@@ -211,7 +227,6 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
             }
         }
     }
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val colours = table.tags.mapValues { (_, colour) ->
         if (colour == null) MaterialTheme.colorScheme.onSurface else seatColour(colour)
@@ -284,7 +299,11 @@ private fun Working(table: Table, connected: Boolean) {
         if (table.busy) shown.value = table
         val (text, seat) = shown.value.let { now -> now.status to now.cast.find { it.name == now.holder } }
         val colour = seatColour(seat?.colour)
-        Column(Modifier.fillMaxWidth().background(colour.copy(alpha = 0.14f))) {
+        val open = seat?.let { LocalPeople.current?.opener(it.name) }
+        Column(
+            Modifier.fillMaxWidth().background(colour.copy(alpha = 0.14f))
+                .then(if (open != null) Modifier.clickable(onClickLabel = "Settings of ${seat.name}", onClick = open) else Modifier),
+        ) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = colour, trackColor = Color.Transparent)
             Row(
                 Modifier.padding(16.dp, 8.dp).semantics { liveRegion = LiveRegionMode.Polite },

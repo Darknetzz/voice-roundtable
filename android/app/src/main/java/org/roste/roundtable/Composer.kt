@@ -58,7 +58,7 @@ private val COMMANDS = listOf(
 )
 
 /** A seat's tag: its name without spaces. */
-private fun tagOf(name: String) = name.filter { it.isLetterOrDigit() }
+fun tagOf(name: String) = name.filter { it.isLetterOrDigit() }
 
 /** Something to put in place of what is being typed, from `from` to the cursor. */
 data class Offer(val label: String, val from: Int, val text: String)

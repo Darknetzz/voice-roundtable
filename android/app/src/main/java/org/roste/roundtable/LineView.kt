@@ -57,7 +57,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -105,9 +104,10 @@ fun LineView(
     val weak = MaterialTheme.colorScheme.onSurfaceVariant
     val small = MaterialTheme.typography.bodyMedium
     val colour = seatColour(line.colour)
+    val people = LocalPeople.current
     val whoDid = { did: String ->
         buildAnnotatedString {
-            withStyle(SpanStyle(colour, fontWeight = FontWeight.SemiBold)) { append(line.name) }
+            seat(line.name, line.name, SpanStyle(colour, fontWeight = FontWeight.SemiBold), people)
             append(did)
         }
     }
@@ -240,7 +240,7 @@ private fun ending(line: Line) =
 
 /** A message by itself, any part of which can be selected: in the transcript a long press opens its menu. */
 @Composable
-fun SelectText(line: Line, tags: Map<String, Color>, close: () -> Unit) = AlertDialog(
+fun SelectText(line: Line, tags: Map<String, Color>, close: () -> Unit) = CompositionLocalProvider(LocalPeople provides null) { AlertDialog(
     onDismissRequest = close,
     title = { Text("Select text") },
     text = {
@@ -256,7 +256,7 @@ fun SelectText(line: Line, tags: Map<String, Color>, close: () -> Unit) = AlertD
         }
     },
     confirmButton = { TextButton(onClick = close) { Text("Close") } },
-)
+) }
 
 @Composable
 private fun Message(
@@ -305,16 +305,17 @@ private fun Message(
                 val weak = colours.onSurfaceVariant
                 val small = type.labelMedium
                 val head = if (line.kind == "worked") "${line.name} in ${line.project}" else line.name
+                val opens = @Composable { name: String -> LocalPeople.current?.opener(name)?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier }
                 // As in the window: a seat's icon, or your picture or initials.
                 when {
                     line.kind == "worked" -> {}
                     line.kind == "me" && picture.isNotEmpty() -> Text(picture, style = type.titleSmall)
-                    else -> Badge(Named(line.name, line.colour, line.icon), 24)
+                    else -> Badge(Named(line.name, line.colour, line.icon), 24, opens(line.name))
                 }
-                Text(head, color = colour, fontWeight = FontWeight.SemiBold, style = type.titleSmall)
+                Text(head, opens(line.name), color = colour, fontWeight = FontWeight.SemiBold, style = type.titleSmall)
                 line.plays?.let { Text(it, color = weak, style = small) }
                 if (line.link.isNotEmpty()) Text(line.link, color = weak, style = small)
-                line.other?.let { Text(it.name, color = seatColour(it.colour), style = type.titleSmall) }
+                line.other?.let { Text(it.name, opens(it.name), color = seatColour(it.colour), style = type.titleSmall) }
                 if (line.locked) Icon(painterResource(R.drawable.ic_lock), "Private", Modifier.size(13.dp), weak)
                 if (line.deed == "ooc") Text("Out of character", color = weak, style = small)
                 line.at?.let { Text(ago(it, now), color = weak, style = small) }

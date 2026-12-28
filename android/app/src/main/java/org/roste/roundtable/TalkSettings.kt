@@ -28,14 +28,17 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The settings of the conversation on screen, which stays open under them: a call goes on. */
+/** The settings of the conversation on screen, which stays open under them: a call goes on. They open at the page of seat `about`, if any. */
 @Composable
-fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, doing: Doing, close: () -> Unit) {
+fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, doing: Doing, about: String?, close: () -> Unit) {
     var settings by remember { mutableStateOf<TalkSettings?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
     // The seat whose page is open: its place, which stays as it is renamed, and its name.
     var at by rememberSaveable { mutableIntStateOf(-1) }
     var named by rememberSaveable { mutableStateOf("") }
+    var wanted by rememberSaveable { mutableStateOf(about) }
+    // Its page was opened from the conversation, and leads back there.
+    var direct by rememberSaveable { mutableStateOf(false) }
     var changed by remember { mutableIntStateOf(0) }
     val on = status as? Status.On
     val here = on != null && opened.ready
@@ -44,7 +47,18 @@ fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, d
     LaunchedEffect(here, changed, table.cast, table.absent) {
         if (!here) return@LaunchedEffect
         try {
-            settings = talkSettings(app.connection.ask("talk_settings") as JSONObject)
+            val came = talkSettings(app.connection.ask("talk_settings") as JSONObject)
+            settings = came
+            // Together with them, so that no other page is seen first.
+            wanted?.let { name ->
+                wanted = null
+                val index = came.seats.indexOfFirst { it.name == name }
+                if (index >= 0) {
+                    named = name
+                    at = index
+                    direct = true
+                }
+            }
             trouble = null
         } catch (e: Refusal) {
             trouble = e.message
@@ -55,7 +69,7 @@ fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, d
     }
 
     val seat = settings?.seats?.getOrNull(at)
-    val back = { if (at >= 0) at = -1 else close() }
+    val back = { if (at >= 0 && !direct) at = -1 else close() }
     BackHandler(onBack = back)
     // Gone, or another is in its place.
     LaunchedEffect(settings) { if (settings != null && at >= 0 && seat?.name != named) at = -1 }
@@ -84,6 +98,7 @@ fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, d
                 known != null -> Talk(app, key, table, known, change) { index, name ->
                     named = name
                     at = index
+                    direct = false
                 }
                 on != null && on.settings == null ->
                     Hint("The app on the computer is too old for this. Update Voice Roundtable there.")
