@@ -315,6 +315,8 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     roundtable::login::adopt_path();
+    #[cfg(target_os = "linux")]
+    desktop::name();
     let config = Config::load()?;
     let size = config.zoom;
     let appearance = config.appearance.clone();

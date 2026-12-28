@@ -9,6 +9,15 @@ use tauri::{AppHandle, Manager};
 
 const LOGO: &[u8] = include_bytes!("../../assets/logo.png");
 
+/// What the desktop knows the windows by. The entry says the same, or they have no icon under Wayland.
+const NAME: &str = "roundtable";
+
+/// Name the program, before there is a window: GTK takes the name of the file it runs from otherwise, which is
+/// another in a download.
+pub fn name() {
+    glib::set_prgname(Some(NAME));
+}
+
 /// The app's icon as a file.
 pub fn logo(app: &AppHandle) -> anyhow::Result<PathBuf> {
     let folder = app.path().app_local_data_dir()?;
@@ -48,7 +57,7 @@ fn written(exe: &Path, logo: &Path) -> String {
     let logo = logo.display();
     format!(
         "[Desktop Entry]\nType=Application\nName=Voice Roundtable\nComment=Talk with several AI models at one table\n\
-         Exec=\"{quoted}\"\nIcon={logo}\nTerminal=false\nCategories=Network;Chat;\nStartupWMClass=roundtable\n"
+         Exec=\"{quoted}\"\nIcon={logo}\nTerminal=false\nCategories=Network;Chat;\nStartupWMClass={NAME}\n"
     )
 }
 

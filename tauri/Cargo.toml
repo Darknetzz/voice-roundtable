@@ -32,6 +32,8 @@ winreg = "0.56.0"
 # Hotkeys under Wayland, where only the desktop's portal gives them out. On async-io, as the others on zbus are.
 ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+# Names the program for the desktop. The version that GTK is on.
+glib = "0.22.11"
 notify-rust = "4.19.1"
 pollster = "1.0.3"
 # The desktop's own dialogs, else zenity's.
