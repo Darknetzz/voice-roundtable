@@ -29,6 +29,7 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 
 ### Changed
 
+- In a conversation's settings, what can be on, off or as in Settings is green while on and red while off
 - **Update** and **Restart now** on the About page are larger, in the accent colour
 - Settings are grouped by what they are about: **Reply language** and **Instructions** are under Prompt, **Previous conversations** and the space after a tag under Turns & limits, and what goes for handed-off work under Plugins, Code hand-off. A conversation's settings have a **Turns** page of their own, taken out of Instructions
 - Android app: who is thinking or speaking is shown in a strip over the message box, in the seat's colour, instead of in small text under the title

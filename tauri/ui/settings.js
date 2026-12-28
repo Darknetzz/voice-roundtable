@@ -1225,9 +1225,7 @@ const pages = {
   flow: () => {
     // The conversation's own way of running turns, or the settings' (no flow); also at once.
     const own = view?.flow;
-    const until = el("select", {},
-      ...[["app", `As in Settings (${draft?.until_tagged ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
-        el("option", { value, selected: value === (own ? (own.until_tagged ? "on" : "off") : "app") }, label)));
+    const until = onOff(own?.until_tagged, draft?.until_tagged);
     const nextBy = el("select", {}, ...NEXT_BY.map(([value, label]) =>
       el("option", { value, selected: value === (own?.next_by ?? draft?.next_by ?? "order") }, label)));
     const sendFlow = () => {
@@ -3638,12 +3636,24 @@ function plugsPage() {
   ];
 }
 
-/// On, off, or as `whose` say (none), which is `app` now; sent at once, with `more`.
-function ownSay(now, app, command, whose = "Settings", more = {}) {
+/// A select of on, off, or as `whose` say (none), which is `app` now: green for on, red for off.
+function onOff(now, app, whose = "Settings") {
+  const tint = (value) => `var(--${value === "on" || (value === "app" && app) ? "good" : "muted"})`;
   const said = { true: "on", false: "off" }[now] ?? "app";
   const pick = el("select", {},
-    ...[["app", `As in ${whose} (${app ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
-      el("option", { value, selected: value === said }, label)));
+    ...[["app", `As in ${whose} (${app ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) => {
+      const option = el("option", { value, selected: value === said }, label);
+      option.style.color = tint(value);
+      return option;
+    }));
+  pick.style.color = tint(said);
+  pick.addEventListener("change", () => (pick.style.color = tint(pick.value)));
+  return pick;
+}
+
+/// The same, sent at once, with `more`.
+function ownSay(now, app, command, whose = "Settings", more = {}) {
+  const pick = onOff(now, app, whose);
   pick.onchange = () => invoke(command, { ...more, on: pick.value === "app" ? null : pick.value === "on" });
   return pick;
 }
