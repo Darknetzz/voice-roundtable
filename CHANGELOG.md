@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- Words such as `{me}` (the seat), `{human}` (you) and `{others}` are filled in in instructions too: a seat's, a conversation's and those for every seat. "You are Dr. {me}" follows when the seat is renamed
 - **Linux**: the app itself, with calls, terminals, notifications, hotkeys and updates as on Windows. x64, for Ubuntu 24.04, Debian 13 and later: see On Linux in the README. Under Wayland the desktop gives out the hotkeys, where it can
 - **Images** plugin: seats send you pictures. A seat describes one in its reply, and ComfyUI or a server with OpenAI's image API draws it. Off by default, under Settings, Plugins
 - What Claude's CLI is signed in with, under the model of its seats: your subscription, an API key or nothing. An empty conversation says when it is signed out, and how to sign in

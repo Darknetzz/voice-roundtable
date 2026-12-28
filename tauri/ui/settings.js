@@ -394,6 +394,9 @@ function presetPicker(kind, get, set, done) {
   return el("div", { className: "pick presets" }, pick, manage);
 }
 
+/// The words filled in in every instructions box (`IN_INSTRUCTIONS` in `prompt.rs`).
+const FILLED_HERE = "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {others} the other seats, {count} how many there are, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}.";
+
 /// An instructions box with the presets for `kind` of it under it.
 function instructions(kind, get, set, placeholder) {
   const box = area(get, set, placeholder);
@@ -1023,7 +1026,7 @@ const pages = {
     };
     actions.onchange = () => invoke("set_actions", { on: actions.checked });
     return [
-      headed("h2", "Instructions", "Given to everyone in this conversation, after those under Prompt in the app settings. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation."),
+      headed("h2", "Instructions", "Given to everyone in this conversation, after those under Prompt in the app settings. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation.", FILLED_HERE),
       box,
       picker,
       el(
@@ -3763,7 +3766,7 @@ function promptPage() {
         [
           "Instructions",
           instructions("group", ...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
-          "Added to what every model is told.",
+          `Added to what every model is told. ${FILLED_HERE}`,
         ],
       ),
     );
@@ -4083,7 +4086,7 @@ function seatPage(i, own = -1) {
       [
         "Instructions",
         instructions("personality", ...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
-        "For this seat alone, after the ones for every seat, under Prompt.",
+        `For this seat alone, after the ones for every seat, under Prompt. ${FILLED_HERE}`,
       ],
     ),
   ];

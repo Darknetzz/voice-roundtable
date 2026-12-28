@@ -541,7 +541,7 @@ const MAX_LATEST_CHARS: usize = 600;
 const OUT_OF_CHARACTER: &str = "Step out of the scene for this one reply: answer it plainly as yourself, not as your \
                                 character, and do not go on with the scene. After that you are back in character.";
 /// Room for a scenario's shared rules and a few modifiers.
-const MAX_BRIEF_CHARS: usize = 8_000;
+pub const MAX_BRIEF_CHARS: usize = 8_000;
 const MAX_TASK_CHARS: usize = 4_000;
 const MAX_REPORT_CHARS: usize = 4_000;
 /// The most emoji one of them may have on one line, and one reply may put on others.

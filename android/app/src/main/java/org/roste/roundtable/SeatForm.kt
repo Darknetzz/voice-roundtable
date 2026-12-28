@@ -78,6 +78,7 @@ fun SeatForm(
         lines = 4,
         most = 8000,
         hint = "Such as: play the sceptic",
+        under = "{me} is its name, {human} yours, {others} the other seats",
         presets = presets.offeredFor("personality"),
     ) { save(changes("instructions", it)) }
 }

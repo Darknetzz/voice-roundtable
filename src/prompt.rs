@@ -417,6 +417,10 @@ pub const TEXTS: [Text; 36] = [
     .needing(r#"<image name="name.png">"#),
 ];
 
+/// The words that are filled in in the user's instructions too: who is there and what they are called.
+/// The rest are about the app's own tools, and stay as they were typed.
+const IN_INSTRUCTIONS: [&str; 9] = ["me", "human", "back", "others", "count", "tags", "names", "groups", "language"];
+
 /// What stands in the wording for names and lists, each `{word}` with what it is in this call.
 struct Words(Vec<(&'static str, String)>);
 
@@ -424,12 +428,19 @@ impl Words {
     /// A wording with its words filled in, in one pass: what a name holds is never filled in again.
     /// Braces around anything else stay as they are.
     fn fill(&self, wording: &str) -> String {
+        self.fill_some(wording, |_| true)
+    }
+
+    /// The same, with only the words that `may` be.
+    fn fill_some(&self, wording: &str, may: impl Fn(&str) -> bool) -> String {
         let mut out = String::new();
         let mut rest = wording;
         while let Some(at) = rest.find('{') {
             out.push_str(&rest[..at]);
             rest = &rest[at..];
-            let word = rest[1..].split_once('}').and_then(|(name, _)| self.0.iter().find(|(word, _)| *word == name));
+            let word = rest[1..]
+                .split_once('}')
+                .and_then(|(name, _)| self.0.iter().find(|(word, _)| *word == name && may(name)));
             let Some((name, text)) = word else {
                 out.push('{');
                 rest = &rest[1..];
@@ -582,7 +593,9 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         blocks.push(Block { key: text.key, source: text.source, gap, text: text_of, from });
     }
 
-    // What the user wrote is not a wording: nothing in it is filled in.
+    // What the user wrote is not a wording. In instructions who is there is filled in, before they are
+    // cut to size, since names may take more room than their words; in the rest nothing is.
+    let filled = |text: &str| words.fill_some(text, |word| IN_INSTRUCTIONS.contains(&word));
     let mut wrote = |key, gap, text: String| {
         if !text.is_empty() {
             blocks.push(Block { key, source: key, gap, text, from: From::App });
@@ -592,22 +605,22 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
     if !about.is_empty() {
         wrote("about", "\n\n", format!("About {human}, in their own words: {about}"));
     }
-    let brief = told.brief.trim();
+    let brief = cut(&filled(told.brief), turns::MAX_BRIEF_CHARS);
     if !brief.is_empty() {
         let all = if alone { "" } else { ", which everyone in it is given too" };
         wrote("brief", "\n\n", format!("{human}'s instructions for this conversation{all}: {brief}"));
     }
     let intro = format!("{human}'s own instructions for you: ");
-    let general = cut(told.general, MAX_INSTRUCTIONS_CHARS);
+    let general = cut(&filled(told.general), MAX_INSTRUCTIONS_CHARS);
     if general.is_empty() {
-        let own = cut(told.own, MAX_INSTRUCTIONS_CHARS);
+        let own = cut(&filled(told.own), MAX_INSTRUCTIONS_CHARS);
         if !own.is_empty() {
             wrote("own", "\n\n", intro + &own);
         }
     } else {
         let left = MAX_INSTRUCTIONS_CHARS.saturating_sub(general.chars().count() + 1);
         wrote("general", "\n\n", intro + &general);
-        wrote("own", "\n", cut(told.own, left));
+        wrote("own", "\n", cut(&filled(told.own), left));
     }
     blocks
 }
@@ -687,6 +700,35 @@ mod tests {
         assert_eq!((of(&told, "notes").text.as_str(), of(&told, "notes").from), ("{me} says so.", From::Conversation));
         assert_eq!(of(&told, "private").from, From::App);
         assert!(of(&told, "private").text.contains("write to you privately"));
+    }
+
+    #[test]
+    fn who_is_there_is_filled_in_in_instructions() {
+        let (ada, bo) = (Who::new("Ada"), Who::new("Bo"));
+        let told = Told {
+            human: "Kim",
+            others: &[bo],
+            about: "I am {me}.",
+            brief: "{human} hired {others}.",
+            general: "Count to {count}, {me}.",
+            own: "You are Dr. {me}. Ask {tags} in {language}. {name} {read} {memories} {x: {me}} {",
+            ..Told::default()
+        };
+        let of = |told: &Told, key| blocks(ada, told).into_iter().find(|b| b.key == key).unwrap().text;
+        assert_eq!(
+            of(&told, "own"),
+            "You are Dr. Ada. Ask @bo in the language Kim used last. {name} {read} {memories} {x: Ada} {"
+        );
+        assert!(of(&told, "brief").ends_with(": Kim hired Bo."));
+        assert!(of(&told, "general").ends_with("Count to 2, Ada."));
+        assert!(of(&told, "about").ends_with("I am {me}."), "it is no instruction");
+        // Alone, and with a name that looks like a word of its own.
+        let told = Told { human: "{me}", general: "", ..told };
+        assert!(of(&told, "own").contains("the language {me} used last"));
+        // Names take more room than their words: what is told keeps to its size.
+        let (long, brief) = ("{language}".repeat(400), "{language}".repeat(800));
+        let told = Told { own: &long, general: &long, brief: &brief, ..told };
+        assert!(system_prompt(ada, &told).chars().count() < 20_000);
     }
 
     #[test]
