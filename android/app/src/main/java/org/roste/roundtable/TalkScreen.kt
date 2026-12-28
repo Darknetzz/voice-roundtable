@@ -3,6 +3,7 @@ package org.roste.roundtable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
     var settings by rememberSaveable(opened.number) { mutableStateOf(false) }
     var ending by remember { mutableStateOf(false) }
     val call = rememberCalling(doing)
+    val export = rememberExport(app, doing)
     // The call is in the conversation on screen: leaving that ends it.
     val back = { if (table.callHere) ending = true else app.connection.leave() }
     BackHandler(onBack = back)
@@ -103,7 +105,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
         TopAppBar(
             navigationIcon = { BackButton(back) },
             title = {
-                Column {
+                Column(Modifier.fillMaxWidth().clickable(opened.ready, "Conversation settings") { settings = true }) {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.tight)
                     Cast(table.cast)
                 }
@@ -124,6 +126,7 @@ fun TalkScreen(app: App, opened: Opened, status: Status, doing: Doing) {
                         close()
                         renaming = true
                     }, leadingIcon = { Glyph(R.drawable.ic_pencil) })
+                    if (listed != null) ExportItems(listed.id, close, export)
                     DropdownMenuItem({ Text("Conversation settings") }, {
                         close()
                         settings = true
@@ -213,6 +216,9 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
     val colours = table.tags.mapValues { (_, colour) ->
         if (colour == null) MaterialTheme.colorScheme.onSurface else seatColour(colour)
     }
+    // Kept here: a line that new ones push off the screen is gone, and what it shows with it.
+    var selecting by remember(opened.number) { mutableStateOf<Line?>(null) }
+    selecting?.let { SelectText(it, colours) { selecting = null } }
     // Times are written anew now and then without the lines changing.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -244,6 +250,7 @@ private fun Talk(app: App, opened: Opened, table: Table, status: Status, doing: 
                     LineView(app, table.current, line, table.edition, table.picture, colours, now, (status as? Status.On)?.tasks == true) { act ->
                         when (act) {
                             is Act.Ask -> doing { ask(act.what, JSONObject().put("index", index).put("edition", table.edition)) }
+                            Act.Select -> selecting = line
                             is Act.React -> doing {
                                 ask("react", JSONObject().put("index", index).put("edition", act.edition).put("emoji", act.emoji))
                             }

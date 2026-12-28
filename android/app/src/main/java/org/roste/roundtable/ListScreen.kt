@@ -112,6 +112,7 @@ fun ListScreen(
         all.map { (name, inside) -> name to inside.filter { it.pinned != true } } to others.filter { it.pinned != true }
     }
     val open = { what: suspend Connection.() -> Unit -> doing { app.openFor(what) } }
+    val export = rememberExport(app, doing)
     val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -120,6 +121,7 @@ fun ListScreen(
                 navigationIcon = { if (archived) BackButton { archived = false } },
                 actions = {
                     IconButton(onClick = { typed = "" }) { Icon(painterResource(R.drawable.ic_search), "Search") }
+                    IconButton(onClick = { settings(MAIN) }) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
                     More { close ->
                         DropdownMenuItem({ Text(if (archived) "Conversations" else "Archived") }, {
                             close()
@@ -129,10 +131,6 @@ fun ListScreen(
                             close()
                             filtering = true
                         }, leadingIcon = { Glyph(R.drawable.ic_tag) })
-                        DropdownMenuItem({ Text("Settings") }, {
-                            close()
-                            settings(MAIN)
-                        }, leadingIcon = { Glyph(R.drawable.ic_settings) })
                     }
                 },
             ) else SearchBar(typed.orEmpty(), { typed = it }) { typed = null }
@@ -151,14 +149,14 @@ fun ListScreen(
                 if (pinned.isNotEmpty()) {
                     val folded = app.prefs.pinsFolded
                     item(key = "pinned") { Heading(app, "Pinned", R.drawable.ic_pin, pinned, folded, { app.prefs.pinsFolded = !folded }) }
-                    if (!folded) items(pinned, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, filed = true) }
+                    if (!folded) items(pinned, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, export, filed = true) }
                 }
                 pinnedFirst(filed, app.prefs::isPinned).forEach { (name, inside) ->
                     val folded = app.prefs.isFolded(name)
                     item(key = "folder ${name.lowercase()}") { FolderHeading(app, name, inside, folded) }
-                    if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, filed = true) }
+                    if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, export, filed = true) }
                 }
-                items(loose, key = { it.id }) { Entry(app, it, found[it.id], folders, tags, doing, open) }
+                items(loose, key = { it.id }) { Entry(app, it, found[it.id], folders, tags, doing, open, export) }
                 if (shown.isEmpty()) item {
                     val none = when {
                         sought.isNotEmpty() -> "Nothing found."
@@ -365,6 +363,7 @@ private fun Entry(
     used: List<String>,
     doing: Doing,
     show: (suspend Connection.() -> Unit) -> Unit,
+    export: (id: Long, copy: Boolean) -> Unit,
     filed: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -437,6 +436,7 @@ private fun Entry(
                 menu = false
                 show { newLike(it.id) }
             }, leadingIcon = { Glyph(R.drawable.ic_copy_plus) })
+            ExportItems(it.id, { menu = false }, export)
             DropdownMenuItem({ Text(if (it.archived) "Take out of the archive" else "Archive") }, {
                 menu = false
                 doing { ask("archive", JSONObject().put("id", it.id).put("archived", !it.archived)) }

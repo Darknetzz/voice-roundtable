@@ -425,6 +425,10 @@ class Connection(
     /** The bytes of a file in the conversation shown, which may be large. */
     suspend fun file(name: String): Any? = ask("file", JSONObject().put("name", name), SEND_TIME)
 
+    /** A kept conversation written out, which may be long. */
+    suspend fun export(id: Long, format: String): Any? =
+        ask("export", JSONObject().put("id", id).put("format", format), SEND_TIME)
+
     /** Send what the microphone heard, unless the line is so slow that it would come far too late. */
     fun hear(pcm: ByteArray) {
         val line = synchronized(this) { socket } ?: return

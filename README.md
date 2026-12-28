@@ -790,8 +790,8 @@ also with the screen off. The seats, the speech recognition and the voices stay 
 has to be on with the app open. The computer's keys, servers, plugins, project files, terminals and Git are not on the phone.
 It also works [without a computer](#without-a-computer).
 
-A conversation's menu has its settings: instructions, people and what each of them is set to, connectors on or off,
-and how turns go. The app's own Settings hold the phone's theme, text size and screen, and with
+A tap on a conversation's title opens its settings: instructions, people and what each of them is set to, connectors on or off,
+and how turns go. The app's own Settings, over the list, hold the phone's theme, text size and screen, and with
 **May change settings** also the computer's: you, turns and limits, agents, presets and snippets.
 
 It works on your home network and over your own VPN. Nothing is reachable from the internet, and no
@@ -806,6 +806,9 @@ port is open until you turn it on.
 **May change settings**, off as well, lets it change the settings of the app on the computer, and copy its servers and agents. It gets no keys
 unless you say so each time. A phone
 that is lost is removed on the same page, which disconnects it at once.
+
+**Copy conversation** and **Export** in a conversation's ⋮ menu, or at a long press in the list, write it out as Markdown or JSON.
+A long press on a message has **Select text**, to copy a part of it.
 
 Text, links, pictures and PDFs can be shared to it from other apps with Android's Share: pick a conversation, or start
 one, and they are put in its message box, sent only when you press Send. During a call they go to the conversation in it.
@@ -841,7 +844,7 @@ nothing is copied between them unless you ask for it.
 1. Under Settings, Servers, add one: Claude, GPT, Grok, Gemini or DeepSeek with a key from its maker, who bills you by use, or
    the address of another, such as an Ollama at home. The subscriptions the CLIs use on the computer do not work here.
 2. It gets an agent, whose model you pick. Rename it, or make more under Agents.
-3. Start a conversation with +, and add seats.
+3. Start a conversation with +, and add seats. Each gets a name and a colour at random, unless you turn that off under Settings, Agents.
 
 Paired with a computer, **Import from** it in the same settings copies its servers and agents instead, for which the computer has to
 allow the phone **May change settings**. What is on the phone already stays as it is. With **Include keys**, the

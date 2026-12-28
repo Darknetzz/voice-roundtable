@@ -67,7 +67,11 @@ fun TalkSettingsScreen(app: App, opened: Opened, table: Table, status: Status, d
     pages.SaveableStateProvider(place) {
         if (known != null && seat != null) Page(seat.name, back, { Connected(app, status) }) {
             Hint("${seat.plays}\nChanges count in this conversation only.")
-            SeatForm(app, "$key/$place", seat, false, known.voices, known.voice, known.presets) { sent ->
+            val pick = { randomName(seat.voice, known.seats.map { it.name }, known.names) }
+            SeatForm(
+                app, "$key/$place", seat, false, known.voices, known.voice, known.presets,
+                pick = pick.takeIf { known.names.isNotEmpty() },
+            ) { sent ->
                 // The name as it is now: it may have been changed since the page was drawn.
                 val name = if (at == place) named else seat.name
                 doing.did {

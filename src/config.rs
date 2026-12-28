@@ -2280,6 +2280,16 @@ impl Default for Auto {
     }
 }
 
+impl Auto {
+    /// As the engine on a phone begins: names and colours at random.
+    pub fn own() -> Self {
+        Auto { when: Recast::Always, name: Naming::Random, colour: true, ..Auto::default() }
+    }
+}
+
+/// Beside the settings of a phone's own engine once they have had `Auto::own`.
+const AUTO_BEGUN: &str = "auto-begun";
+
 impl Default for Seat {
     fn default() -> Self {
         Seat::of(Agent::Claude)
@@ -2375,14 +2385,24 @@ impl Config {
     }
 
     /// The settings of the engine on a phone, in `base`. It begins with no agents, since there are no CLIs,
-    /// and without the parts that need a computer.
+    /// and without the parts that need a computer. Settings from before `Auto::own` that still have the default
+    /// in its place are given it, once: whoever turns it off then keeps it off.
     pub fn load_own(base: PathBuf) -> Result<Config> {
         if !base.join("roundtable.toml").is_file() {
-            let mut config = Config { base: base.clone(), seats: Vec::new(), ..Config::default() };
+            let mut config = Config { base: base.clone(), seats: Vec::new(), auto: Auto::own(), ..Config::default() };
             config.plugins.values_mut().for_each(|on| *on = false);
             config.save()?;
         }
-        Config::load_from(base)
+        let begun = base.join(AUTO_BEGUN);
+        let mut config = Config::load_from(base)?;
+        if !begun.is_file() {
+            if config.auto == Auto::default() {
+                config.auto = Auto::own();
+                config.save()?;
+            }
+            std::fs::write(begun, "")?;
+        }
+        Ok(config)
     }
 
     /// Reads settings. What the text leaves out is the default for its own place: a seat

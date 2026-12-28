@@ -35,6 +35,8 @@ fun SeatForm(
     voices: List<String>,
     voice: Boolean,
     presets: List<Kept>,
+    /** Gives a name at random. */
+    pick: (() -> String?)? = null,
     save: suspend (JSONObject) -> Boolean,
 ) {
     val put = { name: String, value: Any -> app.launch { save(changes(name, value)) } }
@@ -44,6 +46,7 @@ fun SeatForm(
         most = 24,
         enabled = !seat.fixed,
         under = if (seat.fixed) "It has spoken or been spoken to, so its name stays." else null,
+        pick = pick,
     ) { save(changes("name", it)) }
     ColourRow("Colour", seat.colour) { put("colour", channels(it)) }
 

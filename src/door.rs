@@ -418,6 +418,16 @@ impl Host for Door {
                 let hits = history::search(&folder, &typed);
                 Ok(Answer::Value(serde_json::to_value(hits).unwrap_or_default()))
             }
+            "export" => {
+                let (id, format) = (arg::<u64>(&args, "id")?, arg::<history::Format>(&args, "format")?);
+                let (folder, name, me) = {
+                    let engine = locked(&self.engine);
+                    let kept = engine.history.iter().find(|kept| kept.id == id).ok_or("that conversation is gone")?;
+                    (engine.folder(), history::export_name(kept, format), engine.config.me())
+                };
+                let text = said(history::export_text(&folder, id, format, &me))?;
+                Ok(Answer::Value(json!({ "name": name, "text": text })))
+            }
             "rename" | "archive" => {
                 let id = arg(&args, "id")?;
                 let mut engine = locked(&self.engine);

@@ -91,7 +91,7 @@ Binary messages begin with a byte that says what they hold. Numbers are big-endi
 
 ## What a phone may ask for
 
-The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `rename`, `archive`,
+The list in `Door::asked` and nothing else: `open`, `new`, `new_like`, `leave`, `search`, `export`, `rename`, `archive`,
 `set_folder`, `set_tags`, `pin`, `snippets`, `say`, `send_now`, `unqueue`, `retry`, `react`, `cut`, `unattach`, `picture`, `file`, `add_seat`, `start_call`,
 `end_call`, `set_mic`, `set_sound`, `drop_task`, `run_task` where the user allowed this phone that, and the settings
 below. `push`, which is about the phone itself, is taken by `remote.rs`. Changing servers, plugins, project files, terminals and Git are out of its reach, and so are keys but for `setup_keys`.
@@ -99,6 +99,9 @@ below. `push`, which is about the phone itself, is taken by `remote.rs`. Changin
 `set_folder` (`id`, `folder`) puts a conversation in the folder of that name, or in none with an empty one, and
 `set_tags` (`id`, `tags`) gives it those tags in place of its own. The computer makes both fit to keep, so what
 comes back in `history` (`folder`, `tags`) may be spelled otherwise.
+
+`export` (`id`, `format`: `markdown` or `json`) answers with a kept conversation written out as the window exports it: `name`, for a file, and `text`.
+The JSON is the whole file it is kept in, with its private messages, notes and the folders of its projects.
 
 `pin` (`id`, `pinned`) lists a conversation above the others, or among them again. `history` has `pinned` for each; a computer
 that sends none has no such request. Which folders are pinned is each device's own and is not sent.
@@ -121,7 +124,7 @@ Of the conversation it shows, any phone may ask:
 
 | Request | Arguments | Does |
 |---|---|---|
-| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `has_default`: whether it has a model when it names none; `files`: whether it may hand over files; `icon`: as in `cast`), the voices, the presets, and what the app's settings say where it follows them |
+| `talk_settings` | | Its seats (`fixed`: the name stays; `levels`: of thinking; `has_default`: whether it has a model when it names none; `files`: whether it may hand over files; `icon`: as in `cast`), the voices, `names` to pick one at random from (for a female voice, then for a male one), the presets, and what the app's settings say where it follows them |
 | `set_brief` | `text` | Its instructions |
 | `set_mode` | `name`, `on` | `character`, `actions`, `past`, `memories`; and `fair`, `whispers`, `open_notes`, `tag_space`, where null is as in the app's settings |
 | `set_flow` | `flow` | `{"until_tagged", "next_by"}`, or null for as in the app's settings |

@@ -253,7 +253,9 @@ mod tests {
     }
 
     fn started(dir: &Path) -> Own {
-        let config = Config::load_own(dir.to_path_buf()).unwrap();
+        let mut config = Config::load_own(dir.to_path_buf()).unwrap();
+        // Seats keep their agent's name, to be found by it.
+        config.auto = config::Auto::default();
         Own::with(|wake| stubbed(config, wake))
     }
 
@@ -299,6 +301,17 @@ mod tests {
         screen.ask("open", json!({ "id": id })).unwrap();
         screen.until(|seen| seen.state.get("lines").is_some_and(|lines| lines.to_string().contains("Hello there")));
         assert_eq!(screen.ask("settings", json!({})).unwrap()["agents"][0]["name"], "Local");
+
+        let export = |format: &str| json!({ "id": id, "format": format });
+        let read = screen.ask("export", export("markdown")).unwrap();
+        assert!(
+            read["name"].as_str().unwrap().ends_with(".md") && read["text"].as_str().unwrap().contains("Hello there")
+        );
+        let whole = screen.ask("export", export("json")).unwrap();
+        assert!(whole["name"].as_str().unwrap().ends_with(".json"));
+        assert_eq!(serde_json::from_str::<Value>(whole["text"].as_str().unwrap()).unwrap()["id"], id);
+        assert!(screen.ask("export", export("html")).is_err());
+        assert!(screen.ask("export", json!({ "id": 1, "format": "json" })).is_err(), "no such conversation");
 
         screen.ask("delete_server", json!({ "table": "local" })).unwrap();
         assert_eq!(screen.ask("settings", json!({})).unwrap()["agents"], json!([]));
@@ -647,6 +660,48 @@ mod tests {
         }
         assert!(matches!(own.door.asked(&phone(), "servers", Value::Null), Ok(Answer::Value(_))));
         drop(own);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn added_seats_have_names_and_colours_at_random_until_that_is_turned_off() {
+        let dir = folder("auto");
+        let config = Config::load_own(dir.clone()).unwrap();
+        let own = Own::with(|wake| stubbed(config, wake));
+        let mut screen = Seen::of(&own);
+        screen.ask("save_server", server("local", "")).unwrap();
+        let name = screen.ask("add_agent", json!({ "server": "local" })).unwrap();
+        screen.ask("new", json!({})).unwrap();
+        for _ in 0..2 {
+            screen.ask("add_seat", json!({ "name": name })).unwrap();
+        }
+        let talk = screen.ask("talk_settings", json!({})).unwrap();
+        let (one, other) = (&talk["seats"][0], &talk["seats"][1]);
+        assert!(one["name"] != other["name"] && one["colour"] != other["colour"], "{one} {other}");
+        for seat in [one, other] {
+            let known = talk["names"].as_array().unwrap().iter().any(|l| l.as_array().unwrap().contains(&seat["name"]));
+            assert!(known, "{seat}");
+        }
+        let off = json!({ "changes": { "auto": { "when": "never", "name": "voice", "colour": false } } });
+        screen.ask("set_settings", off).unwrap();
+        drop((screen, own));
+        assert_eq!(Config::load_own(dir.clone()).unwrap().auto, config::Auto::default(), "off stays off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_from_before_are_given_random_names_once() {
+        use config::Auto;
+        let dir = folder("auto-before");
+        let kept = |auto: Auto| {
+            let _ = std::fs::remove_file(dir.join("auto-begun"));
+            Config { base: dir.clone(), auto, ..Config::default() }.save().unwrap();
+            Config::load_own(dir.clone()).unwrap().auto
+        };
+        let chosen = Auto { colour: true, ..Auto::default() };
+        assert_eq!(kept(chosen.clone()), chosen, "what was chosen stays");
+        assert_eq!(kept(Auto::default()), Auto::own());
+        assert_eq!(Config::load_own(dir.clone()).unwrap().auto, Auto::own(), "it is saved");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

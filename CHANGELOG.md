@@ -12,7 +12,10 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 - **Images** plugin: seats send you pictures. A seat describes one in its reply, and ComfyUI or a server with OpenAI's image API draws it. Off by default, under Settings, Plugins
 - What Claude's CLI is signed in with, under the model of its seats: your subscription, an API key or nothing. An empty conversation says when it is signed out, and how to sign in
 - Android app: **Changelog** in the settings, under About, shows what each version brought
-- Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window
+- Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window. In the conversations on the phone itself names and colours are at random from the start. A phone that still has the old default is switched once, and turning it off keeps it off
+- Android app: dice beside a seat's name, and in the box to pick a colour, pick one at random
+- Android app: **Copy conversation** and **Export**, as Markdown or JSON, in the menu of a conversation and at a long press in the list
+- Android app: **Select text** in the menu of a message, to select and copy a part of it
 - Android app: **May hand you files** in the settings of an agent and of a seat, as in the window. A tap on a file in a message shows its text, to copy or save
 - Four dark scenarios in the repository, under `scenarios/`: The Lifeboat, The Cellar, The Village Well and Ward Nine. They are brutal, with killing, torture and no happy endings. With the app alone, download a folder and import it
 - Eight dark presets, tagged `dark`: The Executioner, The Inquisitor, The Fanatic and The Hollow for an agent, The Tribunal, The Famine, The Confession and The Last Night for a conversation. New installs have them; in one with settings already, copy them from `roundtable.example.toml`
@@ -21,6 +24,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 - Android app: who is thinking or speaking is shown in a strip over the message box, in the seat's colour, instead of in small text under the title
 - Android app: the seats under a conversation's title have their icons and colours, and what a seat thought is smaller and fainter than what it said
+- Android app: a tap on a conversation's title opens its settings, and the app's settings have a button of their own over the list, no longer in the ⋮ menu
 - Android app: importing servers with their keys waits three minutes for **Send the keys** on the computer, not one
 
 ### Fixed

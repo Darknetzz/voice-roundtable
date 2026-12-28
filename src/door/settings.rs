@@ -232,6 +232,8 @@ pub fn talk(engine: &Engine) -> Value {
         "seats": engine.here.cast.iter().map(seat).collect::<Vec<_>>(),
         "voices": config.voices(),
         "voice": plugin::is_on(config, "voice"),
+        // To pick one at random from: for a female voice, then for a male one.
+        "names": [config::FEMALE_NAMES, config::MALE_NAMES],
         "memories": plugin::is_on(config, plugin::memories::ID),
         "presets": config.presets,
         "app": {

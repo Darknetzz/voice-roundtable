@@ -2,6 +2,9 @@ package org.roste.roundtable
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 // What the computer says of the settings, as `src/door/settings.rs` writes it.
 
@@ -54,6 +57,8 @@ data class TalkSettings(
     val voices: List<String>,
     /** The Voice part of the app is on. */
     val voice: Boolean,
+    /** To pick one at random from: for a female voice, then for a male one. None from a computer that does not say. */
+    val names: List<List<String>>,
     val memories: Boolean,
     val presets: List<Kept>,
     val flow: Flow,
@@ -102,6 +107,7 @@ fun talkSettings(all: JSONObject): TalkSettings {
         seats = all.optJSONArray("seats").objects().map(::seatSettings),
         voices = all.optJSONArray("voices").strings(),
         voice = all.optBoolean("voice"),
+        names = all.optJSONArray("names").let { all -> List(all?.length() ?: 0) { all?.optJSONArray(it).strings() } },
         memories = all.optBoolean("memories"),
         presets = all.optJSONArray("presets").objects().map(::kept),
         flow = flow(app),
@@ -161,6 +167,26 @@ fun changes(name: String, value: Any): JSONObject =
     JSONObject().put("changes", JSONObject().put(name, if (value is List<*>) JSONArray(value) else value))
 
 fun channels(rgb: Int): List<Int> = listOf(rgb shr 16 and 255, rgb shr 8 and 255, rgb and 255)
+
+/** One of `names` to match the voice, that nobody of `taken` has. The window's `randomName`. */
+fun randomName(voice: String, taken: List<String>, names: List<List<String>>, random: Random = Random): String? {
+    val fitting = names.getOrNull(listOf('f', 'm').indexOf(voice.substringBefore('_').getOrNull(1)))
+    val pool = fitting ?: names.flatten()
+    return pool.filter { name -> taken.none { it.equals(name, ignoreCase = true) } }.ifEmpty { pool }.randomOrNull(random)
+}
+
+/** A colour that reads well on a dark screen: any hue, never dull or dim. The window's `randomColour`. */
+fun randomColour(random: Random = Random): Int {
+    val hue = random.nextDouble() * 360
+    val saturation = 0.55 + random.nextDouble() * 0.3
+    val lightness = 0.6 + random.nextDouble() * 0.12
+    val chroma = (1 - abs(2 * lightness - 1)) * saturation
+    val channel = { n: Int ->
+        val k = (n + hue / 30) % 12
+        (255 * (lightness - chroma / 2 * minOf(k - 3, 9 - k, 1.0).coerceAtLeast(-1.0))).roundToInt()
+    }
+    return (channel(0) shl 16) or (channel(8) shl 8) or channel(4)
+}
 
 private val HEX = Regex("#?([0-9A-Fa-f]{6})")
 

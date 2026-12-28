@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -253,6 +254,8 @@ fun Written(
     enabled: Boolean = true,
     under: String? = null,
     presets: List<Kept> = emptyList(),
+    /** Gives one at random, for the dice beside it. */
+    pick: (() -> String?)? = null,
     save: suspend (String) -> Boolean,
 ) {
     // Of the place it is drawn in: it may be left for the other as this is saved.
@@ -285,6 +288,16 @@ fun Written(
             enabled = enabled,
             label = { Text(name) },
             placeholder = { if (hint.isNotEmpty()) Text(hint) },
+            trailingIcon = pick?.takeIf { enabled }?.let { roll ->
+                {
+                    Dice("$name at random") {
+                        roll()?.let {
+                            typed = it
+                            put(it)
+                        }
+                    }
+                }
+            },
             supportingText = under?.let { { Text(it) } },
             singleLine = lines == 1,
             minLines = lines,
@@ -297,6 +310,10 @@ fun Written(
         put(typed)
     }
 }
+
+@Composable
+private fun Dice(what: String, roll: () -> Unit) =
+    IconButton(onClick = roll) { Icon(painterResource(R.drawable.ic_dices), what) }
 
 @Composable
 private fun PresetPick(presets: List<Kept>, close: () -> Unit, add: (String) -> Unit) = AlertDialog(
@@ -357,6 +374,7 @@ private fun ColourPick(name: String, now: Int?, close: () -> Unit, set: (Int) ->
                     { typed = it.take(7) },
                     label = { Text("Or as a number") },
                     leadingIcon = { Swatch(read) },
+                    trailingIcon = { Dice("A colour at random") { typed = hex(randomColour()) } },
                     isError = read == null,
                     singleLine = true,
                 )

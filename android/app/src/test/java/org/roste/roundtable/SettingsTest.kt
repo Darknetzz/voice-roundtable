@@ -3,6 +3,7 @@ package org.roste.roundtable
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsTest {
@@ -84,6 +85,31 @@ class SettingsTest {
         assertNull(textOf(byteArrayOf(65, 0, 66)))
         assertEquals(listOf("a", "", "b"), pieces("a\r\n\nb"))
         assertEquals(listOf(1000, 1000, 5), pieces("x".repeat(2005)).map { it.length })
+    }
+
+    @Test
+    fun namesAreAtRandomAndNobodyElses() {
+        val names = listOf(listOf("Ada", "Eva"), listOf("Bo", "Tom"))
+        repeat(20) {
+            assertEquals("Eva", randomName("af_bella", listOf("ada", "Bo"), names))
+            assertEquals("Tom", randomName("bm_george", listOf("Bo"), names))
+            assertEquals("Tom", randomName("", listOf("Ada", "Eva", "Bo"), names))
+        }
+        assertEquals("with all of them taken", "Bo", randomName("am_adam", listOf("Bo"), listOf(listOf("Ada"), listOf("Bo"))))
+        assertNull(randomName("af_bella", emptyList(), emptyList()))
+        val read = { more: String -> talkSettings(JSONObject("""{"app":{}$more}""")).names }
+        assertEquals(names, read(""","names":[["Ada","Eva"],["Bo","Tom"]]"""))
+        assertEquals("an older computer", emptyList<List<String>>(), read(""))
+    }
+
+    @Test
+    fun coloursAtRandomAreNeverDim() {
+        repeat(500) {
+            val colour = randomColour()
+            assertEquals(colour, colour and 0xFFFFFF)
+            val channels = channels(colour)
+            assertTrue("$channels", channels.max() >= 180 && channels.max() - channels.min() >= 70)
+        }
     }
 
     @Test

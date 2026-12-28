@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -65,6 +68,9 @@ sealed interface Act {
 
     /** A request to the computer about this line. */
     data class Ask(val what: String) : Act
+
+    /** Show its text by itself, to select a part of. */
+    data object Select : Act
 
     /** Put an emoji on it, or take yours off: on the line as it was in that `edition`. */
     data class React(val emoji: String, val edition: Long?) : Act
@@ -227,6 +233,31 @@ private fun OtherEmoji(close: () -> Unit, react: (String) -> Unit) {
     )
 }
 
+/** The tag a message ended on, which was taken out of its text. */
+@Composable
+private fun ending(line: Line) =
+    line.to?.let { it.name to if (it.colour == null) MaterialTheme.colorScheme.onSurface else seatColour(it.colour) }
+
+/** A message by itself, any part of which can be selected: in the transcript a long press opens its menu. */
+@Composable
+fun SelectText(line: Line, tags: Map<String, Color>, close: () -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text("Select text") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Hold a word, then drag the handles.", style = MaterialTheme.typography.bodySmall)
+            line.thought?.let { Fold("Thinking") { SelectionContainer { Thought(it, tags) } } }
+            val ending = ending(line)
+            if (line.text.isNotEmpty() || ending != null) SelectionContainer {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    Prose(line.text, tags, Modifier.fillMaxWidth(), ending, MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    },
+    confirmButton = { TextButton(onClick = close) { Text("Close") } },
+)
+
 @Composable
 private fun Message(
     app: App,
@@ -290,7 +321,7 @@ private fun Message(
                 line.tokens?.let { Text("${short(it)} tokens", color = weak, style = small) }
             }
             line.thought?.let { Fold("Thinking") { Thought(it, tags) } }
-            val ending = line.to?.let { it.name to if (it.colour == null) colours.onSurface else seatColour(it.colour) }
+            val ending = ending(line)
             val style = when {
                 scene -> type.bodyLarge.copy(fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)
                 line.deed == "did" || line.deed == "happened" -> type.bodyLarge.copy(fontStyle = FontStyle.Italic)
@@ -321,6 +352,10 @@ private fun Message(
                 menu = false
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", line.text))) }
             }, leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null) })
+            if (line.text.isNotEmpty() || line.thought != null) DropdownMenuItem({ Text("Select text") }, {
+                menu = false
+                act(Act.Select)
+            }, leadingIcon = { Icon(painterResource(R.drawable.ic_text_quote), null) })
             // A private message or a note is never replied to in front of everyone.
             line.who?.let { (name, _) ->
                 if (line.kind == "model" && !line.locked) DropdownMenuItem({ Text("Reply, naming $name") }, {
