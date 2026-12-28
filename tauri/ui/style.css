@@ -3706,6 +3706,13 @@ details pre {
   margin: 8px 0;
 }
 
+/* What there is to do about it: Update, then Restart now. */
+#updates button.accent {
+  padding: 10px 22px;
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
 #updates progress {
   width: 240px;
   accent-color: var(--accent);

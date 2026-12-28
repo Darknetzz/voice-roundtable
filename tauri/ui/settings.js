@@ -1725,8 +1725,8 @@ let update = { is: "idle" }; // what the app last said of a newer version
 function updateBox() {
   const { is, version } = update;
   const line = (text, className = "") => el("p", { className }, text);
-  const button = (iconName, label, act, disabled = false) => {
-    const out = el("button", { disabled }, symbol(iconName), label);
+  const button = (iconName, label, act, disabled = false, className = "") => {
+    const out = el("button", { disabled, className }, symbol(iconName), label);
     out.onclick = act;
     return out;
   };
@@ -1741,13 +1741,13 @@ function updateBox() {
     case "found":
       return [
         line(`Version ${version} is out.`),
-        button("download", `Update to ${version}`, () => invoke("update_install").catch(toast)),
+        button("download", `Update to ${version}`, () => invoke("update_install").catch(toast), false, "accent"),
         el("details", { open: true }, el("summary", {}, "What is new"), el("div", { className: "text", innerHTML: markdown(update.notes) })),
       ];
     case "downloading":
       return [line(`Downloading ${version}: ${update.percent}%`), el("progress", { max: 100, value: update.percent, ariaLabel: "Download" })];
     case "ready":
-      return [line(`Version ${version} is installed. It runs from the next start.`), button("refresh-cw", "Restart now", restart)];
+      return [line(`Version ${version} is installed. It runs from the next start.`), button("refresh-cw", "Restart now", restart, false, "accent")];
     default:
       return [look("Check for updates")];
   }
