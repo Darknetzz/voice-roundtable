@@ -42,6 +42,8 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 - A note addressed to a name with a space in it, such as `<note to="Game Master">`, is no longer read aloud
 - Lists to choose from in the settings, such as **Agent** and **Voice**, look like the rest of the app. On Linux they were in the system's grey. Long ones can be searched
 - Android app: an agent whose server has no default model, such as Claude with a key from Anthropic, says that a model must be picked, not that it uses the default
+- **Linux**: a picture on the clipboard, such as a screenshot, can be pasted into the message box
+- A link a seat wrote without a web address, such as `about:blank`, no longer looks like one that works, and a click on it says why nothing opens. So does one the browser could not be opened for
 
 ## [0.25.0] - 2026-12-22
 

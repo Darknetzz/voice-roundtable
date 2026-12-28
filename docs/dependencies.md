@@ -62,6 +62,7 @@ Also uses `anyhow`, `serde` and `serde_json`, at the versions above.
 | `ashpd` (Linux) | 0.14.3 | MIT | Hotkeys under Wayland, from the desktop's portal |
 | `futures-util` (Linux) | 0.3.34 | MIT or Apache-2.0 | Waiting for those |
 | `glib` (Linux) | 0.22.11 | MIT | Names the program, for the desktop to find its icon |
+| `gtk` (Linux) | 0.19.0 | MIT | Pictures pasted from the clipboard |
 | `notify-rust` (Linux) | 4.19.1 | MIT or Apache-2.0 | The desktop's notifications |
 | `pollster` (Linux) | 1.0.3 | MIT or Apache-2.0 | Runs what waits for the portal |
 | `tauri-build` (build) | 2.8.1 | Apache-2.0 or MIT | Tauri's build step |

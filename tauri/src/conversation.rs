@@ -167,6 +167,20 @@ pub fn attach_bytes(window: WebviewWindow, call: State<Call>, request: tauri::ip
     call.with(&window, |engine| engine.attach(upload))
 }
 
+/// The picture on the clipboard, where the web view does not give a paste's to the page: on Linux. Nothing if there is
+/// none. Not on the main thread: it waits for that.
+#[tauri::command(async)]
+pub fn clipboard_image(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    #[cfg(target_os = "linux")]
+    let picture = said(crate::clipboard::picture(&app))?;
+    #[cfg(not(target_os = "linux"))]
+    let picture = {
+        let _ = app;
+        None
+    };
+    Ok(tauri::ipc::Response::new(picture.unwrap_or_default()))
+}
+
 /// How much there is to attach of each saved conversation, to pick one from; one with nothing said
 /// in the open is not among them. Not on the main thread: it reads every file.
 #[tauri::command(async)]

@@ -3980,6 +3980,7 @@ dependencies = [
  "ashpd",
  "futures-util",
  "glib",
+ "gtk",
  "notify-rust",
  "pollster",
  "rfd",

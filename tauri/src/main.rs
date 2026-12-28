@@ -6,6 +6,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod clipboard;
 mod conversation;
 #[cfg(target_os = "linux")]
 mod desktop;
@@ -410,6 +412,7 @@ fn main() -> anyhow::Result<()> {
             conversation::tell,
             conversation::attach_pick,
             conversation::attach_bytes,
+            conversation::clipboard_image,
             conversation::conversation_sizes,
             conversation::attach_conversation,
             conversation::unattach,

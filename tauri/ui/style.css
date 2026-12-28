@@ -1577,6 +1577,13 @@ button.danger:hover:not(:disabled) {
   cursor: pointer;
 }
 
+/* A link with no web address: a click only says so (`followLink`). */
+.text a:not([href^="http://" i], [href^="https://" i], [role="link"]) {
+  color: inherit;
+  text-decoration: none;
+  cursor: auto;
+}
+
 .text code {
   font: var(--code-size) var(--code-font);
   background: var(--code);

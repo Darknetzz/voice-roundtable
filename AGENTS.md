@@ -33,6 +33,7 @@ node --test scripts/ui-tests/selection.test.js  # all of a group archived or del
 node --test scripts/ui-tests/markdown.test.js  # the Markdown preview: where links lead, headings
 node --test scripts/ui-tests/undo.test.js      # undo and redo in the text boxes
 node --test scripts/ui-tests/selects.test.js   # a select opens the app's own list
+node --test scripts/ui-tests/links.test.js     # links in messages: opened, or said why not
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
 python scripts/release.py 0.5.0          # bump, push, wait for CI, then tag and publish its files on GitLab and GitHub
 ```
@@ -123,6 +124,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/src/hotkeys.rs` | The keys that work in every program (`[hotkeys]`): registered, and what they do |
 | `tauri/src/notify.rs`, `notify/` | The desktop's notifications of what `news.rs` finds, and what a click on one opens: Windows' toasts, or D-Bus on Linux |
 | `tauri/src/desktop.rs` | Linux: the app's entry in the user's applications folder, by which the desktop knows it |
+| `tauri/src/clipboard.rs` | Linux: a picture pasted, read through GTK (`clipboard_image`), since WebKitGTK's `paste` event has no files, items or types for one |
 | `tauri/src/portal.rs` | Linux: hotkeys under Wayland, asked of the desktop's portal; `hotkeys::answered` hears what came of it |
 | `tauri/src/export.rs` | Export and import commands: the dialogs, then `history.rs` and `backup.rs` |
 | `tauri/src/scenarios.rs` | The `scenario_*` commands |

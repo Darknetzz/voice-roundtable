@@ -608,6 +608,16 @@ async function attachFile(file) {
   attachedChips();
 }
 
+/// Attach the picture on the clipboard, if there is one.
+async function pastePicture() {
+  try {
+    const bytes = await invoke("clipboard_image");
+    if (bytes.byteLength) await attachFile(new File([bytes], "pasted.png"));
+  } catch (e) {
+    toast(e);
+  }
+}
+
 $("attach").onclick = (e) => {
   e.stopPropagation();
   attachProblem = "";
@@ -655,6 +665,8 @@ async function pickConversation(at) {
 // A pasted picture or file is attached; pasted text goes in the box as usual.
 $("typed").addEventListener("paste", (e) => {
   const pasted = [...(e.clipboardData?.files ?? [])];
+  // Linux' web view tells of a paste but gives no picture: the app looks for one.
+  if (LINUX && !pasted.length && !e.clipboardData?.getData("text/plain")) return pastePicture();
   if (!pasted.length) return;
   e.preventDefault();
   pasted.forEach(attachFile);
@@ -2788,10 +2800,10 @@ dragFiling($("kept"));
 
 // Links open in the browser; the window itself never goes anywhere.
 document.addEventListener("click", (e) => {
-  const link = e.target.closest?.("a[href]");
+  const link = e.target.closest?.("a[href], .text a:not([role=link])");
   if (!link) return;
   e.preventDefault();
-  invoke("open_link", { url: link.href }).catch(() => {});
+  followLink(link);
 });
 document.addEventListener("contextmenu", (e) => {
   unmenu();

@@ -452,6 +452,13 @@ function toast(text) {
 // What the app refused and nothing else caught is said, not lost.
 window.addEventListener?.("unhandledrejection", (e) => toast(e.reason));
 
+/// Open a link in the browser. One a model gave no web address, such as `about:blank`, has lost it to DOMPurify or
+/// leads into the app: that is said, or the click would seem not to work.
+function followLink(link) {
+  if (!/^https?:\/\//i.test(link.getAttribute("href") ?? "")) return toast("That link has no web address to open");
+  invoke("open_link", { url: link.href }).catch(toast);
+}
+
 /// Drag `grip`: `start` is called with the press and returns what each move of the pointer
 /// does, called with the move and the press. A move that returns false ends the drag.
 function dragged(grip, start) {
