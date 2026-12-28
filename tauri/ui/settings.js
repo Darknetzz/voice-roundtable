@@ -2726,7 +2726,7 @@ function modelPick(seat, api, changed) {
   if (!api) {
     const typed = text(...bind(seat, "model"), CLI_DEFAULT);
     const { box, hint } = cliModels(seat.agent, typed, CLI_DEFAULT, true, () => seat.model ?? "", (id) => ((seat.model = id), edited(), changed?.()));
-    return el("div", { className: "stack" }, box, hint);
+    return el("div", { className: "stack" }, box, hint, cliLogin(seat.agent));
   }
   const found = serverOf(seat);
   const fallback = found.table ? meta.servers.find((server) => server.table === found.table)?.model.trim() : "";
@@ -2769,6 +2769,30 @@ function modelPick(seat, api, changed) {
 }
 
 const CLI_DEFAULT = "The CLI's own default";
+
+/// What a CLI is signed in with, by the name the app gives it (`Login`).
+const LOGINS = {
+  subscription: "Signed in with: Claude subscription",
+  console: "Signed in with: API key (Console)",
+  variable: "Signed in with: API key (ANTHROPIC_API_KEY)",
+  helper: "Signed in with: API key (apiKeyHelper)",
+  token: "Signed in with: a token",
+  cloud: "Signed in with: another cloud provider",
+};
+
+/// A line that says what an agent's CLI is signed in with, empty until it has answered and where it does not say.
+function cliLogin(agent) {
+  const line = el("div", { className: "hint" });
+  if (agent !== "claude") return line;
+  invoke("cli_login", { agent }).then(
+    (login) => {
+      if (login === "none") line.replaceChildren(el("span", { className: "bad" }, "Not signed in. Run ", el("code", {}, "claude auth login"), " in a terminal."));
+      else if (LOGINS[login]) line.replaceChildren(el("span", { className: "weak" }, LOGINS[login]));
+    },
+    () => {},
+  );
+  return line;
+}
 
 /// A list of the models an agent's CLI has, with a button to ask again, and under it a line that
 /// says how that goes. `typed` is the box to write one in: there until the CLI has answered, when it

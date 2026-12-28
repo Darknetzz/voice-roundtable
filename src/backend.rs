@@ -225,9 +225,46 @@ fn grok_offers(out: &str) -> Offered {
     offered
 }
 
+/// What Claude's CLI is signed in with, as the page names it. Never whose account or which key.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Login {
+    /// Signed out.
+    None,
+    Subscription,
+    /// A key that signing in at the Console made.
+    Console,
+    /// The key in `ANTHROPIC_API_KEY`.
+    Variable,
+    /// A key from the program its settings name.
+    Helper,
+    Token,
+    /// Another company's cloud.
+    Cloud,
+}
+
+/// What `claude auth status` says. None for what is not known here, such as a way of a later version.
+fn claude_login(out: &str) -> Option<Login> {
+    let said: serde_json::Value = serde_json::from_str(out).ok()?;
+    if !said["loggedIn"].as_bool()? {
+        return Some(Login::None);
+    }
+    Some(match (said["authMethod"].as_str()?, said["apiKeySource"].as_str()) {
+        ("claude.ai", _) => Login::Subscription,
+        ("api_key", Some("/login managed key")) => Login::Console,
+        ("api_key", Some("ANTHROPIC_API_KEY")) => Login::Variable,
+        ("api_key_helper", _) => Login::Helper,
+        ("oauth_token", _) => Login::Token,
+        ("third_party", _) => Login::Cloud,
+        _ => return None,
+    })
+}
+
 /// What a CLI has said of its models, shared by all that is set up from it.
 #[derive(Default)]
 struct Told {
+    /// Whether it can say what it is signed in with, once that is known.
+    says_login: OnceLock<bool>,
     offered: Mutex<Option<Offered>>,
     /// Held while it is asked, so that it is asked once.
     asking: Mutex<()>,
@@ -474,6 +511,28 @@ impl Cli {
         self.told.offered.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.default.clone()
     }
 
+    /// What it is signed in with, asked each time: that changes outside the app. Blocks for half a second. None for
+    /// another CLI than Claude's, and where it does not say.
+    pub fn login(&self) -> Option<Login> {
+        if self.kind != Kind::Claude {
+            return None;
+        }
+        let ask = |args: &[&str]| {
+            let mut command = quiet(&self.exe());
+            command.current_dir(std::env::temp_dir()).args(args);
+            run_child(&mut command, None, Duration::from_secs(5), None).ok()?.ok()
+        };
+        // An older one takes words it does not know for something said to the model, but not beside --help.
+        let known = || {
+            ask(&["auth", "--help"]).is_some_and(|ran| ran.out.contains("claude auth") && ran.out.contains("status"))
+        };
+        if !self.told.says_login.get_or_init(known) {
+            return None;
+        }
+        // Without the user's settings, as for a reply. It fails when it is signed out, and says so all the same.
+        claude_login(&ask(&["--setting-sources=", "auth", "status"])?.out)
+    }
+
     /// One that has said its default, for tests: there is no program behind it.
     #[cfg(test)]
     pub(crate) fn defaulting(default: &str) -> Cli {
@@ -482,7 +541,7 @@ impl Cli {
             exe: PathBuf::new(),
             args: Vec::new(),
             shut: Arc::default(),
-            told: Arc::new(Told { offered: Mutex::new(Some(offered)), asking: Mutex::default() }),
+            told: Arc::new(Told { offered: Mutex::new(Some(offered)), ..Told::default() }),
             model: ("-m", String::new()),
             thinking: String::new(),
             kind: Kind::Codex,
@@ -1254,6 +1313,25 @@ mod tests {
             for broken in ["", "{", "[]", "Not signed in", r#"{"models":3}"#] {
                 assert_eq!(read(broken), Offered::default(), "{broken}");
             }
+        }
+    }
+
+    #[test]
+    fn claude_says_what_it_is_signed_in_with() {
+        let says = |method: &str, source: &str| {
+            let source = if source.is_empty() { String::new() } else { format!(r#","apiKeySource":"{source}""#) };
+            claude_login(&format!("{{\n\"loggedIn\":true,\"authMethod\":\"{method}\"{source}\n}}\n"))
+        };
+        assert_eq!(claude_login(r#"{"loggedIn":false,"authMethod":"none"}"#), Some(Login::None));
+        assert_eq!(says("claude.ai", ""), Some(Login::Subscription));
+        assert_eq!(says("api_key", "/login managed key"), Some(Login::Console));
+        assert_eq!(says("api_key", "ANTHROPIC_API_KEY"), Some(Login::Variable));
+        assert_eq!(says("api_key_helper", "apiKeyHelper"), Some(Login::Helper));
+        assert_eq!(says("oauth_token", ""), Some(Login::Token));
+        assert_eq!(says("third_party", ""), Some(Login::Cloud));
+        assert_eq!(says("something new", ""), None);
+        for broken in ["", "{", "[]", "Not signed in", r#"{"loggedIn":"yes"}"#] {
+            assert_eq!(claude_login(broken), None, "{broken}");
         }
     }
 

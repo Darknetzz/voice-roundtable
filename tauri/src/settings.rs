@@ -3,7 +3,7 @@
 use crate::hotkeys::{self, Problems};
 use crate::workspace::Unsaved;
 use crate::{Call, locked, phone, said, zoom};
-use roundtable::backend::Offered;
+use roundtable::backend::{Login, Offered};
 use roundtable::config::{self, Agent, Config, Seat};
 use roundtable::door::models_of;
 use roundtable::engine::Engine;
@@ -103,7 +103,17 @@ pub fn setup(call: State<'_, Call>) -> Vec<check::Need> {
         let engine = locked(&call.engine);
         (engine.config.clone(), Agent::SEATED.map(|agent| (agent, engine.has_cli(agent))))
     };
-    check::setup(&config, audio::has_mic(), |agent| found.contains(&(agent, true)))
+    let mut needs = check::setup(&config, audio::has_mic(), |agent| found.contains(&(agent, true)));
+    let claude = locked(&call.engine).cli(Agent::Claude);
+    check::sign_in(&mut needs, Agent::Claude, || claude.is_ok_and(|cli| cli.login() == Some(Login::None)));
+    needs
+}
+
+/// What an agent's CLI is signed in with, where it says: Claude's does. The lock is not held while it is asked.
+#[tauri::command(async)]
+pub fn cli_login(call: State<'_, Call>, agent: Agent) -> Option<Login> {
+    let cli = locked(&call.engine).cli(agent).ok()?;
+    cli.login()
 }
 
 /// The settings as shipped, for the Defaults button. Nothing is applied.

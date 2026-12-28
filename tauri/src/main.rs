@@ -429,6 +429,7 @@ fn main() -> anyhow::Result<()> {
             settings::save_servers,
             settings::list_models,
             settings::cli_models,
+            settings::cli_login,
             settings::server_models,
             settings::model_abilities,
             settings::model_capacity,

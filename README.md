@@ -138,7 +138,8 @@ The window is a webview (Tauri).
 
 ## Providers
 
-Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Gemini, DeepSeek,
+Claude, GPT and Grok answer through their CLIs, signed in, with no API key. Under the model of a Claude seat is what its
+CLI is signed in with: your subscription, or a key if you signed in at the Console. Gemini, DeepSeek,
 Ollama and Custom have no CLI here: a seat of theirs (Settings, Agents, Add an agent) sends each reply's request to
 a server, and `providers.toml` says which. Claude, GPT and Grok can be reached that way too, beside their CLIs (below). Copy
 `providers.example.toml` to `providers.toml` (git ignores it because it holds keys) and fill in

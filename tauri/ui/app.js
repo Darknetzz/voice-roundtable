@@ -776,6 +776,8 @@ const NEEDS = {
   grok: ["Grok", "Install Grok's CLI and sign in.", "Grok's CLI", "https://docs.x.ai/build/overview"],
   providers: ["Servers", "Only for Gemini, DeepSeek and servers of your own: add one under Settings, Servers."],
 };
+/// How to sign in to a CLI that is there but signed out.
+const SIGN_INS = { claude: "claude auth login" };
 let needs = []; // what `setup` said last
 let neededFor = null; // the conversation it was asked for
 
@@ -805,18 +807,21 @@ function askSetup() {
 window.addEventListener("focus", () => view && !$("empty").hidden && askSetup());
 
 function drawSetup() {
-  const rows = needs.map(({ name, found, needed }) => {
+  const rows = needs.map(({ name, found, needed, signed_out }) => {
     const [label, how, place, url] = NEEDS[name];
     const mark = symbol(found ? "check" : needed ? "x" : "lucide/minus");
     const about = found ? "Found" : how;
     const row = el("li", { className: found ? "found" : needed ? "lacking" : "" }, mark, el("strong", {}, label), el("span", {}, about));
-    if (!found && url) row.lastChild.append(" ", el("a", { href: url, title: url }, place));
+    if (signed_out) row.lastChild.replaceChildren("Not signed in. Run ", el("code", {}, SIGN_INS[name]), " in a terminal.");
+    else if (!found && url) row.lastChild.append(" ", el("a", { href: url, title: url }, place));
     return row;
   });
+  // Signing in is seen when the window is looked at again; the rest is looked for at the start alone.
+  const restart = needs.some((need) => need.needed && !need.found && !need.signed_out);
   $("setup").replaceChildren(
     el("h3", {}, "Something is missing"),
     el("ul", {}, ...rows),
-    el("p", { className: "weak" }, "Start the app again once it is in place. An agent you do not use can be hidden under Settings, Agents."),
+    el("p", { className: "weak" }, `${restart ? "Start the app again once it is in place. " : ""}An agent you do not use can be hidden under Settings, Agents.`),
   );
 }
 

@@ -531,6 +531,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   Grok by `grok models`. None sends a model anything. Codex marks no default: it is the first listed by `priority`.
   `Engine::played_by` puts the default in where a seat names no model, never waiting for it. A hand-off runs with the
   user's own settings for the CLI, so its default may be another and is not named on the page.
+- What Claude's CLI is signed in with is asked by `claude auth status` (`Cli::login`, the `cli_login` command and `setup`), each time, since
+  it changes outside the app. The page gets a name for the way (`Login`), never the account or the key. A way not known here is left unsaid.
 - What a model takes is asked of its server after a reply (`Api::learn`) or from an agent's page
   (`api::capacity`): an Ollama seat's `api/ps`, any other server's `models` list, once a run for replies.
   `asks_ollama` is the one test of whether Ollama's own addresses may be asked.

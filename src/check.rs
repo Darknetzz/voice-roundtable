@@ -41,6 +41,16 @@ pub struct Need {
     pub found: bool,
     /// Something does not work without it: a hidden agent's CLI is not needed.
     pub needed: bool,
+    /// An agent's CLI that is there, but signed out: then it is not `found`.
+    pub signed_out: bool,
+}
+
+/// Mark an agent's CLI as signed out, if `out` says so. It is asked only where the CLI is there and needed.
+pub fn sign_in(needs: &mut [Need], agent: Agent, out: impl FnOnce() -> bool) {
+    let need = needs.iter_mut().find(|need| need.name == agent.key() && need.found && need.needed);
+    if let Some(need) = need.filter(|_| out()) {
+        (need.found, need.signed_out) = (false, true);
+    }
 }
 
 /// What there is and what is missing. Names and yes or no only, for the page: never a path.
@@ -48,7 +58,7 @@ pub fn setup(config: &Config, microphone: bool, cli: impl Fn(Agent) -> bool) -> 
     let kokoro = &config.kokoro;
     let voice = [&kokoro.model, &kokoro.tokenizer].into_iter().all(|file| config.path(file).is_file());
     let seated = |agent: Agent| config.seats.iter().any(|seat| seat.enabled && seat.agent == agent);
-    let need = |name, found| Need { name, found, needed: true };
+    let need = |name, found| Need { name, found, needed: true, signed_out: false };
     let mut needs = vec![
         need("speech", config.path(&config.stt.model).is_file()),
         need("voice", voice && !config.voices().is_empty()),
@@ -57,12 +67,18 @@ pub fn setup(config: &Config, microphone: bool, cli: impl Fn(Agent) -> bool) -> 
     if !crate::plugin::is_on(config, "voice") {
         needs.clear();
     }
-    needs.extend(Agent::SEATED.map(|agent| Need { name: agent.key(), found: cli(agent), needed: seated(agent) }));
+    needs.extend(Agent::SEATED.map(|agent| Need {
+        name: agent.key(),
+        found: cli(agent),
+        needed: seated(agent),
+        signed_out: false,
+    }));
     needs.push(Need {
         name: "providers",
         found: config.base.join("providers.toml").is_file(),
         // An Ollama seat does without: it falls back to the one on this computer.
         needed: [Agent::Gemini, Agent::Deepseek, Agent::Custom].into_iter().any(seated),
+        signed_out: false,
     });
     needs
 }
@@ -860,6 +876,16 @@ mod tests {
         assert_eq!(missing(&setup(&config, true, |_| true)), ["voice"], "the model has no voices to speak with");
         std::fs::write(base.join(&config.kokoro.voices).join("af_heart.bin"), "").unwrap();
         assert!(missing(&setup(&config, true, |_| true)).is_empty());
+
+        let mut needs = setup(&config, true, |_| true);
+        sign_in(&mut needs, Agent::Claude, || false);
+        assert!(missing(&needs).is_empty());
+        sign_in(&mut needs, Agent::Claude, || true);
+        assert_eq!(missing(&needs), ["claude"]);
+        assert!(needs.iter().all(|need| need.signed_out == (need.name == "claude")));
+        let mut needs = setup(&config, true, |_| false);
+        sign_in(&mut needs, Agent::Claude, || unreachable!("there is none to ask"));
+        assert!(needs.iter().all(|need| !need.signed_out));
 
         // A hidden agent needs no CLI; a seat at a server needs the file that says where it is.
         for seat in &mut config.seats {

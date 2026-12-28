@@ -88,6 +88,8 @@ function start() {
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
       : command === "cli_models"
       ? clis.now
+      : command === "cli_login"
+      ? Promise.resolve(clis.login ?? null)
       : Promise.resolve(command === "notes_here" ? notes.now : null);
   const stored = {}; // `localStorage`
   const said = []; // every command with what it was sent
@@ -601,8 +603,9 @@ test("a seat's page is left alone while its name is typed, and drawn again once 
 });
 
 /// The page of a seat of this conversation, at Claude's CLI, which offers these models.
-async function claudeSeat(model, offered) {
+async function claudeSeat(model, offered, login) {
   const ui = start();
+  ui.clis.login = login;
   ui.clis.now = offered;
   offered.catch(() => {});
   const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model, colour: [1, 2, 3], instructions: "" };
@@ -632,6 +635,18 @@ test("a CLI's models are a list with its default named, and any other can still 
   list().onchange();
   assert.equal(typed().value, "small", "the box starts from the one picked");
   assert.equal(list(), undefined);
+});
+
+test("a seat at Claude's CLI says what that is signed in with, where the CLI does", async () => {
+  const at = async (login) => (await claudeSeat("", Promise.resolve(OFFERED), login)).page;
+  assert.ok(holds(await at("console"), "Signed in with: API key (Console)"));
+  assert.ok(holds(await at("subscription"), "Signed in with: Claude subscription"));
+  const out = await at("none");
+  assert.ok(holds(out, "Not signed in. Run ") && holds(out, "claude auth login"));
+  for (const unknown of [null, "later"]) {
+    const page = await at(unknown);
+    assert.ok(!holds(page, "Not signed in. Run ") && !Object.values({ a: "Signed in with: API key (Console)", b: "Signed in with: Claude subscription" }).some((text) => holds(page, text)));
+  }
 });
 
 test("a model its CLI does not list is kept, and without a list there is the box", async () => {
