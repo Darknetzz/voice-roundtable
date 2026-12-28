@@ -1,6 +1,6 @@
 # Every push to `dev` runs the tests, builds the app for Windows, Linux and Android and replaces the files of the
 # `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
-# hand, with scripts/release.ps1.
+# hand, with scripts/release.py, which publishes the files built here: it knows the jobs and their files by name.
 #
 # It runs on gitlab.kriss.li, which `origin` (gitlab.roste.org) mirrors every push to: some minutes may pass
 # before a pipeline starts.

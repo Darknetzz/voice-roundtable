@@ -2,7 +2,7 @@
 
 What changed in each version, in the sections of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/):
 Added, Changed, Deprecated, Removed, Fixed, Security. New work goes under Unreleased, in the
-section it belongs to; `scripts/release.ps1` turns that into the next version and publishes it.
+section it belongs to; `scripts/release.py` turns that into the next version and publishes it.
 
 ## [Unreleased]
 

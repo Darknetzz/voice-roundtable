@@ -198,8 +198,8 @@ Only for some work:
 | Node and npm | 26.13.1 and 11.20.0 | The page's tests, `scripts/editor.ps1` |
 | JDK and Android SDK | 27.0.1.1 and platform 37.2 | The Android app |
 | Android NDK and `cargo-ndk` | 28.0.13004108 and 4.1.2 | The engine inside the Android app |
-| Python | 3.13.17 | `scripts/icons.py`, `scripts/android-icons.py`, `benchmarks/quick.py`. Standard library only |
-| `glab` and `gh` | 1.140.0 and 2.108.0 | `scripts/release.ps1` |
+| Python | 3.13.17 | `scripts/release.py`, `scripts/icons.py`, `scripts/android-icons.py`, `benchmarks/quick.py`. Standard library only |
+| `glab` and `gh` | 1.140.0 and 2.108.0 | `scripts/release.py` |
 
 ## Keeping this right
 

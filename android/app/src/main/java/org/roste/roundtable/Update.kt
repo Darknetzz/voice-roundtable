@@ -35,7 +35,7 @@ private const val RELEASES = "https://api.github.com/repos/Darknetzz/voice-round
 /** Where every file of a release is, whatever the list says. */
 private const val FILES = "https://github.com/Darknetzz/voice-roundtable/releases/download/"
 
-/** How `scripts/release.ps1` ends the notes it publishes: about the computer, and the same each time. */
+/** How `scripts/release.py` ends the notes it publishes: about the computer, and the same each time. */
 private const val FOOT = "\n\nWindows x64. Needs the models"
 
 /** The release with the latest build of `dev`, and this app in it, as `scripts/ci/publish-dev.sh` puts them there. */
@@ -96,7 +96,7 @@ fun newest(list: String, current: String, committed: String, dev: Boolean): Rele
             val since = body(build).let { if (SINCE in it) SINCE + it.substringAfter(SINCE).trim() else "" }
             return checked(version, (listOf(since) + notes(newer)).joinToString("\n\n").trim(), asset)
         }
-        // The name `scripts/release.ps1` gives the app.
+        // The name `scripts/release.py` gives the app.
         val fits = newer.dropWhile { (number, release) -> release.asset(file(number)) == null }
         val (number, release) = fits.firstOrNull() ?: return null
         return checked(number.joinToString("."), notes(fits).joinToString("\n\n"), release.asset(file(number))!!)

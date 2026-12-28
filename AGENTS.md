@@ -33,7 +33,7 @@ node --test scripts/ui-tests/selection.test.js  # all of a group archived or del
 node --test scripts/ui-tests/markdown.test.js  # the Markdown preview: where links lead, headings
 node --test scripts/ui-tests/undo.test.js      # undo and redo in the text boxes
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
-scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
+python scripts/release.py 0.5.0          # bump, push, wait for CI, then tag and publish its files on GitLab and GitHub
 ```
 
 There is no Node, bundler or `tauri-cli`: the page in `tauri/ui/` is plain files that
@@ -61,7 +61,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - After the push, find the commit's pipeline on gitlab.kriss.li (`kriss/voice-roundtable`; the mirror can take some minutes) and
   wait for its `test` stage in the background. The change is done when that is green: until then say that it is pending.
 - Red: fix it at once, with a new commit. Cancelled by a newer push: the newer pipeline counts.
-- Run the full suite here only when CI cannot be reached. `scripts/release.ps1` still runs it itself.
+- Run the full suite here only when CI cannot be reached. A release has CI run it too.
 
 ## Layout
 
@@ -312,7 +312,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - The app updates itself (`update.rs`) only when the user presses Update, only from this repository's GitHub releases over
   HTTPS, and only with a file that has the SHA-256 GitHub lists. `update_channel` says which: numbered versions by their number,
   or `dev-rolling` as well, by the time of its commit (`created_at` against `BUILD_COMMITTED`), never an older one. The page names no version, address or file, and a phone
-  can neither check nor update. The exe is found by the name `scripts/release.ps1` gives it: keep the two together.
+  can neither check nor update. The exe is found by the name `scripts/release.py` gives it: keep the two together.
 - The Android app updates itself by the same rules (`Update.kt`: keep `newest` in step with `update.rs`), only when its user
   presses Update and never during a call, since Android ends the app to install. The file goes straight into Android's
   install session, which is given up if the checksum differs. The debug build is another app to Android and has no updates.
@@ -733,12 +733,12 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 
 `CHANGELOG.md` gets a line under Unreleased for each change worth telling a user about, in the
 commit that makes it, in its Keep a Changelog section (`### Added`, `Changed`, `Fixed`, ...; add
-the heading if it is not there yet). `scripts/release.ps1 <version>` moves those lines under the version, bumps
-`Cargo.toml`, `tauri/Cargo.toml` and `tauri.conf.json`, runs fmt, clippy and the tests, commits
-and tags `v<version>` on `dev`, builds (so the exe's build line names that commit), pushes, moves `main` up to it, and creates the release with `roundtable.exe` on GitLab
-(`glab`) and then on GitHub (`gh`, once the mirror has the tag), then adds the Linux app that CI built of that commit, with the Android app if
-`android/keystore.properties` is there to sign it. Run with a tag that exists, it
-only publishes what is missing. A release is published: ask before running it.
+the heading if it is not there yet). `scripts/release.py <version>`, on Windows or Linux, moves those lines under the version, bumps
+`Cargo.toml`, `tauri/Cargo.toml` and `tauri.conf.json`, commits and pushes that to `dev`, and waits until CI has tested and built that commit.
+It builds nothing itself: it takes CI's three files, checks that the Android app has the key of the last release, and only then tags
+`v<version>`, moves `main` up to it, and creates the release on GitLab (`glab`) and on GitHub (`gh`, once the mirror has the tag).
+Push nothing else to `dev` until it is done: that cancels CI's work on the release. Run again with the same version, it goes on from
+where it stopped and publishes only what is missing; CI keeps its files for 3 days. A release is published: ask before running it.
 
 Every push to `dev` is tested, then built, by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`; a test that fails publishes nothing): the exe on the Windows runner, the
 Linux and Android apps in Docker, and all three replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
@@ -751,5 +751,5 @@ It runs on gitlab.kriss.li, a mirror of `origin` (`kr-win11` and `kr-docker01`),
 
 `origin` is the self-hosted GitLab and the only remote; GitHub is a read-only mirror, never
 push there. Work lands directly on `dev`, the default branch, with short commit messages. `main` is
-the latest release: only `scripts/release.ps1` moves it. `tauri` is where work landed before `dev`, and
+the latest release: only `scripts/release.py` moves it. `tauri` is where work landed before `dev`, and
 `egui` the app before the Tauri window: neither moves any more. No feature branches or merge requests unless asked.

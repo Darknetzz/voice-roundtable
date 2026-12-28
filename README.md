@@ -928,7 +928,8 @@ keyAlias=roundtable
 keyPassword=...
 ```
 
-`storeFile` is found from `android/`. With this file, `scripts/release.ps1` attaches the app to the release.
+`storeFile` is found from `android/`. The app in a release is built and signed by GitLab CI, which gets
+the key from this file by `scripts/ci/set-variables.ps1`.
 [docs/phone.md](docs/phone.md) describes what goes over the connection.
 
 ## Build

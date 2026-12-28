@@ -17,7 +17,7 @@ use std::time::Duration;
 const RELEASES: &str = "https://api.github.com/repos/Darknetzz/voice-roundtable/releases?per_page=50";
 /// Where every file of a release is, whatever the list says.
 const FILES: &str = "https://github.com/Darknetzz/voice-roundtable/releases/download/";
-/// How `scripts/release.ps1` ends the notes it publishes: the same for each version.
+/// How `scripts/release.py` ends the notes it publishes: the same for each version.
 const FOOT: &str = "\n\nWindows x64. Needs the models";
 /// The release with the latest build of `dev`, as `scripts/ci/publish-dev.sh` puts it there.
 const ROLLING: &str = "dev-rolling";
@@ -139,7 +139,7 @@ fn newest(list: &str, current: &str, committed: &str, channel: Channel) -> Resul
             return checked(version, all.join("\n\n").trim().to_string(), &release.assets[at]).map(Some);
         }
     }
-    // The name `scripts/release.ps1` gives the exe.
+    // The name `scripts/release.py` gives the exe.
     let exe = |(number, release): &([u32; 3], Listed)| {
         let name = file(&named(*number));
         release.assets.iter().position(|asset| asset.name == name)
