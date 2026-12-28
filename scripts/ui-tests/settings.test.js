@@ -35,6 +35,7 @@ class Element {
   }
   addEventListener(on, act) {
     if (on === "focusout") this.left = act;
+    if (on === "change") this.changed = act;
   }
   contains() {
     return false;
@@ -1668,4 +1669,27 @@ test("a scenario that is gone is said, with nothing to update", async () => {
   assert.ok(told().includes("The scenario cannot be read"), told());
   const button = pick(ui.elements.page, (node) => node.tagName === "BUTTON" && (node.children ?? []).includes("Update from the scenario…"));
   assert.equal(button.disabled, true);
+});
+
+test("an on/off list is green while on and red while off, also as the settings say", async () => {
+  const [good, bad] = ["var(--good)", "var(--muted)"];
+  for (const [now, app, colour] of [[true, false, good], [false, true, bad], [null, true, good], [null, false, bad]]) {
+    const ui = start();
+    Object.assign(ui.view, { fair: now, flow: now === null ? null : { until_tagged: now, next_by: "order" } });
+    const open = ui.window.settingsOpen("conversation:flow");
+    await settled();
+    const { config } = answer();
+    for (const each of ui.asked.splice(0)) each.answer({ config: { ...config, fair_rotation: app, until_tagged: app } });
+    await open;
+    const [until, , fair] = all(ui.elements.page, (node) => node.tagName === "SELECT");
+    for (const pick of [until, fair]) {
+      assert.equal(pick.style.color, colour, `${now}, with the settings ${app}`);
+      assert.deepEqual(Array.from(pick.children, (option) => option.style.color), [app ? good : bad, good, bad]);
+      for (const [value, after] of [["on", good], ["off", bad], ["app", app ? good : bad]]) {
+        pick.value = value;
+        pick.changed();
+        assert.equal(pick.style.color, after);
+      }
+    }
+  }
 });
