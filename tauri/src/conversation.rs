@@ -174,7 +174,7 @@ pub fn clipboard_image(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     #[cfg(target_os = "linux")]
     let picture = said(crate::clipboard::picture(&app))?;
     #[cfg(not(target_os = "linux"))]
-    let picture = {
+    let picture: Option<Vec<u8>> = {
         let _ = app;
         None
     };
