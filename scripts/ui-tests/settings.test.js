@@ -839,7 +839,7 @@ test("Add a preset… offers those of the box's type and of any, and adds the on
   const seat = { name: "Ada", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "" };
   for (const [to, offered] of [
     ["conversation:brief", ["Brief", "Council", "Old"]],
-    ["general", ["Brief", "Council", "Old"]],
+    ["prompt", ["Brief", "Council", "Old"]],
     ["cast-0", ["Brief", "Old", "Snake"]],
     ["seat-0", ["Brief", "Old", "Snake"]],
   ]) {
@@ -1214,10 +1214,54 @@ test("what goes for every conversation is under Turns & limits, not under Call",
     return words(ui.elements.page);
   };
   const [turns, call] = [await on("turns"), await on("call")];
-  const moved = ["Go on until tagged", "Next to speak", "Fair rotation", "Whispers", "Reply cap", "Seats in a conversation", "Give up on a reply after", "Stop handed-off work after"];
-  for (const name of [...moved, "Empty conversations"]) assert.ok(turns.includes(name), `${name} is under Turns & limits`);
+  const moved = ["Go on until tagged", "Next to speak", "Fair rotation", "Whispers", "Reply cap", "Seats in a conversation", "Give up on a reply after"];
+  for (const name of [...moved, "Previous conversations", "Add a space after a tag you pick", "Empty conversations"]) assert.ok(turns.includes(name), `${name} is under Turns & limits`);
   for (const name of moved) assert.ok(!call.includes(name), `${name} is not under Call`);
   for (const name of ["Call volume", "App sounds", "Mic threshold"]) assert.ok(call.includes(name), `${name} is under Call`);
+});
+
+test("each setting is on the page of what it is about", async () => {
+  const words = (node) => (typeof node === "string" ? [node] : (node?.children ?? []).flatMap(words));
+  const plugin = { id: "handoff", name: "Code hand-off", about: "", icon: "lucide/x", tags: [], features: [], tools: [], version: "1", since: "1" };
+  const on = async (page, plugins = answer().config.plugins) => {
+    const ui = start();
+    const open = ui.window.settingsOpen(page);
+    await settled();
+    for (const each of ui.asked.splice(0)) each.answer({ config: { ...answer().config, plugins }, plugins: [plugin] });
+    await open;
+    return { page: words(ui.elements.page), nav: words(ui.elements.nav) };
+  };
+  const told = ["Reply language", "Instructions"];
+  const work = ["Run handed-off work", "Stop handed-off work after"];
+  const turns = ["Go on until tagged", "Fair rotation", "Whispers", "Open notes", "Space after a tag"];
+  for (const [page, there, not] of [
+    ["general", ["Notifications", "Updates", "Versions"], [...told, "Previous conversations", "Tags"]],
+    ["prompt", ["For every seat", ...told], []],
+    ["conversation:prompt", [], ["For every seat", ...told]],
+    ["turns", [], work],
+    ["plugin-handoff", work, ["No settings of its own."]],
+    ["conversation:flow", turns, []],
+    ["conversation:brief", ["Character mode", "Actions", "Seats can read previous conversations"], turns],
+  ]) {
+    const shown = (await on(page)).page;
+    for (const name of there) assert.ok(shown.includes(name), `${name} is on ${page}`);
+    for (const name of not) assert.ok(!shown.includes(name), `${name} is not on ${page}`);
+  }
+  const { nav } = await on("general", { ...answer().config.plugins, voice: false, workspace: false });
+  assert.ok(nav.includes("Sound & hotkeys") && !nav.includes("Workspace"));
+  assert.ok(nav.indexOf("App") < nav.indexOf("Plugins") && nav.indexOf("Plugins") < nav.indexOf("Conversations"));
+});
+
+test("the app's settings do not open on the conversation's Turns", async () => {
+  const ui = start();
+  await opened(ui, "conversation:flow");
+  shows(ui, "conversation", "flow");
+  // The button, which names no page: they open where they were left, and that page is not theirs.
+  const open = ui.elements["open-settings"].onclick();
+  await settled();
+  for (const each of ui.asked.splice(0)) each.answer();
+  await open;
+  shows(ui, "app", "general");
 });
 
 test("the changelog is read as versions, without its first lines, its links and what is empty", async () => {
@@ -1290,7 +1334,8 @@ const all = (node, is) => (node?.children ?? []).flatMap((child) => [...(is(chil
 test("a wording of one's own is kept until it is the app's again", async () => {
   const ui = start();
   await opened(ui, "prompt");
-  const [links, notes] = all(ui.elements.page, (node) => node.tagName === "TEXTAREA");
+  // The first is the instructions for every seat.
+  const [, links, notes] = all(ui.elements.page, (node) => node.tagName === "TEXTAREA");
   assert.equal(links.value, "Links: as {human} sees them.");
   const warnings = () => all(ui.elements.page, (node) => node.className === "bad").map((node) => node.textContent);
   notes.value = "Remember things.";
@@ -1324,11 +1369,11 @@ test("a conversation's wording is sent when its box is left, and can be the app'
   ]);
 });
 
-/// The settings open on General, with a few of their values, and what a phone made of them.
+/// The settings open on Prompt, with a few of their values, and what a phone made of them.
 async function changedElsewhere(change, before = () => {}) {
   const ui = start();
   const config = { ...answer().config, reply_language: "English", instructions: "", about: "Me", reply_cap: 5, seat: [{ name: "Ada", model: "a", speed: 1 }] };
-  const open = ui.window.settingsOpen("general");
+  const open = ui.window.settingsOpen("prompt");
   await settled();
   const draft = structuredClone(config); // what the settings edit from here on
   ui.asked.shift().answer({ config: draft });

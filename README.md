@@ -42,7 +42,7 @@ The window is a webview (Tauri).
   another, that model goes on.
 - Name several ("Claude and Grok, …") and those answer once each, in that order.
 - Typing @ in the message box suggests who is in the conversation; the one picked gets a space
-  after it (`tag_space`, in Settings or for one conversation under Instructions). Everyone tagged
+  after it (`tag_space`, in Settings or for one conversation under Turns). Everyone tagged
   ("… @Claude and @Grok?") answers, wherever in the sentence the tags are.
 - Name nobody, or say "all of you", and everyone answers once. Whoever spoke last goes first.
   `@everyone` does the same even with a seat named, which then goes first; a seat can end
@@ -52,11 +52,11 @@ The window is a webview (Tauri).
   `reply_cap` replies (default 4) have been given since you last spoke; then it is your turn.
 - Only your speech or typed text refills the cap.
 - With **Go on until tagged** (`until_tagged`, in Settings or for one conversation under
-  Instructions) the seats talk on: a reply that tags nobody passes the turn to the next seat
+  Turns) the seats talk on: a reply that tags nobody passes the turn to the next seat
   (`next_by`: in seating order, or whoever spoke least lately) until one tags you or the cap
   runs out. A seat you addressed alone still hands back to you.
 - With **Fair rotation** (`fair_rotation`, on by default, in Settings or for one conversation under
-  Instructions) two seats cannot tag each other back and forth while another waits: tags may call
+  Turns) two seats cannot tag each other back and forth while another waits: tags may call
   one seat back once, then whoever waited longest speaks. The seat that was tagged is reminded of it
   when its turn comes. Your own tags always count. A seat with **Outside the rotation** on its page,
   such as a judge, can always be tagged and is never waited for.
@@ -64,7 +64,7 @@ The window is a webview (Tauri).
   **Talk over the seats** (`talk_over`, in Settings, Call): the mic stays open, and speaking cuts the seat off.
   The Android app has a switch of its own for calls on the phone, under Settings, This phone.
   **Esc** (or the Cut off button) stops the speaker and hands control back to you.
-- **Hotkeys** (`[hotkeys]`, in Settings, Call) work while another program has the focus: one cuts off whoever speaks, one
+- **Hotkeys** (`[hotkeys]`, in Settings, Call, or Sound & hotkeys with Voice off) work while another program has the focus: one cuts off whoever speaks, one
   mutes the mic, and with one for **Hold to talk** the mic is open only while it is held down, also over a seat that
   speaks. None is set at first, since a key taken here is gone from every other program.
 - **Notifications** (`notifications`, in Settings, General): while the app is in the background, Windows or your Linux desktop tells you when
@@ -76,7 +76,7 @@ The window is a webview (Tauri).
 - A seat's reply that failed or timed out has **Try again** on its line: the seat is asked
   again once the floor is free.
 - You can speak English or Norwegian. Replies are in the language you used last, unless you set one: **Reply language** in
-  Settings, General (`reply_language`). Kokoro has no Norwegian voice and reads it as if it were English: set English for calls if that bothers you.
+  Settings, Prompt (`reply_language`). Kokoro has no Norwegian voice and reads it as if it were English: set English for calls if that bothers you.
 - **Mic** mutes your microphone (typing still works). The speaker button
   beside it opens two volumes, **Call** for the voices (`volume`) and **App sounds** for messages that come and calls that
   start or end (`sound_volume`), and **Mute**; a right click on it mutes at once. Muted, replies
@@ -228,7 +228,7 @@ token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the w
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model
 alone, and the sender keeps a copy among its own notes.
 Seats seldom do that by themselves: **Whispers** (`whispers`, in Settings or for one conversation
-under Instructions) encourages them to, for comparing views, making plans or taking sides. The
+under Turns) encourages them to, for comparing views, making plans or taking sides. The
 other seat reads a whisper on its next turn and may whisper back; you see them all.
 The seats are not told that you do, unless **Open notes** (`open_notes`, set in the same places) is on.
 Each model is shown the last 200 lines of the conversation and its latest notes.
@@ -266,7 +266,7 @@ A seat's page shows what it is told, part by part, each marked with the setting 
 own words can be put differently, or left out, block by block: under Prompt in Settings for every
 conversation, and in a conversation's settings for that one.
 
-Settings has an Instructions box: what you write there is added to what every model is told.
+Settings, Prompt has an Instructions box: what you write there is added to what every model is told.
 A conversation can have instructions of its own too (Conversation, above it, then Instructions):
 every seat in that conversation is given them, knows the others were too, and they are saved
 with it. Changing them leaves a line in the conversation.
@@ -307,7 +307,7 @@ to the provider of every seat the message goes to, whoever was in that conversat
 
 Seats know only the conversation they are in. With **Seats can read previous conversations** ticked in a
 conversation's settings, under Instructions, they can look things up in the others, so that "what did we decide about X
-last week?" has an answer. It is off until you tick it; `past_conversations` (Settings, General) sets it for new
+last week?" has an answer. It is off until you tick it; `past_conversations` (Settings, Turns & limits) sets it for new
 conversations and changes none that are there.
 
 | Tool | Gives |
@@ -469,7 +469,7 @@ Nothing runs yet:
 
 A seat's work runs without that click only where you say so: **Run without asking**, for each project
 or for the whole conversation on its Projects page, or for all of them (`handoff_auto`, Settings →
-Turns & limits). The project's say goes before the conversation's, and that before the settings'. All
+Plugins → Code hand-off). The project's say goes before the conversation's, and that before the settings'. All
 are off at first. Turning it on starts nothing that waits already. In each project one piece runs at a
 time and the next is marked Next in line. After five pieces since your last message more of it waits
 for **Run**, since a seat that is told how its work went may hand off more. The code agent then changes
@@ -513,7 +513,7 @@ So check what your settings let it do before you press Run, or let work run with
 `permissions.allow` does not list is refused and reported. Your instructions still hold: if your
 `CLAUDE.md` says to commit and push, it will try, and say so when it cannot.
 
-Work is stopped after `handoff_timeout_mins` (30, Settings → Turns & limits, "Stop handed-off
+Work is stopped after `handoff_timeout_mins` (30, Settings → Plugins → Code hand-off, "Stop handed-off
 work after").
 
 ### Sessions

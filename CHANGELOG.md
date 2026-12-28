@@ -24,6 +24,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Changed
 
+- Settings are grouped by what they are about: **Reply language** and **Instructions** are under Prompt, **Previous conversations** and the space after a tag under Turns & limits, and what goes for handed-off work under Plugins, Code hand-off. A conversation's settings have a **Turns** page of their own, taken out of Instructions
 - Android app: who is thinking or speaking is shown in a strip over the message box, in the seat's colour, instead of in small text under the title
 - Android app: the seats under a conversation's title have their icons and colours, and what a seat thought is smaller and fainter than what it said
 - Android app: a tap on a conversation's title opens its settings, and the app's settings have a button of their own over the list, no longer in the ⋮ menu

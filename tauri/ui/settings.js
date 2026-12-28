@@ -89,6 +89,7 @@ const PLUGIN_PAGES = {
   workspace: () => pageLink("workspace", "Where the files sit…"),
   terminal: () => pageLink("workspace-terminal", "Where terminals sit, and the shell…"),
   phone: () => pageLink("phone", "Pair a phone, and the port…"),
+  handoff: () => handoffSettings(),
   git: () => gitSettings(), diagnostics: () => diagnosticsSettings(),
   images: () => imagesSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
@@ -1021,26 +1022,8 @@ const pages = {
       invoke("set_character", { on: character.checked });
     };
     actions.onchange = () => invoke("set_actions", { on: actions.checked });
-    // The conversation's own way of running turns, or the settings' (no flow); also at once.
-    const own = view?.flow;
-    const until = el("select", {},
-      ...[["app", `As in Settings (${draft?.until_tagged ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
-        el("option", { value, selected: value === (own ? (own.until_tagged ? "on" : "off") : "app") }, label)));
-    const nextBy = el("select", {}, ...NEXT_BY.map(([value, label]) =>
-      el("option", { value, selected: value === (own?.next_by ?? draft?.next_by ?? "order") }, label)));
-    const sendFlow = () => {
-      nextBy.disabled = until.value === "app";
-      const flow = until.value === "app" ? null : { until_tagged: until.value === "on", next_by: nextBy.value };
-      invoke("set_flow", { flow });
-    };
-    nextBy.disabled = !own;
-    until.onchange = nextBy.onchange = sendFlow;
-    const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
-    const spaced = ownSay(view?.tag_space, draft?.tag_space, "set_tag_space");
-    const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
-    const openNotes = ownSay(view?.open_notes, draft?.open_notes, "set_open_notes");
     return [
-      headed("h2", "Instructions", "Given to everyone in this conversation, after the instructions under General. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation."),
+      headed("h2", "Instructions", "Given to everyone in this conversation, after those under Prompt in the app settings. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation."),
       box,
       picker,
       el(
@@ -1072,6 +1055,31 @@ const pages = {
           ]
         : []),
       ...summarySection(),
+    ];
+  },
+
+  /// How turns go in this conversation. At once, from the next reply, as the switches under Instructions.
+  flow: () => {
+    // The conversation's own way of running turns, or the settings' (no flow); also at once.
+    const own = view?.flow;
+    const until = el("select", {},
+      ...[["app", `As in Settings (${draft?.until_tagged ? "on" : "off"})`], ["on", "On"], ["off", "Off"]].map(([value, label]) =>
+        el("option", { value, selected: value === (own ? (own.until_tagged ? "on" : "off") : "app") }, label)));
+    const nextBy = el("select", {}, ...NEXT_BY.map(([value, label]) =>
+      el("option", { value, selected: value === (own?.next_by ?? draft?.next_by ?? "order") }, label)));
+    const sendFlow = () => {
+      nextBy.disabled = until.value === "app";
+      const flow = until.value === "app" ? null : { until_tagged: until.value === "on", next_by: nextBy.value };
+      invoke("set_flow", { flow });
+    };
+    nextBy.disabled = !own;
+    until.onchange = nextBy.onchange = sendFlow;
+    const fair = ownSay(view?.fair, draft?.fair_rotation, "set_fair");
+    const spaced = ownSay(view?.tag_space, draft?.tag_space, "set_tag_space");
+    const whispers = ownSay(view?.whispers, draft?.whispers, "set_whispers");
+    const openNotes = ownSay(view?.open_notes, draft?.open_notes, "set_open_notes");
+    return [
+      headed("h2", "Turns", "How turns go in this conversation. The app's own are under Turns & limits in its settings."),
       headed("h3", "Go on until tagged", "Seats talk on until one tags you: a reply that tags nobody passes the turn to the next one. The reply cap still ends it."),
       el("div", { className: "buttons" }, until, nextBy),
       headed("h3", "Fair rotation", "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
@@ -1088,26 +1096,6 @@ const pages = {
   general: () => [
     el("h2", {}, "General"),
     grid(
-      [
-        "Reply language",
-        text(...bind(draft, "reply_language"), "Same as yours"),
-        `Empty: the language you write or speak.${pluginSet("voice") ? " The Kokoro voices only speak English well." : ""}`,
-      ],
-      [
-        "Instructions",
-        instructions("group", ...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
-        "Added to what every model is told.",
-      ],
-      [
-        "Tags",
-        check(...bind(draft, "tag_space"), "Add a space after a tag you pick"),
-        "When you pick a seat or a group from the list that @ opens in the message box. A conversation can choose its own.",
-      ],
-      [
-        "Previous conversations",
-        check(...bind(draft, "past_conversations"), "Seats in new conversations can search and read them"),
-        `What was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Conversations you have now stay as they are; each has its own switch under Instructions.`,
-      ],
       [
         "Notifications",
         check(...bind(draft, "notifications"), `${LINUX ? "Your desktop" : "Windows"} tells you of replies while the app is in the background`),
@@ -1176,27 +1164,25 @@ const pages = {
           show: (v) => `${v} s`,
         }),
       ],
-      ...(pluginSet("handoff")
-        ? [
-            [
-              "Stop handed-off work after",
-              slider(...bind(draft, "handoff_timeout_mins"), { min: 5, max: 120, show: (v) => `${v} min` }),
-              "Work a project's code agent was given.",
-            ],
-            [
-              "Run handed-off work",
-              check(...bind(draft, "handoff_auto"), "Without asking"),
-              `${RUNS_ALONE} A conversation and each of its projects can say otherwise.`,
-            ],
-          ]
-        : []),
     ),
-    el("h3", {}, "List"),
-    grid([
-      "Empty conversations",
-      check(...bind(draft, "keep_empty"), "Keep them in the list"),
-      "Off removes one with nobody in it and nothing said when you leave it, and as the app starts.",
-    ]),
+    el("h3", {}, "Conversations"),
+    grid(
+      [
+        "Previous conversations",
+        check(...bind(draft, "past_conversations"), "Seats in new conversations can search and read them"),
+        `What was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Conversations you have now stay as they are; each has its own switch under Instructions.`,
+      ],
+      [
+        "Tags",
+        check(...bind(draft, "tag_space"), "Add a space after a tag you pick"),
+        "When you pick a seat or a group from the list that @ opens in the message box. A conversation can choose its own.",
+      ],
+      [
+        "Empty conversations",
+        check(...bind(draft, "keep_empty"), "Keep them in the list"),
+        "Off removes one with nobody in it and nothing said when you leave it, and as the app starts.",
+      ],
+    ),
   ],
 
   presets: () => keptList("preset"),
@@ -1459,6 +1445,9 @@ const pages = {
         check(() => !draft.fold_notes, (v) => (draft.fold_notes = !v), "Show the seats' notes unfolded"),
         "Off, only who wrote one shows until it is opened.",
       ],
+      ),
+      el("h3", {}, "Conversation list"),
+      grid(
       [
         "Conversations",
         dotsCheck(),
@@ -1479,7 +1468,7 @@ const pages = {
   },
 
   call: () => [
-    el("h2", {}, pluginSet("voice") ? "Call" : "Sound"),
+    el("h2", {}, pluginSet("voice") ? "Call" : "Sound & hotkeys"),
     ...(pluginSet("voice") ? [el("h3", {}, "Sound")] : []),
     grid(...(pluginSet("voice") ? [["Call volume", loudness("volume"), "The seats' voices. The speaker button by your name has both volumes too."]] : []), [
       "App sounds",
@@ -2195,6 +2184,22 @@ function workspacePreview() {
   preview.id = "workspace-preview";
   Object.assign(preview.style, layoutAreas(draft.workspace, PREVIEW_SIZES));
   return preview;
+}
+
+/// Code hand-off's own settings, on its page.
+function handoffSettings() {
+  return grid(
+    [
+      "Run handed-off work",
+      check(...bind(draft, "handoff_auto"), "Without asking"),
+      `${RUNS_ALONE} A conversation and each of its projects can say otherwise.`,
+    ],
+    [
+      "Stop handed-off work after",
+      slider(...bind(draft, "handoff_timeout_mins"), { min: 5, max: 120, show: (v) => `${v} min` }),
+      "Work a project's code agent was given.",
+    ],
+  );
 }
 
 /// The Git plugin's own settings, on its page.
@@ -3652,21 +3657,21 @@ const SOURCES = {
   app: ["The app", "--weak", "prompt", "prompt"],
   character: ["Character mode", "--syn-keyword", "prompt", "brief"],
   actions: ["Actions", "--syn-invalid", "prompt", "brief"],
-  goes_on: ["Go on until tagged", "--syn-function", "turns", "brief"],
+  goes_on: ["Go on until tagged", "--syn-function", "turns", "flow"],
   groups: ["Groups", "--syn-number", "prompt", "seat"],
-  whispers: ["Whispers", "--syn-property", "turns", "brief"],
-  open_notes: ["Open notes", "--syn-string", "turns", "brief"],
+  whispers: ["Whispers", "--syn-property", "turns", "flow"],
+  open_notes: ["Open notes", "--syn-string", "turns", "flow"],
   tools: ["Tools", "--syn-type", "connectors", "connectors"],
   projects: ["Projects", "--git-added", "prompt", "projects"],
   handoff: ["Code hand-off", "--git-changed", "plugin-handoff", "app:plugin-handoff"],
-  past: ["Previous conversations", "--voice", "general", "brief"],
+  past: ["Previous conversations", "--voice", "turns", "brief"],
   files: ["Files", "--syn-string", "seat", "seat"],
   images: ["Images", "--syn-type", "plugin-images", "app:plugin-images"],
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
   reactions: ["Reactions", "--syn-keyword", "seat", "seat"],
   about: ["About you", "--good", "you", "app:you"],
-  brief: ["This conversation's instructions", "--accent", "general", "brief"],
-  general: ["Your instructions for all", "--warn", "general", "app:general"],
+  brief: ["This conversation's instructions", "--accent", "prompt", "brief"],
+  general: ["Your instructions for all", "--warn", "prompt", "app:prompt"],
   own: ["Its own instructions", "--bad", "seat", "seat"],
 };
 /// Whose wording a block has, where it is not the app's.
@@ -3746,6 +3751,23 @@ function promptPage() {
     ? "How the app tells the seats of this conversation what to do. A block is worded as in the app settings until you choose otherwise. Counts from the next reply."
     : "How the app tells every seat what to do, block by block. A seat is told only the blocks that apply; its page shows which. A conversation can have wordings of its own. Counts from the next reply.";
   const out = [headed("h2", "Prompt", about, FILLED)];
+  if (!mine) {
+    out.push(
+      el("h3", {}, "For every seat"),
+      grid(
+        [
+          "Reply language",
+          text(...bind(draft, "reply_language"), "Same as yours"),
+          `Empty: the language you write or speak.${pluginSet("voice") ? " The Kokoro voices only speak English well." : ""}`,
+        ],
+        [
+          "Instructions",
+          instructions("group", ...bind(draft, "instructions"), "Such as: keep it brief, or who you are"),
+          "Added to what every model is told.",
+        ],
+      ),
+    );
+  }
   let last = "";
   for (const text of meta.wordings) {
     if (text.title !== last) out.push(el("h3", {}, (last = text.title)));
@@ -4061,7 +4083,7 @@ function seatPage(i, own = -1) {
       [
         "Instructions",
         instructions("personality", ...bind(seat, "instructions"), "Such as: play the sceptic, or be the funny one"),
-        "For this seat alone, after the ones under General.",
+        "For this seat alone, after the ones for every seat, under Prompt.",
       ],
     ),
   ];
@@ -4569,13 +4591,12 @@ function dependencies(doc) {
 /// The pages of the app's settings as the sidebar lists them: each heading with its pages, by
 /// key, name and icon.
 const APP_PAGES = [
-  ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["call", "Call", "phone"], ["phone", "Phone", "lucide/smartphone"]]],
+  ["App", [["general", "General", "sliders-horizontal"], ["you", "You", "user"], ["appearance", "Appearance", "palette"], ["workspace", "Workspace", "lucide/panel-right"], ["call", "Call", "phone"], ["phone", "Phone", "lucide/smartphone"], ["plugins", "Plugins", "lucide/puzzle"]]],
   ["Conversations", [["turns", "Turns & limits", "lucide/list-ordered"], ["prompt", "Prompt", "lucide/text-initial"], ["presets", "Presets", "scroll-text"], ["snippets", "Snippets", "text-quote"], ["scenarios", "Scenarios", "lucide/drama"], ["memories", "Memories", "lucide/brain"]]],
   [
     "Models",
     [["servers", "Servers", "custom"], ["agents", "Agents", "users"], ["seats", "New seats", "lucide/user-plus"], ["connectors", "Connectors", "plug"]],
   ],
-  ["Workspace", [["workspace", "Workspace", "lucide/panel-right"], ["plugins", "Plugins", "lucide/puzzle"]]],
   ["Data", [["transfer", "Import/Export", "arrow-down-up"]]],
 ];
 
@@ -4593,7 +4614,7 @@ const workspaceTitle = (key) => `Workspace: ${WORKSPACE_TABS.find(([tab]) => tab
 const appPages = () =>
   APP_PAGES.map(([heading, items]) => [
     heading,
-    items.filter(([key]) => !pageOff(key)).map((each) => (each[0] === "call" && !pluginSet("voice") ? ["call", "Sound", "volume-2"] : each)),
+    items.filter(([key]) => !pageOff(key)).map((each) => (each[0] === "call" && !pluginSet("voice") ? ["call", "Sound & hotkeys", "volume-2"] : each)),
   ]);
 
 function nav() {
@@ -4807,6 +4828,7 @@ function conversationNav() {
     el("small", {}, "Conversation"),
     item("people", "People", "users"),
     item("brief", "Instructions", "scroll-text"),
+    item("flow", "Turns", "lucide/list-ordered"),
     item("prompt", "Prompt", "lucide/text-initial"),
     item("connectors", "Connectors", "plug"),
     item("projects", "Projects", "folder-code"),
@@ -5063,7 +5085,7 @@ async function load(where) {
   $("title").textContent = scope === "app" ? "Settings" : "This conversation";
   $("only-here").hidden = scope === "app";
   // The app settings open where they were left; the conversation's on who is in it.
-  const appPage = (pages[page] && page !== "people" && page !== "brief") || !!kindOf(page)?.reopens;
+  const appPage = (pages[page] && !["people", "brief", "flow"].includes(page)) || !!kindOf(page)?.reopens;
   page = scope === "app" ? (appPage ? page : "general") : "people";
   meta = fresh;
   editing = null;

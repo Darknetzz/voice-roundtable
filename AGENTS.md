@@ -645,7 +645,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   conversation changes or a project other than the last is removed.
 - The settings window opens for the app or for the conversation on screen (`scope` in
   `settings.js`). The app's lists no seats in its sidebar: an agent's page opens from the Agents
-  list. The conversation's lists People, Instructions, Connectors, Projects and a page (`cast-N`) per seat in it, and
+  list. The conversation's lists People, Instructions, Turns, Prompt, Connectors, Projects and a page (`cast-N`) per seat in it, and
   closes when another conversation is opened. Saving its instructions adds a line, so they are
   saved when their box is left, never while typed; changed again with nothing said since, that line changes.
 - The settings page is not drawn again under a box being typed in: `follow` in `settings.js` puts it off
