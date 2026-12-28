@@ -111,6 +111,13 @@ class ModelTest {
     }
 
     @Test
+    fun deletingAGroupSaysHowManyAndThePinned() {
+        val all = Table().after("{\"history\":[{\"id\":1,\"title\":\"T\",\"pinned\":true},{\"id\":2,\"title\":\"U\",\"pinned\":false}]}").history
+        assertEquals("Delete all 2 conversations in Work, 1 of them pinned?", allOf("Work", all))
+        assertEquals("Delete the one conversation in Pinned?", allOf("Pinned", all.take(1)))
+    }
+
+    @Test
     fun tagsInUseAreOfferedAndPutIn() {
         val used = listOf("Ideas", "Idle", "Work")
         assertEquals(used, offered("", used))

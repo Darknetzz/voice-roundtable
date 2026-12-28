@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.ps1` turns that into the next version an
 
 ### Added
 
+- **Archive all** and **Delete all** in the ⋮ menu of a folder, of **Pinned** and of a date in the list of conversations. Conversations already archived are left alone. In the Android app at a long press on the heading, where deleting is for conversations on the phone itself
 - A conversation started from a scenario says so in its settings, and whether its texts are still as in the scenario's files. **Update from the scenario** shows both side by side and brings the changes over, for one text or all of them. An older conversation can be tied to its scenario there
 - **Ctrl+Z** and **Ctrl+Y** (or Ctrl+Shift+Z) undo and redo in every text box, on Linux too, also what a preset, snippet or tag put in it
 - Words such as `{me}` (the seat), `{human}` (you) and `{others}` are filled in in instructions too: a seat's, a conversation's and those for every seat. "You are Dr. {me}" follows when the seat is renamed. The words are coloured as you type them

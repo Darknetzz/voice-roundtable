@@ -148,12 +148,16 @@ fun ListScreen(
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = below + 88.dp)) {
                 if (pinned.isNotEmpty()) {
                     val folded = app.prefs.pinsFolded
-                    item(key = "pinned") { Heading(app, "Pinned", R.drawable.ic_pin, pinned, folded, { app.prefs.pinsFolded = !folded }) }
+                    item(key = "pinned") { Heading(app, "Pinned", R.drawable.ic_pin, pinned, folded, { app.prefs.pinsFolded = !folded }, doing = doing) }
                     if (!folded) items(pinned, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, export, filed = true) }
                 }
                 pinnedFirst(filed, app.prefs::isPinned).forEach { (name, inside) ->
                     val folded = app.prefs.isFolded(name)
-                    item(key = "folder ${name.lowercase()}") { FolderHeading(app, name, inside, folded) }
+                    item(key = "folder ${name.lowercase()}") {
+                        // With those listed under Pinned.
+                        val all = shown.filter { it.folder.equals(name, ignoreCase = true) }
+                        FolderHeading(app, name, inside, all, folded, doing)
+                    }
                     if (!folded) items(inside, key = { it.id }) { Entry(app, it, null, folders, tags, doing, open, export, filed = true) }
                 }
                 items(loose, key = { it.id }) { Entry(app, it, found[it.id], folders, tags, doing, open, export) }
@@ -248,21 +252,20 @@ private fun TagFilter(tags: List<String>, picked: List<String>, close: () -> Uni
 
 /** A folder's heading, with its menu at a long press. */
 @Composable
-private fun FolderHeading(app: App, name: String, inside: List<Listed>, folded: Boolean) {
-    var menu by remember { mutableStateOf(false) }
+private fun FolderHeading(app: App, name: String, inside: List<Listed>, all: List<Listed>, folded: Boolean, doing: Doing) {
     val pinned = app.prefs.isPinned(name)
-    Box {
-        Heading(app, name, R.drawable.ic_folder, inside, folded, { app.prefs.fold(name, !folded) }, pinned) { menu = true }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(if (pinned) "Unpin folder" else "Pin folder") }, {
-                menu = false
-                app.prefs.pin(name, !pinned)
-            }, leadingIcon = { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) })
-        }
+    Heading(app, name, R.drawable.ic_folder, inside, folded, { app.prefs.fold(name, !folded) }, doing, all, pinned) { close ->
+        DropdownMenuItem({ Text(if (pinned) "Unpin folder" else "Pin folder") }, {
+            close()
+            app.prefs.pin(name, !pinned)
+        }, leadingIcon = { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) })
     }
 }
 
-/** The heading of a group: a touch folds it or opens it. Folded, it says when something in it is unread or goes on. */
+/**
+ * The heading of a group: a touch folds it or opens it. Folded, it says when something in it is unread or goes on.
+ * Its menu, at a long press, has [more] and what is done with [all] in the group.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Heading(
@@ -272,16 +275,21 @@ private fun Heading(
     inside: List<Listed>,
     folded: Boolean,
     fold: () -> Unit,
+    doing: Doing,
+    all: List<Listed> = inside,
     pinned: Boolean = false,
-    held: (() -> Unit)? = null,
-) {
+    more: @Composable (close: () -> Unit) -> Unit = {},
+) = Box {
+    var menu by remember { mutableStateOf(false) }
+    // Those there were when it was asked: what comes meanwhile is not deleted unseen.
+    var deleting by remember { mutableStateOf<List<Listed>?>(null) }
     val weak = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(
                 onClickLabel = if (folded) "Open" else "Fold",
-                onLongClickLabel = held?.let { "Menu" },
-                onLongClick = held,
+                onLongClickLabel = "Menu",
+                onLongClick = { menu = true },
                 onClick = fold,
             )
             .heightIn(min = 48.dp)
@@ -300,6 +308,30 @@ private fun Heading(
         }
         Text("${inside.size}", color = weak, style = MaterialTheme.typography.bodySmall)
     }
+    DropdownMenu(menu, { menu = false }) {
+        more { menu = false }
+        DropdownMenuItem({ Text("Archive all (${all.size})") }, {
+            menu = false
+            doing { all.forEach { ask("archive", JSONObject().put("id", it.id).put("archived", true)) } }
+        }, leadingIcon = { Glyph(R.drawable.ic_archive) })
+        // Those on the computer are deleted there.
+        if (app.place.own) DropdownMenuItem({ Text("Delete all (${all.size})") }, {
+            menu = false
+            deleting = all
+        }, leadingIcon = { Glyph(R.drawable.ic_trash) })
+    }
+    deleting?.let { gone ->
+        Sure(allOf(name, gone), "What was said in them is gone for good.", "Delete", { deleting = null }) {
+            doing { gone.forEach { ask("delete", JSONObject().put("id", it.id)) } }
+        }
+    }
+}
+
+/** What is asked before all in a group are deleted. The pinned are named: they are listed apart from their folder. */
+internal fun allOf(name: String, all: List<Listed>): String {
+    val pins = all.count { it.pinned == true }
+    val which = if (all.size == 1) "the one conversation" else "all ${all.size} conversations"
+    return "Delete $which in $name${if (pins in 1..<all.size) ", $pins of them pinned" else ""}?"
 }
 
 /** A tag, in the colour the window gives it. */

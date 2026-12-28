@@ -29,6 +29,7 @@ node --test scripts/ui-tests/messages.test.js   # messages taken back, edited an
 node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
 node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
+node --test scripts/ui-tests/selection.test.js  # all of a group archived or deleted
 node --test scripts/ui-tests/markdown.test.js  # the Markdown preview: where links lead, headings
 node --test scripts/ui-tests/undo.test.js      # undo and redo in the text boxes
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name

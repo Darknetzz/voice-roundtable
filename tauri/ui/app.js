@@ -1071,12 +1071,26 @@ function folderRow(name, inside, folded, all) {
   const count = all > inside.length ? `${inside.length} of ${all}` : `${all}`;
   const row = foldRow(name, inside, folded, ["lucide/folder", "lucide/folder-open"], "the folder", count, (shut) => foldFolder(name, shut));
   const pinned = pinnedFolders().has(name.toLowerCase());
-  const menu = (at) =>
-    popup(at, [
-      [pinned ? "Unpin folder" : "Pin folder", () => pinFolder(name, !pinned), false, pinned ? "lucide/pin-off" : "lucide/pin"],
-      ["Rename folder…", () => folderBox("Rename the folder", name, "Rename", (to) => renameFolder(name, to)), false, "pencil"],
-      ["Take apart", () => invoke("rename_folder", { from: name, to: "" }), false, "lucide/folder-minus", null, "Its conversations go back to the list. None is deleted."],
-    ]);
+  if (pinned) {
+    const mark = symbol("lucide/pin");
+    mark.classList.add("project-mark");
+    mark.title = "Pinned";
+    row.append(mark);
+  }
+  // All that is in it, the pinned ones listed above and those too old to be listed too.
+  const held = () => view.history.filter((c) => !c.archived && c.folder?.toLowerCase() === name.toLowerCase());
+  return withMenu(row, () => [
+    [pinned ? "Unpin folder" : "Pin folder", () => pinFolder(name, !pinned), false, pinned ? "lucide/pin-off" : "lucide/pin"],
+    ["Rename folder…", () => folderBox("Rename the folder", name, "Rename", (to) => renameFolder(name, to)), false, "pencil"],
+    ["Take apart", () => invoke("rename_folder", { from: name, to: "" }), false, "lucide/folder-minus", null, "Its conversations go back to the list. None is deleted."],
+    null,
+    ...groupEntries(name, held()),
+  ]);
+}
+
+/// Give a group's heading a menu, opened by its ⋮ button or a right click. `list` makes what is in it.
+function withMenu(row, list) {
+  const menu = (at) => popup(at, list());
   row.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1086,12 +1100,6 @@ function folderRow(name, inside, folded, all) {
     const at = e.currentTarget.getBoundingClientRect();
     menu({ clientX: at.left, clientY: at.bottom });
   });
-  if (pinned) {
-    const mark = symbol("lucide/pin");
-    mark.classList.add("project-mark");
-    mark.title = "Pinned";
-    row.append(mark);
-  }
   row.append(more);
   return row;
 }
@@ -1690,7 +1698,8 @@ function conversations() {
   const rows = [];
   if (pinned.length) {
     const shut = pinsFolded();
-    const group = grouped(foldRow("Pinned", pinned, shut, ["lucide/pin", "lucide/pin"], "the pinned ones", `${pinned.length}`, foldPins), pinned, shut);
+    const heading = foldRow("Pinned", pinned, shut, ["lucide/pin", "lucide/pin"], "the pinned ones", `${pinned.length}`, foldPins);
+    const group = grouped(withMenu(heading, () => groupEntries("Pinned", pinned)), pinned, shut);
     group.dataset.pins = "";
     rows.push(group);
   }
@@ -1703,9 +1712,10 @@ function conversations() {
   );
   const calendar = ["lucide/calendar", "lucide/calendar-days"];
   rows.push(
-    ...dates.map(([key, label, inside, shut]) =>
-      grouped(foldRow(label, inside, shut, calendar, "these", `${inside.length}`, (fold) => foldDate(key, fold)), inside, shut),
-    ),
+    ...dates.map(([key, label, inside, shut]) => {
+      const heading = foldRow(label, inside, shut, calendar, "these", `${inside.length}`, (fold) => foldDate(key, fold));
+      return grouped(withMenu(heading, () => groupEntries(label, inside)), inside, shut);
+    }),
   );
   rows.push(...loose.map(movable));
   if (!rows.length && !older) {

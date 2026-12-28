@@ -92,6 +92,8 @@ The window is a webview (Tauri).
   to filter the list and search by. Dragging does it too: drop a conversation on a folder to put it in, or
   elsewhere in the list to take it out; one of several selected takes the others along. A folder is there while something is in it; its own ⋮ menu
   renames it or takes it apart. The seats are told of neither.
+- **Archive all** and **Delete all** in the ⋮ menu of a folder, of **Pinned** or of a date do that to every conversation in it, pinned ones
+  of the folder too. Those already archived are left alone.
 - **Pin** in that menu, or a drop on **Pinned**, lists a conversation at the top, however the list is grouped and however
   old it is. It stays in its folder, and is back there once unpinned. **Pin folder** in a folder's menu lists it before the others, on this device alone.
 - The filter button above the list also groups it by folder, by date or not at all, and hides conversations

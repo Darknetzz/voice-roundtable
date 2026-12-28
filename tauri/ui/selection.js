@@ -144,8 +144,8 @@ function tagsOfSeveral(list) {
 }
 
 /// Delete conversations, once the user has said so. The one open goes last: the app opens an empty
-/// one in its place.
-function deletingSeveral(list) {
+/// one in its place. `which` says which they are.
+function deletingSeveral(list, which = `${list.length} conversations`) {
   const open = list.filter((c) => c.id === view.current);
   const order = [...list.filter((c) => c.id !== view.current), ...open];
   const gone = async () => {
@@ -154,7 +154,7 @@ function deletingSeveral(list) {
       await invoke("delete_conversation", { id });
     }
   };
-  askDelete(`Delete ${list.length} conversations? Their messages and attached files are gone for good.`, () => {
+  askDelete(`Delete ${which}? Their messages and attached files are gone for good.`, () => {
     if (open.length) leaving("Deleting this conversation", () => interrupting("Deleting this conversation", gone));
     else gone();
   });
@@ -164,6 +164,20 @@ function deletingSeveral(list) {
 function archiveSeveral(list) {
   const back = list.every((c) => c.archived);
   return [back ? "Back to the list" : "Archive", () => each(list, "archive_conversation", () => ({ archived: !back })), false, back ? "archive-arrow-up" : "archive"];
+}
+
+/// What a group of the list, such as a folder, has in its menu for all conversations in it. `list` is those,
+/// less archived ones, which are listed elsewhere and left alone. The question names the pinned: they are
+/// listed apart from their folder.
+function groupEntries(name, list) {
+  const count = list.length;
+  const pins = list.filter((c) => c.pinned).length;
+  const apart = pins && pins < count ? `, ${pins} of them pinned` : "";
+  const which = `${count === 1 ? "the one conversation" : `all ${count} conversations`} in “${name}”${apart}`;
+  return [
+    [`Archive all (${count})`, () => each(list, "archive_conversation", () => ({ archived: true })), false, "archive"],
+    [`Delete all (${count})`, () => deletingSeveral(list, which), true, "trash"],
+  ];
 }
 
 /// The menu of all that is selected.
