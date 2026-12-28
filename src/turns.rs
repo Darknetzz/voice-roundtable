@@ -14,15 +14,21 @@ use std::sync::{LazyLock, Mutex};
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Note {
     pub other: Option<(&'static str, Who)>,
+    /// The group a note from another seat was for, when it was not for this one alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<Who>,
     pub text: String,
 }
 
 impl Note {
     /// As the seat's prompt has it.
     fn shown(&self) -> String {
-        match self.other {
-            Some((way, other)) => format!("({way} {}) {}", other.name(), self.text),
-            None => self.text.clone(),
+        match (self.other, self.group) {
+            (Some((way, other)), Some(group)) => {
+                format!("({way} {} to {}) {}", other.name(), group.name(), self.text)
+            }
+            (Some((way, other)), None) => format!("({way} {}) {}", other.name(), self.text),
+            (None, _) => self.text.clone(),
         }
     }
 }
@@ -145,8 +151,8 @@ pub enum Speaker {
     /// waits on an answer that never came; never spoken.
     Failed(Who),
     /// Something a model wrote down without saying it, for `to` alone to read later (itself,
-    /// or another model). Never spoken and not part of the transcript. With `HUMAN` at one end
-    /// it is a private message between the user and one model, which no other model is shown.
+    /// another model, or a group: then `Line::readers` are those who may). Never spoken and not part
+    /// of the transcript. With `HUMAN` at one end it is a private message between the user and one model, which no other model is shown.
     Aside {
         from: Who,
         to: Who,
@@ -353,6 +359,10 @@ pub struct Line {
     /// The emoji put on it, in the order they came. The models are told of them, never asked to answer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<Reaction>,
+    /// Who a note to a group is for: those of it who were here as it was written. Who joins the group
+    /// later is not shown it, and who leaves keeps it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readers: Vec<Who>,
 }
 
 /// An emoji somebody put on a line: a seat, or the user as `HUMAN`.
@@ -589,6 +599,7 @@ impl Said {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }
     }
 }
@@ -756,6 +767,7 @@ impl Turns {
     pub fn names(&self, who: Who) -> bool {
         self.lines.iter().any(|line| {
             line.to == Some(who)
+                || line.readers.contains(&who)
                 || line.reactions.iter().any(|reaction| reaction.by == who)
                 || match line.speaker {
                     Speaker::Model(named) | Speaker::Failed(named) => named == who,
@@ -792,6 +804,7 @@ impl Turns {
                 by: String::new(),
                 edited: false,
                 reactions: Vec::new(),
+                readers: Vec::new(),
             });
         }
     }
@@ -820,6 +833,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         match self.current.take_if(|c| c.who == who) {
             Some(cur) => {
@@ -876,6 +890,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         true
     }
@@ -1016,6 +1031,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         if !answer {
             return Vec::new();
@@ -1142,6 +1158,7 @@ impl Turns {
                 by: String::new(),
                 edited: false,
                 reactions: Vec::new(),
+                readers: Vec::new(),
             });
         }
     }
@@ -1224,7 +1241,7 @@ impl Turns {
             remembers.into_iter().map(|(shared, text)| (shared && !private, text)).collect();
         let proposed = self.known.is_some() && !remembers.is_empty();
         let remembers = self.unknown(who, remembers);
-        let (raw, mut asides) = take_asides(&raw, who, &self.seats, &self.me);
+        let (raw, mut asides) = take_asides(&raw, who, &self.seats, &groups, &self.me);
         let (raw, tasks) = take_tasks(&raw);
         // Only a private answer may hold a part for the table; elsewhere the whole reply is.
         let (raw, chat) = if private { take_chat(&raw) } else { (raw, None) };
@@ -1243,20 +1260,24 @@ impl Turns {
         // Handing work off counts as an answer, like writing to the user alone, proposing a memory or reacting.
         let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty() || proposed || reacted;
         // What it wrote down is kept even if it then said nothing.
-        self.lines.extend(asides.into_iter().map(|(to, text)| Line {
-            speaker: Speaker::Aside { from: who, to },
-            text,
-            to: None,
-            at: None,
-            project: None,
-            files: Vec::new(),
-            thought: String::new(),
-            deed: Deed::Said,
-            usage: None,
-            held: None,
-            by: String::new(),
-            edited: false,
-            reactions: Vec::new(),
+        self.lines.extend(asides.into_iter().map(|(to, text)| {
+            let readers = rest_of(&groups, to, who).unwrap_or_default();
+            Line {
+                speaker: Speaker::Aside { from: who, to },
+                text,
+                to: None,
+                at: None,
+                project: None,
+                files: Vec::new(),
+                thought: String::new(),
+                deed: Deed::Said,
+                usage: None,
+                held: None,
+                by: String::new(),
+                edited: false,
+                reactions: Vec::new(),
+                readers,
+            }
         }));
         // Work it handed off waits for the user to let it run.
         self.lines.extend(tasks.into_iter().map(|(project, text)| Line {
@@ -1273,6 +1294,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }));
         // Nothing is remembered before the user says so.
         self.lines.extend(remembers.into_iter().map(|(shared, text)| Line {
@@ -1289,6 +1311,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }));
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
@@ -1311,6 +1334,7 @@ impl Turns {
                     by: String::new(),
                     edited: false,
                     reactions: Vec::new(),
+                    readers: Vec::new(),
                 });
             } else if !confided && said.is_none() {
                 return self.failed(id, "empty reply");
@@ -1347,6 +1371,7 @@ impl Turns {
                     by: String::new(),
                     edited: false,
                     reactions: Vec::new(),
+                    readers: Vec::new(),
                 });
             }
             // It wrote to the user alone, or only handed over files: its turn is over without a word.
@@ -1491,6 +1516,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
 
         // The line keeps its markdown; the voice gets the words alone.
@@ -1590,6 +1616,7 @@ impl Turns {
                 by: String::new(),
                 edited: false,
                 reactions: Vec::new(),
+                readers: Vec::new(),
             }
         } else {
             Line {
@@ -1606,6 +1633,7 @@ impl Turns {
                 by: String::new(),
                 edited: false,
                 reactions: Vec::new(),
+                readers: Vec::new(),
             }
         };
         self.lines.push(line);
@@ -1679,6 +1707,7 @@ impl Turns {
                 by: String::new(),
                 edited: false,
                 reactions: Vec::new(),
+                readers: Vec::new(),
             });
         }
     }
@@ -1969,6 +1998,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         Some(self.lines.len() - 1)
     }
@@ -1996,6 +2026,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         if !self.seats.contains(&by) {
             return Vec::new();
@@ -2055,6 +2086,7 @@ impl Turns {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
     }
 
@@ -2426,12 +2458,18 @@ impl Turns {
             .rev()
             .filter_map(|line| match line.speaker {
                 Speaker::Aside { from, .. } if from == HUMAN => None,
-                Speaker::Aside { from, to } if to == who && from == who => Some((None, line)),
-                Speaker::Aside { from, to } if to == who => Some((Some(("from", from)), line)),
-                Speaker::Aside { from, to } if from == who && to != HUMAN => Some((Some(("to", to)), line)),
+                Speaker::Aside { from, to } if to == who && from == who => Some((None, None, line)),
+                Speaker::Aside { from, to } if from == who && to != HUMAN => Some((Some(("to", to)), None, line)),
+                Speaker::Aside { from, to } if line.readers.contains(&who) => {
+                    Some((Some(("from", from)), Some(to), line))
+                }
+                // With readers it is a group's, also for a seat that has the group's name since.
+                Speaker::Aside { from, to } if to == who && line.readers.is_empty() => {
+                    Some((Some(("from", from)), None, line))
+                }
                 _ => None,
             })
-            .map(|(other, line)| Note { other, text: line.text.clone() })
+            .map(|(other, group, line)| Note { other, group, text: line.text.clone() })
             .take_while(|note| {
                 chars += note.shown().len();
                 chars <= MAX_ASIDES_CHARS
@@ -2768,21 +2806,36 @@ fn take_chat(raw: &str) -> (String, Option<String>) {
 }
 
 static ASIDE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?(\w+)["']?)?\s*>(.*?)(?:</(?:note(?:\s[^<>]*)?)?>|$)"#).unwrap()
+    Regex::new(r#"(?is)<note(?:\s+to\s*=\s*["']?@?([^"'<>]*?)["']?)?\s*>(.*?)(?:</(?:note(?:\s[^<>]*)?)?>|$)"#).unwrap()
 });
 
+/// Those of the group `name` but `from`; none if there is no such group.
+fn rest_of(groups: &[Group], name: Who, from: Who) -> Option<Vec<Who>> {
+    let (_, them) = groups.iter().find(|(group, _)| *group == name)?;
+    Some(them.iter().copied().filter(|who| *who != from).collect())
+}
+
 /// Take the `<note>` blocks out of a raw reply. Returns the rest, and each note with who it is
-/// for: the model named in `to="..."`, the user for their name or `moderator`, otherwise the writer.
+/// for: the model or group named in `to="..."`, the user for their name or `moderator`, otherwise the
+/// writer. A group with one other seat here is that seat, and one with none is nobody.
 /// A model may close one with `</>`, or say again who it is for: `</note to="gpt">`.
 /// A note left open runs to the end, so a forgotten closing tag cannot get a secret read aloud.
 /// One with no letters or digits (an example copied as `...`) is dropped.
-fn take_asides(raw: &str, from: Who, seats: &[Who], me: &str) -> (String, Vec<(Who, String)>) {
+fn take_asides(raw: &str, from: Who, seats: &[Who], groups: &[Group], me: &str) -> (String, Vec<(Who, String)>) {
+    let group = |to: &String| {
+        let (name, _) = groups.iter().find(|(name, _)| name.tag() == *to)?;
+        match rest_of(groups, *name, from).as_deref() {
+            None | Some([]) => None,
+            Some([one]) => Some(*one),
+            Some(_) => Some(*name),
+        }
+    };
     let asides = ASIDE
         .captures_iter(raw)
         .map(|c| {
             let named = c.get(1).map(|to| tag(to.as_str())).and_then(|to| {
                 let seat = seats.iter().copied().find(|w| w.tag() == to);
-                seat.or_else(|| user_tags(me).contains(&to).then_some(HUMAN))
+                seat.or_else(|| user_tags(me).contains(&to).then_some(HUMAN)).or_else(|| group(&to))
             });
             (named.unwrap_or(from), squash(&c[2]).chars().take(MAX_ASIDE_CHARS).collect::<String>())
         })
@@ -2842,13 +2895,9 @@ fn reply_to(raw: &str, from: Who, seats: &[Who], groups: &[Group], me: &str) -> 
     let tag = handoff.captures_iter(raw).last();
     let tagged = tag.is_some();
     let others: Vec<Who> = seats.iter().copied().filter(|who| *who != from).collect();
-    let rest = |group: Who| {
-        let (_, them) = groups.iter().find(|(name, _)| *name == group)?;
-        Some(them.iter().copied().filter(|who| *who != from).collect::<Vec<_>>())
-    };
     let hands_to = tag.and_then(|c| named(&c[1])).and_then(|who| match (who, &others[..]) {
         // A group is whoever else is in it: one seat is that seat, nobody hands back to the user.
-        (group, _) if grouped.contains(&group) => match rest(group).as_deref() {
+        (group, _) if grouped.contains(&group) => match rest_of(groups, group, from).as_deref() {
             None | Some([]) => None,
             Some([one]) => Some(*one),
             Some(_) => Some(group),
@@ -3425,6 +3474,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         assert!(!t.names(claude));
         t.lines.push(Line {
@@ -3441,6 +3491,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         t.lines.push(Line {
             speaker: Speaker::Aside { from: HUMAN, to: grok },
@@ -3456,6 +3507,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         assert!(t.names(claude) && t.names(gpt) && t.names(grok));
         assert!(!t.names(Who::new("Haiku")));
@@ -4110,6 +4162,43 @@ mod tests {
     }
 
     #[test]
+    fn a_note_to_a_group_is_for_those_of_it_who_are_here() {
+        let (mut t, ada, bo) = prison(9);
+        let block = Who::new("Cell Block");
+        t.heard("@grok begin");
+        let raw = "Morning. <note to=\"Cell Block\">TUNNEL is open</note><note to=\"guards\">all calm</note> @me";
+        assert_eq!(say(&mut t, 1, raw), vec![]);
+        let line = t.lines.iter().find(|line| line.text == "TUNNEL is open").unwrap();
+        assert_eq!((line.speaker, &line.readers), (Speaker::Aside { from: Grok, to: block }, &vec![ada, bo]));
+        assert!(t.lines.iter().all(|line| line.speaker != Speaker::Model(Grok) || line.text == "Morning."));
+        for who in [ada, bo] {
+            assert_eq!(t.asides(who), ["(from Grok to Cell Block) TUNNEL is open"]);
+        }
+        assert_eq!(t.asides(Grok), ["(to Cell Block) TUNNEL is open", "(to Guards) all calm"]);
+        assert_eq!(t.asides(Claude), ["(from Grok to Guards) all calm"]);
+        assert!(!t.prompt(Gpt).contains("TUNNEL") && t.names(bo));
+
+        // Kept in its file; who comes to the group later is not shown it, nor a seat with its name.
+        let saved = serde_json::to_string(&t.lines).unwrap();
+        t.lines = serde_json::from_str(&saved).unwrap();
+        t.groups = vec![(block, vec![Claude, Grok])];
+        t.join(block);
+        assert_eq!(t.asides(ada).len(), 1);
+        assert_eq!(t.asides(Claude).len(), 1);
+        assert!(t.asides(block).is_empty());
+    }
+
+    #[test]
+    fn a_note_to_a_group_of_one_other_is_that_seats() {
+        let groups = [(Who::new("Guards"), vec![Claude, Gpt]), (Who::new("Alone"), vec![Claude])];
+        let to = |raw: &str| take_asides(raw, Claude, &ALL, &groups, "Me").1[0].0;
+        assert_eq!(to("<note to=\"guards\">psst</note>"), Gpt);
+        assert_eq!(to("<note to=\"alone\">psst</note>"), Claude);
+        assert_eq!(to("<note to=\"nobody here\">psst</note>"), Claude);
+        assert_eq!(to("<note to=@Guards>psst</note>"), Gpt);
+    }
+
+    #[test]
     fn a_group_cannot_keep_the_floor_from_who_waits() {
         let (mut t, ada, bo) = prison(30);
         t.fair = true;
@@ -4138,7 +4227,7 @@ mod tests {
     fn no_seat_may_be_called_everyone() {
         assert!(reserved("Me").contains(&"everyone".to_string()));
         // A note to everyone is not one to the user.
-        let (_, notes) = take_asides("<note to=\"everyone\">mine</note>", Gpt, &ALL, "Me");
+        let (_, notes) = take_asides("<note to=\"everyone\">mine</note>", Gpt, &ALL, &[], "Me");
         assert_eq!(notes, [(Gpt, "mine".to_string())]);
     }
 
@@ -4212,6 +4301,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }];
         assert_eq!(t.load(earlier), vec![Action::Silence]);
         assert_eq!(t.phase(), Phase::Idle);
@@ -4251,7 +4341,7 @@ mod tests {
 
     #[test]
     fn a_note_closed_without_its_name_ends_there() {
-        let (rest, notes) = take_asides("Fine. <note to=\"gpt\">psst</> @gpt", Claude, &ALL, "Me");
+        let (rest, notes) = take_asides("Fine. <note to=\"gpt\">psst</> @gpt", Claude, &ALL, &[], "Me");
         assert_eq!(notes, [(Gpt, "psst".to_string())]);
         assert_eq!(squash(&rest), "Fine. @gpt");
     }
@@ -4259,7 +4349,7 @@ mod tests {
     #[test]
     fn a_closing_tag_may_repeat_what_the_opening_one_says() {
         let raw = "Fine. <note to=\"gpt\">psst</note to=\"gpt\"> Go on. <note to=\"grok\">hush</note to=\"grok\"> @gpt";
-        let (rest, notes) = take_asides(raw, Claude, &ALL, "Me");
+        let (rest, notes) = take_asides(raw, Claude, &ALL, &[], "Me");
         assert_eq!(notes, [(Gpt, "psst".to_string()), (Grok, "hush".to_string())]);
         assert_eq!(squash(&rest), "Fine. Go on. @gpt");
 
@@ -4772,6 +4862,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         });
         for i in 0..100 {
             t.heard(&format!("Claude {i} {}", "x".repeat(500)));
@@ -4881,6 +4972,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let saved = serde_json::to_string(&joined).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Joined":"Grok"},"text":""}"#);
@@ -4899,6 +4991,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let saved = serde_json::to_string(&line).unwrap();
         assert_eq!(saved, r#"{"speaker":{"Model":"Opus"},"text":"Hi.","to":"GPT"}"#);

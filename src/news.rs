@@ -128,6 +128,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }
     }
 

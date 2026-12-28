@@ -419,6 +419,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - A group (`Seat::groups`, a scenario's `Groups.md`) is a `Who` of its own, as `EVERYONE` is, so a line's `to`
   may name one: it is never a seat and must not reach the queue. `Turns::groups()` has those that count now
   (somebody here, no tag of a seat's or the user's); `Turns::groups`, the field, is what `Engine::reseat` set.
+  A note may go to one too: one line, whose `Line::readers` are those who were in it then. Who may read it is asked of them, never of the group as it is now.
   Prompts show no tags in the transcript, so `Turns::called` tells each of a group that it was spoken to.
 - With `Turns::actions` on (a conversation's own, character mode only: `Engine::set_actions`) what a
   reply has between single asterisks is an action: kept on the line and in the prompts, left out of

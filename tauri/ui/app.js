@@ -300,7 +300,9 @@ function line(shown, tags, whole, picture) {
   // Who a note or a private message is for, in their own colour; the words between in neither.
   if (shown.link) name.append(make("span", "link", shown.link));
   if (shown.other) {
-    const other = nameLink(...shown.other);
+    // A group has no page of its own to open.
+    const group = shown.kind === "aside" && !isSeat(shown.other[0]);
+    const other = group ? make("span", "", shown.other[0]) : nameLink(...shown.other);
     // A seat's private message is for you.
     name.append(shown.kind === "model" ? opensYou(other) : other);
   }

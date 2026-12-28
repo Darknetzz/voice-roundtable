@@ -1319,6 +1319,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let long = "word ".repeat(40);
         let said =
@@ -1393,6 +1394,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let made = create(
             &dir,
@@ -1446,6 +1448,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let mut said = vec![line(Speaker::Human, "hello"), line(Speaker::Model(gpt), "**Hi** there,\nAda.")];
         // Notes, briefs, comings and goings and a model's own notes are not messages.
@@ -1505,6 +1508,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let mut thinking = line(Speaker::Model(gpt), "A test.", Some(claude));
         thinking.thought = "They want a test.".into();
@@ -1559,6 +1563,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let said = [line("before times", None), line("now", Some(1_765_584_000_000))];
         save(&dir, 1, &said, &[], &[], false, None).unwrap();
@@ -1614,6 +1619,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }];
         let (a, b) = (1_765_584_000_000, 1_765_584_000_500);
         save(&from, a, &said, &[], &[], false, None).unwrap();
@@ -1657,6 +1663,7 @@ mod tests {
             by: String::new(),
             edited: false,
             reactions: Vec::new(),
+            readers: Vec::new(),
         }];
         let a = 1_765_584_000_000;
         save(&from, a, &said, &[], &[], false, None).unwrap();

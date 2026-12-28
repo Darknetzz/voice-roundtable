@@ -1247,7 +1247,7 @@ const pages = {
       el("div", { className: "buttons" }, until, nextBy),
       headed("h3", "Fair rotation", "Two seats cannot tag each other back and forth while another waits for a turn. Your own tags always count. A seat can be left out of it on its page."),
       el("div", { className: "buttons" }, fair),
-      headed("h3", "Whispers", "Seats are encouraged to write to each other alone, beside what they say aloud. You see it as notes; the other seats do not."),
+      headed("h3", "Whispers", "Seats are encouraged to write to one another alone, or to a group they share, beside what they say aloud. You see it as notes; the other seats do not."),
       el("div", { className: "buttons" }, whispers),
       headed("h3", "Open notes", "Seats are told that you can read their notes and whispers. You can either way: off, they do not know. Counts from the next reply."),
       el("div", { className: "buttons" }, openNotes),
@@ -1299,7 +1299,7 @@ const pages = {
       [
         "Whispers",
         check(...bind(draft, "whispers"), "Encourage seats to whisper to each other"),
-        "In notes only the two of them and you see. A conversation can choose its own.",
+        "In notes only you and those they are for see: one seat, or a group. A conversation can choose its own.",
       ],
       [
         "Open notes",
@@ -3787,13 +3787,13 @@ function notesBox(own) {
 
 /// One of them: a pencil for its own, or `from` or `to` and the other seat, in its colour with its
 /// icon. Someone the conversation has no seat for, such as a group, has only a name.
-function noteRow({ other, text }) {
+function noteRow({ other, group, text }) {
   if (!other) return el("p", {}, el("span", { className: "whom", title: "Its own note" }, symbol("pencil")), text);
   const [way, name] = other;
   const seat = cast.find((each) => each.name === name);
   const who = el("span", { className: "named" }, seat ? symbol(iconOf(seat)) : "", name);
   if (seat) who.style.color = rgb(seat.colour);
-  return el("p", {}, el("span", { className: "whom" }, way, who), text);
+  return el("p", {}, el("span", { className: "whom" }, way, who, group ? `to ${group}` : ""), text);
 }
 
 /// Fill the notes box on show, when a note was written or taken back since it last was.
@@ -3902,7 +3902,7 @@ function toldBlocks(blocks) {
 
 /// The words that are filled in in a wording, and with what.
 const FILLED =
-  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {readers} who sees a seat's notes, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest.";
+  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {readers} who sees a seat's notes, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} and {circles} the groups with and without @, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest.";
 
 /// The blocks the app words, each with the app's text and one's own. In the app's settings they are
 /// for every conversation; in a conversation's, for that one.

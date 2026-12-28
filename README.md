@@ -229,7 +229,8 @@ tool the file does not list is refused, and a Grok seat's reply then fails.
 Every reply is a fresh start, so a model keeps what it must remember (a game id, a secret
 token) in `<note>` blocks. Notes are never read aloud, are shown dimmed in the window, and are
 handed back to that model with each later turn; `<note to="gpt">` passes one to another model
-alone, and the sender keeps a copy among its own notes.
+alone, and the sender keeps a copy among its own notes. `<note to="guards">` passes one to everyone
+in that group who is there as it is written; who joins the group later does not see it.
 Seats seldom do that by themselves: **Whispers** (`whispers`, in Settings or for one conversation
 under Turns) encourages them to, for comparing views, making plans or taking sides. The
 other seat reads a whisper on its next turn and may whisper back; you see them all.

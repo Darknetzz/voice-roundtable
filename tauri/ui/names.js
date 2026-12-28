@@ -25,6 +25,9 @@ const opens = (el, name) => opensPage(el, `Settings for ${name}`, `seat:${name}`
 /// Your own name, which opens your page in the app's settings.
 const opensYou = (el) => opensPage(el, "Your name, picture and colour", "you");
 
+/// Whether a name is a seat's, here or gone.
+const isSeat = (name) => [...view.cast, ...view.absent].some(([seat]) => seat === name);
+
 /// A seat's name on its own, in its colour.
 function nameLink(name, colour) {
   const who = opens(make("span", "", name), name);

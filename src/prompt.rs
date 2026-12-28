@@ -161,7 +161,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 36] = [
+pub const TEXTS: [Text; 37] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -331,6 +331,13 @@ pub const TEXTS: [Text; 36] = [
          aloud as well. What {human} wrote to you privately is never passed on.",
     )
     .needing(r#"<note to="name">"#),
+    joined(
+        ("notes.group", "Notes to a group", "With a group of two others or more"),
+        "groups",
+        "When all of a group should know the same thing, write it once, with the group's name in place of one \
+         {one}'s: {circles}. All of them see that it went to the group. Do not write each of them the same note; \
+         a note to one is for what only that one should know.",
+    ),
     // Ends whichever of the blocks on notes is the last one told.
     joined(
         ("notes.open", "Who reads notes", "With open notes on"),
@@ -501,11 +508,13 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
     let pinned = memories.map_or(&[][..], |memories| &memories.pinned);
     let pinned = pinned.iter().map(|memory| format!("- {memory}")).collect::<Vec<_>>().join("\n");
     let tags = |mark: &str| others.iter().map(|w| format!("{mark}{}", w.tag())).collect::<Vec<_>>().join(" or ");
-    let group = |(name, them): &Group| {
+    let group = |mark: &str, (name, them): &Group| {
         let them: Vec<&str> = them.iter().filter(|w| others.contains(w)).map(|w| w.name()).collect();
-        (them.len() > 1).then(|| format!("@{} ({})", name.tag(), them.join(", ")))
+        (them.len() > 1).then(|| format!("{mark}{} ({})", name.tag(), them.join(", ")))
     };
-    let groups: Vec<String> = told.groups.iter().filter_map(group).collect();
+    let groups = |mark: &str| told.groups.iter().filter_map(|it| group(mark, it)).collect::<Vec<_>>().join(" or ");
+    let (groups, circles) = (groups("@"), groups(""));
+    let grouped = !groups.is_empty();
     let mut servers = connectors.to_vec();
     if served {
         servers.push(SERVER.to_string());
@@ -521,7 +530,8 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         ("one", if character { "character" } else { "assistant" }.to_string()),
         ("tags", tags("@")),
         ("names", tags("")),
-        ("groups", groups.join(" or ")),
+        ("groups", groups),
+        ("circles", circles),
         (
             "language",
             match told.language.trim() {
@@ -551,11 +561,12 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "who.scene.table" | "manners.scene.table" => character && !alone,
         "speaking" => !actions,
         "speaking.acting" | "actions" => actions,
-        "turn.groups" => table && !groups.is_empty(),
+        "turn.groups" => table && grouped,
         "turn.everyone" => table && others.len() > 1,
         "notes" => !whispers,
         "notes.whispering" | "whispers" => whispers,
         "notes.pass" => !alone && !whispers,
+        "notes.group" => grouped,
         "notes.open" => told.open_notes,
         "tools.none" => !tools && !actions,
         "tools.none.acting" => !tools && actions,
@@ -960,6 +971,7 @@ mod tests {
             let with = told(&groups, goes_on);
             assert!(with.contains("end with its tag: @nightshift (Bo, Cy). Use @everyone"), "{with}");
             assert!(!with.contains("@guards"), "one other is tagged by name");
+            assert!(with.contains("in place of one assistant's: nightshift (Bo, Cy). All"), "{with}");
             assert_eq!(told(&groups[1..], goes_on), told(&[], goes_on));
         }
     }

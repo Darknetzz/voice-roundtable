@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 
 ### Added
 
+- Seats can write one note to a whole group, instead of the same note to each of its members. It is shown once, as "notes for" the group, and only those of the group who are there when it is written can read it
 - **Archive all** and **Delete all** in the ⋮ menu of a folder, of **Pinned** and of a date in the list of conversations. Conversations already archived are left alone. In the Android app at a long press on the heading, where deleting is for conversations on the phone itself
 - A conversation started from a scenario says so in its settings, and whether its texts are still as in the scenario's files. **Update from the scenario** shows both side by side and brings the changes over, for one text or all of them. An older conversation can be tied to its scenario there
 - **Ctrl+Z** and **Ctrl+Y** (or Ctrl+Shift+Z) undo and redo in every text box, on Linux too, also what a preset, snippet or tag put in it
@@ -37,6 +38,7 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 
 ### Fixed
 
+- A note addressed to a name with a space in it, such as `<note to="Game Master">`, is no longer read aloud
 - Lists to choose from in the settings, such as **Agent** and **Voice**, look like the rest of the app. On Linux they were in the system's grey. Long ones can be searched
 - Android app: an agent whose server has no default model, such as Claude with a key from Anthropic, says that a model must be picked, not that it uses the default
 

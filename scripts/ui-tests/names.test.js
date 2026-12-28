@@ -53,6 +53,12 @@ test("a tag of a group or of everyone is no link", () => {
   for (const name of ["everyone", "guards"]) assert.equal(context.tag(name).onclick, undefined);
 });
 
+test("a group a note is for is told from a seat, here or gone", () => {
+  const { context } = start();
+  const seats = ["Old Margot", "Talia", "Guards"].map((name) => vm.runInContext(`isSeat(${JSON.stringify(name)})`, context));
+  assert.deepEqual(seats, [true, true, false]);
+});
+
 test("a name opens with Enter and Space, and no other key", () => {
   const { context, opened } = start();
   const who = context.nameLink("Talia", RED);
