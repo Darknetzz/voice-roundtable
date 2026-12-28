@@ -1,5 +1,5 @@
 # Every push to `dev` runs the tests, builds the app for Windows, Linux and Android and replaces the files of the
-# `dev-rolling` pre-release on GitHub, then those of the release on `origin`; the tag `dev-rolling` follows. Versions are released by
+# `dev-rolling` pre-release on GitHub; the tag `dev-rolling` follows. Versions are released by
 # hand, with scripts/release.ps1.
 #
 # It runs on gitlab.kriss.li, which `origin` (gitlab.roste.org) mirrors every push to: some minutes may pass
@@ -10,8 +10,8 @@
 #   GH_TOKEN                   fine-grained GitHub token for the mirror's repository, Contents: read and write
 #   ANDROID_KEYSTORE_B64       the key the app is signed with (README.md, "The Android app"), in base64
 #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-#   ORIGIN_TOKEN               access token of the project on gitlab.roste.org, Developer with api and
-#                              write_repository, to move the tag and publish the release there
+#   ORIGIN_TOKEN               access token of the project on gitlab.roste.org, Developer with write_repository,
+#                              to move the tag there
 # The mirror pushes as a Developer, so Developers must be allowed to push to `dev`.
 
 workflow:
@@ -180,20 +180,3 @@ publish:
     - apk add --no-cache bash git github-cli
   script:
     - scripts/ci/publish-dev.sh
-  artifacts:
-    paths: [release/]
-    expire_in: 3 days
-
-# The same release on `origin`. The apps update from GitHub's, so that one stands when this fails.
-publish:origin:
-  extends: .linux
-  stage: publish
-  needs: [publish, "build:windows", "build:linux", "build:android"]
-  image: alpine:3.25
-  interruptible: false
-  allow_failure: true
-  resource_group: dev-rolling
-  before_script:
-    - apk add --no-cache bash curl jq
-  script:
-    - scripts/ci/publish-origin.sh
