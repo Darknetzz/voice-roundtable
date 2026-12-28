@@ -76,6 +76,7 @@ function start() {
   elements.settings.hidden = elements.back.hidden = true;
   const asked = [];
   const notes = { now: [] }; // what `notes_here` answers
+  const sources = { now: null, list: [] }; // what `scenario_source` and `scenarios` answer
   const clis = { now: Promise.resolve({ default: null, models: [] }) }; // what `cli_models` answers
   const held = { default_settings: null, import_pick: null, import_take: null };
   const row = (entry, depth, open, colours) => Object.assign(new Element("div"), { children: [entry.name, `${entry.name} ${open} ${colours}`] });
@@ -86,6 +87,10 @@ function start() {
       ? new Promise((resolve) => (held[command] = resolve))
       : command === "settings"
       ? new Promise((resolve, reject) => asked.push({ answer: (more) => resolve({ ...answer(), ...more }), fail: () => reject(new Error("no answer")) }))
+      : command === "scenario_source"
+      ? Promise.resolve(sources.now)
+      : command === "scenarios"
+      ? Promise.resolve(sources.list)
       : command === "cli_models"
       ? clis.now
       : command === "cli_login"
@@ -109,7 +114,7 @@ function start() {
     window,
   });
   for (const file of [SHARED, LISTS, SOURCE]) vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
-  return { asked, clis, context, document, elements, held, notes, said, stored, view, window };
+  return { asked, clis, sources, context, document, elements, held, notes, said, stored, view, window };
 }
 
 /// Open the settings on `to` with nothing else going on.
@@ -1593,4 +1598,74 @@ test("the words the page colours are those the app fills in", () => {
   const filled = read("src/prompt.rs").match(/IN_INSTRUCTIONS: \[&str; \d+\] = \[([^\]]+)\]/)[1].match(/\w+/g);
   const told = read("tauri/ui/settings.js").match(/const FILLED_HERE = "(.+)";/)[1].match(/\{\w+\}/g);
   assert.deepEqual(told.map((word) => word.slice(1, -1)).sort(), filled.sort());
+});
+
+const STRIP = (node) => node.className === "source";
+/// The conversation's settings on `to`, for one from a scenario with these texts in its files now.
+async function fromScenario(to, texts) {
+  const ui = start();
+  const seat = { name: "Dr Vera", agent: "claude", voice: "af_heart", speed: 1, model: "", colour: [1, 2, 3], instructions: "Say mm-hm." };
+  ui.view.cast = [["Dr Vera"]];
+  ui.view.character = true;
+  ui.view.brief = "A session.";
+  ui.sources.now = { id: "Therapy", title: "Couple's Therapy", problem: "", texts: texts && { brief: "A session.", seats: [["Vera", "Say mm-hm."]], new: [], lost: [], ...texts } };
+  const open = ui.window.settingsOpen(to);
+  await settled();
+  ui.asked.splice(0)[0].answer({ cast: [seat], fixed: [], voices: ["af_heart"], max_name: 20, agents: [] });
+  await open;
+  await settled();
+  const words = (node) => (typeof node === "string" ? node : (node.children ?? []).map(words).join(""));
+  return { ui, told: () => words(pick(ui.elements.page, STRIP)), words };
+}
+
+test("a conversation from a scenario says so on each page with its texts, and whether they are the same", async () => {
+  for (const [to, same, other] of [
+    ["conversation:people", "Every text here is as in the scenario.", "Not as in the scenario: Dr Vera (Vera in the scenario)."],
+    ["seat:Dr Vera", "The instructions here are as in the scenario.", "The instructions here are not as in the scenario."],
+    ["conversation:brief", "The instructions here are as in the scenario.", null],
+  ]) {
+    const { told } = await fromScenario(to, {});
+    assert.ok(told().includes("From the scenario Couple's Therapy") && told().includes(same), told());
+    const changed = await fromScenario(to, { seats: [["Vera", "Vary how you begin."]] });
+    assert.ok(changed.told().includes(other ?? same), changed.told());
+  }
+  const { told } = await fromScenario("conversation:people", { new: ["Ward"], lost: ["Dark"] });
+  assert.ok(told().includes("New in the scenario, not here: Ward.") && told().includes("No longer in the scenario: Dark."));
+});
+
+test("updating from the scenario shows both texts first and replaces only those ticked", async () => {
+  const { ui, words } = await fromScenario("conversation:people", { brief: "A long session.", seats: [["Vera", "Vary how you begin."]] });
+  const sent = (name) => ui.said.filter(([command]) => command === name).map(([, args]) => args);
+  await press(ui, "Update from the scenario…");
+  const box = ui.document.body.children.at(-1);
+  for (const text of ["Say mm-hm.", "Vary how you begin.", "A session.", "A long session."]) assert.ok(words(box).includes(text), text);
+  assert.deepEqual([sent("set_brief"), sent("edit_seats")], [[], []], "nothing is changed before it is said");
+  const ticks = all(box, (node) => node.type === "checkbox");
+  assert.equal(ticks.length, 2);
+  ticks[0].checked = false;
+  all(box, (node) => node.tagName === "BUTTON" && node.children.includes("Replace"))[0].onclick();
+  await new Promise((done) => setTimeout(done, 1200));
+  assert.deepEqual(sent("set_brief"), []);
+  assert.equal(sent("edit_seats").at(-1).seats[0].instructions, "Vary how you begin.");
+  assert.deepEqual(sent("scenario_tie"), []);
+});
+
+test("an older conversation in character mode is offered a scenario, and others are told nothing", async () => {
+  for (const [character, list, shown] of [[true, [{ id: "a", title: "A" }], true], [false, [{ id: "a", title: "A" }], false], [true, [], false]]) {
+    const ui = start();
+    ui.view.character = character;
+    ui.sources.list = list;
+    await opened(ui, "conversation:brief");
+    await settled();
+    const strip = pick(ui.elements.page, STRIP);
+    assert.equal(!strip.hidden, shown);
+    assert.equal(holds(strip, "Started from a scenario?"), shown);
+  }
+});
+
+test("a scenario that is gone is said, with nothing to update", async () => {
+  const { ui, told } = await fromScenario("conversation:people", null);
+  assert.ok(told().includes("The scenario cannot be read"), told());
+  const button = pick(ui.elements.page, (node) => node.tagName === "BUTTON" && (node.children ?? []).includes("Update from the scenario…"));
+  assert.equal(button.disabled, true);
 });

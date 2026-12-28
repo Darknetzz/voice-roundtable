@@ -49,8 +49,8 @@ struct Call {
     /// Files picked to import from, kept here until the page says which parts to take: the
     /// page never names a file for the app to read.
     picked: Mutex<Vec<PathBuf>>,
-    /// The scenario read from the folder picked last, until the page says who plays whom.
-    scenario: Mutex<Option<Scenario>>,
+    /// The scenario picked last, by id, as it was read, until the page says who plays whom.
+    scenario: Mutex<Option<(String, Scenario)>>,
 }
 
 impl Call {
@@ -511,6 +511,8 @@ fn main() -> anyhow::Result<()> {
             scenarios::scenario_import,
             scenarios::scenario_open,
             scenarios::scenario_take,
+            scenarios::scenario_source,
+            scenarios::scenario_tie,
             conversation::add_seat,
             conversation::edit_seats,
             conversation::order_seats,

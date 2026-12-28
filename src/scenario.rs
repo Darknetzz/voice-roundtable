@@ -97,7 +97,7 @@ pub struct Scenario {
 const MAX_KNOWN_CHARS: usize = 200;
 
 /// A character of one conversation alone, added as a scenario starts.
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Added {
     pub name: String,
@@ -110,6 +110,17 @@ pub struct Added {
 }
 
 impl Added {
+    /// One read back from the line `told` made of it, without its private text.
+    fn from_told(line: &str) -> Option<Added> {
+        let (name, rest) = line.split_once(" is in this scene too, though these instructions")?;
+        let (_, rest) = rest.split_once("may not name them.")?;
+        let rest = rest.strip_suffix(&format!(" Wherever the cast is listed or counted, count {name} in."))?;
+        let (known, groups) = rest.rsplit_once(&format!(" {name} belongs to: ")).unwrap_or((rest, ""));
+        let known = known.strip_prefix(&format!(" What everyone knows about {name}: ")).unwrap_or_default();
+        let groups = crate::config::tags(&[groups.trim_end_matches('.')]);
+        Some(Added { name: name.into(), known: known.into(), groups, ..Added::default() })
+    }
+
     /// What the shared rules say of it: the scenario's texts were written without it.
     fn told(&self) -> String {
         let name = &self.name;
@@ -218,6 +229,222 @@ impl Scenario {
             all.groups.push(one.groups);
         }
         Ok(all)
+    }
+
+    /// What everyone in a conversation of it is told: the shared rules, the `modifiers` ticked, who is a woman
+    /// or a man, who is not there (`gone`) and whom the user, called `me`, plays.
+    pub fn brief(&self, me: &str, modifiers: &[usize], plays: Option<usize>, gone: &[usize]) -> String {
+        // The files know the user's character by its name, the lines know the user by theirs.
+        let mine = plays.and_then(|i| self.characters.get(i));
+        let playing = mine.map_or(String::new(), |(name, _)| {
+            format!(
+                "{me} plays {name} in this scene: wherever these instructions name {name}, they mean {me}. Call \
+                 them {name}. Never speak, act or decide for {name}."
+            )
+        });
+        let said = self.characters.iter().zip(&self.genders).enumerate();
+        let said = said.filter(|(i, (_, gender))| **gender != Gender::Unset && !gone.contains(i));
+        let said = said.map(|(_, ((name, _), gender))| format!("{name} is a {}.", gender.word()));
+        let genders = said.collect::<Vec<_>>().join(" ");
+        // The texts may still name those left out.
+        let absent = self.characters.iter().enumerate().filter(|(i, _)| gone.contains(i));
+        let absent = absent.map(|(_, (name, _))| {
+            format!("{name} is not in this scene: nobody plays them, and they cannot be spoken to.")
+        });
+        let absent = absent.collect::<Vec<_>>().join(" ");
+        let brief: Vec<&str> = std::iter::once(self.shared.as_str())
+            .chain(modifiers.iter().filter_map(|i| self.modifiers.get(*i)).map(|(_, text)| text.as_str()))
+            .chain([genders.as_str(), absent.as_str(), playing.as_str()])
+            .filter(|text| !text.trim().is_empty())
+            .collect();
+        brief.join("\n\n")
+    }
+}
+
+/// Who a character of a scenario became in a conversation.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    /// Its name in the scenario's files.
+    pub file: String,
+    /// Its name in the conversation, which follows its seat's.
+    pub name: String,
+    pub gender: Gender,
+    /// Its real name, if it has one.
+    pub real: String,
+    /// It was left out.
+    pub gone: bool,
+}
+
+/// The scenario a conversation came from and what was picked as it started, so that its texts can be
+/// taken from the files again. The scenario may be changed or gone since.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Origin {
+    pub id: String,
+    /// The scenario's title then: shown when it is gone.
+    pub title: String,
+    pub parts: Vec<Part>,
+    /// Whom the user plays: a place among `parts`, then `added`.
+    pub plays: Option<usize>,
+    /// The characters of this conversation alone, without their texts, which are their seats' own.
+    pub added: Vec<Added>,
+    /// The modifiers ticked, by name.
+    pub modifiers: Vec<String>,
+}
+
+/// A conversation's texts as its scenario's files have them now.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Texts {
+    /// What everyone is told.
+    pub brief: String,
+    /// For each seat of the cast, by place: the name of its character in the files and its instructions.
+    /// None for a seat that is not of the scenario.
+    pub seats: Vec<Option<(String, String)>>,
+    /// The characters the scenario got since.
+    pub new: Vec<String>,
+    /// The seats whose character, and the modifiers, the scenario no longer has.
+    pub lost: Vec<String>,
+}
+
+/// Least part of their words two texts share to be one character's.
+const ALIKE: f32 = 0.4;
+
+/// How much of all their words two texts share, from 0 to 1.
+fn alike(a: &str, b: &str) -> f32 {
+    let words = |text: &str| -> std::collections::HashSet<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect()
+    };
+    let (a, b) = (words(a), words(b));
+    let all = a.union(&b).count();
+    if all == 0 { 0.0 } else { a.intersection(&b).count() as f32 / all as f32 }
+}
+
+impl Origin {
+    /// Its seat `old` is called `new` now.
+    pub fn rename(&mut self, old: &str, new: &str) {
+        let parts = self.parts.iter_mut().filter(|part| !part.gone).map(|part| &mut part.name);
+        for name in parts.chain(self.added.iter_mut().map(|one| &mut one.name)).filter(|name| *name == old) {
+            *name = new.to_string();
+        }
+    }
+
+    /// The conversation's texts from `scenario`, as its files are now, for the seats of `cast`, by name and place.
+    pub fn texts(&self, scenario: &Scenario, cast: &[&str], me: &str) -> Result<Texts> {
+        let tag = crate::turns::tag;
+        let parts: Vec<Option<&Part>> = scenario
+            .characters
+            .iter()
+            .map(|(name, _)| self.parts.iter().find(|part| tag(&part.file) == tag(name)))
+            .collect();
+        let of = |read: fn(&Part) -> String| -> Vec<String> {
+            parts.iter().map(|part| part.map_or_else(String::new, read)).collect()
+        };
+        let genders: Vec<Gender> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, part)| part.map_or(scenario.genders.get(i).copied().unwrap_or_default(), |part| part.gender))
+            .collect();
+        let own = scenario.gendered(&genders)?.renamed(&of(|part| part.name.clone()), &of(|part| part.real.clone()))?;
+        // Those added that are still there: with a seat, or played by the user, who has none.
+        let mine = self.plays.and_then(|i| i.checked_sub(self.parts.len()));
+        let there = self.added.iter().enumerate();
+        let there: Vec<(usize, Added)> = there
+            .filter(|(i, one)| Some(*i) == mine || cast.contains(&one.name.as_str()))
+            .map(|(i, one)| (i, one.clone()))
+            .collect();
+        let all = own.with(&there.iter().map(|(_, one)| one.clone()).collect::<Vec<_>>())?;
+        let plays = match self.plays.and_then(|i| self.parts.get(i)) {
+            Some(part) => scenario.characters.iter().position(|(name, _)| tag(name) == tag(&part.file)),
+            None => there.iter().position(|(i, _)| Some(*i) == mine).map(|at| own.characters.len() + at),
+        };
+        // Who has a seat now: one may have been taken out, or be new in the scenario.
+        let seat = |i: usize| {
+            let part = parts[i].filter(|part| !part.gone && Some(i) != plays)?;
+            cast.iter().position(|name| *name == part.name)
+        };
+        let gone: Vec<usize> = (0..own.characters.len()).filter(|i| Some(*i) != plays && seat(*i).is_none()).collect();
+        let place = |name: &String| scenario.modifiers.iter().position(|(other, _)| other == name);
+        let modifiers: Vec<usize> = self.modifiers.iter().filter_map(place).collect();
+        let mut seats = vec![None; cast.len()];
+        for (i, (file, _)) in scenario.characters.iter().enumerate() {
+            if let Some(at) = seat(i) {
+                seats[at] = Some((file.clone(), own.characters[i].1.clone()));
+            }
+        }
+        let new = scenario.characters.iter().zip(&parts).filter(|(_, part)| part.is_none());
+        let has = |part: &&Part| scenario.characters.iter().any(|(name, _)| tag(name) == tag(&part.file));
+        let lost = self.parts.iter().filter(|part| !part.gone && !has(part)).map(|part| part.name.clone());
+        let lost = lost.chain(self.modifiers.iter().filter(|name| place(name).is_none()).cloned()).collect();
+        let brief = all.brief(me, &modifiers, plays, &gone);
+        Ok(Texts { brief, seats, new: new.map(|((name, _), _)| name.clone()).collect(), lost })
+    }
+
+    /// What a conversation from before they kept it, with the seats of `cast` (name and instructions) and this
+    /// `brief`, was made of if it came from `scenario`: read off its texts. None when no seat is a character of it.
+    pub fn guess(id: &str, scenario: &Scenario, cast: &[(&str, &str)], brief: &str, me: &str) -> Option<Origin> {
+        let tag = crate::turns::tag;
+        let mut added: Vec<Added> = brief.lines().filter_map(Added::from_told).collect();
+        // A seat added as it started is no character of the scenario, whatever its text is like.
+        let extra = |seat: &str| added.iter().any(|one| one.name == seat);
+        let mut found: Vec<Option<usize>> = vec![None; scenario.characters.len()];
+        for (i, (name, _)) in scenario.characters.iter().enumerate() {
+            found[i] = cast.iter().position(|(seat, _)| tag(seat) == tag(name) && !extra(seat));
+        }
+        // The others by their texts, the most alike first: a character may have been given another name.
+        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        for (i, (_, text)) in scenario.characters.iter().enumerate() {
+            let seats = cast.iter().enumerate().filter(|(_, (seat, _))| !extra(seat));
+            pairs.extend(seats.map(|(at, (_, own))| (alike(text, own), i, at)));
+        }
+        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (score, i, at) in pairs {
+            if score >= ALIKE && found[i].is_none() && !found.contains(&Some(at)) {
+                found[i] = Some(at);
+            }
+        }
+        if found.iter().all(Option::is_none) {
+            return None;
+        }
+        let gender = |name: &str| {
+            let is = |gender: &Gender| brief.contains(&format!("{name} is a {}.", gender.word()));
+            [Gender::Woman, Gender::Man].into_iter().find(is).unwrap_or_default()
+        };
+        // Whom the user plays is said in the brief, by the name in the conversation.
+        let played = brief.split_once(&format!("{me} plays "));
+        let played = played.and_then(|(_, rest)| rest.split_once(" in this scene:")).map(|(name, _)| name);
+        let left: Vec<usize> = (0..found.len()).filter(|i| found[*i].is_none()).collect();
+        let other = played.and_then(|name| added.iter().position(|one| tag(&one.name) == tag(name)));
+        let plays = played.filter(|_| other.is_none()).and_then(|name| {
+            let named = left.iter().find(|i| tag(&scenario.characters[**i].0) == tag(name));
+            named.or(left.first().filter(|_| left.len() == 1)).copied()
+        });
+        let parts = scenario.characters.iter().enumerate().map(|(i, (file, _))| {
+            let name = match found[i] {
+                Some(at) => cast[at].0,
+                None if plays == Some(i) => played.unwrap_or(file),
+                None => file,
+            };
+            let real = scenario.real.get(i).cloned().unwrap_or_default();
+            let gone = found[i].is_none() && plays != Some(i);
+            Part { file: file.clone(), name: name.to_string(), gender: gender(name), real, gone }
+        });
+        added.iter_mut().for_each(|one| one.gender = gender(&one.name));
+        let mut origin = Origin {
+            id: id.to_string(),
+            title: scenario.title.clone(),
+            parts: parts.collect(),
+            plays: plays.or(other.map(|at| scenario.characters.len() + at)),
+            added,
+            ..Origin::default()
+        };
+        // A modifier was ticked if its text is there, with the names the conversation has.
+        let genders: Vec<Gender> = origin.parts.iter().map(|part| part.gender).collect();
+        let names: Vec<String> = origin.parts.iter().map(|part| part.name.clone()).collect();
+        let told = scenario.gendered(&genders).and_then(|read| read.renamed(&names, &[])).ok()?;
+        let ticked = told.modifiers.iter().filter(|(_, text)| !text.trim().is_empty() && brief.contains(text.trim()));
+        origin.modifiers = ticked.map(|(name, _)| name.clone()).collect();
+        Some(origin)
     }
 }
 
@@ -777,6 +1004,109 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    /// A scene of a judge called by the user's own name for them, a guard with a number, and a cook.
+    fn cell() -> Scenario {
+        Scenario {
+            title: "Cell".into(),
+            shared: "Vera asks. 427 sits. {Vera: She|He} is strict.".into(),
+            characters: vec![
+                ("Vera".into(), "You are Vera, a tired judge who asks 427 hard questions.".into()),
+                ("427".into(), "You are 427. Your real name is Daniel, tell nobody.".into()),
+                ("Cook".into(), "You are the cook and bring soup at noon.".into()),
+            ],
+            genders: vec![Gender::Woman, Gender::Unset, Gender::Unset],
+            real: vec![String::new(), "Daniel".into(), String::new()],
+            modifiers: vec![("Dark".into(), "Vera is cruel.".into()), ("Short".into(), "Be brief.".into())],
+            ..Default::default()
+        }
+    }
+
+    fn part(file: &str, name: &str, gender: Gender, real: &str, gone: bool) -> Part {
+        Part { file: file.into(), name: name.into(), gender, real: real.into(), gone }
+    }
+
+    #[test]
+    fn a_conversations_texts_are_read_again_with_what_was_picked_as_it_started() {
+        let mut origin = Origin {
+            id: "Cell".into(),
+            title: "Cell".into(),
+            parts: vec![
+                part("Vera", "Bo", Gender::Man, "", false),
+                part("427", "511", Gender::Unset, "Tom", false),
+                part("Cook", "Cook", Gender::Unset, "", true),
+            ],
+            modifiers: vec!["Dark".into()],
+            added: vec![Added { name: "Eve".into(), known: "A nurse".into(), ..Added::default() }],
+            ..Origin::default()
+        };
+        let texts = origin.texts(&cell(), &["511", "Eve", "Bo"], "Kim").unwrap();
+        assert_eq!(texts.seats[0], Some(("427".into(), "You are 511. Your real name is Tom, tell nobody.".into())));
+        assert_eq!(texts.seats[1], None, "she is of this conversation alone");
+        assert_eq!(texts.seats[2].as_ref().unwrap().1, "You are Bo, a tired judge who asks 511 hard questions.");
+        for told in
+            ["Bo asks. 511 sits. He is strict.", "Bo is cruel.", "Bo is a man.", "Eve: A nurse.", "Cook is not in"]
+        {
+            assert!(texts.brief.contains(told), "{told}: {}", texts.brief);
+        }
+        assert!(!texts.brief.contains("Be brief.") && texts.new.is_empty() && texts.lost.is_empty());
+        // A seat renamed since is known by its new name, and its files' order is of no matter.
+        origin.rename("Bo", "Max");
+        let mut later = cell();
+        later.characters.reverse();
+        later.genders.reverse();
+        later.real.reverse();
+        later.characters.push(("Ward".into(), "You are the warden.".into()));
+        later.modifiers.remove(0);
+        let texts = origin.texts(&later, &["511", "Max"], "Kim").unwrap();
+        assert_eq!(texts.seats[1].as_ref().unwrap().1, "You are Max, a tired judge who asks 511 hard questions.");
+        assert_eq!((texts.new, texts.lost), (vec!["Ward".to_string()], vec!["Dark".to_string()]));
+        assert!(texts.brief.contains("Ward is not in this scene") && !texts.brief.contains("Eve"));
+    }
+
+    #[test]
+    fn an_older_conversation_is_tied_to_its_scenario_by_its_texts() {
+        let there = || Origin {
+            id: "Cell".into(),
+            title: "Cell".into(),
+            parts: vec![
+                part("Vera", "Dr Vera", Gender::Woman, "", false),
+                part("427", "427", Gender::Unset, "Daniel", false),
+                part("Cook", "Cook", Gender::Unset, "", false),
+            ],
+            plays: Some(2),
+            modifiers: vec!["Dark".into()],
+            ..Origin::default()
+        };
+        let names = ["427", "Dr Vera"];
+        let texts = there().texts(&cell(), &names, "Kim").unwrap();
+        let own: Vec<&str> = texts.seats.iter().map(|of| of.as_ref().unwrap().1.as_str()).collect();
+        let cast: Vec<(&str, &str)> = names.into_iter().zip(own).collect();
+        assert_eq!(Origin::guess("Cell", &cell(), &cast, &texts.brief, "Kim"), Some(there()));
+        // The user may play somebody added, who is in no file and has no seat.
+        let nurse = |name: &str, known: &str, gender| Added {
+            name: name.into(),
+            known: known.into(),
+            gender,
+            groups: vec!["Staff".into(), "Night".into()],
+            ..Added::default()
+        };
+        let mut there = there();
+        there.parts[2].gone = true;
+        there.added = vec![nurse("Eve", "A nurse. Kind.", Gender::Woman), nurse("Kim", "", Gender::Unset)];
+        there.plays = Some(4);
+        let names = ["427", "Dr Vera", "Eve"];
+        let texts = there.texts(&cell(), &names, "kim").unwrap();
+        for told in ["Eve is a woman.", "kim plays Kim in this scene", "Kim is in this scene too", "Cook is not in"] {
+            assert!(texts.brief.contains(told), "{told}: {}", texts.brief);
+        }
+        let own = texts.seats.iter().map(|of| of.as_ref().map_or("You are Eve, a nurse.", |(_, text)| text));
+        let cast: Vec<(&str, &str)> = names.into_iter().zip(own).collect();
+        let guessed = Origin::guess("Cell", &cell(), &cast, &texts.brief, "kim").unwrap();
+        assert_eq!(guessed.plays, Some(4));
+        assert_eq!(guessed.texts(&cell(), &names, "kim").unwrap(), texts, "nobody is lost by it");
+        assert_eq!(Origin::guess("Cell", &cell(), &[("Claude", "Play chess.")], "", "Kim"), None);
+    }
 
     #[test]
     #[cfg(feature = "desk")]

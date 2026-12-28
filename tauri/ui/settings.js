@@ -22,6 +22,7 @@ let openedFor = null; // the conversation whose settings are open
 let seen = ""; // who was in it when its pages were drawn
 let brief = ""; // its instructions, as typed
 let briefEdited = false;
+let sourced = null; // the strip that says which scenario the conversation came from, on show
 let summing = null; // the summary on show: its controls, and what is typed over it
 let wordings = {}; // the conversation's own wordings of what its seats are told: null for the app's
 let wordingOpen = null; // the block whose wording the Prompt page opens on
@@ -193,6 +194,7 @@ function voiceColour(voice) {
 function edited() {
   if (castAt(page) >= 0) castEdited = true;
   else draftEdited = true;
+  paintSource();
   // How the window looks is seen at once, before it is saved.
   if (draft) window.appearance(draft.appearance);
   nav();
@@ -877,6 +879,134 @@ async function saveBrief() {
   showUnsaved(problem);
 }
 
+/// The conversation's texts that a scenario has too: what each is called, its place (none for what everyone is
+/// told), how it is here and how it is in the files now. `only` is the place of the one page that is about one.
+function sourceTexts(texts, only) {
+  const all = [{ name: "Instructions for everyone", at: null, here: brief, there: texts.brief }];
+  texts.seats.forEach((of, i) => of && cast[i] && all.push({ name: `${cast[i].name}${of[0] === cast[i].name ? "" : ` (${of[0]} in the scenario)`}`, at: i, seat: cast[i].name, here: cast[i].instructions, there: of[1] }));
+  return only === undefined ? all : all.filter(({ at }) => at === only);
+}
+const differs = ({ here, there }) => here.trim() !== there.trim();
+
+/// Which scenario this conversation came from, and whether its texts are still as the files have them, over the
+/// pages that hold them. `only` is the place of the seat the page is about, null for the instructions. One from
+/// before a conversation kept that can be tied to its scenario.
+function sourceStrip(only) {
+  if (!pluginOn("scenarios")) return [];
+  const strip = el("div", { className: "source", role: "status", hidden: true });
+  sourced = { strip, only, source: null, list: null };
+  readSource(sourced);
+  return [strip];
+}
+
+/// Ask the app how the files are now. They may be changed by another program at any time.
+async function readSource(it) {
+  const source = await invoke("scenario_source").catch(() => null);
+  // Only a conversation in character mode is offered a scenario to be tied to.
+  const list = !source && view?.character ? await invoke("scenarios").catch(() => null) : null;
+  if (sourced !== it || !draft) return false;
+  Object.assign(it, { source, list });
+  paintSource();
+  return true;
+}
+window.addEventListener?.("focus", () => sourced && draft && readSource(sourced));
+
+/// Put the strip as things stand: also as the texts here are typed in.
+function paintSource() {
+  const it = sourced;
+  if (!it || (!it.source && !it.list?.length)) return void (it && (it.strip.hidden = true));
+  const { strip, only, source } = it;
+  strip.hidden = false;
+  if (!source) {
+    const tie = adder(it.list.map(({ id, title }) => [id, title, "lucide/drama"]), async (id) => {
+      const tied = await invoke("scenario_tie", { id }).catch((e) => (toast(e), null));
+      if (tied === false) toast("None of the seats here is a character of that scenario.");
+      if (sourced === it) readSource(it);
+    }, false, "Say which scenario this conversation came from", it.list.length > 10);
+    tie.querySelector("span").textContent = "Pick its scenario…";
+    return strip.replaceChildren(
+      symbol("lucide/drama"),
+      el("span", {}, "Started from a scenario?"),
+      help("Started from a scenario?", "Conversations from before the app kept this do not say which. Pick it, and their texts can be updated from its files. Who is which character is read off the names and the texts here. Nothing is changed until you say so."),
+      el("div", { className: "buttons" }, tie),
+    );
+  }
+  const { title, texts, problem } = source;
+  const open = el("button", { className: "plain link", title: "Open this scenario in Settings" }, title);
+  open.onclick = () => window.settingsOpen(sceneKey(source.id));
+  const untie = el("button", { className: "plain link", title: "Forget that this conversation came from it. Its texts stay." }, "Unlink");
+  untie.onclick = () =>
+    askDelete(`Unlink this conversation from “${title}”? Its texts stay as they are.`, async () => {
+      await invoke("scenario_tie", { id: null });
+      if (sourced === it) readSource(it);
+    }, "Unlink");
+  const all = texts ? sourceTexts(texts, only) : [];
+  const changed = all.filter(differs);
+  const said = !texts
+    ? `The scenario cannot be read: ${problem}`
+    : !all.length
+      ? "This seat is not one of its characters."
+      : !changed.length
+        ? only === undefined ? "Every text here is as in the scenario." : "The instructions here are as in the scenario."
+        : only === undefined ? `Not as in the scenario: ${changed.map(({ name }) => name).join(", ")}.` : "The instructions here are not as in the scenario.";
+  const more = [];
+  if (texts?.lost.length) more.push(`No longer in the scenario: ${texts.lost.join(", ")}.`);
+  if (texts?.new.length && only === undefined) more.push(`New in the scenario, not here: ${texts.new.join(", ")}.`);
+  const update = el("button", { disabled: !changed.length }, symbol("lucide/refresh-cw"), only === undefined ? "Update from the scenario…" : "Update this from the scenario…");
+  update.onclick = () => updateFrom(it);
+  strip.replaceChildren(
+    symbol("lucide/drama"),
+    el("div", { className: "source-told" }, el("div", {}, "From the scenario ", open), el("div", { className: "weak" }, [said, ...more].join(" "))),
+    help("From a scenario", "The texts here are copies, made as the conversation started: changing one does not change the scenario, and a change to the scenario's files comes here only when you update. Names, genders and the modifiers you picked are put in as they were then."),
+    el("div", { className: "buttons" }, update, untie),
+  );
+}
+
+/// Show each text that is not as in the scenario beside the scenario's, and put in those ticked.
+async function updateFrom(it) {
+  if (!(await readSource(it)) || !it.source?.texts) return;
+  const changed = sourceTexts(it.source.texts, it.only).filter(differs);
+  if (!changed.length) return;
+  const of = draft;
+  const ticks = changed.map(() => el("input", { type: "checkbox", checked: true }));
+  const go = el("button", { className: "danger" }, "Replace");
+  const keep = el("button", {}, "Keep what is here");
+  ticks.forEach((tick) => (tick.onchange = () => (go.disabled = !ticks.some(({ checked }) => checked))));
+  keep.onclick = () => unask();
+  go.onclick = () => {
+    unask();
+    if (draft !== of) return;
+    for (const [i, { at, seat, there }] of changed.entries()) {
+      // Somebody may have been taken out meanwhile.
+      if (!ticks[i].checked || cast[at]?.name !== seat) continue;
+      if (at === null) [brief, briefEdited] = [there, true];
+      else {
+        cast[at].instructions = there;
+        castEdited = true;
+      }
+    }
+    if (briefEdited) saveBrief();
+    if (castEdited) {
+      clearTimeout(settling);
+      settling = setTimeout(settle, SETTLE);
+    }
+    show();
+  };
+  const side = (name, text) => el("div", {}, el("small", {}, name), el("pre", { tabIndex: 0 }, text || "(empty)"));
+  overlay(
+    el(
+      "section",
+      { className: "source-update" },
+      el("h3", {}, `Update from “${it.source.title}”`),
+      el("p", { className: "weak" }, "The scenario's text replaces what is here, also what you changed here. It counts from the next reply."),
+      ...changed.map(({ name, here, there }, i) =>
+        el("div", { className: "change" }, el("label", { className: "check" }, ticks[i], name), el("div", { className: "sides" }, side("Here", here), side("In the scenario", there)))),
+      el("div", { className: "buttons" }, go, keep),
+    ),
+  );
+  keep.focus();
+}
+
 /// The conversation's summary: whether it is written, by whom, and its text. What changes while it is on
 /// show is put in place by `fillSummary`, so that nothing else on the page is drawn again.
 function summarySection() {
@@ -996,6 +1126,7 @@ const pages = {
     agents.onclick = () => window.settingsOpen("agents");
     const nobody = !view.cast.length && !view.absent.length;
     return [
+      ...sourceStrip(),
       headed("h2", "People", "A seat added here is a copy of one in the app settings: changing it changes this conversation only."),
       nobody ? el("p", { className: "weak" }, "Nobody is in this conversation yet. Add a seat below.") : rows,
       el(
@@ -1015,6 +1146,7 @@ const pages = {
     box.oninput = () => {
       brief = box.value;
       briefEdited = true;
+      paintSource();
     };
     box.onblur = () => void saveBrief();
     // A handler that returns false cancels the key, so it returns nothing.
@@ -1053,6 +1185,7 @@ const pages = {
     };
     actions.onchange = () => invoke("set_actions", { on: actions.checked });
     return [
+      ...sourceStrip(null),
       headed("h2", "Instructions", "Given to everyone in this conversation, after those under Prompt in the app settings. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation.", FILLED_HERE),
       worded(box),
       picker,
@@ -4874,7 +5007,7 @@ function conversationNav() {
 /// show, its drawing, and whether the app's settings open on it again.
 const KINDS = [
   { is: (key) => seatAt(key) >= 0, entry: () => "agents", known: (key) => draft.seat[seatAt(key)], draw: (key) => seatPage(seatAt(key)), reopens: true },
-  { is: (key) => castAt(key) >= 0, known: (key) => cast[castAt(key)], draw: (key) => seatPage(-1, castAt(key)) },
+  { is: (key) => castAt(key) >= 0, known: (key) => cast[castAt(key)], draw: (key) => [...sourceStrip(castAt(key)), ...seatPage(-1, castAt(key))] },
   { is: (key) => serverAt(key) >= 0, entry: () => "servers", known: () => editing, draw: (key) => serverPage(serverAt(key)) },
   { is: (key) => connectorAt(key) >= 0, entry: () => "connectors", known: () => linking, draw: (key) => connectorPage(connectorAt(key)) },
   {
@@ -4964,6 +5097,7 @@ function show() {
   here = { scope, page, of: view?.current ?? null, item: itemsOf(page)?.[0][itemsOf(page)[1]] };
   backButton();
   nav();
+  sourced = null;
   const drawn = pages[page] ? pages[page]() : kindOf(page).draw(page);
   // Drawn again in place, the page keeps the focus on the control it was on.
   const held = !moved && $("page").contains?.(document.activeElement) ? placeOf(document.activeElement) : null;

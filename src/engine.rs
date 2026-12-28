@@ -15,7 +15,7 @@ use crate::plugin;
 use crate::plugin::images::{Artist, Drawn};
 use crate::project::{Project, Reach};
 use crate::prompt::{self, Block, OwnWordings, Recalled, Told};
-use crate::scenario::Gender;
+use crate::scenario::{Origin, Scenario, Texts};
 use crate::stt::{self, Heard};
 use crate::summary;
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
@@ -195,6 +195,8 @@ pub struct Conversation {
     pub own: Own,
     /// The user's own wordings of what its seats are told, where they are not as in the settings.
     pub wordings: OwnWordings,
+    /// The scenario it came from, if any.
+    pub origin: Option<Origin>,
     /// The tasks running in the conversation, by line, and what stops each.
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// The summary being written on.
@@ -238,6 +240,7 @@ impl Conversation {
             past,
             own: Own::default(),
             wordings: OwnWordings::new(),
+            origin: None,
             running: Vec::new(),
             summing: None,
             unsummed: None,
@@ -250,9 +253,9 @@ impl Conversation {
         }
     }
 
-    /// What it has its own say on.
-    fn says(&self) -> (Own, OwnWordings) {
-        (self.own, self.wordings.clone())
+    /// What it has its own say on, and where it came from.
+    fn says(&self) -> Says {
+        (self.own, self.wordings.clone(), self.origin.clone())
     }
 
     /// Nothing going on in it: nobody thinking or speaking, nothing waiting, no task running.
@@ -366,6 +369,9 @@ struct Listening {
 /// Starts a thread that listens, by the settings, as this number, after the one given has ended.
 type Ears = Arc<dyn Fn(&Config, u64, Option<JoinHandle<()>>) -> Listening + Send + Sync>;
 
+/// What a conversation has its own say on, its own wordings, and the scenario it came from.
+type Says = (Own, OwnWordings, Option<Origin>);
+
 /// Lines, the last line's text as a hash, who is in the conversation, what they are there, the
 /// connectors that are on and the projects, as last written to its file.
 type Written = (
@@ -375,7 +381,7 @@ type Written = (
     Vec<Seat>,
     Vec<String>,
     Vec<Project>,
-    (bool, bool, bool, Own, OwnWordings),
+    (bool, bool, bool, Own, OwnWordings, Option<Origin>),
     summary::Summary,
 );
 
@@ -1768,6 +1774,7 @@ impl Engine {
             past: self.here.past,
             own: self.here.own,
             wordings: &self.here.wordings,
+            origin: self.here.origin.as_ref(),
             summary: &self.here.turns.summary,
         };
         match history::save(&self.folder(), id, kept, marks) {
@@ -1853,9 +1860,10 @@ impl Engine {
         self.reseat(&seats);
     }
 
-    /// Give the conversation being worked on what it has its own say on.
-    fn owns(&mut self, (own, wordings): (Own, OwnWordings)) {
+    /// Give the conversation being worked on what it has its own say on, and where it came from.
+    fn owns(&mut self, (own, wordings, origin): Says) {
         self.here.wordings = wordings;
+        self.here.origin = origin;
         self.here.own.memories = own.memories;
         self.set_flow(own.flow);
         self.set_whispers(own.whispers);
@@ -2139,6 +2147,9 @@ impl Engine {
                 self.here.cast[i] = Seat { name, enabled: true, groups: config::tags(&new.groups), id, ..new };
                 let now = self.here.cast[i].who();
                 actions.extend(self.here.turns.rename(old, now));
+                if let Some(origin) = self.here.origin.as_mut().filter(|_| old != now) {
+                    origin.rename(old.name(), now.name());
+                }
             }
             self.act(actions);
             // Also when nobody was renamed: a model or a voice may have changed.
@@ -2354,7 +2365,8 @@ impl Engine {
                         let _ = turns.load(loaded.lines);
                         let brief = turns.brief().to_owned();
                         let seats = loaded.seats.unwrap_or_default();
-                        let own = (loaded.character, loaded.actions, loaded.past, (loaded.own, loaded.wordings));
+                        let says = (loaded.own, loaded.wordings, loaded.origin);
+                        let own = (loaded.character, loaded.actions, loaded.past, says);
                         (loaded.cast, seats, brief, loaded.connectors, loaded.projects, own, loaded.summary.afresh())
                     }
                     Err(e) => return self.here.turns.note(&format!("{e:#}")),
@@ -2434,29 +2446,8 @@ impl Engine {
             let id = String::new();
             cast.push(Seat { name: name.clone(), voice, colour, enabled: true, instructions, groups, id, ..seat });
         }
-        // The files know the user's character by its name, the lines know the user by theirs.
         let mine = plays.and_then(|i| scenario.characters.get(i));
-        let playing = mine.map_or(String::new(), |(name, _)| {
-            format!(
-                "{me} plays {name} in this scene: wherever these instructions name {name}, they mean {me}. Call \
-                 them {name}. Never speak, act or decide for {name}."
-            )
-        });
-        let said = scenario.characters.iter().zip(&scenario.genders).enumerate();
-        let said = said.filter(|(i, (_, gender))| **gender != Gender::Unset && !gone.contains(i));
-        let said = said.map(|(_, ((name, _), gender))| format!("{name} is a {}.", gender.word()));
-        let genders = said.collect::<Vec<_>>().join(" ");
-        // The texts may still name those left out.
-        let absent = scenario.characters.iter().enumerate().filter(|(i, _)| gone.contains(i));
-        let absent = absent.map(|(_, (name, _))| {
-            format!("{name} is not in this scene: nobody plays them, and they cannot be spoken to.")
-        });
-        let absent = absent.collect::<Vec<_>>().join(" ");
-        let brief: Vec<&str> = std::iter::once(scenario.shared.as_str())
-            .chain(modifiers.iter().filter_map(|i| scenario.modifiers.get(*i)).map(|(_, text)| text.as_str()))
-            .chain([genders.as_str(), absent.as_str(), playing.as_str()])
-            .filter(|text| !text.trim().is_empty())
-            .collect();
+        let brief = scenario.brief(&me, modifiers, plays, gone);
         self.keep();
         self.leave_empty();
         self.new_conversation();
@@ -2464,7 +2455,7 @@ impl Engine {
         self.here.character = true;
         self.set_actions(scenario.actions);
         self.seat(self.here.cast.iter().map(Seat::who).collect());
-        self.here.turns.set_brief(&brief.join("\n\n"));
+        self.here.turns.set_brief(&brief);
         self.list_now();
         if let Some(id) = self.here.current {
             self.rename(id, &scenario.title);
@@ -2472,6 +2463,29 @@ impl Engine {
         if let Some((name, text)) = mine {
             self.here.turns.note(&format!("You play {name}. Only you see this:\n\n{text}"));
         }
+    }
+
+    /// Say which scenario the conversation on screen came from, and what was picked as it started, or that it came
+    /// from none.
+    pub fn came_from(&mut self, origin: Option<Origin>) {
+        self.here.origin = origin;
+    }
+
+    /// Tie the conversation on screen, from before it kept where it came from, to a scenario, as its texts
+    /// tell. False if none of its seats is a character of that.
+    pub fn tie_scenario(&mut self, id: &str, scenario: &Scenario) -> bool {
+        let cast: Vec<_> = self.here.cast.iter().map(|seat| (&seat.name[..], &seat.instructions[..])).collect();
+        let origin = Origin::guess(id, scenario, &cast, self.here.turns.brief(), self.here.turns.me());
+        let tied = origin.is_some();
+        self.here.origin = origin.or(self.here.origin.take());
+        tied
+    }
+
+    /// The texts of the conversation on screen as `scenario`, the one it came from, has them now.
+    pub fn scenario_texts(&self, scenario: &Scenario) -> anyhow::Result<Texts> {
+        let cast: Vec<&str> = self.here.cast.iter().map(|seat| &seat.name[..]).collect();
+        let origin = self.here.origin.as_ref().context("this conversation came from no scenario")?;
+        origin.texts(scenario, &cast, self.here.turns.me())
     }
 
     /// New conversation: start afresh and list it at once. One on screen that is listed with
@@ -2501,6 +2515,7 @@ impl Engine {
             past: self.here.past,
             own: self.here.own,
             wordings: &self.here.wordings,
+            origin: self.here.origin.as_ref(),
             summary: &self.here.turns.summary,
         };
         match history::create(&self.folder(), id, kept) {
@@ -2562,7 +2577,7 @@ impl Engine {
                 self.here.past = loaded.past;
                 self.here.turns.summary = loaded.summary;
                 self.set_actions(loaded.actions);
-                self.owns((loaded.own, loaded.wordings));
+                self.owns((loaded.own, loaded.wordings, loaded.origin));
                 let seats = loaded.seats.unwrap_or_default();
                 self.seat(seats.into_iter().filter(|who| self.seat_of(*who).is_some()).collect());
             }
@@ -3261,7 +3276,7 @@ fn written(
     on: &[String],
     projects: &[Project],
     (character, past): (bool, bool),
-    (own, wordings): (Own, OwnWordings),
+    (own, wordings, origin): Says,
 ) -> Written {
     let mut hash = DefaultHasher::new();
     turns.lines.last().map(|line| &line.text).hash(&mut hash);
@@ -3275,7 +3290,7 @@ fn written(
     reacted.for_each(|(at, line)| (at, &line.reactions).hash(&mut hash));
     let last = hash.finish();
     let (seats, cast, on, projects) = (turns.seats().to_vec(), cast.to_vec(), on.to_vec(), projects.to_vec());
-    let own = (character, turns.actions, past, own, wordings);
+    let own = (character, turns.actions, past, own, wordings, origin);
     (turns.lines.len(), last, seats, cast, on, projects, own, turns.summary.clone())
 }
 
@@ -3423,6 +3438,7 @@ fn play(
 pub(crate) mod tests {
     use super::*;
     use crate::place::Out;
+    use crate::scenario::Gender;
     use anyhow::{Result, bail};
     use std::ops::{Deref, DerefMut};
 
@@ -3830,6 +3846,36 @@ pub(crate) mod tests {
         let named = scene.renamed(&[me], &[]).unwrap();
         rig.scenario(&named, &["".into(), "Claude".into()], &[], Some(0), &[]);
         assert_eq!(rig.here.turns.seats(), [Who::new("Bo")]);
+    }
+
+    #[test]
+    fn a_conversation_remembers_its_scenario_and_reads_its_texts_again() {
+        let mut rig = rig();
+        let mut scene = crate::scenario::Scenario {
+            title: "Keep".into(),
+            shared: "Cy guards Bo.".into(),
+            characters: vec![("Cy".into(), "You are Cy.".into()), ("Bo".into(), "You are Bo.".into())],
+            ..Default::default()
+        };
+        rig.scenario(&scene, &["Claude".into(), "Claude".into()], &[], None, &[]);
+        assert!(rig.scenario_texts(&scene).is_err(), "it is not said yet where it came from");
+        assert!(rig.tie_scenario("Keep", &scene));
+        let mut cast = rig.here.cast.clone();
+        cast[0].name = "Max".into();
+        rig.edit(cast);
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        let kept = history::load(&rig.folder(), id).unwrap().origin.unwrap();
+        assert_eq!((kept.id.as_str(), kept.parts[0].file.as_str(), kept.parts[0].name.as_str()), ("Keep", "Cy", "Max"));
+        // Nothing is changed by looking.
+        scene.characters[0].1 = "You are Cy, and tired.".into();
+        let texts = rig.scenario_texts(&scene).unwrap();
+        assert_eq!(texts.seats[0].as_ref().unwrap().1, "You are Max, and tired.");
+        assert_eq!((texts.brief.as_str(), rig.here.cast[0].instructions.as_str()), ("Max guards Bo.", "You are Cy."));
+        rig.new_like(id);
+        assert_eq!(rig.here.origin.as_ref(), Some(&kept), "a new one like it came from there too");
+        rig.new_conversation();
+        assert!(rig.here.origin.is_none() && !rig.tie_scenario("Keep", &scene) && rig.here.origin.is_none());
     }
 
     #[test]

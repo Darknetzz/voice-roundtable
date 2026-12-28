@@ -388,6 +388,10 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - `Scenario::gendered` picks the words of `{Ada: she|he}` and goes before `Scenario::renamed`: the braces
   hold the names the files have. A character with a gender gets a voice that fits it (`Gender::fits`, the
   second letter of a voice's name), the agent's own if it does.
+- A conversation from a scenario keeps an `Origin` (`history.rs`, `Conversation::origin`): the scenario's id, who was added and who each character became, by its name
+  in the files, never by place, since files are added and reordered. `Engine::edit` keeps its names in step with the seats'. `Origin::texts` makes the
+  texts anew as `scenario_take` did, `Scenario::brief` included: a new choice at the start goes in all three. Only the settings page puts them in
+  (`updateFrom` in `settings.js`), after the user saw both; nothing follows the files by itself. `Origin::guess` reads it off the texts of older ones.
 - `Scenario::renamed` puts a character's new name in all the scenario's texts as it starts; the files
   keep theirs. A character the user plays (`Engine::scenario`'s `plays`) gets no seat: the brief says
   who it is, and its instructions are an app note, which no model is sent.

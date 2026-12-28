@@ -398,6 +398,13 @@ conversation's Instructions page, for any conversation. **Actions**, below it, l
 what they do between asterisks, such as *takes a step back*: you see it in italics and the voice
 leaves it out. It is off at first; a scenario can have it on (Settings, Scenarios), and a tick
 where it is started says so for that conversation.
+The conversation has copies of the scenario's texts, and remembers where they came from. Its settings name the scenario on
+the People and Instructions pages and on each seat's, and say whether the texts there are still as in the scenario's files,
+also when those were changed in another program. **Update from the scenario** shows what is here beside what the files
+have, and replaces what you tick. Names, genders, modifiers and who you play stay as you picked them. Characters added to the
+scenario later are named, not seated, and the note with your own character's text stays as it was. A conversation
+from before this was kept can be tied to its scenario there: pick it once. **Unlink** forgets it and leaves the texts.
+
 You act with `/me` and make something happen with `/it`, and step out of the scene with
 `/ooc`, whether Actions is on or not.
 

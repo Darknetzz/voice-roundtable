@@ -3,7 +3,7 @@
 use crate::{Call, dialog, locked, said};
 use roundtable::config::{FEMALE_NAMES, MALE_NAMES};
 use roundtable::engine::Key;
-use roundtable::scenario::{self, Added, Gender, Scenario};
+use roundtable::scenario::{self, Added, Gender, Origin, Part, Scenario, Texts};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{Manager, State, WebviewWindow};
@@ -38,6 +38,17 @@ pub struct Started {
     current: Option<u64>,
     key: Key,
     opening: String,
+}
+
+/// What the conversation's settings are told of the scenario it came from.
+#[derive(Serialize, Default)]
+pub struct Source {
+    id: String,
+    title: String,
+    /// The conversation's texts as the scenario has them now; none when it cannot be read.
+    texts: Option<Texts>,
+    /// Why not.
+    problem: String,
 }
 
 /// The folder of the app's own scenarios, beside the conversations.
@@ -125,7 +136,7 @@ pub fn scenario_open(window: WebviewWindow, id: String) -> Result<Peek, String> 
         names: [FEMALE_NAMES, MALE_NAMES],
         seats: locked(&call.engine).config.max_seats,
     };
-    *locked(&call.scenario) = Some(read);
+    *locked(&call.scenario) = Some((id, read));
     Ok(peek)
 }
 
@@ -147,7 +158,7 @@ pub fn scenario_take(
 ) -> Result<Option<Started>, String> {
     let call = window.state::<Call>();
     call.needs("scenarios")?;
-    let read = said(locked(&call.scenario).take().ok_or("no scenario picked"))?;
+    let (id, read) = said(locked(&call.scenario).take().ok_or("no scenario picked"))?;
     let own = read.characters.len();
     if cast.len() != own + added.len() {
         return Err("the characters are not the scenario's".into());
@@ -158,13 +169,66 @@ pub fn scenario_take(
     let called = names[own..].iter().cloned().zip(genders[own..].iter().copied());
     let added: Vec<_> =
         added.into_iter().zip(called).map(|(one, (name, gender))| Added { name, gender, ..one }).collect();
+    // What the texts are taken from the files again by, later.
+    let files: Vec<String> = read.characters.iter().map(|(name, _)| name.clone()).collect();
+    let ticked = modifiers.iter().filter_map(|i| read.modifiers.get(*i)).map(|(name, _)| name.clone()).collect();
     let read = said(read.gendered(&genders[..own]))?;
     let mut read = said(read.renamed(&names[..own], &real[..own]).and_then(|read| read.with(&added)))?;
     read.actions = actions;
+    let part = |(i, file): (usize, &String)| Part {
+        file: file.clone(),
+        name: read.characters[i].0.clone(),
+        gender: genders[i],
+        real: read.real.get(i).cloned().unwrap_or_default(),
+        gone: gone.contains(&i),
+    };
+    let later = read.characters[own..].iter().zip(&added);
+    let origin = Origin {
+        id,
+        title: read.title.clone(),
+        parts: files.iter().enumerate().map(part).collect(),
+        plays,
+        added: later.map(|((name, _), one)| Added { name: name.clone(), text: String::new(), ..one.clone() }).collect(),
+        modifiers: ticked,
+    };
     let (current, key, started) = call.with(&window, |engine| {
         let was = engine.here.key;
         engine.scenario(&read, &agents, &modifiers, plays, &gone);
-        (engine.here.current, engine.here.key, engine.here.key != was)
+        let started = engine.here.key != was;
+        if started {
+            engine.came_from(Some(origin));
+        }
+        (engine.here.current, engine.here.key, started)
     });
     Ok(started.then_some(Started { current, key, opening: read.opening }))
+}
+
+/// The scenario the conversation on screen came from, with its texts as the files are now. None if it came from none.
+#[tauri::command]
+pub fn scenario_source(window: WebviewWindow, call: State<Call>) -> Result<Option<Source>, String> {
+    let kept = library(&call)?;
+    let Some(origin) = call.lock(&window).here.origin.clone() else { return Ok(None) };
+    let source = Source { id: origin.id, title: origin.title, ..Source::default() };
+    let read = match scenario::load(&kept, &source.id) {
+        Ok(read) => read,
+        Err(e) => return Ok(Some(Source { problem: format!("{e:#}"), ..source })),
+    };
+    let title = read.title.clone();
+    Ok(Some(match call.lock(&window).scenario_texts(&read) {
+        Ok(texts) => Source { title, texts: Some(texts), ..source },
+        Err(e) => Source { title, problem: format!("{e:#}"), ..source },
+    }))
+}
+
+/// Tie the conversation on screen to one of the app's scenarios, or (none) to no scenario. False if none of
+/// its seats is a character of that.
+#[tauri::command]
+pub fn scenario_tie(window: WebviewWindow, call: State<Call>, id: Option<String>) -> Result<bool, String> {
+    let kept = library(&call)?;
+    let Some(id) = id else {
+        call.with(&window, |engine| engine.came_from(None));
+        return Ok(true);
+    };
+    let read = said(scenario::load(&kept, &id))?;
+    Ok(call.with(&window, |engine| engine.tie_scenario(&id, &read)))
 }

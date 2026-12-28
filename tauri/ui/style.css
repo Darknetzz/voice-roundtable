@@ -1260,6 +1260,67 @@ button.danger:hover:not(:disabled) {
   max-width: calc(100vw - 24px);
 }
 
+/* The scenario a conversation came from, over its settings pages. */
+#page .source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+}
+
+#page .source[hidden] {
+  display: none;
+}
+
+#page .source-told {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#page .source .buttons {
+  margin: 0 0 0 auto;
+}
+
+#ask .source-update {
+  display: flex;
+  flex-direction: column;
+  width: 960px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.source-update h3 {
+  margin: 0;
+}
+
+.source-update .sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin: 6px 0 14px;
+}
+
+.source-update pre {
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--back);
+  font: 12px/1.5 var(--code-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .memory-box h3 {
   margin: 0 0 8px;
 }
