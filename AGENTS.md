@@ -30,6 +30,7 @@ node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and wh
 node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
 node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings of lists
 node --test scripts/ui-tests/markdown.test.js  # the Markdown preview: where links lead, headings
+node --test scripts/ui-tests/undo.test.js      # undo and redo in the text boxes
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
 scripts/release.ps1 0.5.0                # bump, tag, push, publish roundtable.exe on GitLab and GitHub
 ```
@@ -126,6 +127,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/src/settings.rs` | The settings window's commands: settings, voices, servers, connectors |
 | `tauri/ui/index.html`, `style.css` | The page itself, which loads every script below in order, and its looks |
 | `tauri/ui/dom.js` | What every part of the page builds with, loaded first and global: `el`, `make`, `symbol`, the box over the window (`overlay`, `ask`, `unask`; `askDelete` before anything is deleted), the ? that explains a setting (`help`), a kept text shown while its name is pointed at (`peek`), `toast`, `adder` and `picker` (lists to pick from, with icons), `dragged` for grips, `tabStrip` |
+| `tauri/ui/undo.js` | Undo and redo in every text box, by its own history: Linux' web view has no keys for it, and the browser's forgets once the page sets a box's text. Before setting one that is being edited call `undo.keep(box)`; after putting something else in it, `undo.start(box)` |
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |

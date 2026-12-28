@@ -400,7 +400,7 @@ const FILLED_HERE = "Filled in as it is sent: {me} the seat, {human} you, {back}
 /// An instructions box with the presets for `kind` of it under it.
 function instructions(kind, get, set, placeholder) {
   const box = area(get, set, placeholder);
-  const picker = presetPicker(kind, get, set, () => ((box.value = get()), edited()));
+  const picker = presetPicker(kind, get, set, () => (window.undo?.keep(box), (box.value = get()), edited()));
   return el("div", { className: "stack instructions" }, box, picker);
 }
 
@@ -997,6 +997,7 @@ const pages = {
       if (e.key === "Enter" && e.ctrlKey) saveBrief();
     };
     const picker = presetPicker("group", () => brief, (v) => (brief = v), () => {
+      window.undo?.keep(box);
       box.value = brief;
       briefEdited = true;
       saveBrief();
@@ -3839,12 +3840,14 @@ function wordingBox({ key, when, app, needs }, mine, open) {
     if (pick.value === "settings") delete wordings[key];
     else wordings[key] = pick.value === "app" ? null : settings() ?? app;
     box.value = now();
+    window.undo?.start(box);
     redraw();
     send();
   };
   reset.onclick = () => {
     if (mine) wordings[key] = app;
     else delete draft.prompt[key];
+    window.undo?.keep(box);
     box.value = app;
     redraw();
     if (mine) send();
@@ -3889,6 +3892,7 @@ function seatPage(i, own = -1) {
   if (mine && !fixed) {
     const random = el("button", { title: "Pick a name at random" }, symbol("dices"));
     random.onclick = () => {
+      window.undo?.keep(name);
       name.value = randomName(seat.voice, cast.filter((other) => other !== seat).map((other) => other.name));
       name.oninput(true);
     };

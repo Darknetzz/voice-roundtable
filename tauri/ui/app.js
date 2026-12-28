@@ -2313,6 +2313,7 @@ let dm = [];
 /// Put a conversation's draft in the message box, for those it was meant for.
 function fill({ text, to }) {
   $("typed").value = text;
+  undo.start($("typed"));
   dm = to;
 }
 const ALOUD = $("typed").placeholder;
@@ -2427,6 +2428,7 @@ function send(answer) {
     sendable();
   });
   typed.value = "";
+  undo.start(typed);
   sendable();
   typed.focus();
 }

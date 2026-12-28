@@ -73,6 +73,7 @@ The window is a webview (Tauri).
   app writes its name and icon to `HKCU\Software\Classes\AppUserModelId\roundtable.voice`.
 - A message typed while a model is thinking or speaking waits until that reply ends.
   **Send now** on it cuts the model off and sends it at once.
+- **Ctrl+Z** undoes and **Ctrl+Y** (or Ctrl+Shift+Z) redoes in every text box, also a preset, snippet or tag that was put in it.
 - A seat's reply that failed or timed out has **Try again** on its line: the seat is asked
   again once the floor is free.
 - You can speak English or Norwegian. Replies are in the language you used last, unless you set one: **Reply language** in
