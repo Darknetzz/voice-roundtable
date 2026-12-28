@@ -3128,6 +3128,50 @@ details pre {
   resize: vertical;
 }
 
+/* Instructions: behind the box, the same text with the words that are filled in coloured (`worded` in
+   settings.js). Nothing here may change the width of a glyph. */
+.worded {
+  position: relative;
+  border-radius: 5px;
+  background: var(--back);
+}
+
+.worded .under {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  color: var(--text);
+  font: 13px/1.5 var(--code-font);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.worded .under span {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+#page .worded textarea {
+  position: relative;
+  display: block;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+#page .worded textarea::placeholder {
+  color: var(--weak);
+}
+
+/* The text is behind it. */
+#page .worded textarea::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 #page input[type="text"]:focus,
 #page input[type="number"]:focus,
 #page input[type="password"]:focus,

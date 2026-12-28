@@ -275,7 +275,7 @@ with it. Changing them leaves a line in the conversation.
 In all of these, and in a seat's own, `{me}` is the name of the seat that reads them, as in "You are Dr. {me}", so they
 follow when it is renamed. `{human}` is you, `{back}` your tag, `{others}` the other seats, `{count}` how many there are,
 `{tags}` and `{names}` the others' tags with and without @, `{groups}` the groups to tag and `{language}` the reply
-language. Other braces stay as you wrote them.
+language. They are coloured as you type them; other braces stay as you wrote them.
 
 Two models playing each other make one move per reply and hand the floor over, so a game
 lasts as long as the reply cap allows: raise it in Settings, Turns & limits (up to 300) for a whole game.

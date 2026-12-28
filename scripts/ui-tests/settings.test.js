@@ -1574,3 +1574,23 @@ test("a summary typed over is left alone while it is written on, and saved with 
   await settled();
   assert.deepEqual(sent().slice(1).map(({ text }) => text), ["Kim swims."]);
 });
+
+test("the words that are filled in are coloured in an instructions box, and no others", async () => {
+  const ui = start();
+  await opened(ui, "prompt");
+  const under = () => pick(ui.elements.page, (node) => node.className === "under");
+  const [box] = all(ui.elements.page, (node) => node.tagName === "TEXTAREA");
+  box.value = "You are Dr. {me}, not {nme}, {search} or [name].\n{human}{{others}";
+  box.paint();
+  const coloured = under().children.filter((piece) => piece.tagName === "SPAN").map((piece) => piece.children[0]);
+  assert.deepEqual(coloured, ["{me}", "{human}", "{others}"]);
+  const drawn = under().children.map((piece) => piece.children?.[0] ?? piece).join("");
+  assert.equal(drawn, `${box.value}\u200b`, "the text itself is all there");
+});
+
+test("the words the page colours are those the app fills in", () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, "../..", file), "utf8");
+  const filled = read("src/prompt.rs").match(/IN_INSTRUCTIONS: \[&str; \d+\] = \[([^\]]+)\]/)[1].match(/\w+/g);
+  const told = read("tauri/ui/settings.js").match(/const FILLED_HERE = "(.+)";/)[1].match(/\{\w+\}/g);
+  assert.deepEqual(told.map((word) => word.slice(1, -1)).sort(), filled.sort());
+});

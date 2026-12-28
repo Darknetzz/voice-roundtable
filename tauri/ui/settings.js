@@ -397,11 +397,36 @@ function presetPicker(kind, get, set, done) {
 /// The words filled in in every instructions box (`IN_INSTRUCTIONS` in `prompt.rs`).
 const FILLED_HERE = "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {others} the other seats, {count} how many there are, {tags} and {names} the others' tags with and without @, {groups} the groups to tag, {language}.";
 
+const FILLED_WORDS = new RegExp(`(${[...FILLED_HERE.matchAll(/\{\w+\}/g)].join("|")})`);
+
+/// An instructions box with the words that are filled in coloured. Its own text is see-through: the
+/// same is drawn behind it, as in the message box. `box.paint` is for a text put in by the page.
+function worded(box) {
+  const under = el("div", { className: "under", ariaHidden: "true" });
+  box.paint = () => {
+    // Every other piece is a word. A last empty line still takes its height.
+    const pieces = (box.value ?? "").split(FILLED_WORDS).map((piece, i) => (i % 2 ? el("span", {}, piece) : piece));
+    under.replaceChildren(...pieces, "\u200b");
+    follow();
+  };
+  const follow = () => {
+    // Not under the box's scrollbar, so the lines wrap alike: 2 is its borders.
+    under.style.right = `${Math.max(box.offsetWidth - box.clientWidth - 2, 0) || 0}px`;
+    under.scrollTop = box.scrollTop;
+  };
+  box.addEventListener("input", box.paint);
+  box.addEventListener("scroll", follow);
+  // Also told as it is first shown.
+  if (window.ResizeObserver) new ResizeObserver(follow).observe(box);
+  box.paint();
+  return el("div", { className: "worded" }, under, box);
+}
+
 /// An instructions box with the presets for `kind` of it under it.
 function instructions(kind, get, set, placeholder) {
   const box = area(get, set, placeholder);
-  const picker = presetPicker(kind, get, set, () => (window.undo?.keep(box), (box.value = get()), edited()));
-  return el("div", { className: "stack instructions" }, box, picker);
+  const picker = presetPicker(kind, get, set, () => (window.undo?.keep(box), (box.value = get()), box.paint(), edited()));
+  return el("div", { className: "stack instructions" }, worded(box), picker);
 }
 
 /// Who you are, for every model: a taller box, as long as the models are given.
@@ -999,6 +1024,7 @@ const pages = {
     const picker = presetPicker("group", () => brief, (v) => (brief = v), () => {
       window.undo?.keep(box);
       box.value = brief;
+      box.paint();
       briefEdited = true;
       saveBrief();
     });
@@ -1028,7 +1054,7 @@ const pages = {
     actions.onchange = () => invoke("set_actions", { on: actions.checked });
     return [
       headed("h2", "Instructions", "Given to everyone in this conversation, after those under Prompt in the app settings. Saved when you leave the box, or with Ctrl+Enter; a change adds a line to the conversation.", FILLED_HERE),
-      box,
+      worded(box),
       picker,
       el(
         "div",

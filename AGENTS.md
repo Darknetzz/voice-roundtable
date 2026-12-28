@@ -652,6 +652,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   saved when their box is left, never while typed; changed again with nothing said since, that line changes.
 - The settings page is not drawn again under a box being typed in: `follow` in `settings.js` puts it off
   (`busy`, `stale`) until the box is left and the mouse let go. Anything else that redraws after an `await` must too.
+- An instructions box is see-through over a copy of its text that has the filled-in words coloured (`worded` in `settings.js`): after setting
+  its text from the page call `box.paint()`. The words are read from `FILLED_HERE`, which a test keeps in step with `IN_INSTRUCTIONS` in `prompt.rs`.
 - What a setting does is said behind its ? (`help` in `dom.js`): the third item of a `grid` row, `headed` for a
   page or a section, never a grey paragraph. What stays in sight is state: an empty list, progress, an error, a
   result. The search reads the text off the button (`about`).
