@@ -68,3 +68,8 @@ gh api -X PATCH "$releases/$id" -F draft=false -F prerelease=true -f make_latest
 # Not here: `origin` mirrors its tags to this GitLab and to GitHub, over what is there.
 git push --quiet --force "https://ci:$ORIGIN_TOKEN@$origin" "$sha:refs/tags/$tag"
 echo "$tag is at $short"
+
+# For publish-origin.sh, which puts the same release there.
+mkdir -p release
+cp "$notes" release/notes.md
+echo "$version-dev+$short" >release/name

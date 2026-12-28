@@ -732,7 +732,8 @@ only publishes what is missing. A release is published: ask before running it.
 
 Every push to `dev` is tested, then built, by GitLab CI (`.gitlab-ci.yml`, `scripts/ci/`; a test that fails publishes nothing): the exe on the Windows runner, the
 Linux and Android apps in Docker, and all three replace the files of the pre-release `dev-rolling` on GitHub, whose tag follows
-`dev` there and on GitLab. The file names stay the same. The apps offer it only where Development builds are picked, and read
+`dev` there and on GitLab. `publish-origin.sh` then puts the same release on `origin`, its files in the package registry: a job that may fail,
+since the apps read GitHub's. The file names stay the same. The apps offer it only where Development builds are picked, and read
 its title, file names and notes: keep `publish-dev.sh` in step with `update.rs` and `Update.kt`. `windows-tools.ps1` installs what the runner lacks: keep its folders and `.cargo/config.toml`'s the same.
 It runs on gitlab.kriss.li, a mirror of `origin` (`kr-win11` and `kr-docker01`), so a few minutes may pass before it starts.
 `origin` itself must build nothing (`workflow` in `.gitlab-ci.yml`): its runners are in an office. The tag is moved on `origin`, never on a mirror.

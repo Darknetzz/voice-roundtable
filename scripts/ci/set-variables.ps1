@@ -4,7 +4,7 @@
 #
 # GitHub: https://github.com/settings/personal-access-tokens/new, fine-grained, for the repository
 # Darknetzz/voice-roundtable alone, with Contents: Read and write.
-# origin: https://gitlab.roste.org/claude/voice-roundtable/-/settings/access_tokens, Developer, write_repository.
+# origin: https://gitlab.roste.org/claude/voice-roundtable/-/settings/access_tokens, Developer, api and write_repository.
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path (Split-Path $PSScriptRoot))
