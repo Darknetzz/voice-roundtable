@@ -5049,6 +5049,7 @@ const UNTYPED = ["button", "checkbox", "color", "radio", "range"];
 /// Whether a box on the page is being typed in, or a list on it chosen from: drawing the page
 /// again would take it away.
 function busy() {
+  if (selecting) return true;
   const at = document.activeElement;
   if (!at || !$("page").contains?.(at)) return false;
   return ["TEXTAREA", "SELECT"].includes(at.tagName) || (at.tagName === "INPUT" && !UNTYPED.includes(at.type));

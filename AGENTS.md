@@ -32,6 +32,7 @@ node --test scripts/ui-tests/lists.test.js      # tags' colours and the headings
 node --test scripts/ui-tests/selection.test.js  # all of a group archived or deleted
 node --test scripts/ui-tests/markdown.test.js  # the Markdown preview: where links lead, headings
 node --test scripts/ui-tests/undo.test.js      # undo and redo in the text boxes
+node --test scripts/ui-tests/selects.test.js   # a select opens the app's own list
 node --test scripts/ui-tests/globals.test.js   # no two functions of the page with one name
 python scripts/release.py 0.5.0          # bump, push, wait for CI, then tag and publish its files on GitLab and GitHub
 ```
@@ -709,6 +710,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - The window has one message box for every conversation it shows: `draw` swaps its text and recipients through
   `drafts.js`. What puts text there after an `await` first asks `drafts.shown` whether its conversation is still
   the one on screen, and files it for that one if not. A conversation is known by `current`, or by `key` until it has one.
+- A `<select>` never opens the web view's own list, which on Linux no style reaches: `selectList` in `dom.js` opens the app's for every one
+  (`listUnder`, as `adder` does). Its arrow is a background picture, so a rule for a select sets `background-color`, never `background`.
 - The page's scripts share one scope, and of two functions with one name the last wins without a word: look for a
   name before giving it to a new function outside a script's own `(() => {`.
 - The running exe is `backend::own_exe`, never `current_exe`: on Linux that follows the file, so after an update it names `.old`.

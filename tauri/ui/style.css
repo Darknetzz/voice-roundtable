@@ -822,6 +822,23 @@ button:disabled {
   opacity: 0.45;
 }
 
+/* The box alone, with an arrow drawn as two lines: else the web view draws it the system's way. Its
+   list is the app's own (`selectList` in dom.js). A rule for one sets `background-color`, or the arrow goes. */
+select {
+  appearance: none;
+  padding-right: 26px !important;
+  background-image:
+    linear-gradient(45deg, transparent 40%, var(--weak) 40% 60%, transparent 60%),
+    linear-gradient(-45deg, transparent 40%, var(--weak) 40% 60%, transparent 60%);
+  background-position: right 13px center, right 8px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+select:disabled {
+  opacity: 0.45;
+}
+
 button.off {
   color: var(--muted);
 }
@@ -1330,7 +1347,7 @@ button.danger:hover:not(:disabled) {
   padding: 5px 8px;
   border: 1px solid var(--edge);
   border-radius: 5px;
-  background: var(--back);
+  background-color: var(--back);
   color: var(--text);
   font: inherit;
   outline: none;
@@ -3084,6 +3101,7 @@ button.link {
 /* The list under Add a seat: a select cannot show the agents' icons. */
 .adder-menu {
   position: fixed;
+  max-width: calc(100vw - 16px);
   z-index: 100;
   overflow-y: auto;
   padding: 4px;
@@ -3169,7 +3187,7 @@ button.link {
   padding: 5px 8px;
   border: 1px solid var(--edge);
   border-radius: 5px;
-  background: var(--back);
+  background-color: var(--back);
   color: var(--text);
   font: inherit;
   outline: none;
@@ -5792,7 +5810,7 @@ body.update :is(#foot #about, #open-settings)::after {
 #filebar select {
   border: 0;
   border-radius: 4px;
-  background: none;
+  background-color: transparent;
   color: inherit;
   font: inherit;
   outline: none;
@@ -5805,17 +5823,12 @@ body.update :is(#foot #about, #open-settings)::after {
 
 #filebar button:hover:not(:disabled),
 #filebar select:hover {
-  background: var(--button);
+  background-color: var(--button);
   color: var(--text);
 }
 
 #filebar button:disabled {
   opacity: 1;
-}
-
-#filebar select option {
-  background: var(--panel);
-  color: var(--text);
 }
 
 /* The themes on the Appearance page, each a small window in its own colours, with the accent
@@ -6615,7 +6628,7 @@ input.find:focus {
   padding: 2px 6px;
   border: 1px solid var(--edge);
   border-radius: 5px;
-  background: var(--back);
+  background-color: var(--back);
   color: var(--text);
   font: inherit;
   outline: none;

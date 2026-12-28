@@ -37,6 +37,7 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 
 ### Fixed
 
+- Lists to choose from in the settings, such as **Agent** and **Voice**, look like the rest of the app. On Linux they were in the system's grey. Long ones can be searched
 - Android app: an agent whose server has no default model, such as Claude with a key from Anthropic, says that a model must be picked, not that it uses the default
 
 ## [0.25.0] - 2026-12-22

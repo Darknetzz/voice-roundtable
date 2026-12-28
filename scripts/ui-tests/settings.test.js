@@ -866,7 +866,7 @@ test("Add a preset… offers those of the box's type and of any, and adds the on
 test("Add a preset… shows a preset's text while it is pointed at", async () => {
   const ui = start();
   const peeked = [];
-  Object.assign(ui.context, { addEventListener() {}, innerHeight: 800, peek: (item, text) => peeked.push([item.children.at(-1), text]), requestAnimationFrame() {} });
+  Object.assign(ui.context, { addEventListener() {}, innerHeight: 800, innerWidth: 1200, peek: (item, text) => peeked.push([item.children.at(-1), text]), requestAnimationFrame() {} });
   const open = ui.window.settingsOpen("conversation:brief");
   await settled();
   const preset = [["Brief", "Short."], ["Empty", ""], ["Loud", "Shout.", "style"]].map(([name, text, ...tags]) => ({ name, text, tags }));

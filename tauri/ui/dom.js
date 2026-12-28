@@ -193,13 +193,27 @@ function adder(options, pick, full, title, find = false, now = null, many = null
   const button = el("button", { className: "adder", disabled: full || empty, title });
   button.append(symbol("plus"), el("span", {}, empty ? "Nothing to add" : "Choose…"), symbol("chevron-down"));
   button.setAttribute("aria-haspopup", "listbox");
+  button.onclick = listUnder(button, () => options, pick, find, now, many);
+  button.onkeydown = (e) => {
+    if (e.key !== "ArrowDown" || button.ariaExpanded === "true") return;
+    e.preventDefault();
+    button.onclick();
+  };
+  return button;
+}
+
+/// The list itself: gives back what opens it under `button`, or closes it. `given` says what is in
+/// it, asked each time, as `adder` has it, with a colour for the text last. `closed` is told when it goes.
+function listUnder(button, given, pick, find = false, now = null, many = null, closed = null) {
   let menu = null;
   const close = () => {
-    menu?.remove();
+    if (!menu) return;
+    menu.remove();
     menu = null;
     button.setAttribute("aria-expanded", "false");
     removeEventListener("pointerdown", outside, true);
     removeEventListener("blur", close);
+    closed?.();
   };
   const outside = (e) => menu && !menu.contains(e.target) && !button.contains(e.target) && close();
   const choose = (value, item) => {
@@ -207,7 +221,7 @@ function adder(options, pick, full, title, find = false, now = null, many = null
     pick(value);
     if (many) item.ariaSelected = `${many.has(value)}`;
   };
-  button.onclick = () => {
+  return () => {
     if (menu) return close();
     menu = el("div", { className: "adder-menu", role: "listbox", tabIndex: -1 });
     if (many) menu.ariaMultiSelectable = "true";
@@ -237,7 +251,7 @@ function adder(options, pick, full, title, find = false, now = null, many = null
       };
       menu.append(search);
     }
-    for (const [value, text, agent, colour, words = "", kept = ""] of options) {
+    for (const [value, text, agent, colour, words = "", kept = "", tint = ""] of given()) {
       if (value === null) {
         menu.append(el("div", { className: "adder-head" }, text));
         continue;
@@ -247,6 +261,7 @@ function adder(options, pick, full, title, find = false, now = null, many = null
       if (many) item.ariaSelected = `${many.has(value)}`;
       item.dataset.hay = `${text}\n${words}`.toLowerCase();
       if (colour) item.querySelector("i")?.style.setProperty("color", rgb(colour));
+      if (tint) item.style.color = tint;
       if (kept) peek(item, kept);
       item.onclick = () => choose(value, item);
       item.onkeydown = (e) => {
@@ -281,6 +296,8 @@ function adder(options, pick, full, title, find = false, now = null, many = null
       Object.assign(menu.style, { bottom: `${innerHeight - box.top + 2}px`, maxHeight: `${above}px` });
     }
     document.body.append(menu);
+    // One that would reach past the window's right edge is moved in from it.
+    menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
     button.setAttribute("aria-expanded", "true");
     addEventListener("pointerdown", outside, true);
     addEventListener("blur", close);
@@ -289,13 +306,39 @@ function adder(options, pick, full, title, find = false, now = null, many = null
     requestAnimationFrame(watch);
     (search ?? menu.querySelector('[aria-selected="true"]') ?? menu.querySelector(".adder-item"))?.focus();
   };
-  button.onkeydown = (e) => {
-    if (e.key !== "ArrowDown" || menu) return;
-    e.preventDefault();
-    button.onclick();
-  };
-  return button;
 }
+
+/// Every select opens the app's own list: the system's is drawn by the web view, on Linux in GTK's
+/// colours, which no style reaches. The select stays what holds the value and tells of a change.
+const selectLists = new WeakMap(); // what opens or closes each one's list
+let selecting = null; // the select whose list is open
+function selectOptions(select) {
+  const row = (option) => [option.index, option.textContent, null, null, "", "", option.style.color];
+  return [...select.children].flatMap((each) => (each.tagName === "OPTGROUP" ? [[null, each.label], ...[...each.children].map(row)] : [row(each)]));
+}
+function selectList(e) {
+  const select = e.target.closest?.("select");
+  if (!select || select.disabled) return;
+  e.preventDefault();
+  if (!select.options.length) return select.focus();
+  if (!selectLists.has(select)) {
+    const pick = (index) => {
+      if (index === select.selectedIndex) return;
+      select.selectedIndex = index;
+      for (const name of ["input", "change"]) select.dispatchEvent(new Event(name, { bubbles: true }));
+    };
+    // The focus goes back to it, so that what waits for it to be left (`busy` in settings.js) hears of that.
+    const closed = () => ((selecting = null), select.focus({ preventScroll: true }));
+    selectLists.set(select, listUnder(select, () => selectOptions(select), pick, select.options.length > 10, () => select.selectedIndex, null, closed));
+  }
+  selecting = select;
+  selectLists.get(select)();
+}
+document.addEventListener?.("mousedown", (e) => e.button === 0 && selectList(e), true);
+document.addEventListener?.("keydown", (e) => {
+  if (e.target.tagName !== "SELECT" || e.ctrlKey || e.metaKey) return;
+  if (["Enter", " ", "ArrowDown", "ArrowUp", "F4"].includes(e.key)) selectList(e);
+});
 
 /// The same list to pick one of: the button shows the one picked, with its icon in its colour.
 /// Gives back the button and its `value`, which may be set; `changed` is told when the user picks.
