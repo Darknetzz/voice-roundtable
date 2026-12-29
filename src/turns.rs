@@ -513,6 +513,9 @@ pub struct Turns {
     pub queued: Vec<usize>,
     /// What a reply has between single asterisks is what its character does: shown, not spoken.
     pub actions: bool,
+    /// The time, where the seats are told it: the engine sets it as a reply is asked for. With none
+    /// they are not told of long pauses between messages either.
+    pub now: Option<Now>,
     left: u32,
     /// The models taking part, in seating order.
     seats: Vec<Who>,
@@ -535,6 +538,36 @@ pub struct Turns {
     nudged: bool,
     /// What the models call the user.
     me: String,
+}
+
+/// The time as it is given to `Turns`, which has no clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Now {
+    /// In Unix milliseconds, as `Line::at` is.
+    pub at: u64,
+    /// The same in words, in the user's own time zone.
+    pub said: String,
+}
+
+/// How long passed from one time to another, in words: "3 days". None for less than an hour.
+fn pause(from: Option<u64>, to: Option<u64>) -> Option<String> {
+    let hours = to?.checked_sub(from?)? / 3_600_000;
+    let (n, unit) = match hours {
+        0 => return None,
+        1..24 => (hours, "hour"),
+        _ => ((hours + 12) / 24, "day"),
+    };
+    Some(format!("{n} {unit}{}", if n == 1 { "" } else { "s" }))
+}
+
+/// A line as the transcript shows it, and what the app says around it.
+struct Shown {
+    /// Its place in `lines`.
+    index: usize,
+    /// That a long time passed since the line before it.
+    pause: Option<String>,
+    entry: String,
+    reactions: Option<String>,
 }
 
 const MAX_PROMPT_LINES: usize = 200;
@@ -651,6 +684,7 @@ impl Turns {
             groups: Vec::new(),
             queued: Vec::new(),
             actions: false,
+            now: None,
             left: 0,
             seats,
             queue: VecDeque::new(),
@@ -2098,8 +2132,8 @@ impl Turns {
     /// The transcript, and the index of the oldest line it reaches back to.
     fn window(&self) -> (usize, String) {
         let shown = self.shown();
-        let first = shown.first().map_or(self.lines.len(), |(index, ..)| *index);
-        let entries = shown.into_iter().flat_map(|(_, entry, reactions)| [Some(entry), reactions]).flatten();
+        let first = shown.first().map_or(self.lines.len(), |line| line.index);
+        let entries = shown.into_iter().flat_map(|line| [line.pause, Some(line.entry), line.reactions]).flatten();
         (first, entries.collect::<Vec<_>>().join("\n"))
     }
 
@@ -2174,10 +2208,10 @@ impl Turns {
         told.then(|| crate::summary::shown(&self.summary.text))
     }
 
-    /// The lines of the transcript, oldest first, each with its place in `lines` and the line that tells of
-    /// the reactions to it. That one is the app's: in a seat's own words it would go on to write such lines.
-    fn shown(&self) -> Vec<(usize, String, Option<String>)> {
-        let mut kept: Vec<(usize, String, Option<String>)> = Vec::new();
+    /// The lines of the transcript, oldest first, each with the lines that tell of the reactions to it and of a
+    /// long pause before it. Those are the app's: in a seat's own words it would go on to write such lines.
+    fn shown(&self) -> Vec<Shown> {
+        let mut kept: Vec<Shown> = Vec::new();
         let mut chars = 0;
         for (index, line) in self.lines.iter().enumerate().rev() {
             let Some(entry) = self.entry(index, line) else { continue };
@@ -2190,9 +2224,15 @@ impl Turns {
             if kept.len() == MAX_PROMPT_LINES || (chars > MAX_PROMPT_CHARS && !kept.is_empty()) {
                 break;
             }
-            kept.push((index, entry, reactions));
+            kept.push(Shown { index, pause: None, entry, reactions });
         }
         kept.reverse();
+        if self.now.is_some() {
+            for at in 1..kept.len() {
+                let (before, line) = (&self.lines[kept[at - 1].index], &self.lines[kept[at].index]);
+                kept[at].pause = pause(before.at, line.at).map(|long| format!("({long} later)"));
+            }
+        }
         kept
     }
 
@@ -2238,7 +2278,7 @@ impl Turns {
     /// what follows the transcript, to end the last turn of the others.
     pub fn parts(&self, who: Who) -> (Vec<Part>, String) {
         let shown = self.shown();
-        let first = shown.first().map_or(self.lines.len(), |(index, ..)| *index);
+        let first = shown.first().map_or(self.lines.len(), |line| line.index);
         let mut parts: Vec<Part> = Vec::new();
         let mut put = |mine, text: String| match parts.last_mut() {
             Some(part) if part.mine == mine => part.text = format!("{}\n{text}", part.text),
@@ -2247,7 +2287,10 @@ impl Turns {
         if let Some(earlier) = self.earlier() {
             put(false, earlier);
         }
-        for (index, entry, reactions) in shown {
+        for Shown { index, pause, entry, reactions } in shown {
+            if let Some(pause) = pause {
+                put(false, pause);
+            }
             let line = &self.lines[index];
             let mine = line.speaker == Speaker::Model(who);
             let text = if mine {
@@ -2281,6 +2324,14 @@ impl Turns {
                 private.join("\n")
             );
             tail.push(("Private messages", told));
+        }
+        if let Some(now) = &self.now {
+            // Here, not in the system prompt: a text that changes each minute there could never be cached.
+            let latest = (first..self.lines.len()).rev().find(|at| self.entry(*at, &self.lines[*at]).is_some());
+            let since = pause(latest.and_then(|at| self.lines[at].at), Some(now.at));
+            let since =
+                since.map(|long| format!(" The last line of the transcript is from {long} ago.")).unwrap_or_default();
+            tail.push(("Time", format!("It is now {}.{since} Speak of the time only when it matters.", now.said)));
         }
         // Said where it is read last but for the message to answer: the rules that name it are
         // a long way up, and in a transcript its lines look like everyone else's.
@@ -4791,6 +4842,50 @@ mod tests {
         // Once it answered, the next one is back with what the user said.
         say(&mut t, 2, "A piano.");
         assert!(t.prompt(Grok).contains("You are Grok.") && t.prompt(Grok).contains("The latest message from Me"));
+    }
+
+    #[test]
+    fn a_prompt_tells_the_time_and_long_pauses() {
+        const HOUR: u64 = 3_600_000;
+        let mut t = three(4);
+        t.heard("Claude, name a fruit");
+        say(&mut t, 1, "Mango.");
+        t.heard("Claude, and a colour?");
+        let times = [HOUR, HOUR + 60_000, 73 * HOUR];
+        assert_eq!(t.lines.len(), times.len());
+        t.lines.iter_mut().zip(times).for_each(|(line, at)| line.at = Some(at));
+        let untold = t.prompt(Claude);
+        assert!(!untold.contains("later)") && !untold.contains("It is now"));
+
+        let now = |at| Some(Now { at, said: "Tuesday 29 December 2026, 14:32".into() });
+        t.now = now(73 * HOUR);
+        let told = t.prompt(Claude);
+        assert!(
+            told.starts_with("Me: Claude, name a fruit\nClaude: Mango.\n(3 days later)\nMe: Claude, and"),
+            "{told}"
+        );
+        assert!(told.contains("It is now Tuesday 29 December 2026, 14:32. Speak of"));
+        assert!(told.ends_with("Answer that."), "the message to answer is still what is read last");
+        // Never in the seat's own words.
+        let (parts, tail) = t.parts(Claude);
+        assert!(parts.iter().all(|part| !part.mine || !part.text.contains("later)")));
+        assert!(parts[2].text.starts_with("(3 days later)\nMe:") && tail.contains("It is now Tuesday"));
+        // A seat that is asked again long after.
+        t.now = now(75 * HOUR);
+        assert!(t.prompt(Claude).contains("14:32. The last line of the transcript is from 2 hours ago. Speak of"));
+    }
+
+    #[test]
+    fn a_pause_is_told_in_hours_then_days() {
+        const MINUTE: u64 = 60_000;
+        let after = |minutes: u64| pause(Some(MINUTE), Some(MINUTE + minutes * MINUTE));
+        assert_eq!(after(59), None);
+        assert_eq!(after(60).unwrap(), "1 hour");
+        assert_eq!(after(23 * 60 + 59).unwrap(), "23 hours");
+        assert_eq!(after(24 * 60).unwrap(), "1 day");
+        assert_eq!(after(36 * 60).unwrap(), "2 days");
+        assert_eq!(pause(None, Some(MINUTE)), None, "lines from before they kept a time");
+        assert_eq!(pause(Some(MINUTE), Some(0)), None, "a clock set back");
     }
 
     #[test]

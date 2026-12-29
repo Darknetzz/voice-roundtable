@@ -25,6 +25,7 @@ list_dots = true             # coloured dots in the conversation list for who to
 list_tags = "badges"         # a conversation's tags in the list: "badges", "hover" (when pointed at) or "hidden"
 list_last = true             # the list shows the last message and its sender; false, the first words
 past_conversations = false   # true lets the seats of new conversations search and read earlier ones
+tell_time = true             # seats are told the date and time and of long pauses; never in character mode
 check_updates = true         # looks for a newer version on GitHub at start and once a day; never installs by itself
 update_channel = "stable"    # which versions it looks for: "stable", or "dev" for the latest build of each change, which may be broken
 keep_empty = false           # true keeps a conversation left with nobody in it and nothing said

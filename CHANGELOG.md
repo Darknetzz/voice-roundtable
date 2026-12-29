@@ -16,6 +16,7 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 - **Linux**: the app itself, with calls, terminals, notifications, hotkeys and updates as on Windows. x64, for Ubuntu 24.04, Debian 13 and later: see On Linux in the README. Under Wayland the desktop gives out the hotkeys, where it can
 - **Images** plugin: seats send you pictures. A seat describes one in its reply, and ComfyUI or a server with OpenAI's image API draws it. Off by default, under Settings, Plugins
 - What Claude's CLI is signed in with, under the model of its seats: your subscription, an API key or nothing. An empty conversation says when it is signed out, and how to sign in
+- Seats know the date and time, and where an hour or more passed between messages. On by default, but never in character mode: **Date and time** under Settings, Turns & limits
 - Android app: **Changelog** in the settings, under About, shows what each version brought
 - Android app: names, voices and colours at random for the seats you add, under Settings, Agents, as in the window. In the conversations on the phone itself names and colours are at random from the start. A phone that still has the old default is switched once, and turning it off keeps it off
 - Android app: dice beside a seat's name, and in the box to pick a colour, pick one at random

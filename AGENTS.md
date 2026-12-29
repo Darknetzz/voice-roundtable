@@ -562,6 +562,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   `alternate = true` (a seat's own lines as assistant messages, without its name and with their
   hand-off tag put back, since it writes its next reply after their example). A change to what a
   seat is shown goes in both; `--probe <seat> --alternate on|off` compares them.
+- What seats know of the time is `Turns::now`, which `Engine::tell_time` sets as a reply is asked for (`Config::tell_time`, never in
+  character mode): the time in `tail`, and `(3 days later)` between lines (`pause`), both the app's words, never in a seat's own turn.
+  It stays out of the system prompt, which would change each minute and never be cached.
 - `Provider::api` says what a server speaks. `api::opening` and `function` alone write what a seat is
   shown, in chat completions' form; `history`, `body`, `read` and `results` of `messages.rs` and
   `responses.rs` put it in the makers' formats, and the one tool loop is `Api::converse`. What the

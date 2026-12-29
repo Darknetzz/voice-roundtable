@@ -687,6 +687,15 @@ pub fn today() -> String {
     day(now())
 }
 
+/// The time now as the seats are told it, in this computer's time zone: `Tuesday 29 December 2026, 14:32`.
+pub fn clock() -> crate::turns::Now {
+    let now = jiff::ZonedDateTime::now();
+    // With no time zone to be found it is UTC, and says so.
+    let zone = if now.time_zone().is_unknown() { " UTC" } else { "" };
+    let said = format!("{}{zone}", now.strftime("%A %-d %B %Y, %H:%M"));
+    crate::turns::Now { at: now.timestamp().as_millisecond().max(0) as u64, said }
+}
+
 /// The file name an exported conversation gets: the day it started and its title, without
 /// what Windows does not take in a name.
 pub fn export_name(summary: &Summary, format: Format) -> String {
@@ -1192,6 +1201,15 @@ pub fn short_age(at: u64, now: u64) -> String {
 mod tests {
     use super::*;
     use crate::turns::{Reaction, Who};
+
+    #[test]
+    fn the_clock_is_told_in_words() {
+        let before = now();
+        let told = clock();
+        assert!((before..=now()).contains(&told.at));
+        let form = regex::Regex::new(r"^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ \d{4}, \d\d:\d\d( UTC)?$").unwrap();
+        assert!(form.is_match(&told.said), "{}", told.said);
+    }
 
     /// `save` with no connectors on.
     fn save(

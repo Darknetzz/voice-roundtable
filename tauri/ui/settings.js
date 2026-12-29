@@ -1334,6 +1334,11 @@ const pages = {
         `What was said there in the open: not private messages, notes or reasoning. ${PAST_WHO} Conversations you have now stay as they are; each has its own switch under Instructions.`,
       ],
       [
+        "Date and time",
+        check(...bind(draft, "tell_time"), "Tell seats what time it is"),
+        "With each reply they are asked for: the date and time on this computer, and where an hour or more passed between messages. Not in character mode, where the story has a time of its own.",
+      ],
+      [
         "Tags",
         check(...bind(draft, "tag_space"), "Add a space after a tag you pick"),
         "When you pick a seat or a group from the list that @ opens in the message box. A conversation can choose its own.",

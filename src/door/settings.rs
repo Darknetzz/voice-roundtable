@@ -31,6 +31,7 @@ const APP: &[&str] = &[
     "fair_rotation",
     "whispers",
     "open_notes",
+    "tell_time",
     "reply_cap",
     "max_seats",
     "request_timeout_secs",

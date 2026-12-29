@@ -25,6 +25,7 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `getrandom` | 0.4.4 | MIT or Apache-2.0 | Pairing codes and phones' tokens |
 | `if-addrs` | 0.16.0 | MIT or BSD-3-Clause | This computer's addresses, for a phone |
 | `ignore` | 0.4.35 | Unlicense or MIT | Walking projects by their `.gitignore` |
+| `jiff` | 1.1.1 | Unlicense or MIT | The date and time seats are told, in the computer's time zone |
 | `notify` | 9.0.0 | CC0-1.0 | Watching the projects' folders |
 | `ort` | 2.0.0-rc.15 | MIT or Apache-2.0 | ONNX Runtime, which runs the Kokoro voices. A release candidate |
 | `pdf-extract` | 0.12.1 | MIT | Text of attached PDFs |

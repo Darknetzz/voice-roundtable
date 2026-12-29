@@ -304,6 +304,9 @@ private fun Turns(app: App, settings: AppSettings, put: suspend (String, JSONObj
     toggle("whispers", "Whispers", "Seats write to each other alone; you see it")
     toggle("open_notes", "Open notes", "Seats are told that you can read their notes")
 
+    Heading("Time")
+    toggle("tell_time", "Date and time", "Told to seats with each reply, but not to characters")
+
     Heading("Limits")
     Count("Replies after one thing you say", now.optInt("reply_cap"), 1..settings.maxReplyCap) { set("reply_cap", it) }
     val dial = @Composable { key: String, name: String, range: IntRange, step: Int, unit: String ->

@@ -133,6 +133,8 @@ The window is a webview (Tauri).
   Dark, or Custom, where you set each colour), an accent, ready or of your own, the fonts and sizes of the
   window, the messages and code (from the fonts installed), line spacing, a compact density,
   reduced motion and the width of the messages. The editor and terminals follow it.
+- **Date and time** (`tell_time`, on by default, in Settings, Turns & limits) tells the seats what time it is on your computer
+  with each reply, and where an hour or more passed between messages. Characters are not told: their story has a time of its own.
 - **Token usage** (`show_usage`, off by default) shows the tokens each reply took, the conversation's
   total, and how full each seat's context is, in red from 80%.
 - **Import/Export** writes the parts you pick (conversations, presets, snippets, agents, servers,

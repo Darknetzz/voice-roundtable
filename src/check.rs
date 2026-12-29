@@ -385,6 +385,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                     );
                     let started = Instant::now();
                     let uses = backend::Uses::default();
+                    turns.now = config.tell_time.then(crate::history::clock);
                     let sent = turns.files_for(who, attach::MAX_SENT, false);
                     let files = files.iter().filter(|f| sent.contains(&f.name)).cloned().collect();
                     let prompt = backend::Prompt { files, ..backend::Prompt::of(&turns, who) };
@@ -719,6 +720,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         let (mut turns, solo, files) = stage(&scene, who, summary)?;
         // The prompt says what `until_tagged` in the settings makes of a reply without a tag.
         turns.until_tagged = config.until_tagged;
+        turns.now = (config.tell_time && !scene.character).then(crate::history::clock);
         let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
         let language = &config.reply_language;
         let system = prompt::system_prompt(

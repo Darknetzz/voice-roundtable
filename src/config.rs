@@ -62,6 +62,8 @@ pub struct Config {
     /// Whether the seats of a new conversation may look things up in the earlier ones
     /// (`Conversation::past`). One there already is as it was.
     pub past_conversations: bool,
+    /// Seats are told the date and time, and of long pauses between messages. Characters are not.
+    pub tell_time: bool,
     /// The app looks for a newer version of itself on GitHub, at start and once a day.
     pub check_updates: bool,
     /// Which versions it looks for.
@@ -2189,6 +2191,7 @@ impl Default for Config {
             list_tags: ListTags::default(),
             list_last: true,
             past_conversations: false,
+            tell_time: true,
             check_updates: true,
             update_channel: Channel::default(),
             keep_empty: false,
@@ -2779,6 +2782,7 @@ mod tests {
         config.show_thinking = true;
         config.unfold_thinking = true;
         config.show_usage = true;
+        config.tell_time = false;
         config.show_roles = true;
         config.show_role_models = true;
         config.fold_notes = true;

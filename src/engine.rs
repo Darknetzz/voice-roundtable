@@ -912,6 +912,9 @@ impl Engine {
         };
         let seat = self.seat_of(who).cloned().unwrap_or_default();
         let system = self.telling(&seat, who, solo, &open, prompt::system_prompt);
+        // The message to answer may have come since the last tick.
+        self.stamp();
+        self.tell_time();
         let mut prompt = Prompt::of(&self.here.turns, who);
         let reads = self.seat_of(who).is_some_and(|seat| seat.files);
         let names = self.here.turns.files_for(who, attach::MAX_SENT, reads);
@@ -1739,6 +1742,13 @@ impl Engine {
         self.here.stamped = lines.len();
     }
 
+    /// Give `turns` the time for the prompts written next, or none where the seats are not told it. Characters
+    /// are not: their story has a time of its own.
+    fn tell_time(&mut self) {
+        let told = self.config.tell_time && !self.here.character;
+        self.here.turns.now = told.then(history::clock);
+    }
+
     /// The id of a new conversation: when it was made, or the first after that no other has, whose file it
     /// would take over.
     fn new_id(&self) -> u64 {
@@ -2100,7 +2110,8 @@ impl Engine {
 
     /// What the seat at this place in the cast is sent with each reply, as things stand: a title and
     /// the text of each part.
-    pub fn sent(&self, place: usize) -> Option<Vec<(&'static str, String)>> {
+    pub fn sent(&mut self, place: usize) -> Option<Vec<(&'static str, String)>> {
+        self.tell_time();
         Some(self.here.turns.pieces(self.here.cast.get(place)?.who()))
     }
 
@@ -4476,6 +4487,25 @@ pub(crate) mod tests {
         assert!(rig.here.turns.fair);
         rig.keep();
         assert_eq!(history::load(&rig.folder(), id).unwrap().own.fair, None);
+    }
+
+    #[test]
+    fn seats_are_told_the_time_but_not_characters() {
+        let mut rig = rig();
+        rig.add("Claude");
+        rig.say("hello");
+        assert!(rig.here.turns.now.is_some(), "on as shipped");
+        assert!(rig.here.turns.lines.iter().all(|line| line.at.is_some()), "stamped before it is asked");
+        rig.settle();
+        let told = |rig: &mut Rig| rig.sent(0).unwrap().iter().any(|(title, _)| *title == "Time");
+        assert!(told(&mut rig));
+        rig.set_character(true);
+        assert!(!told(&mut rig));
+        rig.set_character(false);
+        assert!(told(&mut rig));
+        let config = Config { tell_time: false, ..rig.config.clone() };
+        rig.apply(config);
+        assert!(!told(&mut rig));
     }
 
     #[test]
