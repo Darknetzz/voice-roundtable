@@ -6,6 +6,8 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-29
+
 ### Added
 
 - Seats can write one note to a whole group, instead of the same note to each of its members. It is shown once, as "notes for" the group, and only those of the group who are there when it is written can read it
@@ -571,7 +573,8 @@ First tagged version: the Tauri window.
 - MCP connectors per model, private notes
 - Settings window with a page per section, saved as you type
 
-[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.25.0...dev
+[Unreleased]: https://gitlab.roste.org/claude/voice-roundtable/-/compare/v0.26.0...dev
+[0.26.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.26.0
 [0.25.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.25.0
 [0.24.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.24.0
 [0.23.0]: https://gitlab.roste.org/claude/voice-roundtable/-/releases/v0.23.0

@@ -3938,7 +3938,7 @@ dependencies = [
 
 [[package]]
 name = "roundtable"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -3991,7 +3991,7 @@ dependencies = [
 
 [[package]]
 name = "roundtable-tauri"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "ashpd",
