@@ -26,6 +26,7 @@ node --test scripts/ui-tests/settings.test.js   # the settings window opened, le
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 node --test scripts/ui-tests/web.test.js        # the card of a site a seat waits to open
+node --test scripts/ui-tests/asks.test.js       # the line of a reminder
 node --test scripts/ui-tests/board.test.js      # the board: read, typed on, its changes undone
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
 node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
@@ -76,7 +77,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/board.rs` | The board of a conversation (`Board`, in `Turns`): its sections, what a seat's `<board>` tag does to one, undo, the user's own edit merged with what changed meanwhile. Pure. |
 | `src/votes.rs` | A vote (`/vote`): its question and choices read, a reply read as a ballot, the count. Pure; `Turns::poll` runs it. |
 | `src/news.rs` | What there is to tell of a conversation nobody is looking at (`Told::news`), for a notification. Pure. |
-| `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/vote`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
+| `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/vote`, `/remind`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/prompt.rs` | A seat's system prompt, block by block (`TEXTS`), each with the setting it is there for, and the user's own wordings (`Config::prompt`, a conversation's `wordings`). Pure. |
 | `src/api.rs` | Gemini, DeepSeek and other servers: one request per reply, and its tool loop. Requests in chat completions' form |
@@ -96,6 +97,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/plugin/images.rs` | Images: the `<image>` blocks of a reply taken out (`take`) and drawn by ComfyUI or a server with OpenAI's `images/generations` (`Artist`) |
 | `src/plugin/board.rs` | Board: what it is called and whether it is on; no tools |
 | `src/plugin/dice.rs` | Dice & calculator: the tools `dice_roll` and `dice_calculate`, as seats are offered them |
+| `src/plugin/reminders.rs` | Reminders: what it is called and whether it is on; no tools |
+| `src/reminders.rs` | When a reminder is due, read from words. Pure: the time now is given. |
 | `src/sums.rs` | The calculator: a sum read and worked out, as fractions while they fit. Pure. |
 | `src/plugin/web.rs` | Web: the tools seats are offered (`web_fetch`, `web_search`) and the page's Try the search |
 | `src/web.rs` | The way from a seat's tool to the app (`Asker`, `Desk`), the sites that wait for the user (`Ask`), and which are allowed (`listed`) |
@@ -145,6 +148,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/board.js` | The board beside the messages (`boardPane`), and the line of a change to it (`boardLine`) |
+| `tauri/ui/asks.js` | The lines of a reminder, set and gone off |
 | `tauri/ui/web.js` | The card of a site a seat waits to open |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
 | `tauri/ui/reactions.js` | Reactions: the emoji under a message, and the menu one is picked or typed in |
@@ -332,6 +336,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - The board is in the prompt after the transcript (`tail`), not in the system prompt: that is on a command line. `Board::edition` is what makes the
   file saved, and numbers the changes; `Turns::edition` stays. Deleting messages leaves the board as it is. A line knows its change by number: past
   `MAX_CHANGES` it can no longer be looked at or undone. No phone is sent the board, only the lines, as notes.
+- A reminder is a line (`Speaker::Remind`), so its conversation's file holds it, and `history::Summary::due` says when the next is due in one that
+  is closed: `Engine::ring` opens that aside. `turns.rs` has no clock: `Turns::reminding` is the time now, given as a reply comes in, and None where none may be
+  set. One that goes off is a `Speaker::Due`, then the turn of the seat it is `to`; a private one is told in private. `history::stilled` cancels those of an import.
 - A seat's dice are rolled by the engine (`Engine::roll`), asked for by the way the web is (`web::Asker`, `Desk`), and put down at once
   (`Turns::rolled`), before the seat knows: so no roll can be hidden or made up, and rolling again until it suits is seen. `Turns::used` leaves out the
   tool's own line for one. A `Speaker::Roll` is `private` as the reply was.

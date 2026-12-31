@@ -17,6 +17,7 @@ pub mod images;
 pub mod markdown;
 pub mod memories;
 pub mod parts;
+pub mod reminders;
 pub mod todos;
 pub mod web;
 
@@ -65,7 +66,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 15] {
+pub fn all() -> [&'static dyn Plugin; 16] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -82,6 +83,7 @@ pub fn all() -> [&'static dyn Plugin; 15] {
         &web::Web,
         &board::Board,
         &dice::Dice,
+        &reminders::Reminders,
     ]
 }
 

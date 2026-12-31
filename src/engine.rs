@@ -369,6 +369,8 @@ pub struct Engine {
     /// Where seats' tools leave what they want of the web, while the plugin is on; and when it was looked through.
     desk: Option<web::Desk>,
     looked: Instant,
+    /// When reminders were last looked for.
+    last_rung: Instant,
 }
 
 /// The loudness of a voice at which the activity bars reach the edges.
@@ -706,6 +708,7 @@ impl Engine {
             news: Vec::new(),
             desk: desk(&config),
             looked: Instant::now(),
+            last_rung: Instant::now(),
             here,
             parked: Vec::new(),
             next_key: 2,
@@ -1041,6 +1044,7 @@ impl Engine {
         }
         match event {
             Event::Reply { id, result: Ok(answer), used, .. } => {
+                self.here.turns.reminding = self.reminds().then(jiff::ZonedDateTime::now);
                 self.here.turns.used(id, &used);
                 let (text, files, refused) = self.files_in(id, answer.text, answer.drawn);
                 let before = self.here.turns.lines.len();
@@ -1300,6 +1304,7 @@ impl Engine {
     pub fn tick(&mut self, shown: &[Key]) -> Option<Duration> {
         self.drain();
         self.surf();
+        self.ring();
         self.talk_over();
         let back = self.here.key;
         for key in self.keys() {
@@ -1333,6 +1338,20 @@ impl Engine {
             Command::Roll(dice, what) => {
                 let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
                 (Deed::Happened, dice.roll(self.here.turns.me(), &what, random))
+            }
+            Command::Remind(text) => {
+                anyhow::ensure!(
+                    plugin::is_on(&self.config, plugin::reminders::ID),
+                    "Turn on Reminders under Settings, Plugins"
+                );
+                anyhow::ensure!(self.reminds(), "There are no reminders in character mode");
+                anyhow::ensure!(to.is_empty(), "A reminder is for everyone: pick Everyone in the To menu");
+                let found =
+                    crate::reminders::split(&text, &jiff::ZonedDateTime::now()).filter(|(_, what)| !what.is_empty());
+                let (due, what) =
+                    found.context("Write when and of what: /remind 20m check the oven, or 18:30 dinner")?;
+                self.here.turns.set_reminder(crate::turns::HUMAN, due, false, what);
+                return Ok(());
             }
             Command::Vote(text) => {
                 anyhow::ensure!(to.is_empty(), "A vote is for everyone: pick Everyone in the To menu");
@@ -1813,6 +1832,7 @@ impl Engine {
     fn tell_time(&mut self) {
         let told = self.config.tell_time && !self.here.character;
         self.here.turns.now = told.then(history::clock);
+        self.here.turns.reminding = self.reminds().then(jiff::ZonedDateTime::now);
     }
 
     /// The id of a new conversation: when it was made, or the first after that no other has, whose file it
@@ -1881,6 +1901,47 @@ impl Engine {
         let desk = self.desk.as_ref().filter(|_| plugin::is_on(&self.config, plugin::dice::ID));
         let dice = desk.map(|desk| (desk.folder.as_path(), self.here.key));
         Tables { sources, connectors, providers, on, projects, past, memories, web, dice }
+    }
+
+    /// Whether reminders can be set in the conversation, and go off. Not in a story, which has a time of its own.
+    fn reminds(&self) -> bool {
+        plugin::is_on(&self.config, plugin::reminders::ID) && !self.here.character
+    }
+
+    /// Let the reminders that are due go off, in the conversations that are closed too: those are opened aside.
+    fn ring(&mut self) {
+        const EVERY: Duration = Duration::from_millis(500);
+        if self.last_rung.elapsed() < EVERY || !plugin::is_on(&self.config, plugin::reminders::ID) {
+            return;
+        }
+        self.last_rung = Instant::now();
+        let (now, back) = (history::now(), self.here.key);
+        let ripe = |s: &&history::Summary| s.due.is_some_and(|due| due <= now);
+        let closed: Vec<u64> = self.history.iter().filter(ripe).map(|s| s.id).collect();
+        for id in closed {
+            self.open_aside(Some(id));
+            // Written again once it went off. One whose file cannot be read is not opened over and over.
+            if let Some(listed) = self.history.iter_mut().find(|s| s.id == id) {
+                listed.due = None;
+            }
+        }
+        for key in self.keys() {
+            self.focus(key);
+            while let Some(index) = self.here.turns.due(now).filter(|_| self.reminds()) {
+                let actions = self.here.turns.ring(index);
+                self.stamp();
+                if !self.audible() && self.config.message_sound && !self.muted() {
+                    self.ping();
+                }
+                self.act(actions);
+            }
+        }
+        self.focus(back);
+    }
+
+    /// Cancel the reminder at this line.
+    pub fn drop_reminder(&mut self, index: usize) -> anyhow::Result<()> {
+        self.here.turns.drop_reminder(index).map_err(anyhow::Error::msg)
     }
 
     /// Whether the seats in the conversation have the web, those of them that take tools.
@@ -2297,6 +2358,7 @@ impl Engine {
             memories: recalled.as_ref(),
             web: open.web,
             dice: open.dice,
+            reminders: self.reminds(),
             board: turns.boarding,
             handoff: plugin::is_on(&self.config, "handoff"),
             brief: turns.brief(),
@@ -3532,8 +3594,9 @@ fn written(
     // A line further up was changed, or some were taken away.
     turns.edition.hash(&mut hash);
     turns.board.edition.hash(&mut hash);
-    // What became of a proposal, wherever it stands: one settled is not to be asked again.
-    let proposed = turns.lines.iter().filter(|line| matches!(line.speaker, Speaker::Remember { .. }));
+    // What became of a proposal or a reminder, wherever it stands: one settled is not to come again.
+    let settles = |line: &&turns::Line| matches!(line.speaker, Speaker::Remember { .. } | Speaker::Remind { .. });
+    let proposed = turns.lines.iter().filter(settles);
     proposed.for_each(|line| format!("{:?}", line.speaker).hash(&mut hash));
     // An emoji put on a line or taken off it leaves `edition` as it is.
     let reacted = turns.lines.iter().enumerate().filter(|(_, line)| !line.reactions.is_empty());
@@ -4374,6 +4437,52 @@ pub(crate) mod tests {
         rig.here.turns.typed("hello");
         assert_eq!(wants(&mut rig, "Claude", "c.no").recv(), Ok(true));
         assert!(wants(&mut rig, "Claude", "a.no").try_recv().is_err());
+    }
+
+    #[test]
+    fn a_reminder_goes_off_also_in_a_conversation_that_is_closed() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        assert!(rig.command(&[], "/remind 20m tea", false).unwrap_err().to_string().contains("Plugins"));
+        let mut config = rig.config.clone();
+        config.plugins.insert(plugin::reminders::ID.into(), true);
+        rig.apply(config);
+        assert!(rig.command(&[], "/remind tea", false).is_err() && rig.command(&[], "/remind 20m", false).is_err());
+        rig.command(&[], "/remind 20m tea", false).unwrap();
+        let line = rig.here.turns.lines.last_mut().unwrap();
+        let Speaker::Remind { due, .. } = &mut line.speaker else { panic!("{line:?}") };
+        assert!(*due > history::now() + 19 * 60_000);
+        let later = *due;
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        assert_eq!(rig.history.iter().find(|s| s.id == id).unwrap().due, Some(later));
+
+        // Cancelled, it is so in the file as well.
+        let at = rig.here.turns.lines.len() - 1;
+        rig.drop_reminder(at).unwrap();
+        rig.keep();
+        assert_eq!(rig.history.iter().find(|s| s.id == id).unwrap().due, None);
+        rig.command(&[], "/remind 20m tea", false).unwrap();
+
+        // Another is on screen as the time comes.
+        let Speaker::Remind { due, .. } = &mut rig.here.turns.lines.last_mut().unwrap().speaker else { panic!() };
+        *due = 1_000;
+        rig.keep();
+        rig.new_listed();
+        let shown = rig.here.key;
+        rig.parked.clear();
+        rig.last_rung = Instant::now() - Duration::from_secs(1);
+        rig.tick(&[shown]);
+        assert_eq!(rig.here.key, shown);
+        let open = rig.parked.iter().find(|c| c.current == Some(id)).expect("it is opened");
+        assert!(open.turns.lines.iter().any(|line| matches!(line.speaker, Speaker::Due { due: 1_000, .. })));
+        assert_eq!(open.turns.phase(), Phase::Thinking(Who::new("Claude")));
+
+        // Not in a story.
+        rig.add("GPT");
+        rig.set_character(true);
+        assert!(rig.command(&[], "/remind 20m tea", false).is_err());
     }
 
     #[test]

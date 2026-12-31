@@ -558,6 +558,12 @@ pub fn edit_board(window: WebviewWindow, call: State<Call>, key: u64, was: Strin
     }))
 }
 
+/// Cancel the reminder at this line.
+#[tauri::command]
+pub fn drop_reminder(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).and_then(|()| engine.drop_reminder(index))))
+}
+
 /// Take back the change of the board that this line tells of.
 #[tauri::command]
 pub fn undo_board(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {

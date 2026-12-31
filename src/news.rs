@@ -18,6 +18,8 @@ pub struct News {
 pub enum What {
     /// Everybody who was to answer has: those who did, once each.
     Replied(Vec<Who>),
+    /// A reminder went off, and nobody told of it.
+    Due,
     /// Nobody did, since this one failed.
     Silent(Who),
     /// Work for this project waits for the user to let it run.
@@ -37,6 +39,7 @@ impl What {
                     _ => format!("{} replied", names.concat()),
                 }
             }
+            What::Due => "A reminder is due".into(),
             What::Silent(who) => format!("{} could not reply", who.name()),
             What::Waits(who, project) => format!("{} has work for {project}, waiting for you to run it", who.name()),
             What::Worked(project, true) => format!("The work in {project} is done"),
@@ -97,16 +100,21 @@ fn jobs(lines: &[Line], queued: &[usize]) -> Vec<(usize, Job)> {
 }
 
 fn replied(lines: &[Line]) -> Option<What> {
-    let (mut who, mut failed) = (Vec::new(), None);
+    let (mut who, mut failed, mut due) = (Vec::new(), None, false);
     for line in lines {
         match line.speaker {
             Speaker::Model(from) | Speaker::Vote(from) if !who.contains(&from) => who.push(from),
             Speaker::Aside { from, to } if from != HUMAN && to == HUMAN && !who.contains(&from) => who.push(from),
             Speaker::Failed(from) => failed = Some(from),
+            Speaker::Due { .. } => due = true,
             _ => {}
         }
     }
-    if who.is_empty() { failed.map(What::Silent) } else { Some(What::Replied(who)) }
+    match who.is_empty() {
+        true if due => Some(What::Due),
+        true => failed.map(What::Silent),
+        false => Some(What::Replied(who)),
+    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use crate::project::{MAX_CHARS, Project};
 use crate::prompt::OwnWordings;
 use crate::scenario::Origin;
 use crate::summary::Summary as Earlier;
-use crate::turns::{Deed, Fate, Flow, HUMAN, Line, Speaker, Who};
+use crate::turns::{Deed, Fate, Flow, HUMAN, Line, Ring, Speaker, Who};
 use crate::{attach, markdown};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,24 @@ impl Conversation {
             last: last(&self.lines).map(|line| (line.speaker, cut(&markdown::spoken(&line.text)))),
             projects: self.projects.iter().map(|p| p.name.clone()).collect(),
             character: self.character,
+            due: if self.character { None } else { self.lines.iter().filter_map(waits).min() },
+        }
+    }
+}
+
+/// When a line's reminder is due, while it waits.
+fn waits(line: &Line) -> Option<u64> {
+    match line.speaker {
+        Speaker::Remind { due, fate: Ring::Waiting, .. } => Some(due),
+        _ => None,
+    }
+}
+
+/// Lines from elsewhere: what they wait for is not to go off here.
+fn stilled(lines: &mut [Line]) {
+    for line in lines {
+        if let Speaker::Remind { fate: fate @ Ring::Waiting, .. } = &mut line.speaker {
+            *fate = Ring::Dropped;
         }
     }
 }
@@ -186,6 +204,8 @@ pub struct Summary {
     pub projects: Vec<String>,
     /// Character mode: started from a scenario, for a mark in the list.
     pub character: bool,
+    /// When the next of its reminders is due.
+    pub due: Option<u64>,
 }
 
 /// The last thing the user or a model said, privately to each other too: not notes, briefs,
@@ -201,6 +221,8 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Brief
         | Speaker::Tool { .. }
         | Speaker::Roll { .. }
+        | Speaker::Remind { .. }
+        | Speaker::Due { .. }
         | Speaker::Vote(_)
         | Speaker::Tally
         | Speaker::Task { .. }
@@ -432,13 +454,14 @@ pub fn adopt(dir: &Path, settings: &[Seat], connectors: &[String]) -> usize {
 }
 
 /// The title a conversation gets by itself: the first thing the user said, cut short. One with
-/// private messages or instructions alone is kept too, under the first of them.
+/// private messages, instructions or a reminder alone is kept too, under the first of them.
 fn titled(lines: &[Line]) -> Option<String> {
     let spoken = |l: &&Line| matches!(l.speaker, Speaker::Model(_));
     let told = |l: &&Line| matches!(l.speaker, Speaker::Aside { from, .. } if from == HUMAN);
     let briefed = |l: &&Line| l.speaker == Speaker::Brief && !l.text.is_empty();
+    let reminds = |l: &&Line| matches!(l.speaker, Speaker::Remind { .. });
     let said = lines.iter().find(|l| l.speaker == Speaker::Human).or(lines.iter().find(spoken));
-    let first = said.or(lines.iter().find(told)).or(lines.iter().find(briefed))?;
+    let first = said.or(lines.iter().find(told)).or(lines.iter().find(briefed)).or(lines.iter().find(reminds))?;
     Some(cut(&first.text))
 }
 
@@ -807,6 +830,12 @@ fn entry(line: &Line, me: &str) -> Option<String> {
         Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
         Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
         Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
+        Speaker::Remind { by, due, fate, .. } => {
+            let by = if by == HUMAN { me } else { by.name() };
+            let fate = if fate == Ring::Dropped { ", cancelled" } else { "" };
+            format!("*{by} set a reminder for {}{fate}:* {}", crate::reminders::told(due), line.text)
+        }
+        Speaker::Due { .. } => format!("*Reminder:* {}", line.text),
         Speaker::Vote(who) => format!("*{} voted* {}", who.name(), line.text.replacen('\n', ": ", 1)),
         Speaker::Tally => format!("**The votes:** {}", line.text),
         Speaker::Roll { by, .. } => format!("*{} {}.*", by.name(), line.text),
@@ -853,6 +882,8 @@ pub(crate) fn shareable(line: &Line) -> bool {
         Speaker::Aside { .. }
         | Speaker::Tool { .. }
         | Speaker::Roll { .. }
+        | Speaker::Remind { .. }
+        | Speaker::Due { .. }
         | Speaker::Failed(_)
         | Speaker::Note
         | Speaker::Remember { .. }
@@ -1134,10 +1165,12 @@ impl Imported {
         // Nor does it have an agent here write on.
         conversation.summary.on = false;
         conversation.board = conversation.board.bare();
+        stilled(&mut conversation.lines);
         conversation.folder = conversation.folder.as_deref().and_then(crate::config::folder);
         conversation.tags = crate::config::tags(&conversation.tags);
         let same = |id| {
-            let there = read(&file(dir, id)).ok()?;
+            let mut there = read(&file(dir, id)).ok()?;
+            stilled(&mut there.lines);
             let own = Own { memories: Some(false), web: Some(false), auto_run: None, ..there.own };
             let summary = Earlier { on: false, ..there.summary.clone() };
             let board = there.board.bare();

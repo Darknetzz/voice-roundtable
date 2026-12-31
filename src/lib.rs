@@ -38,6 +38,7 @@ pub mod place;
 pub mod plugin;
 pub mod project;
 pub mod prompt;
+pub mod reminders;
 #[cfg(feature = "phones")]
 pub mod remote;
 pub mod scenario;

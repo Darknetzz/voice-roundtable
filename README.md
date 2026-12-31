@@ -261,6 +261,7 @@ Type `/` in an empty message box for the commands, which work in any conversatio
 | `/it the lights go out` | Something happens, by nobody |
 | `/ooc shorter, please` | Said outside the scene: the seats answer out of character, then go back in |
 | `/roll 2d6+1 for luck` | Rolls dice; `/roll` alone is one die. Everybody sees the result |
+| `/remind 20m check the oven` | A seat tells you when it is time. With the Reminders plugin on |
 | `/vote Where to eat? \| pizza \| sushi` | Everyone votes without seeing the others' votes; then all are shown at once, with the count. Without choices they come up with their own |
 | `/to Ada hello` | Writes to Ada alone, as the To menu does; a group's name writes to each of its seats |
 | `/next`, `/next Ada` | The seats, or Ada, go on without a message from you |
@@ -737,6 +738,18 @@ Off by default. One document in each conversation that you and the seats write t
 - **Use the board**, under Instructions in a conversation's settings, turns it off there. Seats in other conversations
   cannot read it. On a phone you see the lines about changes, not the board.
 
+### Reminders
+
+Off by default. No tools are needed, so any model can do it, but not characters, whose story has a time of its own.
+
+- Ask a seat ("remind us in 20 minutes"), or type `/remind 20m check the oven`. A time is a length (`90s`, `1h 30m`,
+  `2 days`), a time of day (`18:30`, `7 pm`, `tomorrow 9:00`) or a date (`2027-01-05 08:00`), at most a year ahead.
+- It is a line in the conversation, with **Cancel**. When it is due, the seat that set it tells you, aloud in a call. One of
+  yours is told by whoever spoke last, and one set in a private answer to you alone.
+- It goes off in a conversation you have closed too. The app has to be running: if it was not, the reminder goes off when
+  you start it, and says how late it is.
+- Seats can set five since your last message, so they cannot keep each other going. In an imported conversation none go off.
+
 ### Dice & calculator
 
 Off by default. For seats whose model takes tools, characters too.
@@ -830,6 +843,7 @@ On by default. It shows Markdown files in the editor as they read.
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/images.rs` | Images: what seats describe, drawn by ComfyUI or a server like OpenAI's | |
 | `src/plugin/board.rs`, `src/board.rs` | Board: one document in each conversation that you and the seats write together | |
+| `src/plugin/reminders.rs`, `src/reminders.rs` | Reminders: a seat speaks up when it is time | |
 | `src/plugin/dice.rs`, `src/sums.rs` | Dice & calculator: dice the app rolls for seats, and sums | |
 | `src/plugin/web.rs`, `src/web.rs`, `src/web/fetch.rs` | Web: pages opened and searches made for seats, once you allow the site | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |

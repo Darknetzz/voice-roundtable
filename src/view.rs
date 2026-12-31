@@ -284,6 +284,8 @@ pub struct Shown {
     proposed: Option<(bool, turns::Fate)>,
     /// For `board`, what a seat did to the board: what became of it.
     boarded: Option<crate::board::Fate>,
+    /// For `remind` and `due`: when it is or was due, whether it is private, and how far one got.
+    reminder: Option<(u64, bool, Option<turns::Ring>)>,
     /// The project a task or report is about.
     project: Option<String>,
     /// The files attached to it, by name.
@@ -417,6 +419,9 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Remind { by, .. } if by == HUMAN => ("remind", "You".to_string(), Some(config.colour)),
+            Speaker::Remind { by, .. } => ("remind", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Due { .. } => ("due", String::new(), None),
             Speaker::Vote(by) => ("vote", by.name().to_string(), Some(colour_of(by))),
             Speaker::Tally => ("tally", String::new(), None),
             Speaker::Roll { by, .. } => ("roll", by.name().to_string(), Some(colour_of(by))),
@@ -442,6 +447,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
             Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => agent(by),
             Speaker::Vote(by) => agent(by),
+            Speaker::Remind { .. } | Speaker::Due { .. } => None,
             Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
@@ -468,6 +474,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
             Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => Some(by.name()),
             Speaker::Vote(by) => Some(by.name()),
+            Speaker::Remind { by, .. } if by != HUMAN => Some(by.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
@@ -481,6 +488,11 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         };
         let boarded = match line.speaker {
             Speaker::Board { fate, .. } => Some(fate),
+            _ => None,
+        };
+        let reminder = match line.speaker {
+            Speaker::Remind { due, private, fate, .. } => Some((due, private, Some(fate))),
+            Speaker::Due { due, private, .. } => Some((due, private, None)),
             _ => None,
         };
         let (project, files) = (line.project.clone(), line.files.clone());
@@ -512,6 +524,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             reactions: reactions_of(line),
             proposed,
             boarded,
+            reminder,
             thought,
             usage: line.usage.filter(|_| config.show_usage),
         }

@@ -1218,6 +1218,8 @@ button.danger:hover:not(:disabled) {
 .line.roll,
 .line.vote,
 .line.tally,
+.line.remind,
+.line.due,
 .line.board,
 .line.brief {
   align-self: center;
@@ -1232,13 +1234,29 @@ button.danger:hover:not(:disabled) {
 .line.roll,
 .line.vote,
 .line.tally,
+.line.remind,
+.line.due,
 .line.board {
   max-width: 85%;
   text-align: center;
 }
 
+/* Beside words, not in a row of its own. */
+:is(.line.roll, .line.tally, .line.remind, .line.due) > .icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.line.remind.dropped .what {
+  text-decoration: line-through;
+}
+
 /* These are what was asked for, not something on the side. */
 .line.vote,
+.line.due,
 .line.tally {
   color: var(--text);
   font-size: 13px;

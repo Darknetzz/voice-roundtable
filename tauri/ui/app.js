@@ -171,6 +171,7 @@ function line(shown, tags, whole, picture) {
     el.append(who, ` used ${shown.text}`);
     return el;
   }
+  if (shown.kind === "remind" || shown.kind === "due") return reminderLine(el, shown);
   // How a seat voted: its choice, and on the next line why. A model's text, shown as text.
   if (shown.kind === "vote") {
     const [choice, why] = shown.text.split("\n");
@@ -2675,6 +2676,7 @@ const COMMANDS = [
   ["ooc", "say something out of character"],
   ["roll", "roll dice: 2d6+1, or one die", "bare"],
   ["vote", "everyone votes, then all votes are shown: Where? | here | there"],
+  ["remind", "be told of something later: 20m check the oven"],
   ["to", "write to one of them alone, or to each of a group"],
   ["next", "let them go on, or one of them by name", "bare"],
 ];

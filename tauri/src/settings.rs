@@ -209,6 +209,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             memories: recalled.as_ref(),
             web: (plugin::is_on(&config, plugin::web::ID) && engine.takes_tools(seat)).then(|| config.web.searches()),
             board: plugin::is_on(&config, plugin::board::ID),
+            reminders: plugin::is_on(&config, plugin::reminders::ID),
             dice: plugin::is_on(&config, plugin::dice::ID) && engine.takes_tools(seat),
             wordings: Some(&config.prompt),
             ..Told::default()

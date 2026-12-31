@@ -47,6 +47,8 @@ pub struct Told<'a> {
     pub web: Option<bool>,
     /// Whether it may roll dice and have sums worked out.
     pub dice: bool,
+    /// Whether it may set reminders.
+    pub reminders: bool,
     /// Whether it is shown the board and may change it.
     pub board: bool,
     /// Whether work on those projects can be handed to their code agent.
@@ -167,7 +169,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 41] = [
+pub const TEXTS: [Text; 42] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -389,6 +391,15 @@ pub const TEXTS: [Text; 41] = [
          and never put there what somebody told you in private.",
     )
     .needing(r#"<board"#),
+    text(
+        ("reminders", "Reminders", "With the Reminders plugin on, not in character mode"),
+        "reminders",
+        "Reminders: When {human} asks to be reminded of something, or to be told when a time has passed, end your reply \
+         with <remind in=\"20 minutes\">what it is about</remind>, or with at=\"18:30\" for a time of day. When it is due \
+         you get the floor to say so. It is not read aloud: say in a few words that you will. Set one only when it is \
+         asked for.",
+    )
+    .needing(r#"<remind "#),
     text(
         ("tools.none.acting", "Tools", "Without any, where characters show actions"),
         "app",
@@ -619,6 +630,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "web" => web.is_some(),
         "web.search" => web == Some(true),
         "dice" => told.dice,
+        "reminders" => told.reminders,
         "files" => told.files,
         "images" => told.images,
         "reactions" => told.reacts,
@@ -713,6 +725,7 @@ mod tests {
                     memories: on(3).then_some(&recalled),
                     board: on(10),
                     dice: on(9),
+                    reminders: on(9),
                     web: on(4).then_some(on(2)),
                     handoff: on(4),
                     character: on(5),

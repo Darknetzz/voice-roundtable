@@ -529,6 +529,7 @@ fn main() -> anyhow::Result<()> {
             conversation::set_board,
             conversation::edit_board,
             conversation::undo_board,
+            conversation::drop_reminder,
             conversation::board_change,
             conversation::answer_site,
             conversation::set_summary,

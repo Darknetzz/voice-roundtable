@@ -194,6 +194,20 @@ pub enum Speaker {
         by: Who,
         private: bool,
     },
+    /// A reminder set by a model or the user, for the moment `due` in Unix milliseconds. One set in a private
+    /// answer is between that model and the user. Shown to the models, never spoken.
+    Remind {
+        by: Who,
+        due: u64,
+        private: bool,
+        fate: Ring,
+    },
+    /// A reminder went off, for `to` to tell. Shown to the models, never spoken.
+    Due {
+        to: Who,
+        due: u64,
+        private: bool,
+    },
     /// How a model voted (`/vote`): its choice, and on the next line why. Put down with the others' once all are
     /// in, and then the count. Shown to the models, never spoken.
     Vote(Who),
@@ -215,12 +229,23 @@ impl Speaker {
             | Speaker::Aside { from: who, .. }
             | Speaker::Failed(who)
             | Speaker::Vote(who)
+            | Speaker::Remind { by: who, .. }
             | Speaker::Task { by: who, .. }
             | Speaker::Remember { by: who, .. }
             | Speaker::Board { by: who, .. } => Some(who),
             _ => None,
         }
     }
+}
+
+/// How far a reminder got.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ring {
+    Waiting,
+    Rung,
+    /// The user cancelled it.
+    Dropped,
 }
 
 /// What became of a memory a model proposed.
@@ -286,6 +311,11 @@ pub struct Used {
     pub tool: String,
     pub failed: Option<String>,
 }
+
+/// The most reminders seats may set since the user's last message: one that goes off has a seat speak, which may
+/// set the next.
+const MAX_REMINDS: usize = 5;
+const MAX_REMIND_CHARS: usize = 300;
 
 /// The most times one reply may have dice rolled.
 const MAX_ROLLS: usize = 10;
@@ -550,6 +580,8 @@ pub struct Turns {
     /// The time, where the seats are told it: the engine sets it as a reply is asked for. With none
     /// they are not told of long pauses between messages either.
     pub now: Option<Now>,
+    /// The time now, where reminders may be set: the engine sets it as a reply comes in.
+    pub reminding: Option<jiff::ZonedDateTime>,
     left: u32,
     /// The models taking part, in seating order.
     seats: Vec<Who>,
@@ -736,6 +768,7 @@ impl Turns {
             asked: VecDeque::new(),
             reporting: VecDeque::new(),
             poll: None,
+            reminding: None,
             retrying: VecDeque::new(),
             nudged: false,
             me: "Me".into(),
@@ -851,6 +884,8 @@ impl Turns {
                     Speaker::Aside { from, to } => from == who || to == who,
                     Speaker::Tool { by, .. }
                     | Speaker::Roll { by, .. }
+                    | Speaker::Remind { by, .. }
+                    | Speaker::Due { to: by, .. }
                     | Speaker::Task { by, .. }
                     | Speaker::Worked(by)
                     | Speaker::Remember { by, .. }
@@ -1074,6 +1109,79 @@ impl Turns {
         self.next()
     }
 
+    /// Set the reminders a reply holds, each with its time in words and what it is of. What cannot be set is told to
+    /// the user. Says whether any was.
+    fn remind(&mut self, who: Who, private: bool, reminds: Vec<(String, String)>) -> bool {
+        let Some(now) = self.reminding.clone() else { return false };
+        let mut any = false;
+        for (when, text) in reminds {
+            let set = |line: &&Line| matches!(line.speaker, Speaker::Remind { by, .. } if by != HUMAN);
+            if self.since_you().iter().filter(set).count() >= MAX_REMINDS {
+                self.note(&format!(
+                    "{} set no more reminders: there are {MAX_REMINDS} since your last message.",
+                    who.name()
+                ));
+                break;
+            }
+            match crate::reminders::when(&when, &now) {
+                Some(due) => {
+                    self.set_reminder(who, due, private, &text);
+                    any = true;
+                }
+                None => self.note(&format!("{}'s reminder was not set: \"{when}\" is no time to come.", who.name())),
+            }
+        }
+        any
+    }
+
+    /// Put a reminder down. Nobody answers it.
+    pub fn set_reminder(&mut self, by: Who, due: u64, private: bool, text: &str) {
+        self.note("");
+        let line = self.lines.last_mut().expect("just put down");
+        line.speaker = Speaker::Remind { by, due, private, fate: Ring::Waiting };
+        line.text = squash(text).chars().take(MAX_REMIND_CHARS).collect();
+    }
+
+    /// The first reminder that waits and is due by `now`.
+    pub fn due(&self, now: u64) -> Option<usize> {
+        let ripe = |line: &Line| matches!(line.speaker, Speaker::Remind { due, fate: Ring::Waiting, .. } if due <= now);
+        self.lines.iter().position(ripe)
+    }
+
+    /// The reminder at `index` goes off: whoever set it speaks up once the floor is free. For the user, or one that
+    /// left, whoever spoke last does; but what was private stays with whom it was.
+    pub fn ring(&mut self, index: usize) -> Vec<Action> {
+        let Some(line) = self.lines.get_mut(index) else { return Vec::new() };
+        let Speaker::Remind { by, due, private, fate: fate @ Ring::Waiting } = &mut line.speaker else {
+            return Vec::new();
+        };
+        *fate = Ring::Rung;
+        let (by, due, private, text) = (*by, *due, *private, line.text.clone());
+        let here = |who: &Who| self.seats.contains(who);
+        let other = || self.last_spoke().filter(here).or(self.seats.first().copied());
+        let to = Some(by).filter(here).or_else(|| other().filter(|_| !private));
+        self.note("");
+        let line = self.lines.last_mut().expect("just put down");
+        (line.speaker, line.text) = (Speaker::Due { to: to.unwrap_or(by), due, private }, text);
+        let Some(to) = to else { return Vec::new() };
+        let waiting = if private { &mut self.asked } else { &mut self.reporting };
+        if !waiting.contains(&to) {
+            waiting.push_back(to);
+        }
+        if self.current.is_some() { Vec::new() } else { self.after() }
+    }
+
+    /// The user takes back the reminder at `index`.
+    pub fn drop_reminder(&mut self, index: usize) -> Result<(), &'static str> {
+        match self.lines.get_mut(index).map(|line| &mut line.speaker) {
+            Some(Speaker::Remind { fate: fate @ Ring::Waiting, .. }) => {
+                *fate = Ring::Dropped;
+                Ok(())
+            }
+            _ => Err("that reminder does not wait any more"),
+        }
+    }
+
     /// The user puts a question to a vote: each model is asked in turn, and shown nobody's answer before all are in.
     pub fn vote(&mut self, text: &str) -> Result<Vec<Action>, &'static str> {
         if self.current.is_some() {
@@ -1142,6 +1250,7 @@ impl Turns {
     fn voted(&mut self, id: u64, raw: &str, thought: &str, took: Took) -> Vec<Action> {
         let Some(who) = self.current.as_ref().map(|cur| cur.who) else { return Vec::new() };
         let (raw, _) = board::take(raw);
+        let (raw, _) = take_reminds(&raw);
         let (raw, _) = take_reacts(&raw);
         let (raw, _) = take_remembers(&raw);
         let (raw, _) = take_asides(&raw, who, &self.seats, &self.groups(), &self.me);
@@ -1426,6 +1535,7 @@ impl Turns {
         let groups = self.groups();
         // First, since a text for the board may hold what looks like the other tags.
         let (raw, wishes) = board::take(raw);
+        let (raw, reminds) = take_reminds(&raw);
         let (raw, reacts) = take_reacts(&raw);
         let reacted = self.reacted(who, private, from, reacts);
         // Taken out also where nothing is remembered, so none is ever read aloud.
@@ -1509,6 +1619,7 @@ impl Turns {
             readers: Vec::new(),
         }));
         self.write_board(who, private, wishes);
+        let confided = self.remind(who, private, reminds) || confided;
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away. Only a `<chat>`
@@ -2386,6 +2497,14 @@ impl Turns {
             Speaker::Joined(who) => format!("({} joined the call)", who.name()),
             Speaker::Left(who) => format!("({} left the call)", who.name()),
             Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
+            Speaker::Remind { by, due, private: false, fate } => {
+                let by = if by == HUMAN { self.me.as_str() } else { by.name() };
+                let long =
+                    line.at.map(|at| format!(", for {} from then", long(due.saturating_sub(at)))).unwrap_or_default();
+                let fate = if fate == Ring::Dropped { format!(", which {} cancelled", self.me) } else { String::new() };
+                format!("({by} set a reminder{long}{fate}: {})", line.text).replace("reminder from", "reminder, from")
+            }
+            Speaker::Due { due, private: false, .. } => format!("({}: {})", rung(due, line.at), line.text),
             Speaker::Vote(who) => format!("({} voted {})", who.name(), line.text.replacen('\n', ": ", 1)),
             Speaker::Tally => format!("(The votes: {})", line.text),
             Speaker::Brief if line.text.is_empty() => {
@@ -2412,6 +2531,8 @@ impl Turns {
             Speaker::Note
             | Speaker::Aside { .. }
             | Speaker::Tool { private: true, .. }
+            | Speaker::Remind { .. }
+            | Speaker::Due { .. }
             | Speaker::Roll { private: true, .. }
             | Speaker::Remember { .. }
             | Speaker::Board { .. } => {
@@ -2616,6 +2737,17 @@ impl Turns {
                 everyone = EVERYONE.tag()
             );
             tail.push(("What to answer", told));
+            // A reminder that went off since the last private message is what it is asked for.
+            let last = self.lines.iter().rev().find(|line| match line.speaker {
+                Speaker::Aside { from, to } => (from, to) == (HUMAN, who) || (from, to) == (who, HUMAN),
+                Speaker::Due { to, private, .. } => private && to == who,
+                _ => false,
+            });
+            if let Some(line @ Line { speaker: Speaker::Due { .. }, .. }) = last {
+                let told = format!("A reminder is due now: \"{}\". That is what to tell {}.", said(line), self.me);
+                tail.push(("What to answer", told));
+                return tail;
+            }
             let asked = |line: &&Line| line.speaker == Speaker::Aside { from: HUMAN, to: who };
             if self.lines.iter().rev().find(asked).is_some_and(|line| line.deed == Deed::Ooc) {
                 let told = format!("The last private message was said out of character. {OUT_OF_CHARACTER}");
@@ -2660,13 +2792,25 @@ impl Turns {
     /// the user's latest message. None if the transcript holds none of them.
     fn cue(&self, who: Who, first: usize) -> Option<String> {
         let lines = self.lines.get(first..).unwrap_or_default();
-        let heard = |line: &&Line| matches!(line.speaker, Speaker::Human | Speaker::Model(_) | Speaker::Worked(_));
+        let heard = |line: &&Line| {
+            matches!(
+                line.speaker,
+                Speaker::Human | Speaker::Model(_) | Speaker::Worked(_) | Speaker::Due { private: false, .. }
+            )
+        };
         match lines.iter().rev().find(heard) {
             Some(Line { speaker: Speaker::Worked(by), project, .. }) if *by == who => {
                 let project = project.as_deref().unwrap_or("");
                 return Some(format!(
                     "The code agent of {project} reported back to you, last in the transcript. Tell everyone \
                      what came of the work, in your own words."
+                ));
+            }
+            Some(line @ Line { speaker: Speaker::Due { to, .. }, .. }) if *to == who => {
+                return Some(format!(
+                    "A reminder is due now: \"{}\". Tell {} so, in a sentence or two.",
+                    said(line),
+                    self.me
                 ));
             }
             Some(line @ Line { speaker: Speaker::Model(by), to: Some(to), .. }) if *to == who && *by != who => {
@@ -2756,6 +2900,13 @@ impl Turns {
                 }
                 Deed::Happened => format!("(Only you notice what happens: {}{})", line.text, attached(line)),
             }),
+            Speaker::Remind { by, private: true, fate, .. } if by == who => {
+                let fate = if fate == Ring::Dropped { ", now cancelled" } else { "" };
+                Some(format!("(You set a reminder{fate}: {})", line.text))
+            }
+            Speaker::Due { to, due, private: true } if to == who => {
+                Some(format!("({}: {})", rung(due, line.at), line.text))
+            }
             Speaker::Aside { from, to } if from == who && to == HUMAN => {
                 Some(format!("You to {}: {}{}", self.me, line.text, attached(line)))
             }
@@ -3066,6 +3217,46 @@ fn take_tasks(raw: &str) -> (String, Vec<(String, String)>) {
     (TASK.replace_all(raw, " ").into_owned(), tasks)
 }
 
+static REMIND: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<remind(\s[^<>]*)?>(.*?)(?:</(?:remind(?:\s[^<>]*)?)?>|$)").unwrap());
+static REMIND_WHEN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)\b(?:in|at)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^"'\s]+))"#).unwrap());
+
+/// Take the `<remind in="...">` blocks out of a raw reply. Returns the rest, and of each when it is for, in words, and
+/// what it is of.
+fn take_reminds(raw: &str) -> (String, Vec<(String, String)>) {
+    let when = |attributes: &str| {
+        let found = REMIND_WHEN.captures(attributes)?;
+        Some(squash(found.get(1).or(found.get(2)).or(found.get(3))?.as_str()))
+    };
+    let one = |c: regex::Captures| {
+        let when = c.get(1).and_then(|attributes| when(attributes.as_str())).unwrap_or_default();
+        (when, squash(&c[2]))
+    };
+    let reminds = REMIND.captures_iter(raw).map(one).filter(|(_, text)| !text.is_empty()).collect();
+    (REMIND.replace_all(raw, " ").into_owned(), reminds)
+}
+
+/// A length of time in words, to the nearest it is told in: `20 minutes`.
+fn long(ms: u64) -> String {
+    let seconds = (ms + 500) / 1_000;
+    let (n, unit) = match seconds {
+        0..100 => (seconds, "second"),
+        100..5_400 => ((seconds + 30) / 60, "minute"),
+        5_400..172_800 => ((seconds + 1_800) / 3_600, "hour"),
+        _ => ((seconds + 43_200) / 86_400, "day"),
+    };
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+/// That a reminder went off, and by how much too late if the app was closed.
+fn rung(due: u64, at: Option<u64>) -> String {
+    match at.map(|at| at.saturating_sub(due)).filter(|late| *late >= 120_000) {
+        Some(late) => format!("A reminder that was due {} ago", long(late)),
+        None => "A reminder is due".into(),
+    }
+}
+
 static REMEMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<remember(\s[^<>]*)?>(.*?)(?:</(?:remember(?:\s[^<>]*)?)?>|$)").unwrap());
 
@@ -3366,6 +3557,112 @@ mod tests {
         assert!(t.names(Claude));
         t.clear();
         assert!(t.board.is_empty());
+    }
+
+    /// Three at the table, where reminders may be set, at a time of its own.
+    fn reminding() -> (Turns, u64) {
+        let mut t = three(4);
+        let now: jiff::ZonedDateTime = "2026-12-31T17:00:00+01:00[Europe/Oslo]".parse().unwrap();
+        let at = now.timestamp().as_millisecond() as u64;
+        t.reminding = Some(now);
+        (t, at)
+    }
+
+    #[test]
+    fn a_reminder_is_told_by_who_set_it_once_the_floor_is_free() {
+        let (mut t, now) = reminding();
+        let id = asked(&t.heard("Claude, remind me of the oven in 20 minutes"));
+        t.replied(id, "Will do. <remind in=\"20 minutes\">The oven</remind>");
+        let due = now + 20 * 60_000;
+        let set = |fate| Speaker::Remind { by: Claude, due, private: false, fate };
+        let at = t.lines.iter().position(|line| line.speaker == set(Ring::Waiting)).unwrap();
+        assert_eq!(t.lines[at].text, "The oven");
+        assert!(t.lines.iter().any(|line| line.speaker == Speaker::Model(Claude) && line.text == "Will do."));
+        t.lines[at].at = Some(now);
+        assert!(
+            t.prompt(Gpt).contains("(Claude set a reminder, for 20 minutes from then: The oven)"),
+            "{}",
+            t.prompt(Gpt)
+        );
+        t.spoken(id);
+        assert_eq!((t.due(due - 1), t.due(due)), (None, Some(at)));
+
+        // Somebody else is at a reply: it waits.
+        let other = asked(&t.heard("GPT, a joke?"));
+        assert!(t.ring(at).is_empty() && t.due(due).is_none());
+        assert_eq!(t.lines[at].speaker, set(Ring::Rung));
+        t.replied(other, "No.");
+        let (_, who) = voter(&t.spoken(other));
+        assert_eq!(who, Claude);
+        t.lines.iter_mut().for_each(|line| line.at = Some(due));
+        let prompt = t.prompt(Claude);
+        assert!(prompt.contains("(A reminder is due: The oven)"), "{prompt}");
+        t.lines.iter_mut().for_each(|line| line.at = Some(due + 3 * 3_600_000));
+        assert!(t.prompt(Gpt).contains("(A reminder that was due 3 hours ago: The oven)"));
+    }
+
+    #[test]
+    fn a_reminder_that_goes_off_is_the_last_thing_a_seat_reads() {
+        let (mut t, now) = reminding();
+        t.set_reminder(HUMAN, now + 60_000, false, "tea");
+        let (id, who) = voter(&t.ring(0));
+        assert_eq!(who, t.seats()[0], "nobody has spoken: the first of them");
+        assert!(
+            t.prompt(who).ends_with("A reminder is due now: \"tea\". Tell Me so, in a sentence or two."),
+            "{}",
+            t.prompt(who)
+        );
+        t.replied(id, "Tea!");
+        t.spoken(id);
+        // With nobody there it is only a line.
+        for who in t.seats().to_vec() {
+            t.leave(who);
+        }
+        t.set_reminder(HUMAN, now, false, "more tea");
+        let at = t.due(now).unwrap();
+        assert!(t.ring(at).is_empty() && matches!(t.lines.last().unwrap().speaker, Speaker::Due { .. }));
+    }
+
+    #[test]
+    fn a_private_reminder_stays_between_two() {
+        let (mut t, now) = reminding();
+        let id = asked(&t.tell(Claude, "remind me of the gift", true));
+        t.replied(id, "Yes. <remind at='18:30'>The gift</remind>");
+        let at = t.due(now + 90 * 60_000).unwrap();
+        assert!(!t.prompt(Gpt).contains("gift") && t.prompt(Claude).contains("(You set a reminder: The gift)"));
+        let actions = t.ring(at);
+        assert!(voter(&actions).1 == Claude);
+        assert!(!t.prompt(Gpt).contains("gift") && t.prompt(Claude).ends_with("That is what to tell Me."));
+        let (id, _) = voter(&actions);
+        t.replied(id, "The gift!");
+        assert_eq!(t.lines.last().unwrap().speaker, Speaker::Aside { from: Claude, to: HUMAN });
+        // Whom it was with is gone: nobody else is told.
+        t.tell(Claude, "and the card", false);
+        t.set_reminder(Claude, now, true, "The card");
+        t.leave(Claude);
+        let at = t.due(now).unwrap();
+        assert!(t.ring(at).is_empty() && !t.prompt(Gpt).contains("card"));
+    }
+
+    #[test]
+    fn reminders_are_bounded_and_can_be_cancelled() {
+        let (mut t, now) = reminding();
+        let id = asked(&t.heard("Claude, remind me often"));
+        t.replied(id, &"<remind in=\"5m\">x</remind>".repeat(7));
+        let set = |t: &Turns| t.lines.iter().filter(|line| matches!(line.speaker, Speaker::Remind { .. })).count();
+        assert_eq!((set(&t), t.lines.last().unwrap().speaker), (MAX_REMINDS, Speaker::Note));
+        let at = t.due(now + 300_000).unwrap();
+        assert!(t.drop_reminder(at).is_ok() && t.drop_reminder(at).is_err() && t.ring(at).is_empty());
+        assert!(t.prompt(Gpt).contains("which Me cancelled"));
+
+        let id = asked(&t.heard("Claude, and soon"));
+        t.replied(id, "Sure. <remind in=\"soon\">x</remind> <remind>y</remind>");
+        assert_eq!(set(&t), MAX_REMINDS, "that is no time");
+        // Where they are off the tag is taken out, and nothing is set.
+        t.reminding = None;
+        let id = asked(&t.heard("Claude, in 5 minutes"));
+        t.replied(id, "Sure. <remind in=\"5m\">x</remind>");
+        assert!(set(&t) == MAX_REMINDS && t.lines.last().unwrap().text == "Sure.");
     }
 
     /// Who is asked next, and by which number.

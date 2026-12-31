@@ -185,6 +185,17 @@ fn shown(engine: &Engine, view: &View, id: u64) -> Value {
                 };
                 (line["kind"], line["text"]) = ("note".into(), text.into());
             }
+            // One is cancelled on the computer.
+            if line["kind"] == "remind" || line["kind"] == "due" {
+                let (name, text) = (line["name"].as_str().unwrap_or(""), line["text"].as_str().unwrap_or(""));
+                let when = crate::reminders::told(line["reminder"][0].as_u64().unwrap_or(0));
+                let text = match line["reminder"][2].as_str() {
+                    None => format!("Reminder: {text}"),
+                    Some("dropped") => format!("{name} set a reminder for {when}: {text}. Cancelled."),
+                    Some(_) => format!("{name} set a reminder for {when}: {text}"),
+                };
+                (line["kind"], line["text"]) = ("note".into(), text.into());
+            }
             // The board itself is shown on the computer.
             if line["kind"] == "board" {
                 let word = |key: &str| line[key].as_str().unwrap_or_default().to_string();
