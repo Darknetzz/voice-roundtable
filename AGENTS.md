@@ -26,6 +26,7 @@ node --test scripts/ui-tests/settings.test.js   # the settings window opened, le
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 node --test scripts/ui-tests/web.test.js        # the card of a site a seat waits to open
+node --test scripts/ui-tests/board.test.js      # the board: read, typed on, its changes undone
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
 node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
 node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
@@ -72,6 +73,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 |---|---|
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/summary.rs` | The summary of what seats are no longer shown (`Summary`, in `Turns`): how far it is written, what its writer is told, what drops it. Pure; `Engine::summarise` runs it. |
+| `src/board.rs` | The board of a conversation (`Board`, in `Turns`): its sections, what a seat's `<board>` tag does to one, undo, the user's own edit merged with what changed meanwhile. Pure. |
 | `src/news.rs` | What there is to tell of a conversation nobody is looking at (`Told::news`), for a notification. Pure. |
 | `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
@@ -91,6 +93,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/plugin/memories.rs` | Memories: the search seats get, and the page's list, add, change and delete |
 | `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
 | `src/plugin/images.rs` | Images: the `<image>` blocks of a reply taken out (`take`) and drawn by ComfyUI or a server with OpenAI's `images/generations` (`Artist`) |
+| `src/plugin/board.rs` | Board: what it is called and whether it is on; no tools |
 | `src/plugin/web.rs` | Web: the tools seats are offered (`web_fetch`, `web_search`) and the page's Try the search |
 | `src/web.rs` | The way from a seat's tool to the app (`Asker`, `Desk`), the sites that wait for the user (`Ask`), and which are allowed (`listed`) |
 | `src/web/fetch.rs` | The requests themselves: addresses checked, redirects followed one at a time, a page made Markdown (`htmd`), a search |
@@ -138,6 +141,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/ui/undo.js` | Undo and redo in every text box, by its own history: Linux' web view has no keys for it, and the browser's forgets once the page sets a box's text. Before setting one that is being edited call `undo.keep(box)`; after putting something else in it, `undo.start(box)` |
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
+| `tauri/ui/board.js` | The board beside the messages (`boardPane`), and the line of a change to it (`boardLine`) |
 | `tauri/ui/web.js` | The card of a site a seat waits to open |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
 | `tauri/ui/reactions.js` | Reactions: the emoji under a message, and the menu one is picked or typed in |
@@ -318,6 +322,12 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
   reply's line (`Turns::replied_with`). Their text goes back to the seat that wrote them and to
   seats with `files` on (`Turns::files_for`'s `reads`); the others see the name alone.
+- A seat changes the board by a tag alone, a section at a time, and at once: it is this conversation's, everyone is shown it and all can be undone.
+  `board::take` goes before the other tags, since a text for the board may hold them, and takes the tag out with the board off too. A change in a private
+  answer is refused, since everyone sees the board; why one is refused is on a line only the user sees, and in that seat's next prompt (`Turns::refused`), never in the others'.
+- The board is in the prompt after the transcript (`tail`), not in the system prompt: that is on a command line. `Board::edition` is what makes the
+  file saved, and numbers the changes; `Turns::edition` stays. Deleting messages leaves the board as it is. A line knows its change by number: past
+  `MAX_CHANGES` it can no longer be looked at or undone. No phone is sent the board, only the lines, as notes.
 - A site waits for the user (`Conversation::asks`) only while its seat is the one thinking and no longer than `web::WAIT`; what is allowed with
   Allow is in memory alone, and No counts until the conversation is idle. A use of a web tool ends within `web::LIMIT`: the CLIs drop
   a tool after a minute. No phone is sent the asks.

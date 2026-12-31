@@ -542,6 +542,40 @@ pub fn set_web(window: WebviewWindow, call: State<Call>, on: bool) {
     call.with(&window, |engine| engine.set_web(on))
 }
 
+/// Give the seats in the conversation on screen the board, or not.
+#[tauri::command]
+pub fn set_board(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_board(on))
+}
+
+/// Change the board of the conversation on screen, if it still is the one with this key. The text was typed over `was`.
+#[tauri::command]
+pub fn edit_board(window: WebviewWindow, call: State<Call>, key: u64, was: String, text: String) -> Result<(), String> {
+    call.needs("board")?;
+    said(call.with(&window, |engine| {
+        anyhow::ensure!(engine.here.key == key, "Another conversation was opened");
+        engine.edit_board(&was, &text)
+    }))
+}
+
+/// Take back the change of the board that this line tells of.
+#[tauri::command]
+pub fn undo_board(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    call.needs("board")?;
+    said(call.with(&window, |engine| engine.unchanged(edition).and_then(|()| engine.undo_board(index))))
+}
+
+/// What that change did: each line of the section with `-`, `+` or a space before it.
+#[tauri::command]
+pub fn board_change(
+    window: WebviewWindow,
+    call: State<Call>,
+    index: usize,
+    edition: u64,
+) -> Result<Vec<(char, String)>, String> {
+    said(call.with(&window, |engine| engine.unchanged(edition).and_then(|()| engine.board_change(index))))
+}
+
 /// Say whether the site a seat waits for may be opened. One for always is in the settings from then on.
 #[tauri::command]
 pub fn answer_site(window: WebviewWindow, call: State<Call>, id: u64, choice: roundtable::web::Choice) {

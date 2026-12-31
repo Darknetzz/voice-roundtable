@@ -1178,6 +1178,8 @@ const pages = {
     memories.onchange = () => invoke("set_memories", { on: memories.checked });
     const web = el("input", { type: "checkbox", checked: view?.web !== false });
     web.onchange = () => invoke("set_web", { on: web.checked });
+    const board = el("input", { type: "checkbox", checked: view?.board?.[0] !== false });
+    board.onchange = () => invoke("set_board", { on: board.checked });
     character.onchange = () => {
       memories.disabled = character.checked;
       actions.disabled = !character.checked;
@@ -1226,6 +1228,16 @@ const pages = {
               { className: "pick" },
               el("label", { className: "check" }, web, "Use the web"),
               help("Use the web", "Seats may open web pages, and search if a search server is set on the Web plugin's page. Off, they are not offered it. Counts from the next reply."),
+            ),
+          ]
+        : []),
+      ...(pluginOn("board")
+        ? [
+            el(
+              "div",
+              { className: "pick" },
+              el("label", { className: "check" }, board, "Use the board"),
+              help("Use the board", "Seats are shown the board beside the messages and may change it. Off, they are neither, and what is on it stays for you. Counts from the next reply."),
             ),
           ]
         : []),
@@ -3899,6 +3911,7 @@ const SOURCES = {
   images: ["Images", "--syn-type", "plugin-images", "app:plugin-images"],
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
   web: ["Web", "--syn-property", "plugin-web", "app:plugin-web"],
+  board: ["Board", "--git-added", "plugin-board", "app:plugin-board"],
   reactions: ["Reactions", "--syn-keyword", "seat", "seat"],
   about: ["About you", "--good", "you", "app:you"],
   brief: ["This conversation's instructions", "--accent", "prompt", "brief"],

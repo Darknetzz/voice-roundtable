@@ -37,7 +37,7 @@ impl Plugin for Web {
     }
 
     fn since(&self) -> &'static str {
-        "0.26.0"
+        "0.27.0"
     }
 
     fn needs(&self) -> &'static str {

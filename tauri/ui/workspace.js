@@ -191,7 +191,7 @@
       // As wide as each was dragged, as far as the transcript keeps room to be read.
       const middle = $("middle").clientWidth;
       // Less the pane's own edge.
-      const room = middle - $("history").offsetWidth - TALK_MIN - 1;
+      const room = middle - $("history").offsetWidth - $("board").offsetWidth - TALK_MIN - 1;
       const treeWide = right ? Math.max(Math.min(treeWidth(), TREE[1], room - (busy ? MAIN_MIN : 0)), TREE[0]) : 0;
       $("tree-right").style.width = `${treeWide}px`;
       const want = Number(localStorage.getItem("work-width")) || 520;

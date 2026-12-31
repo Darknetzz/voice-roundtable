@@ -1828,6 +1828,7 @@ impl Engine {
             wordings: &self.here.wordings,
             origin: self.here.origin.as_ref(),
             summary: &self.here.turns.summary,
+            board: &self.here.turns.board,
         };
         match history::save(&self.folder(), id, kept, marks) {
             Ok(Some(summary)) => {
@@ -2029,6 +2030,7 @@ impl Engine {
         self.here.origin = origin;
         self.here.own.memories = own.memories;
         self.here.own.web = own.web;
+        self.here.own.board = own.board;
         self.set_flow(own.flow);
         self.set_whispers(own.whispers);
         self.set_open_notes(own.open_notes);
@@ -2175,6 +2177,7 @@ impl Engine {
         self.here.turns.exempt = self.here.cast.iter().filter(|seat| seat.exempt).map(Seat::who).collect();
         self.here.turns.reacting = self.here.cast.iter().filter(|seat| seat.reacts).map(Seat::who).collect();
         self.here.turns.groups = config::groups(&self.here.cast);
+        self.here.turns.boarding = plugin::is_on(&self.config, plugin::board::ID) && self.here.own.board != Some(false);
         self.here.seated = seated(self.tables(), &self.config, &self.here.cast, self.here.turns.seats());
         for seat in self.here.seated.iter().filter(|seat| !was.contains(&seat.who)) {
             if let Err(problem) = &seat.backend {
@@ -2245,6 +2248,7 @@ impl Engine {
             past: open.past,
             memories: recalled.as_ref(),
             web: open.web,
+            board: turns.boarding,
             handoff: plugin::is_on(&self.config, "handoff"),
             brief: turns.brief(),
             general: &self.config.instructions,
@@ -2400,6 +2404,28 @@ impl Engine {
     pub fn set_memories(&mut self, on: bool) {
         self.here.own.memories = (!on).then_some(false);
         self.set_up();
+    }
+
+    /// Have the seats in the conversation on screen shown the board and change it or not, from the next reply on.
+    pub fn set_board(&mut self, on: bool) {
+        self.here.own.board = (!on).then_some(false);
+        self.set_up();
+    }
+
+    /// Your own text for the board, typed over `was`. What seats changed meanwhile stays.
+    pub fn edit_board(&mut self, was: &str, text: &str) -> anyhow::Result<()> {
+        self.here.turns.board.edit(was, text).map_err(anyhow::Error::msg)
+    }
+
+    /// Take back the change of the board that the line at `index` tells of.
+    pub fn undo_board(&mut self, index: usize) -> anyhow::Result<()> {
+        self.here.turns.undo_board(index).map_err(anyhow::Error::msg)
+    }
+
+    /// What that change did, line by line.
+    pub fn board_change(&self, index: usize) -> anyhow::Result<Vec<(char, String)>> {
+        let turns = &self.here.turns;
+        turns.boarded(index).and_then(|id| turns.board.look(id)).map_err(anyhow::Error::msg)
     }
 
     /// Let the characters in the conversation on screen show what they do, between asterisks and
@@ -2683,6 +2709,7 @@ impl Engine {
             wordings: &self.here.wordings,
             origin: self.here.origin.as_ref(),
             summary: &self.here.turns.summary,
+            board: &self.here.turns.board,
         };
         match history::create(&self.folder(), id, kept) {
             Ok(summary) => {
@@ -2742,6 +2769,7 @@ impl Engine {
                 self.here.character = loaded.character;
                 self.here.past = loaded.past;
                 self.here.turns.summary = loaded.summary;
+                self.here.turns.board = loaded.board;
                 self.set_actions(loaded.actions);
                 self.owns((loaded.own, loaded.wordings, loaded.origin));
                 let seats = loaded.seats.unwrap_or_default();
@@ -3451,6 +3479,7 @@ fn written(
     turns.lines.last().map(|line| &line.text).hash(&mut hash);
     // A line further up was changed, or some were taken away.
     turns.edition.hash(&mut hash);
+    turns.board.edition.hash(&mut hash);
     // What became of a proposal, wherever it stands: one settled is not to be asked again.
     let proposed = turns.lines.iter().filter(|line| matches!(line.speaker, Speaker::Remember { .. }));
     proposed.for_each(|line| format!("{:?}", line.speaker).hash(&mut hash));
@@ -4200,6 +4229,41 @@ pub(crate) mod tests {
         let told = told.into_iter().filter(|block| block.source == "memories").map(|block| block.text);
         let known = rig.tables().known(&rig.here.cast[place]);
         (told.collect::<Vec<_>>().join("\n"), known.map(|known| known.search("").unwrap()))
+    }
+
+    #[test]
+    fn the_board_is_kept_with_its_conversation_and_follows_the_switches() {
+        let mut rig = rig();
+        let mut config = rig.config.clone();
+        config.plugins.insert(plugin::board::ID.into(), true);
+        rig.apply(config.clone());
+        rig.new_listed();
+        rig.add("Claude");
+        rig.keep();
+        let id = rig.here.current.unwrap();
+        rig.edit_board("", "## Plan\n- train").unwrap();
+        assert!(rig.here.saved != rig.written(), "an edit is something to save");
+        rig.keep();
+        assert_eq!(history::load(&rig.folder(), id).unwrap().board.text, "## Plan\n- train");
+        let told = |rig: &Rig| {
+            let told = rig.told(0, &rig.here.cast[0]).unwrap();
+            (
+                told.iter().any(|block| block.source == "board"),
+                rig.here.turns.prompt(Who::new("Claude")).contains("- train"),
+            )
+        };
+        assert_eq!(told(&rig), (true, true));
+        rig.set_board(false);
+        assert_eq!(told(&rig), (false, false));
+        rig.set_board(true);
+        config.plugins.insert(plugin::board::ID.into(), false);
+        rig.apply(config);
+        assert_eq!((told(&rig), rig.here.turns.board.text.is_empty()), ((false, false), false));
+        // A new conversation with the same seats begins with an empty one.
+        rig.new_like(id);
+        assert!(rig.here.turns.board.is_empty());
+        rig.open(id);
+        assert_eq!(rig.here.turns.board.text, "## Plan\n- train");
     }
 
     /// A rig with the web on, and two seats in the conversation, of which Claude is at a reply that takes a while.

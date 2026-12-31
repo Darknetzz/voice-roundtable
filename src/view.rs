@@ -120,6 +120,8 @@ pub struct View {
     remembers: Option<Remembers>,
     /// Its seats have the web where the plugin is on.
     web: bool,
+    /// Whether its seats have the board where the plugin is on, and what is on it.
+    board: (bool, String),
     /// The sites its seats wait to open: a number for each, who, the site and the whole address.
     asks: Vec<(u64, Cast, String, String)>,
     /// The summary of what its seats are no longer shown.
@@ -280,6 +282,8 @@ pub struct Shown {
     queued: bool,
     /// For `remember`, a memory a seat proposes: whether it is for everyone, and what became of it.
     proposed: Option<(bool, turns::Fate)>,
+    /// For `board`, what a seat did to the board: what became of it.
+    boarded: Option<crate::board::Fate>,
     /// The project a task or report is about.
     project: Option<String>,
     /// The files attached to it, by name.
@@ -416,6 +420,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
             Speaker::Remember { by, .. } => ("remember", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Board { by, .. } => ("board", by.name().to_string(), Some(colour_of(by))),
             Speaker::Worked(_) => ("worked", coder(line.project.as_ref()).to_string(), None),
             Speaker::Aside { from, .. } if from == HUMAN => ("me", "You".to_string(), Some(config.colour)),
             Speaker::Aside { from, to } if to == HUMAN => ("model", from.name().to_string(), Some(colour_of(from))),
@@ -432,7 +437,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
-            Speaker::Remember { by, .. } => agent(by),
+            Speaker::Remember { by, .. } | Speaker::Board { by, .. } => agent(by),
             Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
@@ -456,7 +461,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
                 Some(who.name())
             }
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
-            Speaker::Remember { by, .. } => Some(by.name()),
+            Speaker::Remember { by, .. } | Speaker::Board { by, .. } => Some(by.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
@@ -466,6 +471,10 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         };
         let proposed = match line.speaker {
             Speaker::Remember { shared, fate, .. } => Some((shared, fate)),
+            _ => None,
+        };
+        let boarded = match line.speaker {
+            Speaker::Board { fate, .. } => Some(fate),
             _ => None,
         };
         let (project, files) = (line.project.clone(), line.files.clone());
@@ -496,6 +505,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             reactable: line.reactable(),
             reactions: reactions_of(line),
             proposed,
+            boarded,
             thought,
             usage: line.usage.filter(|_| config.show_usage),
         }
@@ -564,6 +574,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         past: engine.here.past,
         memories: engine.here.own.memories != Some(false),
         web: engine.here.own.web != Some(false),
+        board: (engine.here.own.board != Some(false), engine.here.turns.board.text.clone()),
         asks: engine
             .here
             .asks

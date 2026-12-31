@@ -222,6 +222,7 @@ function line(shown, tags, whole, picture) {
     }
     return el;
   }
+  if (shown.kind === "board") return boardLine(el, shown);
   if (shown.kind === "remember") return memoryCard(el, shown);
   // What the code agent said when the work was done.
   if (shown.kind === "worked") {
@@ -742,6 +743,7 @@ function draw(next) {
   // Cut off is there only while a model has the floor.
   $("cut").hidden = !view.busy;
   window.settingsSeen?.(view);
+  window.boardPane?.();
   window.work?.seen?.();
   if (settingsFor !== null && settingsFor === view.current) {
     settingsFor = null;
@@ -1812,7 +1814,7 @@ function cast() {
     return name;
   });
   const work = window.work?.buttons?.() ?? [];
-  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), ...spent(), open, $("call"), ...work);
+  $("cast").replaceChildren(label, ...seats, ...plugs(), ...projects(), ...spent(), open, $("call"), ...(window.boardButtons?.() ?? []), ...work);
 }
 
 /// The connectors somebody in the conversation uses, as one small button that opens their

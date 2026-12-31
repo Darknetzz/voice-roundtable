@@ -721,6 +721,21 @@ Off by default. Seats remember short facts from one conversation to the next, su
 - **Use memories**, under Instructions in a conversation's settings, turns them off there. Character mode never uses them.
 - They are kept in `memories.json` beside the settings, and are a part of Import/Export. Turning the plugin off deletes nothing.
 
+### Board
+
+Off by default. One document in each conversation that you and the seats write together: a plan, decisions, a draft.
+
+- Its button at the top of the conversation opens it beside the messages. **Edit** lets you write on it, in Markdown.
+- Seats change it as they answer, a section (`## heading`) at a time: add to it, rewrite it or remove it. It counts at once
+  and is not read aloud. A line in the conversation says who did what: open it to see what changed, **Undo** puts the
+  section back, unless it was changed again after. The latest 50 changes can be undone.
+- If a seat changes one section while you type in another, both are kept. In the same section yours is not saved, and stays in the box.
+- Every seat is sent the whole board with every reply, so it is there also when older messages no longer are. It holds
+  8,000 characters, and a long one costs tokens. A seat that would go past that is told to shorten something.
+- A change written in a private answer is not made, since everyone sees the board.
+- **Use the board**, under Instructions in a conversation's settings, turns it off there. Seats in other conversations
+  cannot read it. On a phone you see the lines about changes, not the board.
+
 ### Images
 
 Off by default. Seats send you pictures: a seat describes one in its reply, an image server of yours draws it, and it
@@ -802,6 +817,7 @@ On by default. It shows Markdown files in the editor as they read.
 | `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/images.rs` | Images: what seats describe, drawn by ComfyUI or a server like OpenAI's | |
+| `src/plugin/board.rs`, `src/board.rs` | Board: one document in each conversation that you and the seats write together | |
 | `src/plugin/web.rs`, `src/web.rs`, `src/web/fetch.rs` | Web: pages opened and searches made for seats, once you allow the site | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
 | `src/plugin/markdown.rs` | Markdown: the pictures of a project that a previewed file shows | |

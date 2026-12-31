@@ -45,6 +45,8 @@ pub struct Told<'a> {
     pub memories: Option<&'a Recalled>,
     /// Whether it may open web pages, and if so whether it may search too.
     pub web: Option<bool>,
+    /// Whether it is shown the board and may change it.
+    pub board: bool,
     /// Whether work on those projects can be handed to their code agent.
     pub handoff: bool,
     /// What the user set for this conversation, which every model in it is given.
@@ -163,7 +165,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 39] = [
+pub const TEXTS: [Text; 40] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -373,6 +375,18 @@ pub const TEXTS: [Text; 39] = [
          every assistant should know it.",
     )
     .needing(r#"<remember>"#),
+    text(
+        ("board", "Board", "With the Board plugin on"),
+        "board",
+        "Board: One document that {human} and everyone here see and write on. It is shown to you after the conversation \
+         and stays when old messages are gone, so what should last belongs there: plans, decisions, open questions, \
+         drafts. It is Markdown in sections, and you change one section at a time, by its name: \
+         <board add=\"Plan\">what to put at its end</board>, <board set=\"Plan\">its whole new text</board> or \
+         <board remove=\"Plan\"></board>. A name that is new makes a section. The change counts at once and is not read \
+         aloud: say in a few words what you wrote. Change it only when there is something worth keeping, keep it short, \
+         and never put there what somebody told you in private.",
+    )
+    .needing(r#"<board"#),
     text(
         ("tools.none.acting", "Tools", "Without any, where characters show actions"),
         "app",
@@ -597,6 +611,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "images" => told.images,
         "reactions" => told.reacts,
         "remember" => memories.is_some(),
+        "board" => told.board,
         "memories" => !pinned.is_empty(),
         "memories.search" => searches,
         "links" | "private" => true,
@@ -671,7 +686,7 @@ mod tests {
         let names = ["app".to_string()];
         let mut met = std::collections::BTreeSet::new();
         let recalled = Recalled { pinned: vec!["Kim sings".into()], search: true };
-        for bits in 0..(1u32 << 10) {
+        for bits in 0..(1u32 << 11) {
             let on = |i: u32| bits & (1 << i) != 0;
             for others in [&[][..], &[bo], &[bo, cy]] {
                 let told = Told {
@@ -684,6 +699,7 @@ mod tests {
                     projects: if on(3) { &names } else { &[] },
                     past: on(2),
                     memories: on(3).then_some(&recalled),
+                    board: on(10),
                     web: on(4).then_some(on(2)),
                     handoff: on(4),
                     character: on(5),

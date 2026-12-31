@@ -4,6 +4,7 @@
 //! and carries out the `Action`s it returns. Every rule the call depends on lives here:
 //! who answers, in what order, and when control goes back to the user.
 
+use crate::board::{self, Board};
 use crate::summary::Summary;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -186,6 +187,13 @@ pub enum Speaker {
         shared: bool,
         fate: Fate,
     },
+    /// A change a model made to the board, by its number there (0 for one refused), and what became of it. The
+    /// text says what was done, or why not: that is for the one who tried alone. Never spoken.
+    Board {
+        by: Who,
+        id: u64,
+        fate: board::Fate,
+    },
 }
 
 impl Speaker {
@@ -196,7 +204,8 @@ impl Speaker {
             | Speaker::Aside { from: who, .. }
             | Speaker::Failed(who)
             | Speaker::Task { by: who, .. }
-            | Speaker::Remember { by: who, .. } => Some(who),
+            | Speaker::Remember { by: who, .. }
+            | Speaker::Board { by: who, .. } => Some(who),
             _ => None,
         }
     }
@@ -492,6 +501,11 @@ pub struct Turns {
     pub edition: u64,
     /// What the seats are told of the lines too old to be shown.
     pub summary: Summary,
+    /// What the seats and the user write together, and whether the seats are shown it and may change it.
+    pub board: Board,
+    pub boarding: bool,
+    /// The changes to the board that a seat's last reply asked for in vain, and why.
+    refused: Vec<(Who, String)>,
     /// Most model replies allowed after one thing the user says.
     pub cap: u32,
     /// The seats go on around the table until one tags the user, or the cap runs out.
@@ -674,6 +688,9 @@ impl Turns {
             lines: Vec::new(),
             edition: 0,
             summary: Summary::default(),
+            board: Board::default(),
+            boarding: false,
+            refused: Vec::new(),
             cap: cap.max(1),
             until_tagged: false,
             next_by: Next::Order,
@@ -809,7 +826,8 @@ impl Turns {
                     Speaker::Tool { by, .. }
                     | Speaker::Task { by, .. }
                     | Speaker::Worked(by)
-                    | Speaker::Remember { by, .. } => by == who,
+                    | Speaker::Remember { by, .. }
+                    | Speaker::Board { by, .. } => by == who,
                     Speaker::Human | Speaker::Note | Speaker::Brief | Speaker::Joined(_) | Speaker::Left(_) => false,
                 }
         })
@@ -1250,8 +1268,7 @@ impl Turns {
         if let Some(i) = model.or(aside) {
             new[i].thought = thought.trim().to_string();
         }
-        let other =
-            |l: &Line| matches!(l.speaker, Speaker::Task { .. } | Speaker::Remember { .. } | Speaker::Failed(_));
+        let other = |l: &Line| l.speaker.replied().is_some();
         let other = || new.iter().position(other);
         if let Some(i) = model.or(aside).or_else(other) {
             (new[i].usage, new[i].held) = (took.usage, took.held);
@@ -1266,7 +1283,9 @@ impl Turns {
         };
         let (who, private, from) = (cur.who, cur.private, cur.from);
         let groups = self.groups();
-        let (raw, reacts) = take_reacts(raw);
+        // First, since a text for the board may hold what looks like the other tags.
+        let (raw, wishes) = board::take(raw);
+        let (raw, reacts) = take_reacts(&raw);
         let reacted = self.reacted(who, private, from, reacts);
         // Taken out also where nothing is remembered, so none is ever read aloud.
         let (raw, remembers) = take_remembers(&raw);
@@ -1292,7 +1311,8 @@ impl Turns {
         let hands_to = hands_to.or_else(|| self.solo.then(|| opened_to(&text, who, &self.seats)).flatten());
         let passes = !tagged && hands_to.is_none();
         // Handing work off counts as an answer, like writing to the user alone, proposing a memory or reacting.
-        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty() || proposed || reacted;
+        let boarded = self.boarding && !wishes.is_empty();
+        let confided = asides.iter().any(|(to, _)| *to == HUMAN) || !tasks.is_empty() || proposed || reacted || boarded;
         // What it wrote down is kept even if it then said nothing.
         self.lines.extend(asides.into_iter().map(|(to, text)| {
             let readers = rest_of(&groups, to, who).unwrap_or_default();
@@ -1347,6 +1367,7 @@ impl Turns {
             reactions: Vec::new(),
             readers: Vec::new(),
         }));
+        self.write_board(who, private, wishes);
         if private {
             // An answer to a private message is never spoken: what it wrote outside a note is
             // for the user too, so a forgotten note cannot give a secret away. Only a `<chat>`
@@ -1414,6 +1435,68 @@ impl Turns {
             return self.after();
         }
         self.speak(id, who, text, hands_to, passes, files)
+    }
+
+    /// Change the board as `who` asks, with a line for each change. None in a private answer: everyone would
+    /// see it. What is refused, only `who` is told, with its next prompt.
+    fn write_board(&mut self, who: Who, private: bool, wishes: Vec<board::Wish>) {
+        self.refused.retain(|(by, _)| *by != who);
+        if !self.boarding {
+            return;
+        }
+        for (at, wish) in wishes.iter().enumerate() {
+            let done = match () {
+                () if private => Err("it was in a private answer, and everyone sees the board".to_string()),
+                () if at >= board::MAX_AT_ONCE => {
+                    Err(format!("one reply makes at most {} changes", board::MAX_AT_ONCE))
+                }
+                () => self.board.change(wish),
+            };
+            let (id, fate, text) = match done {
+                Ok(Some((id, did))) => (id, board::Fate::Made, did),
+                Ok(None) => continue,
+                Err(why) => {
+                    self.refused.push((who, why.clone()));
+                    (0, board::Fate::Refused, why)
+                }
+            };
+            self.lines.push(Line {
+                speaker: Speaker::Board { by: who, id, fate },
+                text,
+                to: None,
+                at: None,
+                project: None,
+                files: Vec::new(),
+                thought: String::new(),
+                deed: Deed::Said,
+                usage: None,
+                held: None,
+                by: String::new(),
+                edited: false,
+                reactions: Vec::new(),
+                readers: Vec::new(),
+            });
+            if at >= board::MAX_AT_ONCE {
+                break;
+            }
+        }
+    }
+
+    /// The change of the board that the line at `index` tells of.
+    pub fn boarded(&self, index: usize) -> Result<u64, String> {
+        match self.lines.get(index).map(|line| line.speaker) {
+            Some(Speaker::Board { id, fate: board::Fate::Made | board::Fate::Undone, .. }) => Ok(id),
+            _ => Err("there is no change of the board there".into()),
+        }
+    }
+
+    /// The user takes back the change of the board that the line at `index` tells of.
+    pub fn undo_board(&mut self, index: usize) -> Result<(), String> {
+        self.board.undo(self.boarded(index)?)?;
+        if let Speaker::Board { fate, .. } = &mut self.lines[index].speaker {
+            *fate = board::Fate::Undone;
+        }
+        Ok(())
     }
 
     /// Put what `who` reacted with, each with the tag of who it is to, on the latest message of theirs that
@@ -1949,6 +2032,8 @@ impl Turns {
         self.lines.clear();
         self.queued.clear();
         self.summary = Summary::default();
+        self.board = Board::default();
+        self.refused.clear();
         self.held.clear();
         self.capped = false;
         self.nudged = false;
@@ -2166,7 +2251,15 @@ impl Turns {
                 let to = if by == HUMAN { self.me.as_str() } else { by.name() };
                 format!("(The code agent of {project} reported to {to}: {})", line.text)
             }
-            Speaker::Note | Speaker::Aside { .. } | Speaker::Tool { private: true, .. } | Speaker::Remember { .. } => {
+            Speaker::Board { by, fate: board::Fate::Made, .. } => format!("({} {} on the board)", by.name(), line.text),
+            Speaker::Board { by, fate: board::Fate::Undone, .. } => {
+                format!("({} {} on the board, and {} undid it)", by.name(), line.text, self.me)
+            }
+            Speaker::Note
+            | Speaker::Aside { .. }
+            | Speaker::Tool { private: true, .. }
+            | Speaker::Remember { .. }
+            | Speaker::Board { .. } => {
                 return None;
             }
         })
@@ -2312,6 +2405,13 @@ impl Turns {
     /// `labelled` its own lines there carry its name, and it is told so.
     fn tail(&self, who: Who, first: usize, labelled: bool) -> Vec<(&'static str, String)> {
         let mut tail = Vec::new();
+        if self.boarding {
+            let mut told = board::shown(&self.board.text);
+            for (_, why) in self.refused.iter().filter(|(by, _)| *by == who) {
+                told += &format!("\nA change to it in your last reply was not made: {why}.");
+            }
+            tail.push(("Board", told));
+        }
         let asides = self.asides(who);
         if !asides.is_empty() {
             tail.push(("Notes", format!("Your notes, which nobody hears:\n{}", asides.join("\n"))));
@@ -3053,6 +3153,80 @@ mod tests {
         t.note("Something of the app's");
         (0..n).for_each(|at| t.put_down(Deed::Said, &format!("message {at}."), Vec::new()));
         t
+    }
+
+    /// The number of the reply that was asked for.
+    fn asked(actions: &[Action]) -> u64 {
+        let id = actions.iter().find_map(|action| if let Action::Ask { id, .. } = action { Some(*id) } else { None });
+        id.unwrap()
+    }
+
+    /// A conversation with the board on in which Claude has the floor, and its reply.
+    fn boarding(raw: &str) -> (Turns, Vec<Action>) {
+        let mut t = three(4);
+        t.boarding = true;
+        let id = asked(&t.typed("Claude, hello"));
+        let actions = t.replied(id, raw);
+        (t, actions)
+    }
+
+    #[test]
+    fn a_seat_changes_the_board_in_silence_and_everyone_is_shown_it() {
+        let (mut t, said) =
+            boarding("Done. <board add=\"Plan\">- <note>train</note></board> <board set='Plan'>- bus</board>");
+        assert_eq!(spoken_text(&said), "Done.");
+        assert_eq!(t.board.text, "## Plan\n- bus");
+        let lines: Vec<&str> = t.lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(lines[lines.len() - 3..], ["started \"Plan\"", "rewrote \"Plan\"", "Done."]);
+        let told = t.prompt(Gpt);
+        assert!(told.contains("(Claude rewrote \"Plan\" on the board)") && told.contains("## Plan\n- bus"), "{told}");
+        assert!(t.parts(Gpt).1.contains("## Plan\n- bus"));
+        // Only the later one can go first.
+        let at = t.lines.len() - 3;
+        assert!(t.undo_board(at).is_err() && t.undo_board(at + 2).is_err());
+        t.undo_board(at + 1).unwrap();
+        t.undo_board(at).unwrap();
+        assert!(t.board.text.is_empty() && t.prompt(Gpt).contains("on the board, and Me undid it)"));
+        assert!(t.names(Claude));
+        t.clear();
+        assert!(t.board.is_empty());
+    }
+
+    #[test]
+    fn a_change_of_the_board_that_is_refused_is_told_to_its_seat_alone() {
+        let (t, _) = boarding("Hm. <board remove=\"Plan\"> Never mind.");
+        assert_eq!(t.lines.last().unwrap().text, "Hm. Never mind.");
+        assert!(t.prompt(Claude).contains("was not made: there is no section \"Plan\""));
+        assert!(!t.prompt(Gpt).contains("not made") && !t.prompt(Gpt).contains("no section"));
+
+        // A private answer changes nothing: everyone sees the board.
+        let mut t = three(4);
+        t.boarding = true;
+        let id = asked(&t.tell(Claude, "a secret", true));
+        t.replied(id, "<board add=\"Secret\">it</board>");
+        assert!(t.board.text.is_empty() && t.prompt(Claude).contains("everyone sees the board"));
+        assert!(
+            !t.prompt(Gpt).contains("private answer")
+                && !t.lines.iter().any(|l| matches!(l.speaker, Speaker::Failed(_)))
+        );
+    }
+
+    #[test]
+    fn without_a_board_the_tag_goes_and_leaves_nothing() {
+        let mut t = three(4);
+        let id = asked(&t.typed("Claude, hello"));
+        let said = t.replied(id, "Done. <board add=\"Plan\">- train</board>");
+        assert_eq!((spoken_text(&said), t.board.is_empty()), ("Done.", true));
+        assert!(!t.prompt(Gpt).contains("board"));
+    }
+
+    #[test]
+    fn a_reply_changes_the_board_only_so_many_times() {
+        let many: String = (0..9).map(|n| format!("<board add=\"S{n}\">x</board>")).collect();
+        let (t, _) = boarding(&many);
+        let made =
+            |fate| t.lines.iter().filter(|l| matches!(l.speaker, Speaker::Board { fate: f, .. } if f == fate)).count();
+        assert_eq!((made(board::Fate::Made), made(board::Fate::Refused)), (board::MAX_AT_ONCE, 1));
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub mod attach;
 pub mod audio;
 pub mod backend;
 pub mod backup;
+pub mod board;
 #[cfg(all(feature = "voice", feature = "phones"))]
 pub mod check;
 pub mod command;

@@ -1215,6 +1215,7 @@ button.danger:hover:not(:disabled) {
 .line.joined,
 .line.left,
 .line.tool,
+.line.board,
 .line.brief {
   align-self: center;
   padding: 0;
@@ -1224,12 +1225,14 @@ button.danger:hover:not(:disabled) {
   font-size: 12px;
 }
 
-.line.tool {
+.line.tool,
+.line.board {
   max-width: 85%;
   text-align: center;
 }
 
-.line.tool.failed {
+.line.tool.failed,
+.line.board.failed {
   color: var(--warn);
 }
 
@@ -4717,6 +4720,11 @@ body.update :is(#foot #about, #open-settings)::after {
   margin-left: auto;
 }
 
+/* The board's button and then the workspace's, side by side. */
+#cast .work-buttons + .work-buttons {
+  margin-left: -10px;
+}
+
 #cast > #call {
   flex: none;
   padding: 4px 7px;
@@ -5000,6 +5008,93 @@ body.update :is(#foot #about, #open-settings)::after {
   display: flex;
   border-left: 1px solid var(--edge);
   background: var(--panel);
+}
+
+/* The board: what you and the seats write together. */
+#board {
+  flex: 0 1 auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+  padding: 8px 14px 14px;
+  overflow: hidden;
+  border-left: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+#board[hidden] {
+  display: none;
+}
+
+#board-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+}
+
+#board-grip:hover,
+#board-grip.dragging {
+  background: var(--accent);
+}
+
+#board p {
+  margin: 0;
+}
+
+#board .board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#board .board-head h3 {
+  flex: 1;
+  margin: 0;
+}
+
+#board > .text {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+#board textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  font-family: var(--code-font);
+}
+
+/* Something is on the board while it is folded away. */
+#cast .work-buttons #show-board.written {
+  color: var(--text);
+}
+
+.line.board .change {
+  max-height: 20em;
+  margin: 6px 0 0;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--code-font);
+  user-select: text;
+}
+
+.line.board .came {
+  color: var(--good);
+}
+
+.line.board .went {
+  color: var(--bad);
 }
 
 /* Left of the transcript. */

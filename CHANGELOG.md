@@ -8,6 +8,7 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 
 ### Added
 
+- **Board** plugin: one document in each conversation that you and the seats write together, beside the messages, for plans, decisions and drafts. Seats change a section at a time as they answer, each change is a line you can open and undo, and it stays when older messages are no longer sent. Off by default, under Settings, Plugins
 - **Web** plugin: seats open web pages and get them as text, and search the web with a SearXNG server of yours. The first time a seat wants a site, a card in the conversation asks you, with the whole address: allow it, always allow it, or not. Addresses on your own network are refused but for those you name. It cannot click, sign in or run a page's scripts. Off by default, and can be turned off in a conversation
 
 ## [0.26.0] - 2026-12-29

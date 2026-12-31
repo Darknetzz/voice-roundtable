@@ -294,6 +294,7 @@ diagnostics = false          # runs the projects' compiler and linters on save, 
 todos = false                # TODO, FIXME, HACK and XXX comments listed in a panel; seats may list them
 memories = false             # short facts seats know in every conversation, each approved by you
 images = false               # seats describe pictures, and the server under [images] draws them
+board = false                # one document in each conversation that you and the seats write together
 web = false                  # seats open web pages and search the web, as [web] says
 
 # The Git plugin.

@@ -1,5 +1,6 @@
 //! Saved conversations: one JSON file each in the `conversations` folder.
 
+use crate::board::{Board, Fate as Fated};
 use crate::config::Seat;
 use crate::project::{MAX_CHARS, Project};
 use crate::prompt::OwnWordings;
@@ -42,6 +43,9 @@ pub struct Own {
     /// Whether its seats have the web: only ever `Some(false)`, as `memories`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<bool>,
+    /// Whether its seats are shown the board and may change it: only ever `Some(false)`, as `memories`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<bool>,
     /// Whether work its seats hand off runs without you pressing Run, where the project does not
     /// say (`Project::auto`, `Config::handoff_auto`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,6 +110,9 @@ struct Conversation {
     /// The summary of what its seats are no longer shown.
     #[serde(default, skip_serializing_if = "Earlier::is_empty")]
     summary: Earlier,
+    /// What its seats and the user write together.
+    #[serde(default, skip_serializing_if = "Board::is_empty")]
+    board: Board,
     /// When its last message was said, in milliseconds since 1970. Files from before it was
     /// kept take the time the conversation started.
     #[serde(default)]
@@ -137,12 +144,13 @@ impl Conversation {
 
 impl Conversation {
     /// Nothing was put in it: nobody is in it, nothing was said, it is not pinned, and it has no name,
-    /// folder, tag, project or wording of its own.
+    /// folder, tag, project, board or wording of its own.
     fn empty(&self) -> bool {
         let listed = self.archived || self.pinned || self.folder.is_some();
         let marked = self.named || listed || !self.tags.is_empty();
         let seated = self.seats.as_ref().is_some_and(|seats| !seats.is_empty());
-        !marked && !seated && !said(&self.lines) && self.projects.is_empty() && self.prompt.is_empty()
+        let bare = self.projects.is_empty() && self.prompt.is_empty() && self.board.is_empty();
+        !marked && !seated && !said(&self.lines) && bare
     }
 }
 
@@ -194,6 +202,7 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Tool { .. }
         | Speaker::Task { .. }
         | Speaker::Remember { .. }
+        | Speaker::Board { .. }
         | Speaker::Worked(_) => false,
     })
 }
@@ -346,8 +355,22 @@ pub fn load(dir: &Path, id: u64) -> Result<Loaded> {
     let (lines, connectors, projects) = (conversation.lines, conversation.connectors, conversation.projects);
     let (character, actions, past) = (conversation.character, conversation.actions, conversation.past);
     let (own, wordings, summary) = (conversation.own, conversation.prompt, conversation.summary);
-    let origin = conversation.origin;
-    Ok(Loaded { lines, seats, cast, connectors, projects, character, actions, past, own, wordings, origin, summary })
+    let (origin, board) = (conversation.origin, conversation.board);
+    Ok(Loaded {
+        lines,
+        seats,
+        cast,
+        connectors,
+        projects,
+        character,
+        actions,
+        past,
+        own,
+        wordings,
+        origin,
+        summary,
+        board,
+    })
 }
 
 /// A conversation as it is opened.
@@ -368,6 +391,7 @@ pub struct Loaded {
     /// The scenario it came from, if any.
     pub origin: Option<Origin>,
     pub summary: Earlier,
+    pub board: Board,
 }
 
 /// Everybody a conversation names: who is in it, then who spoke, came or went.
@@ -437,6 +461,7 @@ pub struct Kept<'a> {
     pub origin: Option<&'a Origin>,
     /// The summary of what its seats are no longer shown.
     pub summary: &'a Earlier,
+    pub board: &'a Board,
 }
 
 /// What the list knows of a conversation that its file is written with: whether it is archived,
@@ -474,7 +499,7 @@ fn blank(id: u64) -> Conversation {
     let (seats, cast, connectors, projects, lines) = (None, None, None, Vec::new(), Vec::new());
     let (withheld, muted, pinned, character, actions, past) = (false, false, false, false, false, false);
     let (own, prompt) = (Own::default(), OwnWordings::new());
-    let (folder, tags, origin, summary) = (None, Vec::new(), None, Earlier::default());
+    let (folder, tags, origin, summary, board) = (None, Vec::new(), None, Earlier::default(), Board::default());
     Conversation {
         id,
         title,
@@ -496,6 +521,7 @@ fn blank(id: u64) -> Conversation {
         prompt,
         origin,
         summary,
+        board,
         changed,
         lines,
     }
@@ -522,7 +548,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
     let (connectors, projects) = (Some(kept.connectors.to_vec()), kept.projects.to_vec());
     let (named, character, actions, past) = (name.is_some(), kept.character, kept.actions, kept.past);
     let (own, prompt, summary) = (kept.own, kept.wordings.clone(), kept.summary.clone());
-    let origin = kept.origin.cloned();
+    let (origin, board) = (kept.origin.cloned(), kept.board.clone());
     let conversation = Conversation {
         id,
         title,
@@ -544,6 +570,7 @@ pub fn save(dir: &Path, id: u64, kept: Kept, marks: Marks) -> Result<Option<Summ
         prompt,
         origin,
         summary,
+        board,
         changed,
         lines,
     };
@@ -789,6 +816,11 @@ fn entry(line: &Line, me: &str) -> Option<String> {
             };
             format!("*{} proposed to remember ({fate}):* {}", by.name(), line.text)
         }
+        Speaker::Board { by, fate, .. } => match fate {
+            Fated::Made => format!("*{} {} on the board.*", by.name(), line.text),
+            Fated::Undone => format!("*{} {} on the board, which was undone.*", by.name(), line.text),
+            Fated::Refused => format!("*{} could not change the board: {}.*", by.name(), line.text),
+        },
         Speaker::Worked(_) => {
             format!("*The code agent of {} reported:* {}", line.project.as_deref().unwrap_or(""), line.text)
         }
@@ -813,6 +845,7 @@ pub(crate) fn shareable(line: &Line) -> bool {
         | Speaker::Failed(_)
         | Speaker::Note
         | Speaker::Remember { .. }
+        | Speaker::Board { .. }
         | Speaker::Brief => false,
     }
 }
@@ -1089,13 +1122,16 @@ impl Imported {
         conversation.own.auto_run = None;
         // Nor does it have an agent here write on.
         conversation.summary.on = false;
+        conversation.board = conversation.board.bare();
         conversation.folder = conversation.folder.as_deref().and_then(crate::config::folder);
         conversation.tags = crate::config::tags(&conversation.tags);
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
             let own = Own { memories: Some(false), web: Some(false), auto_run: None, ..there.own };
             let summary = Earlier { on: false, ..there.summary.clone() };
-            Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, own, summary, ..there }).ok())
+            let board = there.board.bare();
+            let there = Conversation { projects: Vec::new(), past: false, own, summary, board, ..there };
+            Some(serde_json::to_value(there).ok())
         };
         let mine = serde_json::to_value(&conversation).ok();
         while let Some(there) = same(conversation.id) {
@@ -1242,6 +1278,7 @@ mod tests {
                 wordings: &OwnWordings::new(),
                 origin: None,
                 summary: &Earlier::default(),
+                board: &Board::default(),
             },
             Marks { archived, name, ..Marks::default() },
         )
@@ -1435,6 +1472,7 @@ mod tests {
                 wordings: &OwnWordings::new(),
                 origin: None,
                 summary: &Earlier::default(),
+                board: &Board::default(),
             },
         )
         .unwrap();

@@ -9,6 +9,7 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use serde_json::Value;
 
+pub mod board;
 pub mod diagnostics;
 pub mod git;
 pub mod images;
@@ -63,7 +64,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 13] {
+pub fn all() -> [&'static dyn Plugin; 14] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -78,6 +79,7 @@ pub fn all() -> [&'static dyn Plugin; 13] {
         &memories::Memories,
         &images::Images,
         &web::Web,
+        &board::Board,
     ]
 }
 

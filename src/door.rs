@@ -173,6 +173,16 @@ fn shown(engine: &Engine, view: &View, id: u64) -> Value {
                 let text = format!("{} proposes to remember: {} {said}", word("name"), word("text"));
                 (line["kind"], line["text"]) = ("note".into(), text.into());
             }
+            // The board itself is shown on the computer.
+            if line["kind"] == "board" {
+                let word = |key: &str| line[key].as_str().unwrap_or_default().to_string();
+                let text = match line["boarded"].as_str() {
+                    Some("refused") => format!("{} could not change the board: {}", word("name"), word("text")),
+                    Some("undone") => format!("{} {} on the board. Undone.", word("name"), word("text")),
+                    _ => format!("{} {} on the board", word("name"), word("text")),
+                };
+                (line["kind"], line["text"]) = ("note".into(), text.into());
+            }
         }
         let here = engine.calling() && engine.call_on(id);
         fields.insert("call_here".into(), here.into());
