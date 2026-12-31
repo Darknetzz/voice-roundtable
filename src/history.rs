@@ -223,6 +223,8 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Roll { .. }
         | Speaker::Remind { .. }
         | Speaker::Due { .. }
+        | Speaker::Command { .. }
+        | Speaker::Output(_)
         | Speaker::Vote(_)
         | Speaker::Tally
         | Speaker::Task { .. }
@@ -836,6 +838,14 @@ fn entry(line: &Line, me: &str) -> Option<String> {
             format!("*{by} set a reminder for {}{fate}:* {}", crate::reminders::told(due), line.text)
         }
         Speaker::Due { .. } => format!("*Reminder:* {}", line.text),
+        Speaker::Command { by, job } => {
+            let project = line.project.as_deref().unwrap_or("");
+            format!("*{} asked to run in {project} ({job:?}):*\n\n{}", by.name(), fenced(&line.text))
+        }
+        Speaker::Output(_) => {
+            let project = line.project.as_deref().unwrap_or("");
+            format!("*What the command in {project} printed:*\n\n{}", fenced(&line.text))
+        }
         Speaker::Vote(who) => format!("*{} voted* {}", who.name(), line.text.replacen('\n', ": ", 1)),
         Speaker::Tally => format!("**The votes:** {}", line.text),
         Speaker::Roll { by, .. } => format!("*{} {}.*", by.name(), line.text),
@@ -865,6 +875,13 @@ fn entry(line: &Line, me: &str) -> Option<String> {
     Some(format!("\n{said}{to}\n"))
 }
 
+/// A text as it is, between fences longer than any in it.
+fn fenced(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("{fence}\n{text}\n{fence}")
+}
+
 /// Whether a seat of another conversation may be given this line: what was said and done in the
 /// open. Never what was private or noted, memories, tools, failures, or instructions meant for the seats
 /// that were there. Whatever hands a conversation to a seat goes through this.
@@ -884,6 +901,8 @@ pub(crate) fn shareable(line: &Line) -> bool {
         | Speaker::Roll { .. }
         | Speaker::Remind { .. }
         | Speaker::Due { .. }
+        | Speaker::Command { .. }
+        | Speaker::Output(_)
         | Speaker::Failed(_)
         | Speaker::Note
         | Speaker::Remember { .. }

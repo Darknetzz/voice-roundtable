@@ -185,6 +185,29 @@ fn shown(engine: &Engine, view: &View, id: u64) -> Value {
                 };
                 (line["kind"], line["text"]) = ("note".into(), text.into());
             }
+            // Nor is a command let run from a phone.
+            if line["kind"] == "command" || line["kind"] == "output" {
+                let word = |key: &str| line[key].as_str().unwrap_or_default().to_string();
+                let far = match line["job"].as_str() {
+                    None => "",
+                    Some("asked") if line["queued"] == true => " It is next in line.",
+                    Some("asked") => " Let it run on the computer.",
+                    Some("running") => " It is running.",
+                    Some("dropped") => " It was not run.",
+                    Some(_) => " It ran.",
+                };
+                let text = match line["kind"] == "command" {
+                    true => {
+                        format!("{} asks to run in {}: {}\n{}", word("name"), word("project"), word("text"), far.trim())
+                    }
+                    false => format!(
+                        "The command in {} ended. {}",
+                        word("project"),
+                        word("text").lines().next().unwrap_or("")
+                    ),
+                };
+                (line["kind"], line["text"]) = ("note".into(), text.into());
+            }
             // One is cancelled on the computer.
             if line["kind"] == "remind" || line["kind"] == "due" {
                 let (name, text) = (line["name"].as_str().unwrap_or(""), line["text"].as_str().unwrap_or(""));

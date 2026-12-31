@@ -73,6 +73,12 @@ pub struct Project {
     /// says (`Own::auto_run`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<bool>,
+    /// The commands seats may run here without you pressing Run, each letter for letter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// Whether seats may run any command here without you pressing Run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub commands_auto: bool,
 }
 
 /// What a seat may look at, with the tools of this module: all of it only read.
@@ -130,6 +136,8 @@ impl Project {
             spent: None,
             fork: false,
             auto: None,
+            commands: Vec::new(),
+            commands_auto: false,
         }
     }
 

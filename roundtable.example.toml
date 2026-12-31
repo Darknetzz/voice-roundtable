@@ -296,6 +296,7 @@ memories = false             # short facts seats know in every conversation, eac
 images = false               # seats describe pictures, and the server under [images] draws them
 board = false                # one document in each conversation that you and the seats write together
 dice = false                 # seats roll dice that everyone sees, and have sums worked out
+commands = false             # seats ask to run commands in projects: each waits for you to press Run
 reminders = false            # a seat speaks up when it is time: "remind us in 20 minutes", or /remind
 web = false                  # seats open web pages and search the web, as [web] says
 

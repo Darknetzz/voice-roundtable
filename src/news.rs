@@ -24,6 +24,8 @@ pub enum What {
     Silent(Who),
     /// Work for this project waits for the user to let it run.
     Waits(Who, String),
+    /// A command in this project waits for the user to let it run.
+    Asks(Who, String),
     /// Work in this project ended, well or not.
     Worked(String, bool),
 }
@@ -42,6 +44,7 @@ impl What {
             What::Due => "A reminder is due".into(),
             What::Silent(who) => format!("{} could not reply", who.name()),
             What::Waits(who, project) => format!("{} has work for {project}, waiting for you to run it", who.name()),
+            What::Asks(who, project) => format!("{} asks to run a command in {project}", who.name()),
             What::Worked(project, true) => format!("The work in {project} is done"),
             What::Worked(project, false) => format!("The work in {project} failed"),
         }
@@ -80,6 +83,9 @@ impl Told {
         for (at, job) in changed {
             match (job, lines[*at].speaker) {
                 (Job::Asked, Speaker::Task { by, .. }) if by != HUMAN => waits = Some(What::Waits(by, project(*at))),
+                (Job::Asked, Speaker::Command { by, .. }) => waits = Some(What::Asks(by, project(*at))),
+                // Who asked for it tells what came of it.
+                (_, Speaker::Command { .. }) => {}
                 (Job::Done | Job::Failed, _) => worked = Some(What::Worked(project(*at), *job == Job::Done)),
                 _ => {}
             }
@@ -90,10 +96,10 @@ impl Told {
     }
 }
 
-/// The tasks, but for those that run by themselves once it is their turn (`queued`): they wait for nobody.
+/// The tasks and commands, but for those that run by themselves once it is their turn (`queued`): they wait for nobody.
 fn jobs(lines: &[Line], queued: &[usize]) -> Vec<(usize, Job)> {
     let job = |(at, line): (usize, &Line)| match line.speaker {
-        Speaker::Task { job, .. } if !queued.contains(&at) => Some((at, job)),
+        Speaker::Task { job, .. } | Speaker::Command { job, .. } if !queued.contains(&at) => Some((at, job)),
         _ => None,
     };
     lines.iter().enumerate().filter_map(job).collect()

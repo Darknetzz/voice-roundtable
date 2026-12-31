@@ -171,6 +171,8 @@ function line(shown, tags, whole, picture) {
     el.append(who, ` used ${shown.text}`);
     return el;
   }
+  if (shown.kind === "command") return commandCard(el, shown);
+  if (shown.kind === "output") return outputLine(el, shown);
   if (shown.kind === "remind" || shown.kind === "due") return reminderLine(el, shown);
   // How a seat voted: its choice, and on the next line why. A model's text, shown as text.
   if (shown.kind === "vote") {

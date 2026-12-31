@@ -4,14 +4,15 @@ A plugin is a part of the app that can be turned off: Settings → Plugins has a
 and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-Ten are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
+Eleven are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
 Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`), TODOs
 (`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest, Markdown (`src/plugin/markdown.rs`,
 `tauri/ui/plugins/markdown.js`), which draws previews in the editor, Memories (`src/plugin/memories.rs`,
 `tauri/ui/memories.js`), which is not about projects, Web (`src/plugin/web.rs`, `src/web.rs`, `tauri/ui/web.js`),
 whose tools the app runs itself once you allow the site, Board (`src/plugin/board.rs`, `src/board.rs`,
 `tauri/ui/board.js`), which seats change by a tag in a reply, without a tool, Dice & calculator
-(`src/plugin/dice.rs`, `src/sums.rs`), Reminders (`src/plugin/reminders.rs`, `src/reminders.rs`), by a tag as well, and Images (`src/plugin/images.rs`), which draws what seats
+(`src/plugin/dice.rs`, `src/sums.rs`), Reminders (`src/plugin/reminders.rs`, `src/reminders.rs`) and Commands
+(`src/plugin/commands.rs`, `src/commands.rs`), by a tag as well, and Images (`src/plugin/images.rs`), which draws what seats
 describe in their replies: its page is all in `settings.js`.
 
 The others are parts of the app that can be turned off (`src/plugin/parts.rs`): only their names and
@@ -46,8 +47,8 @@ pub trait Plugin: Send + Sync {
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 16] {
-    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &markdown::Markdown, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories, &images::Images, &web::Web, &board::Board, &dice::Dice, &reminders::Reminders]
+pub fn all() -> [&'static dyn Plugin; 17] {
+    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &markdown::Markdown, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories, &images::Images, &web::Web, &board::Board, &dice::Dice, &reminders::Reminders, &commands::Commands]
 }
 ```
 

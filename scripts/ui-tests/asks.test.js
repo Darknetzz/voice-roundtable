@@ -24,6 +24,10 @@ function start() {
     symbol: () => make("i", "icon"),
     invoke: (command, args) => (said.push([command, { ...args }]), Promise.resolve()),
     rgb: String,
+    JOBS: { asked: "Waiting for you", running: "Running…", done: "Done" },
+    shelfOf: (name) => (name === "app" ? { path: "/home/kim/app" } : undefined),
+    pluginOn: () => context.on,
+    on: true,
     opens() {},
     toast() {},
     view: { lines: [], edition: 3 },
@@ -34,7 +38,7 @@ function start() {
     context.view.lines = [{}, shown];
     return context[draw](el("div"), shown);
   };
-  return { line, said };
+  return { line, said, context };
 }
 
 const words = (node) => (typeof node === "string" ? node : node.children.map(words).join(""));
@@ -57,4 +61,35 @@ test("one that went off or was cancelled has no button", () => {
   const dropped = line("reminderLine", set("dropped"));
   assert.ok(buttons(dropped).length === 0 && dropped.classes.has("dropped") && words(dropped).endsWith("cancelled"));
   assert.equal(words(line("reminderLine", { kind: "due", text: "tea", reminder: [DUE, false, null] })), "Reminder: tea");
+});
+
+const COMMAND = 'cargo test &&\n  echo "<b>ok</b>"';
+const asks = (job, project = "app") => ({ kind: "command", name: "Ada", seat: "Ada", text: COMMAND, project, job });
+
+test("a command is shown exactly as it runs, with its folder, and each button sends its own", () => {
+  const { line, said } = start();
+  const drawn = line("commandCard", asks("asked"));
+  assert.ok(words(drawn).includes(COMMAND) && words(drawn).includes("/home/kim/app"));
+  buttons(drawn).forEach((button) => button.onclick());
+  assert.deepEqual(said.map(([command]) => command), ["run_command", "drop_task", "always_command"]);
+  assert.ok(said.every(([, args]) => args.index === 1 && args.edition === 3));
+});
+
+test("a command can be run only where the project is there and the plugin is on", () => {
+  const { line, context } = start();
+  const labels = (shown) => buttons(line("commandCard", shown)).map(words);
+  assert.deepEqual(labels(asks("asked", "gone")), ["Don't run"]);
+  assert.deepEqual(labels(asks("running")), ["Stop"]);
+  assert.deepEqual(labels(asks("done")), []);
+  context.on = false;
+  assert.deepEqual(labels(asks("asked")), ["Don't run"]);
+});
+
+test("what a command printed is folded under how it ended, as text", () => {
+  const { line } = start();
+  const shown = (text) => line("outputLine", { kind: "output", project: "app", text });
+  const fold = shown("Exit code 1\n<b>no</b>\nbad").children[0];
+  assert.equal(fold.tag, "details");
+  assert.deepEqual(fold.children.map(words), ["The command in app: Exit code 1", "<b>no</b>\nbad"]);
+  assert.equal(words(shown("Exit code 0")), "The command in app: Exit code 0");
 });

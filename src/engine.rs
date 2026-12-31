@@ -5,6 +5,7 @@ use crate::api;
 use crate::attach::{self, Upload};
 use crate::backend::{self, Answer, Backend, Cli, Prompt, Source, Uses};
 use crate::command::{self, Command};
+use crate::commands;
 use crate::config::{self, Agent, Config, Connectors, Providers, Seat};
 use crate::handoff;
 use crate::history::{self, Own, Past, Summary};
@@ -172,6 +173,11 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 /// told how its work went and may hand off more, with nobody there to stop it.
 const MAX_ALONE: usize = 5;
 const ENOUGH: &str = "Five tasks have run since your last message, so more of them wait for you to press Run.";
+
+/// The most commands that run by themselves since the user's last message, as `MAX_ALONE`.
+const MAX_COMMANDS_ALONE: usize = 10;
+const ENOUGH_COMMANDS: &str =
+    "Ten commands have run since your last message, so more of them wait for you to press Run.";
 
 /// Tells the conversations open in an engine apart, whether or not they have a file yet.
 pub type Key = u64;
@@ -1045,6 +1051,9 @@ impl Engine {
         match event {
             Event::Reply { id, result: Ok(answer), used, .. } => {
                 self.here.turns.reminding = self.reminds().then(jiff::ZonedDateTime::now);
+                let on = plugin::is_on(&self.config, plugin::commands::ID);
+                let projects = self.here.projects.iter().filter(|_| on);
+                self.here.turns.commanding = projects.map(|p| p.name.clone()).collect();
                 self.here.turns.used(id, &used);
                 let (text, files, refused) = self.files_in(id, answer.text, answer.drawn);
                 let before = self.here.turns.lines.len();
@@ -1070,7 +1079,7 @@ impl Engine {
                     self.here.turns.note(&why);
                 }
                 // Only what was handed off just now: older work that waits is left for the user.
-                let asked = |at: &usize| matches!(self.here.turns.task(*at), Some((_, turns::Job::Asked, ..)));
+                let asked = |at: &usize| matches!(self.asks_to_run(*at), Some((_, turns::Job::Asked, ..)));
                 let asked: Vec<usize> = (start..self.here.turns.lines.len()).filter(asked).collect();
                 self.here.turns.queued.extend(asked);
                 // Before the next seat is asked, which is told what runs.
@@ -2361,6 +2370,7 @@ impl Engine {
             reminders: self.reminds(),
             board: turns.boarding,
             handoff: plugin::is_on(&self.config, "handoff"),
+            commands: plugin::is_on(&self.config, plugin::commands::ID),
             brief: turns.brief(),
             general: &self.config.instructions,
             own: &seat.instructions,
@@ -2682,6 +2692,11 @@ impl Engine {
             self.here.on = on;
         }
         self.here.projects = projects;
+        // What may run by itself was said of the other conversation.
+        for project in &mut self.here.projects {
+            project.commands.clear();
+            project.commands_auto = false;
+        }
         self.here.character = character;
         self.here.past = past;
         self.here.turns.summary = summary;
@@ -3170,13 +3185,17 @@ impl Engine {
     /// go on in the same session. What is not to run by itself, or no more of it, waits for you.
     fn run_queued(&mut self) {
         for index in std::mem::take(&mut self.here.turns.queued) {
+            if self.here.turns.asked_command(index).is_some() {
+                self.run_queued_command(index);
+                continue;
+            }
             let turns = &self.here.turns;
             let Some((_, turns::Job::Asked, name, _)) = turns.task(index) else { continue };
             let same = |other: &str| other.eq_ignore_ascii_case(name);
             if !self.here.projects.iter().any(|p| same(&p.name) && self.runs_alone(p)) {
                 continue;
             }
-            if self.here.running.iter().any(|(at, _)| turns.task(*at).is_some_and(|task| same(task.2))) {
+            if self.busy_in(name) {
                 self.here.turns.queued.push(index);
             } else if turns.handed_since_you() < MAX_ALONE {
                 self.run_task(index);
@@ -3186,11 +3205,105 @@ impl Engine {
         }
     }
 
+    /// The task or command at this line, if it is one.
+    fn asks_to_run(&self, index: usize) -> Option<(Who, turns::Job, &str, &str)> {
+        self.here.turns.task(index).or_else(|| self.here.turns.asked_command(index))
+    }
+
+    /// Whether a task or a command is running in this project.
+    fn busy_in(&self, project: &str) -> bool {
+        let there = |at: usize| self.asks_to_run(at).is_some_and(|(_, _, name, _)| name.eq_ignore_ascii_case(project));
+        self.here.running.iter().any(|(at, _)| there(*at))
+    }
+
+    /// Whether this command runs in this project without you pressing Run: you allowed that very one, or all of them.
+    /// The one place that says so.
+    pub fn may_command(&self, project: &Project, command: &str) -> bool {
+        let allowed = project.commands_auto || project.commands.iter().any(|allowed| allowed == command);
+        allowed && plugin::is_on(&self.config, plugin::commands::ID)
+    }
+
+    /// Run the command at this line, as `run_queued`.
+    fn run_queued_command(&mut self, index: usize) {
+        let turns = &self.here.turns;
+        let Some((_, turns::Job::Asked, name, command)) = turns.asked_command(index) else { return };
+        if !self.here.projects.iter().any(|p| p.name.eq_ignore_ascii_case(name) && self.may_command(p, command)) {
+            return;
+        }
+        if self.busy_in(name) {
+            self.here.turns.queued.push(index);
+        } else if turns.commanded_since_you() < MAX_COMMANDS_ALONE {
+            if let Err(e) = self.run_command(index) {
+                self.here.turns.note(&format!("{e:#}"));
+            }
+        } else if !turns.since_you().iter().any(|line| line.text == ENOUGH_COMMANDS) {
+            self.here.turns.note(ENOUGH_COMMANDS);
+        }
+    }
+
+    /// Let the command at this line run, once you have read it.
+    pub fn run_command(&mut self, index: usize) -> anyhow::Result<()> {
+        anyhow::ensure!(plugin::is_on(&self.config, plugin::commands::ID), "Turn on Commands under Settings, Plugins");
+        let Some((_, turns::Job::Asked, name, command)) = self.here.turns.asked_command(index) else {
+            anyhow::bail!("That command does not wait any more");
+        };
+        let project = self.here.projects.iter().find(|p| p.name.eq_ignore_ascii_case(name));
+        let folder = project.with_context(|| format!("There is no project {name} in this conversation"))?.path.clone();
+        anyhow::ensure!(!self.busy_in(name), "Something else is running in {name}: run this once it is done");
+        let (command, name) = (command.to_string(), name.to_string());
+        self.here.turns.queued.retain(|at| *at != index);
+        self.here.turns.set_job(index, turns::Job::Running);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.here.running.push((index, stop.clone()));
+        let (send, wake, key) = (self.send.clone(), self.wake.clone(), self.here.key);
+        std::thread::spawn(move || {
+            let result = commands::run(&command, &folder, commands::LIMIT, &stop);
+            let result = result.map(|text| handoff::Report { text, session: None, usage: None, spent: None });
+            let _ = send.send(Event::Worked { key, run: stop, project: name, result });
+            wake();
+        });
+        Ok(())
+    }
+
+    /// Let the command at this line run, and from now on the very same one in this project without asking.
+    pub fn always_command(&mut self, index: usize) -> anyhow::Result<()> {
+        let Some((_, turns::Job::Asked, name, command)) = self.here.turns.asked_command(index) else {
+            anyhow::bail!("That command does not wait any more");
+        };
+        let (name, command) = (name.to_string(), command.to_string());
+        let project = self.here.projects.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name));
+        let project = project.with_context(|| format!("There is no project {name} in this conversation"))?;
+        if !project.commands.contains(&command) {
+            project.commands.push(command);
+        }
+        if !self.busy_in(&name) {
+            return self.run_command(index);
+        }
+        if !self.here.turns.queued.contains(&index) {
+            self.here.turns.queued.push(index);
+        }
+        Ok(())
+    }
+
+    /// Whether seats run any command in a project without you pressing Run. What waits already still does.
+    pub fn set_commands_auto(&mut self, name: &str, on: bool) {
+        if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name) {
+            project.commands_auto = on;
+        }
+    }
+
+    /// Have this command ask again in a project.
+    pub fn forget_command(&mut self, name: &str, command: &str) {
+        if let Some(project) = self.here.projects.iter_mut().find(|p| p.name == name) {
+            project.commands.retain(|allowed| allowed != command);
+        }
+    }
+
     /// Let the task at this line run, and from now on what is handed to its project without asking.
     pub fn always_run(&mut self, index: usize) {
         let Some((_, turns::Job::Asked, name, _)) = self.here.turns.task(index) else { return };
         let same = |other: &str| other.eq_ignore_ascii_case(name);
-        let busy = self.here.running.iter().any(|(at, _)| self.here.turns.task(*at).is_some_and(|task| same(task.2)));
+        let busy = self.busy_in(name);
         if let Some(project) = self.here.projects.iter_mut().find(|p| same(&p.name)) {
             project.auto = Some(true);
         }
@@ -5870,6 +5983,100 @@ pub(crate) mod tests {
         assert!(rig.here.running.is_empty());
         assert_eq!(rig.here.turns.task(asked).map(|task| task.1), Some(crate::turns::Job::Asked), "it waits");
         assert!(rig.here.turns.lines.last().unwrap().text.contains("Code hand-off is off"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_command_runs_only_as_the_user_said() {
+        let mut rig = rig();
+        rig.new_listed();
+        rig.add("Claude");
+        let folder = rig.dir.clone();
+        rig.add_project(&folder);
+        let name = rig.here.projects[0].name.clone();
+        let id = rig.here.current;
+        // The user says something, which Claude is asked to answer.
+        let asked = |rig: &mut Rig| {
+            // Whatever is being said is done.
+            let _ = rig.here.turns.cut();
+            match rig.here.turns.typed("go on")[..] {
+                [.., Action::Ask { id, .. }] => id,
+                ref other => panic!("{other:?}"),
+            }
+        };
+        // Claude asks for a command: the line it is on.
+        let ask = |rig: &mut Rig, command: &str| {
+            let id = asked(rig);
+            let text = format!("Ok. <command project=\"{name}\">{command}</command>");
+            let key = rig.here.key;
+            rig.handle(Event::Reply { key, id, result: Ok(Answer { text, ..Answer::default() }), used: Vec::new() });
+            rig.here.turns.lines.iter().rposition(|line| matches!(line.speaker, Speaker::Command { .. }))
+        };
+        let job = |rig: &Rig, at: usize| rig.here.turns.asked_command(at).unwrap().1;
+        let ends = |rig: &mut Rig| {
+            let began = Instant::now();
+            while !rig.here.running.is_empty() && began.elapsed() < Duration::from_secs(20) {
+                rig.drain();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            rig.here.turns.lines.iter().rev().find(|l| matches!(l.speaker, Speaker::Output(_))).unwrap().text.clone()
+        };
+        assert_eq!(ask(&mut rig, "echo hi"), None, "the plugin is off");
+        rig.config.plugins.insert(plugin::commands::ID.into(), true);
+
+        let at = ask(&mut rig, "echo hi").unwrap();
+        assert!(job(&rig, at) == turns::Job::Asked && rig.here.running.is_empty(), "it waits");
+        rig.run_command(at).unwrap();
+        assert!(rig.run_command(at).is_err() && !rig.here.idle());
+        assert_eq!((ends(&mut rig).as_str(), job(&rig, at)), ("Exit code 0\nhi", turns::Job::Done));
+        assert_eq!(job(&rig, at), turns::Job::Done);
+        let at = ask(&mut rig, "echo hi").unwrap();
+        assert_eq!(job(&rig, at), turns::Job::Asked, "once is not always");
+
+        // That very one alone, from now on.
+        rig.always_command(at).unwrap();
+        ends(&mut rig);
+        let at = ask(&mut rig, "echo hi").unwrap();
+        assert_eq!(job(&rig, at), turns::Job::Running);
+        let other = ask(&mut rig, "echo hi; ls").unwrap();
+        assert_eq!(job(&rig, other), turns::Job::Asked);
+        assert!(rig.run_command(other).unwrap_err().to_string().contains("running in"), "one at a time");
+        ends(&mut rig);
+        rig.forget_command(&name, "echo hi");
+        let at = ask(&mut rig, "echo hi").unwrap();
+        assert_eq!(job(&rig, at), turns::Job::Asked);
+        rig.drop_task(at);
+        assert!(job(&rig, at) == turns::Job::Dropped && rig.run_command(at).is_err());
+
+        // All of them, until ten have run since the user spoke.
+        rig.set_commands_auto(&name, true);
+        assert_eq!(job(&rig, other), turns::Job::Asked, "what waited still does");
+        let at = ask(&mut rig, "false").unwrap();
+        assert_eq!((ends(&mut rig).as_str(), job(&rig, at)), ("Exit code 1", turns::Job::Failed));
+        let id_now = asked(&mut rig);
+        for _ in 0..MAX_COMMANDS_ALONE {
+            rig.here.turns.note("");
+            rig.here.turns.lines.last_mut().unwrap().speaker =
+                Speaker::Command { by: Who::new("Claude"), job: turns::Job::Done };
+        }
+        let text = format!("<command project=\"{name}\">ls</command>");
+        let key = rig.here.key;
+        rig.handle(Event::Reply {
+            key,
+            id: id_now,
+            result: Ok(Answer { text, ..Answer::default() }),
+            used: Vec::new(),
+        });
+        assert!(rig.here.running.is_empty() && rig.here.turns.lines.iter().any(|line| line.text == ENOUGH_COMMANDS));
+
+        // Neither goes along to a conversation like it, and with the plugin off nothing runs.
+        rig.here.projects[0].commands.push("ls".into());
+        assert!(rig.may_command(&rig.here.projects[0], "ls"));
+        rig.new_like(id.unwrap());
+        assert!(rig.here.projects.len() == 1 && !rig.may_command(&rig.here.projects[0], "ls"));
+        rig.set_commands_auto(&name, true);
+        rig.config.plugins.insert(plugin::commands::ID.into(), false);
+        assert!(!rig.may_command(&rig.here.projects[0], "ls"));
     }
 
     /// A project whose folder is not there, so that work in it fails before a code agent starts.

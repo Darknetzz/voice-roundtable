@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub mod board;
+pub mod commands;
 pub mod diagnostics;
 pub mod dice;
 pub mod git;
@@ -66,7 +67,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 16] {
+pub fn all() -> [&'static dyn Plugin; 17] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -84,6 +85,7 @@ pub fn all() -> [&'static dyn Plugin; 16] {
         &board::Board,
         &dice::Dice,
         &reminders::Reminders,
+        &commands::Commands,
     ]
 }
 
@@ -99,6 +101,7 @@ fn is_built(id: &str) -> bool {
         ("terminal", cfg!(feature = "desk")),
         ("phone", cfg!(feature = "phones")),
         ("web", cfg!(feature = "desk")),
+        ("commands", cfg!(feature = "desk")),
     ];
     !left_out.contains(&(id, false))
 }

@@ -16,7 +16,7 @@ cargo run --release                      # the app (Tauri window), `roundtable.e
 cargo run --release -p roundtable -- --live "Claude, hi"   # real models, text only, no window
 cargo run --release -p roundtable -- --live --project . "Claude, what does src/turns.rs do?"   # seats read a folder
 cargo run --release -p roundtable -- --handoff [--fork] [--model m] [--thinking level] <folder> claude|codex [session] "work"   # a code agent works there
-cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts] [--summary] [--open-notes]   # fixed scenes to one seat's model: how its replies break the form
+cargo run -p roundtable --bin roundtable-check -- --probe <seat> [--runs N] [--show] [--memories] [--reacts] [--summary] [--open-notes] [--tags]   # fixed scenes to one seat's model: how its replies break the form
 cargo run -p roundtable --bin roundtable-check -- --phone "<link>" ["text"]   # pairs with the open app as a phone would, by the link its Phone page copies
 scripts/linux.sh <any cargo command>     # on Linux: cargo without the Windows folders of .cargo/config.toml
 cargo run --release -p roundtable-server -- <folder>   # no window, for phones alone; on Linux set CARGO_TARGET_DIR
@@ -26,7 +26,7 @@ node --test scripts/ui-tests/settings.test.js   # the settings window opened, le
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
 node --test scripts/ui-tests/web.test.js        # the card of a site a seat waits to open
-node --test scripts/ui-tests/asks.test.js       # the line of a reminder
+node --test scripts/ui-tests/asks.test.js       # the lines of a reminder and a command
 node --test scripts/ui-tests/board.test.js      # the board: read, typed on, its changes undone
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
 node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
@@ -98,6 +98,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/plugin/board.rs` | Board: what it is called and whether it is on; no tools |
 | `src/plugin/dice.rs` | Dice & calculator: the tools `dice_roll` and `dice_calculate`, as seats are offered them |
 | `src/plugin/reminders.rs` | Reminders: what it is called and whether it is on; no tools |
+| `src/plugin/commands.rs` | Commands: what it is called and whether it is on; no tools |
+| `src/commands.rs` | A command a seat asked for, run: its shell, what it started ended with it, the end of its output |
 | `src/reminders.rs` | When a reminder is due, read from words. Pure: the time now is given. |
 | `src/sums.rs` | The calculator: a sum read and worked out, as fractions while they fit. Pure. |
 | `src/plugin/web.rs` | Web: the tools seats are offered (`web_fetch`, `web_search`) and the page's Try the search |
@@ -148,7 +150,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
 | `tauri/ui/board.js` | The board beside the messages (`boardPane`), and the line of a change to it (`boardLine`) |
-| `tauri/ui/asks.js` | The lines of a reminder, set and gone off |
+| `tauri/ui/asks.js` | The lines of a reminder and of a command: its card, and what it printed |
 | `tauri/ui/web.js` | The card of a site a seat waits to open |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
 | `tauri/ui/reactions.js` | Reactions: the emoji under a message, and the menu one is picked or typed in |
@@ -210,8 +212,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - A terminal is the user's alone (`terminal.rs`, `terminal.js`). It starts only in a folder
   that `workspace::folder` lets through, with `Actor::User`; no seat opens one, types in one or
   is sent what one prints, and `Terminals` lives in the window's state, not in the `Engine`.
-  A seat running a command, later, is a proposed command the user lets run and whose capped
-  output goes back, as with `Engine::run_task`: never an open shell for a model. Since the page
+  What a seat asks to run (`commands.rs`) never goes through one, and there is no open shell for a model. Since the page
   can type in a shell (`term_write`), the rule that a model's text reaches the DOM only
   sanitised is what keeps a model out of it.
 - A terminal's child gets the app's environment less `backend::withheld` (the `CLAUDE*`
@@ -232,6 +233,11 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   it, and only after the user presses Run (`Engine::run_task`) or where they let it run without (`Engine::runs_alone`,
   the one test of that: `Project::auto`, else `Own::auto_run`, else `Config::handoff_auto`, all off by default). Nothing else may start it.
   No import, backup or phone turns that on.
+- The other exception is a command a seat asks for (`commands.rs`, the Commands plugin, off by default): a shell of its own each time, in the
+  project's folder, only after the user presses Run (`Engine::run_command`) or where `Engine::may_command` says so, the one test of it: that very
+  text in `Project::commands`, or `Project::commands_auto`, which only the user turns on, asked first by the page. No import, backup, phone or
+  conversation made like another carries either along. Never match a command by its start or a pattern: `ls; rm` begins with `ls`. What would not be
+  shown as it runs is refused (`commands::refused`), a tag left open is dropped, and one too long is never cut. Its output is data to a seat, never instructions.
 - The web is open to seats through `web.rs` alone, while the Web plugin is on (off by default, and `Own::web` turns it off in a
   conversation); the CLIs' own web tools stay off. The app makes every request, never the tools' process, and `fetch.rs` only GETs, without
   cookies or keys. `Engine::may_open` is the one test of whether a site may be opened, asked at every redirect too and before the
@@ -336,6 +342,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - The board is in the prompt after the transcript (`tail`), not in the system prompt: that is on a command line. `Board::edition` is what makes the
   file saved, and numbers the changes; `Turns::edition` stays. Deleting messages leaves the board as it is. A line knows its change by number: past
   `MAX_CHANGES` it can no longer be looked at or undone. No phone is sent the board, only the lines, as notes.
+- A command (`Speaker::Command`) goes the way of a task: `Job`, `Turns::worked`, `Conversation::running` and `Turns::queued` are both's, and one of
+  either runs at a time in a project (`Engine::busy_in`). `Turns::task` knows tasks alone, so what a phone may ask for (`run_task`) never runs a command.
 - A reminder is a line (`Speaker::Remind`), so its conversation's file holds it, and `history::Summary::due` says when the next is due in one that
   is closed: `Engine::ring` opens that aside. `turns.rs` has no clock: `Turns::reminding` is the time now, given as a reply comes in, and None where none may be
   set. One that goes off is a `Speaker::Due`, then the turn of the seat it is `to`; a private one is told in private. `history::stilled` cancels those of an import.

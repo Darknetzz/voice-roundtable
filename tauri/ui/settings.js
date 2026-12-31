@@ -3732,10 +3732,32 @@ const RUNS_ALONE = "Work a seat hands off starts without asking you, so its code
 
 /// The folders the conversation's seats may read: each with a button to take it away, and one to
 /// pick another. The app picks the folder; the page never names one.
+/// What a seat may run in a project without Run: the commands you always allowed, or all of them.
+function commandsOf({ name, commands, commands_auto }) {
+  const all = el("input", { type: "checkbox", checked: commands_auto });
+  const set = (on) => invoke("set_commands_auto", { project: name, on }).catch(toast);
+  all.onchange = () => {
+    if (!all.checked) return set(false);
+    // Off until it is said yes to.
+    all.checked = false;
+    ask(`Run every command in ${name} without asking? Seats could then run anything with your rights on this computer, before you have read it. A web page, a file or a message they read could trick them into something harmful, such as deleting your files or sending them away.`, [["Run everything", () => set(true), true], ["Keep asking"]]);
+  };
+  const kept = commands.map((command) => {
+    const no = el("button", { className: "out", title: "Ask again for this one" }, symbol("x"));
+    no.onclick = () => invoke("forget_command", { project: name, command });
+    return el("div", { className: "pick" }, el("code", { className: "typed" }, command), no);
+  });
+  return [
+    el("label", { className: "check" }, all, "Run every command without asking"),
+    ...(kept.length ? [el("span", { className: "weak" }, "Always allowed here:"), ...kept] : []),
+  ];
+}
+
 function projectsPage() {
   const hands = pluginOn("handoff");
   const rows = el("div", { className: "stack plugs" });
-  for (const { name, path, coder, model, thinking, session, fork, auto } of view.projects) {
+  for (const project of view.projects) {
+    const { name, path, coder, model, thinking, session, fork, auto } = project;
     const remove = el("button", { className: "out", title: `Stop the seats reading ${name}` }, symbol("x"), "Remove");
     remove.onclick = () => {
       // Its files in the editor are closed with it.
@@ -3783,6 +3805,7 @@ function projectsPage() {
               el("div", { className: "pick" }, hand),
             ]
           : []),
+        ...(pluginOn("commands") ? commandsOf(project) : []),
       ),
     );
   }
@@ -3794,6 +3817,7 @@ function projectsPage() {
       "Projects",
       "Code the seats may read in this conversation, to talk about it. They can list, read and search its files, and cannot change them. Files git ignores, .env files and keys are never read.",
       ...(hands ? ["To change code, a seat hands the work to the project's code agent, which runs once you press Run, or by itself with Run without asking on. It works in the folder with your own settings for it: edits go through, and anything else only as those settings allow."] : []),
+      ...(pluginOn("commands") ? ["Seats can ask to run a command in a project. It runs once you press Run, or by itself if you always allowed that very one here. After ten since your last message they wait for you either way."] : []),
     ),
     ...(hands ? [grid(["Run without asking", ownSay(view.auto_run, draft?.handoff_auto, "set_auto_run"), `${RUNS_ALONE} Each project can say otherwise.`])] : []),
     view.projects.length ? rows : el("p", { className: "weak" }, "No projects yet."),
@@ -3912,6 +3936,7 @@ const SOURCES = {
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
   web: ["Web", "--syn-property", "plugin-web", "app:plugin-web"],
   board: ["Board", "--git-added", "plugin-board", "app:plugin-board"],
+  commands: ["Commands", "--git-added", "plugin-commands", "app:plugin-commands"],
   reminders: ["Reminders", "--warn", "plugin-reminders", "app:plugin-reminders"],
   dice: ["Dice & calculator", "--syn-number", "plugin-dice", "app:plugin-dice"],
   reactions: ["Reactions", "--syn-keyword", "seat", "seat"],

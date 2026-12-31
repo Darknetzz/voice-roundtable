@@ -1218,6 +1218,7 @@ button.danger:hover:not(:disabled) {
 .line.roll,
 .line.vote,
 .line.tally,
+.line.output,
 .line.remind,
 .line.due,
 .line.board,
@@ -1234,6 +1235,7 @@ button.danger:hover:not(:disabled) {
 .line.roll,
 .line.vote,
 .line.tally,
+.line.output,
 .line.remind,
 .line.due,
 .line.board {
@@ -1248,6 +1250,46 @@ button.danger:hover:not(:disabled) {
   height: 14px;
   margin-right: 6px;
   vertical-align: -2px;
+}
+
+/* A command, or what one printed: every sign of it as it is. */
+.typed {
+  max-height: 40vh;
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--weak) 14%, transparent);
+  font-family: var(--code-font, monospace);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line.command .where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.line.output summary {
+  cursor: pointer;
+}
+
+.line.output .icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.line.remind .cancel {
+  padding-block: 0;
+  vertical-align: -3px;
 }
 
 .line.remind.dropped .what {
@@ -1273,6 +1315,7 @@ button.danger:hover:not(:disabled) {
 
 /* Work handed to a project's code agent, and what it reported. */
 .line.task,
+.line.command,
 .line.remember,
 .line.worked {
   align-self: center;
@@ -1281,46 +1324,47 @@ button.danger:hover:not(:disabled) {
 }
 
 .line.task .pick,
+.line.command .pick,
 .line.remember .pick {
   gap: 8px;
   margin-top: 6px;
 }
 
 /* Work that waits for you stands out from what was only said. */
-.line.task.waits {
+.line:is(.task, .command).waits {
   border: 2px solid var(--accent);
 }
 
-.line.task.waits .job {
+.line:is(.task, .command).waits .job {
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.line.task .pick {
+.line:is(.task, .command) .pick {
   flex-wrap: wrap;
   margin: 10px 0 4px;
 }
 
-.line.task .pick button {
+.line:is(.task, .command) .pick button {
   padding: 8px 16px;
   border: 1px solid transparent;
   font-weight: 600;
 }
 
-.line.task .pick .run {
+.line:is(.task, .command) .pick .run {
   padding-inline: 26px;
 }
 
-.line.task .pick .refuse {
+.line:is(.task, .command) .pick .refuse {
   border-color: var(--weak);
 }
 
-.line.task .pick .always {
+.line:is(.task, .command) .pick .always {
   background: none;
   color: var(--accent);
 }
 
-.line.task .pick .always:hover {
+.line:is(.task, .command) .pick .always:hover {
   background: var(--button-over);
 }
 

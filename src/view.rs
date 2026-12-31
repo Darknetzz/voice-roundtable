@@ -188,6 +188,9 @@ pub struct Shelf {
     /// Whether work handed off here runs without Run: what the project says, if it does, and what holds.
     auto: Option<bool>,
     alone: bool,
+    /// The commands seats run here without Run, and whether that is all of them.
+    commands: Vec<String>,
+    commands_auto: bool,
 }
 
 /// A connector in the conversation on screen: whether it is on, and each seat with a table for
@@ -422,6 +425,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Remind { by, .. } if by == HUMAN => ("remind", "You".to_string(), Some(config.colour)),
             Speaker::Remind { by, .. } => ("remind", by.name().to_string(), Some(colour_of(by))),
             Speaker::Due { .. } => ("due", String::new(), None),
+            Speaker::Command { by, .. } => ("command", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Output(by) => ("output", by.name().to_string(), Some(colour_of(by))),
             Speaker::Vote(by) => ("vote", by.name().to_string(), Some(colour_of(by))),
             Speaker::Tally => ("tally", String::new(), None),
             Speaker::Roll { by, .. } => ("roll", by.name().to_string(), Some(colour_of(by))),
@@ -447,7 +452,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
             Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => agent(by),
             Speaker::Vote(by) => agent(by),
-            Speaker::Remind { .. } | Speaker::Due { .. } => None,
+            Speaker::Remind { .. } | Speaker::Due { .. } | Speaker::Command { .. } | Speaker::Output(_) => None,
             Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
@@ -475,11 +480,12 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => Some(by.name()),
             Speaker::Vote(by) => Some(by.name()),
             Speaker::Remind { by, .. } if by != HUMAN => Some(by.name()),
+            Speaker::Command { by, .. } | Speaker::Output(by) => Some(by.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));
         let job = match line.speaker {
-            Speaker::Task { job, .. } => Some(job),
+            Speaker::Task { job, .. } | Speaker::Command { job, .. } => Some(job),
             _ => None,
         };
         let proposed = match line.speaker {
@@ -637,6 +643,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
                 fork: p.fork,
                 auto: p.auto,
                 alone: engine.runs_alone(p),
+                commands: p.commands.clone(),
+                commands_auto: p.commands_auto,
             })
             .collect(),
         layout: config.workspace,

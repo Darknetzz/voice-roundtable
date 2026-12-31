@@ -627,7 +627,7 @@ your profile, colours, programs that draw the whole screen, and a size that foll
   to show them something, copy it into a message.
 
 Only you change files and run things this way. The seats still only read, through their tools,
-and change nothing but through a hand-off.
+and change nothing but through a hand-off or a command you let run.
 
 ### Your own layout
 
@@ -738,6 +738,25 @@ Off by default. One document in each conversation that you and the seats write t
 - **Use the board**, under Instructions in a conversation's settings, turns it off there. Seats in other conversations
   cannot read it. On a phone you see the lines about changes, not the board.
 
+### Commands
+
+Off by default, and for conversations with a project. Seats need no tools for it.
+
+- Ask a seat whether the tests pass, and it asks to run `cargo test`. The card shows the command exactly as it runs, and
+  its folder: **Run**, **Don't run**, or **Stop** while it runs. What it printed is a line you can fold out, and the seat
+  reads it (the last 8,000 characters) and tells you what came of it.
+- **Always allow this** lets that very command run by itself from then on, in that project and this conversation. One that
+  differs in anything asks again. Projects in the conversation's settings lists them, to take back.
+- **Run every command without asking**, there too, lets all of them run. It is off for each project, and asks before it goes
+  on: a web page, a file or a message a seat reads could trick it into running something harmful as you.
+- After ten since your last message they wait for you either way. One runs at a time in a project, for ten minutes at most.
+- A command runs in the project's folder with your own rights, and is not held to that folder. Each starts anew, in `sh`
+  (PowerShell on Windows), with nothing to type in, and what it leaves running is ended with it; on Windows a program
+  that it started in the background may stay. What it prints goes to the seats' models, keys too, if it prints any.
+- Nothing is run for a private answer, since everyone sees the output, nor from a phone. An imported or new conversation
+  allows nothing, and a restored backup does not turn the plugin on.
+- Your own terminals stay yours: no seat sees or types in one.
+
 ### Reminders
 
 Off by default. No tools are needed, so any model can do it, but not characters, whose story has a time of its own.
@@ -843,6 +862,7 @@ On by default. It shows Markdown files in the editor as they read.
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/images.rs` | Images: what seats describe, drawn by ComfyUI or a server like OpenAI's | |
 | `src/plugin/board.rs`, `src/board.rs` | Board: one document in each conversation that you and the seats write together | |
+| `src/plugin/commands.rs`, `src/commands.rs` | Commands: what seats ask to run in a project, once you let it | |
 | `src/plugin/reminders.rs`, `src/reminders.rs` | Reminders: a seat speaks up when it is time | |
 | `src/plugin/dice.rs`, `src/sums.rs` | Dice & calculator: dice the app rolls for seats, and sums | |
 | `src/plugin/web.rs`, `src/web.rs`, `src/web/fetch.rs` | Web: pages opened and searches made for seats, once you allow the site | |

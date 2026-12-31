@@ -1,4 +1,4 @@
-// Lines of what a seat set going, and what you may do about it: reminders. What they say is a model's text, and is only
+// Lines of what a seat set going, and what you may do about it: reminders and commands. What they say is a model's text, and is only
 // ever shown as text.
 "use strict";
 
@@ -18,6 +18,36 @@
     return button;
   };
 
+  /// A command a seat asks to run: exactly as it runs, how far it got, and what you may do about it.
+  window.commandCard = (line, shown) => {
+    const shelf = shelfOf(shown.project);
+    const state = make("span", `job ${shown.job}`, shown.queued ? "Next in line" : JOBS[shown.job]);
+    const where = make("div", "weak where", symbol("folder-code"), shelf?.path ?? `${shown.project} is not in this conversation any more`);
+    line.append(make("div", "name", named(shown), ` asks to run in ${shown.project}`, state), make("pre", "typed", shown.text));
+    if (shown.job === "asked") {
+      line.classList.toggle("waits", !shown.queued);
+      const go = [
+        act(shown, "accent run", "play", "Run", "Run it in that folder, with your rights on this computer", "run_command"),
+        act(shown, "refuse", "x", "Don't run", "", "drop_task"),
+        act(shown, "always", "lucide/fast-forward", "Always allow this", `Run this, and from now on exactly this command in ${shown.project}, without asking you. Projects in the conversation's settings takes it back`, "always_command"),
+      ];
+      const may = pluginOn("commands") && shelf;
+      line.append(where, make("div", "pick", ...(may ? go : [go[1]])));
+    } else if (shown.job === "running") {
+      line.append(make("div", "pick", act(shown, "danger", "square", "Stop", "", "drop_task")));
+    }
+    return line;
+  };
+
+  /// What a command printed, folded away under how it ended.
+  window.outputLine = (line, shown) => {
+    const [how, ...rest] = shown.text.split("\n");
+    const head = [symbol("lucide/terminal"), `The command in ${shown.project}: ${how}`];
+    if (rest.length) line.append(make("details", "", make("summary", "", ...head), make("pre", "typed", rest.join("\n"))));
+    else line.append(...head);
+    return line;
+  };
+
   /// When it is: the time alone today, else with the day.
   const moment = (due) => {
     const at = new Date(due);
@@ -35,7 +65,7 @@
     }
     const you = !shown.seat;
     line.classList.toggle("dropped", fate === "dropped");
-    line.append(symbol("lucide/alarm-clock"), named(shown), ` ${you ? "set a reminder" : "will remind you"} · ${moment(due)}: `, make("span", "what", shown.text), ...pill);
+    line.append(symbol("lucide/alarm-clock"), named(shown), ` ${you || fate !== "waiting" ? "set a reminder" : "will remind you"} · ${moment(due)}: `, make("span", "what", shown.text), ...pill);
     if (fate === "dropped") line.append(" · cancelled");
     if (fate === "waiting") line.append(" ", act(shown, "plain cancel", "x", "Cancel", "Take this reminder back", "drop_reminder"));
     return line;

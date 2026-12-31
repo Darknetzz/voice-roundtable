@@ -642,7 +642,35 @@ pub fn set_project_auto(window: WebviewWindow, call: State<Call>, project: Strin
     call.with(&window, |engine| engine.set_project_auto(&project, on))
 }
 
-/// Do not run the task at this line, or stop it.
+/// Let the command at this line run.
+#[tauri::command]
+pub fn run_command(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    call.needs("commands")?;
+    said(call.with(&window, |engine| engine.unchanged(edition).and_then(|()| engine.run_command(index))))
+}
+
+/// The same, and from now on that very command in its project without asking.
+#[tauri::command]
+pub fn always_command(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
+    call.needs("commands")?;
+    said(call.with(&window, |engine| engine.unchanged(edition).and_then(|()| engine.always_command(index))))
+}
+
+/// Whether seats run any command in a project without asking.
+#[tauri::command]
+pub fn set_commands_auto(window: WebviewWindow, call: State<Call>, project: String, on: bool) -> Result<(), String> {
+    call.needs("commands")?;
+    call.with(&window, |engine| engine.set_commands_auto(&project, on));
+    Ok(())
+}
+
+/// Have a command you always allowed in a project ask again.
+#[tauri::command]
+pub fn forget_command(window: WebviewWindow, call: State<Call>, project: String, command: String) {
+    call.with(&window, |engine| engine.forget_command(&project, &command))
+}
+
+/// Do not run the task or command at this line, or stop it.
 #[tauri::command]
 pub fn drop_task(window: WebviewWindow, call: State<Call>, index: usize, edition: u64) -> Result<(), String> {
     said(call.with(&window, |engine| engine.unchanged(edition).map(|()| engine.drop_task(index))))

@@ -53,6 +53,8 @@ pub struct Told<'a> {
     pub board: bool,
     /// Whether work on those projects can be handed to their code agent.
     pub handoff: bool,
+    /// Whether it may ask for commands to be run in the projects.
+    pub commands: bool,
     /// What the user set for this conversation, which every model in it is given.
     pub brief: &'a str,
     /// What the user wrote under Instructions in the settings, for every model.
@@ -169,7 +171,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 42] = [
+pub const TEXTS: [Text; 43] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -427,6 +429,15 @@ pub const TEXTS: [Text; 42] = [
          few words what you handed off.",
     )
     .needing(r#"<task project="name">"#),
+    joined(
+        ("commands", "Commands", "With projects and the Commands plugin on"),
+        "commands",
+        "To have a command run in a project, such as its tests, end your reply with <command \
+         project=\"name\">cargo test</command>. It runs in {shell} in the project's folder, each time anew and with no \
+         input, once {human} lets it, and what it printed comes back to you. Say in a few words what it is for: the tag \
+         is not read aloud. Until you have seen the output, never say what it is, nor that it ran.",
+    )
+    .needing(r#"<command project="name">"#),
     // What was said elsewhere is other people's text to this model, as a file is.
     joined(
         ("past", "Previous conversations", "Where seats can read them"),
@@ -589,6 +600,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
             },
         ),
         ("servers", servers.join(" and ")),
+        ("shell", crate::commands::SHELL.to_string()),
         ("projects", projects.join(" and ")),
         ("search", search.to_string()),
         ("read", read.to_string()),
@@ -626,6 +638,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "tools" => tools,
         "projects" => !projects.is_empty(),
         "handoff" => !projects.is_empty() && told.handoff,
+        "commands" => !projects.is_empty() && told.commands,
         "past" => past,
         "web" => web.is_some(),
         "web.search" => web == Some(true),
@@ -728,6 +741,7 @@ mod tests {
                     reminders: on(9),
                     web: on(4).then_some(on(2)),
                     handoff: on(4),
+                    commands: on(4),
                     character: on(5),
                     actions: on(6),
                     files: on(7),

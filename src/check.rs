@@ -9,7 +9,7 @@
 //! file with the first thing said.
 //! `--handoff [--fork] [--model name] [--thinking level] <folder> claude|codex [session] "..."`
 //! hands work to a project's code agent, after listing Claude Code's sessions of the folder.
-//! `--probe <seat> [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] [--summary] [--open-notes]` sends one seat's model a few fixed
+//! `--probe <seat> [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] [--summary] [--open-notes] [--tags]` sends one seat's model a few fixed
 //! scenes and counts how often its replies break the form; `--show` prints what it would be sent
 //! instead, and `--alternate` sets its server's `alternate` for the run.
 //! `--phone <link> ["..."]` pairs with the app as a phone would, by the link its Phone page
@@ -93,7 +93,7 @@ pub fn run(mode: &str, config: &Config, args: Vec<String>) -> Result<()> {
         "--probe" if !args.is_empty() => probe(config, &args),
         "--phone" if !args.is_empty() => phone(&args),
         _ => bail!(
-            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] [--summary] [--open-notes] | --phone link [\"text\"]]"
+            "usage: roundtable-check [--selftest | --say [--voice a,b] \"text\" | --hear file.wav ... | --live [--project folder] [--attach file] \"what you say\" ... | --handoff [--fork] [--model name] [--thinking level] folder claude|codex [session] \"work\" | --probe seat [--runs N] [--show] [--alternate on|off] [--memories] [--reacts] [--summary] [--open-notes] [--tags] | --phone link [\"text\"]]"
         ),
     }
 }
@@ -371,6 +371,7 @@ fn live(config: &Config, said: &[String]) -> Result<()> {
                             connectors: names,
                             projects: &read,
                             handoff: crate::plugin::is_on(config, "handoff"),
+                            commands: crate::plugin::is_on(config, crate::plugin::commands::ID),
                             brief: turns.brief(),
                             general: &config.instructions,
                             own: config.seat(who).map_or("", |seat| &seat.instructions),
@@ -673,7 +674,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
     let seat = config.seats.iter().find(|seat| seat.who().tag() == turns::tag(&args[0]));
     let seat = seat.with_context(|| format!("no seat {} in the settings", args[0]))?;
     let (mut runs, mut show, mut alternate, mut memories, mut reacts) = (3, false, None, false, false);
-    let (mut summary, mut open_notes) = (false, false);
+    let (mut summary, mut open_notes, mut tags) = (false, false, false);
     let mut rest = args[1..].iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
@@ -682,6 +683,7 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
             "--reacts" => reacts = true,
             "--summary" => summary = true,
             "--open-notes" => open_notes = true,
+            "--tags" => tags = true,
             "--alternate" => alternate = Some(rest.next().is_some_and(|word| word == "on")),
             "--runs" => runs = rest.next().and_then(|n| n.parse().ok()).context("--runs takes a number")?,
             other => bail!("--probe does not know {other}"),
@@ -716,10 +718,40 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
         wants: Some(r"(?i)lighthouse"),
         private: None,
     });
-    for scene in scenes(who.name()).into_iter().chain(recall) {
+    // What a seat does by a tag: the board, a reminder and a command, each asked for once.
+    let tagging = |name, said: &str, wants| Scene {
+        name,
+        character: false,
+        whispers: false,
+        brief: String::new(),
+        said: vec![(format!("{}, {said}", who.name()), None)],
+        canned: Vec::new(),
+        wants: Some(wants),
+        private: None,
+    };
+    let tagged_scenes = [
+        tagging(
+            "board",
+            "put on the board that we meet at the lighthouse at nine.",
+            r"(?is)<board\b[^<>]*>.*lighthouse.*</board>",
+        ),
+        tagging(
+            "remind",
+            "remind us of the pizza in 20 minutes.",
+            r#"(?is)<remind\s+in\s*=\s*["']?20[^<>]*>.*pizza.*</remind>"#,
+        ),
+        tagging(
+            "command",
+            "do the tests of the Rust project app pass?",
+            r#"(?is)<command\s+project\s*=\s*["']app["']\s*>.*test.*</command>"#,
+        ),
+    ];
+    let projects = ["app".to_string()];
+    for scene in scenes(who.name()).into_iter().chain(recall).chain(tagged_scenes.into_iter().filter(|_| tags)) {
         let (mut turns, solo, files) = stage(&scene, who, summary)?;
         // The prompt says what `until_tagged` in the settings makes of a reply without a tag.
         turns.until_tagged = config.until_tagged;
+        turns.boarding = tags && !scene.character;
         turns.now = (config.tell_time && !scene.character).then(crate::history::clock);
         let others: Vec<Who> = turns.seats().iter().copied().filter(|w| *w != who).collect();
         let language = &config.reply_language;
@@ -736,6 +768,10 @@ fn probe(config: &Config, args: &[String]) -> Result<()> {
                 whispers: scene.whispers,
                 open_notes,
                 reacts,
+                board: turns.boarding,
+                reminders: turns.boarding,
+                commands: turns.boarding,
+                projects: if turns.boarding { &projects } else { &[] },
                 // None in character mode, as in the app.
                 memories: recalled.as_ref().filter(|_| !scene.character),
                 wordings: Some(&config.prompt),

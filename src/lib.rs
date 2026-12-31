@@ -23,6 +23,7 @@ pub mod board;
 #[cfg(all(feature = "voice", feature = "phones"))]
 pub mod check;
 pub mod command;
+pub mod commands;
 pub mod config;
 pub mod door;
 pub mod engine;

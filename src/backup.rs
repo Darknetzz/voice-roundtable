@@ -381,7 +381,7 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
             ..read.clone()
         };
         // Whether phones may connect, and seats have the web, is for this computer to say.
-        for id in ["phone", "web"] {
+        for id in ["phone", "web", "commands"] {
             new.plugins.insert(id.into(), current.plugins.get(id).copied().unwrap_or(false));
         }
         taken.settings = true;
@@ -617,9 +617,11 @@ mod tests {
     #[test]
     fn a_backup_does_not_open_the_web() {
         let parts = Parts { settings: true, ..Parts::default() };
-        let text = "handoff_timeout_mins = 45\n[plugins]\nweb = true\n[web]\nask = false\nsites = [\"*.no\"]";
+        let text =
+            "handoff_timeout_mins = 45\n[plugins]\nweb = true\ncommands = true\n[web]\nask = false\nsites = [\"*.no\"]";
         let new = merged(&Config::default(), text, parts, &mut Taken::default()).unwrap();
         assert_eq!((new.plugins["web"], new.web, new.handoff_timeout_mins), (false, config::Web::default(), 45));
+        assert!(!new.plugins["commands"]);
     }
 
     #[test]

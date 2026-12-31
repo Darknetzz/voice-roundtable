@@ -2262,6 +2262,7 @@ impl Default for Config {
                 ("board".into(), false),
                 ("dice".into(), false),
                 ("reminders".into(), false),
+                ("commands".into(), false),
             ]),
             hotkeys: Hotkeys::default(),
             git: Git::default(),
