@@ -46,7 +46,7 @@ impl Plugin for Web {
 
     fn features(&self) -> &'static [&'static str] {
         &[
-            "A seat gets a page as text, if its model takes tools. It cannot click, fill in forms, sign in or run a page's scripts, so some pages come back empty.",
+            "A seat gets a page or a PDF as text, if its model takes tools. It cannot click, fill in forms, sign in or run a page's scripts, so some pages come back empty.",
             "The first time a seat wants a site, a card in the conversation asks you, with the whole address.",
             "Addresses on this computer and its network are refused, but for those you name.",
             "What a page says could still try to steer a seat: an address it opens may carry something from the conversation or its projects to that site.",

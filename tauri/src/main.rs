@@ -313,7 +313,7 @@ fn quit(window: WebviewWindow) {
 
 fn main() -> anyhow::Result<()> {
     // Started by a seat's CLI to serve the project tools: no window then.
-    if roundtable::project::serve_if_asked() {
+    if roundtable::project::serve_if_asked() || roundtable::web::read_if_asked() {
         return Ok(());
     }
     roundtable::login::adopt_path();

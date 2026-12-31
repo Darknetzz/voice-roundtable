@@ -23,6 +23,24 @@ pub const WAIT: Duration = Duration::from_secs(38);
 /// How often an answer is looked for.
 const LOOK: Duration = Duration::from_millis(50);
 
+/// How the app is started to find the text of a PDF from the web, whose file comes after it.
+pub const PDF_FLAG: &str = "--read-pdf";
+
+/// If the exe was started for that, print the text and say so: the caller then exits. It fails without a word where
+/// there is none to be had.
+pub fn read_if_asked() -> bool {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_none_or(|flag| flag != PDF_FLAG) {
+        return false;
+    }
+    std::panic::set_hook(Box::new(|_| {}));
+    let bytes = args.next().and_then(|file| std::fs::read(file).ok()).unwrap_or_default();
+    let file = crate::attach::Attachment { name: String::new(), kind: crate::attach::Kind::Pdf, bytes };
+    let Some(text) = crate::attach::text_of(&file) else { std::process::exit(1) };
+    let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+    true
+}
+
 /// This build has no web tools, and offers none (`plugin::is_built`).
 #[cfg(not(feature = "desk"))]
 pub fn run(_: &crate::config::Web, _: &str, _: &Value, _: &mut dyn FnMut(&str, &str) -> Result<()>) -> Result<String> {

@@ -756,7 +756,8 @@ is on the reply as an attached file. Any seat can do it, since it only writes te
 
 Off by default. Seats open web pages, and search the web if you give them a search server. For models that take tools.
 
-- **`web_fetch`** gives a seat a page as text, 20,000 characters at a time. It only reads: no clicking, forms, sign-ins or
+- **`web_fetch`** gives a seat a page, or a PDF of up to 20 MB, as text, 20,000 characters at a time. A PDF that is
+  only scanned pictures has none. It only reads: no clicking, forms, sign-ins or
   scripts, so a page that a script draws comes back empty. For a real browser, add an MCP server that has one under
   **Settings → Connectors**.
 - **`web_search`** needs a [SearXNG](https://docs.searxng.org/) server with `json` under `search.formats` in its

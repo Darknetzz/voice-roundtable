@@ -2,7 +2,9 @@
 //! Only GET, with no cookies or sign-ins. A page's address is asked about before anything of it is looked up,
 //! each redirect's too, and it never leads to this computer or its network, unless the settings name it.
 
+use super::Desk;
 use crate::api::plain;
+use crate::backend;
 use crate::config::Web;
 use anyhow::{Context, Result, bail, ensure};
 use htmd::HtmlToMarkdown;
@@ -21,6 +23,10 @@ use url::{Host, Url};
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// What of a page is read at most, in bytes, and told at once, in characters.
 const MAX_BYTES: u64 = 3_000_000;
+/// A PDF is mostly pictures and fonts, so it may be longer.
+const MAX_PDF_BYTES: u64 = 20_000_000;
+/// How long the text of a PDF may take to find.
+const PDF_TIME: Duration = Duration::from_secs(10);
 const MAX_CHARS: usize = 20_000;
 const MAX_URL: usize = 2_000;
 const MAX_REDIRECTS: usize = 5;
@@ -177,8 +183,22 @@ fn fetch(settings: &Web, typed: &str, from: usize, allow: &mut dyn FnMut(&str, &
         let kind = kind.split(';').next().unwrap_or_default().trim().to_string();
         let mut bytes = Vec::new();
         let body = response.body_mut().as_reader();
-        std::io::Read::read_to_end(&mut std::io::Read::take(body, MAX_BYTES), &mut bytes)
+        // A server may call a PDF something else, or something else a PDF: its first bytes say.
+        let mut body = std::io::BufReader::new(body);
+        let start = std::io::BufRead::fill_buf(&mut body).unwrap_or_default();
+        let is_pdf = start.starts_with(b"%PDF-");
+        let most = if is_pdf { MAX_PDF_BYTES } else { MAX_BYTES };
+        std::io::Read::read_to_end(&mut std::io::Read::take(body, most), &mut bytes)
             .map_err(|_| anyhow::anyhow!("the page did not come whole"))?;
+        if is_pdf {
+            ensure!(
+                (bytes.len() as u64) < MAX_PDF_BYTES,
+                "{url} is a PDF of more than {} MB",
+                MAX_PDF_BYTES / 1_000_000
+            );
+            let text = pdf(&backend::own_exe()?, &bytes)?;
+            return part(&url, &text, from);
+        }
         let text = match kind.as_str() {
             "text/html" | "application/xhtml+xml" => page(&decoded(&bytes), &url)?,
             "" if bytes.trim_ascii_start().starts_with(b"<") => page(&decoded(&bytes), &url)?,
@@ -188,6 +208,25 @@ fn fetch(settings: &Web, typed: &str, from: usize, allow: &mut dyn FnMut(&str, &
         return part(&url, text.trim(), from);
     }
     bail!("it leads on from address to address without end")
+}
+
+/// The text of a PDF, found by the app started anew (`super::read_if_asked`): one made to crash its reader, or to
+/// keep it busy, takes nothing with it.
+fn pdf(exe: &std::path::Path, bytes: &[u8]) -> Result<String> {
+    // A folder no other user of the computer can look in, gone when this returns.
+    let desk = Desk::open()?;
+    let file = desk.folder.join("page.pdf");
+    std::fs::write(&file, bytes)?;
+    let mut command = backend::quiet(exe);
+    command.arg(super::PDF_FLAG).arg(&file);
+    let ran = match backend::run_child(&mut command, None, PDF_TIME, None)? {
+        Ok(ran) => ran,
+        Err(_) => bail!("the PDF took too long to read"),
+    };
+    ensure!(ran.status.success(), "the PDF cannot be read");
+    let text = ran.out.trim();
+    ensure!(!text.is_empty(), "the PDF has no text in it: it may be pictures of pages");
+    Ok(text.to_string())
 }
 
 /// Whether a kind of file is text to read as it is.
@@ -416,6 +455,22 @@ mod tests {
         let long = format!("https://example.com/{}", "a".repeat(MAX_URL));
         assert!(run(&web, "fetch", &json!({ "url": long }), &mut never).is_err());
         assert!(run(&web, "post", &json!({}), &mut never).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pdf_is_read_by_a_program_of_its_own_that_may_fail() {
+        use std::os::unix::fs::PermissionsExt;
+        let desk = Desk::open().unwrap();
+        let reader = |script: &str| {
+            let file = desk.folder.join(crate::config::new_id());
+            std::fs::write(&file, format!("#!/bin/sh\n{script}")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+            pdf(&file, b"%PDF-1.7 hello").map_err(|e| e.to_string())
+        };
+        assert_eq!(reader("test \"$1\" = --read-pdf && cat \"$2\""), Ok("%PDF-1.7 hello".into()));
+        assert!(reader("kill -9 $$").unwrap_err().contains("cannot be read"));
+        assert!(reader("exit 0").unwrap_err().contains("no text"));
     }
 
     #[test]

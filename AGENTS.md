@@ -230,6 +230,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   cookies or keys. `Engine::may_open` is the one test of whether a site may be opened, asked at every redirect too and before the
   name is looked up, since a lookup tells something already. `Outside` leaves out this computer and its network as the connection is
   made, so a name that leads there is refused as well: never connect with another resolver but to a site in `[web] local`, and never through a proxy.
+  A PDF from the web is read by the app started anew (`web::read_if_asked`, first in both `main.rs`), never in the app itself: a bad one can end the process.
   A seat is known by what the app put in its `Asker`, never by what the model says. No import, backup or phone turns it on or allows a site.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
