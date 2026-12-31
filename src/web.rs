@@ -103,11 +103,12 @@ pub struct Desk {
 impl Desk {
     pub fn open() -> Result<Desk> {
         let folder = std::env::temp_dir().join(format!("roundtable-web-{}", crate::config::new_id()));
-        let mut made = std::fs::DirBuilder::new();
         // Another user of the computer could ask, and read what was found.
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut made, 0o700);
-        made.create(&folder).context("making a folder for the web tools")?;
+        let made = std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&folder);
+        #[cfg(not(unix))]
+        let made = std::fs::create_dir(&folder);
+        made.context("making a folder for the web tools")?;
         Ok(Desk { folder })
     }
 
