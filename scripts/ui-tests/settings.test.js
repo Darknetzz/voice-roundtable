@@ -171,7 +171,7 @@ test("a plugin's page is there only while the plugin is on", async () => {
     const open = ui.window.settingsOpen(on ? "general" : id);
     await settled();
     const { config } = answer();
-    ui.asked[0].answer({ config: { ...config, plugins: { [id]: on } }, plugins: [{ id, name, tags: [], requires: null }] });
+    ui.asked[0].answer({ config: { ...config, plugins: { [id]: on }, phone: { port: 4747, address: "" } }, plugins: [{ id, name, tags: [], requires: null }] });
     await open.catch(() => {});
     const listed = ui.elements.nav.children.flatMap((each) => each.children).filter((each) => typeof each === "string");
     assert.equal(listed.includes(name), on);
@@ -292,7 +292,7 @@ test("a plugin's page opens from Plugins and goes back to it", async () => {
   await open;
   const has = (node, text) => (node.children ?? []).some((child) => child === text || has(child, text));
   assert.ok(has(ui.elements.page, "core"), "its tag is in the list");
-  await press(ui, "Details");
+  await press(ui, "Settings");
   shows(ui, "app", "plugin-git");
   assert.ok(has(ui.elements.page, "core"), "its tag is on its page");
   await press(ui, "Plugins");
@@ -305,7 +305,7 @@ test("plugins are listed by whether they are on, and one whose whole is off is n
     const open = ui.window.settingsOpen("plugins");
     await settled();
     const [read] = ui.asked.splice(0);
-    const all = [["voice"], ["workspace"], ["terminal", "workspace"], ["git"]];
+    const all = [["board"], ["markdown"], ["dice", "markdown"], ["todos"]];
     read.answer({
       plugins: all.map(([id, requires = null]) => ({ id, name: id, about: "", icon: "lucide/x", tags: [], requires })),
       config: { ...answer().config, plugins },
@@ -316,9 +316,59 @@ test("plugins are listed by whether they are on, and one whose whole is off is n
     walk(ui.elements.page);
     return words.filter((word) => ["Enabled", "Disabled", ...all.map(([id]) => id)].includes(word));
   };
-  const on = { voice: true, workspace: true, terminal: true, git: true };
-  assert.deepEqual(await drawn({ ...on, workspace: false }), ["Enabled", "voice", "git", "Disabled", "workspace", "terminal"]);
-  assert.deepEqual(await drawn(on), ["Enabled", "voice", "workspace", "terminal", "git"], "no heading over nothing");
+  const on = { board: true, markdown: true, dice: true, todos: true };
+  assert.deepEqual(await drawn({ ...on, markdown: false }), ["Enabled", "board", "todos", "Disabled", "markdown", "dice"]);
+  assert.deepEqual(await drawn(on), ["Enabled", "board", "markdown", "dice", "todos"], "no heading over nothing");
+});
+
+test("the list of plugins says how many settings each has, and About where there are none", async () => {
+  const listed = async (on) => {
+    const ui = start();
+    const open = ui.window.settingsOpen("plugins");
+    await settled();
+    const ids = ["voice", "phone", "workspace", "terminal", "git", "memories", "board"];
+    ui.asked.splice(0)[0].answer({
+      plugins: ids.map((id) => ({ id, name: id, about: "", icon: "lucide/x", tags: [], requires: null })),
+      config: {
+        ...answer().config,
+        ...WORKSPACE(),
+        plugins: Object.fromEntries(ids.map((id) => [id, on])),
+        git: { diff: "lines", fetch_mins: 0 },
+        phone: { port: 4747, address: "" },
+        stt: { languages: ["en"], silence_ms: 900, threshold: 0.01, talk_over: false },
+        hotkeys: {},
+      },
+    });
+    await open;
+    const all = (node) => (node.children ?? []).flatMap((child) => [child, ...all(child)]);
+    const words = (node) => all(node).filter((each) => typeof each === "string").join(" ");
+    const buttons = all(ui.elements.page).filter((each) => each.tagName === "BUTTON").map(words).filter((said) => /^(Settings|About)/.test(said));
+    return Object.fromEntries(ids.map((id, at) => [id, buttons[at]]));
+  };
+  const said = await listed(true);
+  assert.equal(said.voice, "Settings 7");
+  assert.equal(said.phone, "Settings 2");
+  assert.equal(said.git, "Settings 2");
+  // Tick boxes without a label have no text in this DOM, and are not counted here as they are in the app.
+  assert.equal(said.workspace, "Settings 5", "the row that leads to Appearance is no setting");
+  assert.match(said.terminal, /^Settings \d+$/);
+  assert.equal(said.memories, "About", "a list of things is no setting");
+  assert.equal(said.board, "About");
+  assert.deepEqual(await listed(false), said, "the same while they are off");
+});
+
+test("Voice's page leads to the Call page only while Voice is on", async () => {
+  for (const on of [true, false]) {
+    const ui = start();
+    const open = ui.window.settingsOpen("plugin-voice");
+    await settled();
+    const voice = { id: "voice", name: "Voice", about: "", icon: "lucide/x", tags: [], requires: null, since: "0.2.0", version: "0.26.0", needs: "", by_default: true, features: [], tools: [] };
+    ui.asked.splice(0)[0].answer({ plugins: [voice], config: { ...answer().config, plugins: { voice: on } } });
+    await open;
+    const all = (node) => (node.children ?? []).flatMap((child) => [child, ...all(child)]);
+    const link = all(ui.elements.page).find((each) => each.tagName === "BUTTON" && each.children.some((said) => `${said}`.startsWith("Sound,")));
+    assert.equal(link.disabled, !on);
+  }
 });
 
 test("what new seats get has a page of its own, with the voices to pick from", async () => {

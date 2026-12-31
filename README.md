@@ -647,9 +647,10 @@ preview of the window over them:
 ## Plugins
 
 Some parts of the app can be turned off: **Settings → Plugins** has a switch for each, and
-**Details** beside it opens its own page: what it does, its settings, the version it came in, what
-it needs and the tools it gives seats. They are built into the app; nothing is loaded from
-elsewhere. How one is made is in [docs/plugins.md](docs/plugins.md).
+a button that opens its own page: **Settings**, with how many it has, or **About** where it has
+none. The page says what it does, its settings, the version it came in, what it needs and the tools
+it gives seats. They are built into the app; nothing is loaded from elsewhere. How one is made
+is in [docs/plugins.md](docs/plugins.md).
 
 Parts of the app you may not need are there too, so it can be as small as you like. They are on until
 you turn them off, but Phone, which opens a port, is off until you turn it on. **Turn all off** leaves conversations alone. What you made with a part is kept for when it

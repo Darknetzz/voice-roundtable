@@ -15,6 +15,10 @@ section it belongs to; `scripts/release.py` turns that into the next version and
 - **Dice & calculator** plugin: seats, characters too, roll dice that the app throws and everyone sees, and have sums worked out instead of guessing. Off by default, under Settings, Plugins
 - **Web** plugin: seats open web pages and PDFs and get them as text, and search the web with a SearXNG server of yours. The first time a seat wants a site, a card in the conversation asks you, with the whole address: allow it, always allow it, or not. Addresses on your own network are refused but for those you name. It cannot click, sign in or run a page's scripts. Off by default, and can be turned off in a conversation
 
+### Changed
+
+- The list of plugins shows which have settings: **Settings** with how many, or **About** where there are none. Voice's page leads to its settings, under Call
+
 ### Fixed
 
 - A click on the note that a new version is out opens About, where the update is. It only closed the note before

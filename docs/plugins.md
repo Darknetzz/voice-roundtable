@@ -178,7 +178,8 @@ A plugin with settings of its own gets a table of its own (Git's is `[git]`, `co
    (as `fetch_mins` at `MAX_FETCH_MINS`).
 2. The same in `Config::default()` and, commented, in `roundtable.example.toml`.
 3. The page that edits them: a function in `settings.js`, listed in `PLUGIN_PAGES` by id. It
-   is drawn on the plugin's own page, under Settings. A plugin not in `PLUGIN_PAGES` is said to
+   is drawn on the plugin's own page, under Settings. The button in the list counts
+   its rows (`settingCount`), so drawing it must ask the app nothing. A plugin not in `PLUGIN_PAGES` is said to
    have no settings.
 4. If the page needs them, a field in the window's state (`View` in `src/view.rs`, as
    `git: config.git`), read there as `view.<id>`.

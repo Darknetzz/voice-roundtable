@@ -85,6 +85,7 @@ const pluginKey = (id) => `plugin-${id}`;
 const pluginOf = (key) => (key.startsWith("plugin-") ? meta.plugins.find((p) => pluginKey(p.id) === key) ?? null : null);
 /// What is on a plugin's page below its switch, by plugin; one not here has no settings.
 const PLUGIN_PAGES = {
+  voice: () => pageLink("call", "Sound, listening and hotkeys…"),
   scenarios: () => pageLink("scenarios", "Scenarios…"),
   memories: () => pageLink("memories", "See and change them…"),
   workspace: () => pageLink("workspace", "Where the files sit…"),
@@ -1445,7 +1446,10 @@ const pages = {
 
   plugins: () => {
     const row = (plugin) => {
-      const open = el("button", { title: `About ${plugin.name}, and its settings` }, symbol("sliders-horizontal"), "Details");
+      const count = settingCount(plugin);
+      const open = count
+        ? el("button", { title: `${plugin.name}: ${count} setting${count === 1 ? "" : "s"}, and what it does` }, symbol("sliders-horizontal"), "Settings", el("span", { className: "count" }, `${count}`))
+        : el("button", { title: `About ${plugin.name}: it has no settings` }, symbol("info"), "About");
       open.onclick = () => ((page = pluginKey(plugin.id)), show());
       const name = el("div", { className: `plugin-name ${pluginSet(plugin.id) ? "" : "off"}` }, el("div", { className: "pick" }, pluginSwitch(plugin), help(plugin.name, plugin.about)), el("div", { className: "plugin-tags" }, ...pluginTags(plugin)));
       return [pluginTile(plugin), name, open];
@@ -1660,7 +1664,7 @@ const pages = {
   call: () => [
     el("h2", {}, pluginSet("voice") ? "Call" : "Sound & hotkeys"),
     ...(pluginSet("voice") ? [el("h3", {}, "Sound")] : []),
-    grid(...(pluginSet("voice") ? [["Call volume", loudness("volume"), "The seats' voices. The speaker button by your name has both volumes too."]] : []), [
+    grid(...(pluginSet("voice") ? [callVolume()] : []), [
       "App sounds",
       loudness("sound_volume"),
       pluginSet("voice") ? "The sound when a message comes, and when a call starts or ends." : "The sound when a message comes.",
@@ -2040,18 +2044,25 @@ function listening() {
   ];
 }
 
+const callVolume = () => ["Call volume", loudness("volume"), "The seats' voices. The speaker button by your name has both volumes too."];
+
+/// What on the Call page is there only with Voice on.
+const voiceSettings = () => [grid(callVolume()), ...listening(), grid(...hotkeyRows(["mute", "talk"]))];
+
 const HOTKEYS = {
   cut: ["Cut off", "Stops whoever speaks in the call, or in the main window, as Esc does."],
   mute: ["Mute the mic", "Mutes it, and unmutes it when pressed again."],
   talk: ["Hold to talk", "While a key is set, the mic is open only as long as you hold it down, and what you say is sent when you let go. It cuts off a seat that speaks. For calls on this computer."],
 };
 
+/// The rows of some of the keys that work in every program.
+const hotkeyRows = (keys) => keys.map((what) => [HOTKEYS[what][0], keyBox(what), HOTKEYS[what][1]]);
+
 /// The Call page's keys that work in every program.
 function hotkeys() {
-  const used = Object.entries(HOTKEYS).filter(([what]) => what === "cut" || pluginSet("voice"));
   return [
     headed("h3", "Hotkeys", "They work while another program has the focus, and are gone from that program. None is set until you pick one."),
-    grid(...used.map(([what, [name, about]]) => [name, keyBox(what), about])),
+    grid(...hotkeyRows(Object.keys(HOTKEYS).filter((what) => what === "cut" || pluginSet("voice")))),
   ];
 }
 
@@ -2187,9 +2198,19 @@ function pluginSwitch(plugin, label = plugin.name) {
 /// A button to one of the app's pages, on the page of the plugin it belongs to. Nothing while
 /// the plugin is off, and the page with it.
 function pageLink(key, label) {
-  const button = el("button", { disabled: pageOff(key) }, symbol("sliders-horizontal"), label);
+  // The Call page stays without Voice, but what is Voice's on it does not.
+  const button = el("button", { disabled: pageOff(key) || (key === "call" && !pluginSet("voice")) }, symbol("sliders-horizontal"), label);
   button.onclick = () => ((page = key), show());
-  return el("div", { className: "buttons" }, button);
+  return el("div", { className: "buttons elsewhere" }, button);
+}
+
+/// How many settings a plugin has, on its own page and on the app's pages that are its: counted off
+/// the pages, drawn unseen as for the search. A page that is a list of things, as Memories is, has none,
+/// and a row that only leads to another page is none.
+function settingCount({ id }) {
+  const theirs = Object.keys(PLUGIN_OWNS).filter((key) => PLUGIN_OWNS[key] === id && !UNDRAWN.some(([undrawn, name]) => undrawn === key && !name));
+  const own = id === "voice" ? voiceSettings() : id in PLUGIN_PAGES ? [PLUGIN_PAGES[id]()] : [];
+  return rowsOf([...own, ...theirs.flatMap((key) => pages[key]())]).filter((row) => row.control && row.control.className !== "buttons elsewhere").length;
 }
 
 /// Turn every plugin off: the app with nothing but conversations.

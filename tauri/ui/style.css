@@ -3457,6 +3457,20 @@ label.switch {
   margin: 12px 0 18px;
 }
 
+/* Settings or About: the icons in line, and how many settings at the end. */
+.grid.plugins > button {
+  justify-content: flex-start;
+}
+
+.grid.plugins > button .count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .plugin-tile {
   display: grid;
   place-items: center;
