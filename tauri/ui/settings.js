@@ -1964,7 +1964,7 @@ function updateChanged(now) {
   // Said once for each version. The mark on the settings stays.
   if (now.is !== "found" || !now.unasked || localStorage.getItem("told-of") === now.version) return;
   localStorage.setItem("told-of", now.version);
-  toast(`Version ${now.version} is out: see About in the settings`);
+  toast(`Version ${now.version} is out. Click to see what is new and update.`, () => window.settingsOpen("about").catch(toast));
 }
 
 let knocking = null; // what the box open now asks about a phone, if it does

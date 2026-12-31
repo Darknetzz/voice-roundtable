@@ -1490,6 +1490,18 @@ test("the About page shows how far an update is, with the button for the next st
   assert.equal(buttons().length, 0);
 });
 
+test("a click on the note of a new version opens About", async () => {
+  const ui = start();
+  ui.document.body.appendChild = (note) => (ui.elements[note.id] = note);
+  ui.context.setTimeout = () => 0; // the toast stays
+  ui.window.updateChanged({ is: "found", version: "9.0.0", notes: "- New", unasked: true });
+  ui.elements.toasts.children[0].onclick();
+  await settled();
+  for (const each of ui.asked.splice(0)) each.answer();
+  await settled();
+  shows(ui, "app", "about");
+});
+
 test("which versions to update to is picked on the General page", async () => {
   const ui = start();
   await opened(ui, "general");

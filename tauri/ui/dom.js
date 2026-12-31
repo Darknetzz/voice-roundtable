@@ -439,13 +439,13 @@ function ask(text, buttons) {
 const askDelete = (text, run, label = "Delete") => ask(text, [[label, run, true], ["Keep it"]]);
 
 /// Say something went wrong, at the foot of the window, for a few seconds. Said twice, it
-/// shows once.
-function toast(text) {
+/// shows once. A click closes it, and does `act` if there is one.
+function toast(text, act) {
   const said = String(text?.message ?? text);
   const area = $("toasts") ?? document.body.appendChild(el("div", { id: "toasts", role: "status" }));
   if ([...area.children].some((note) => note.textContent === said)) return;
   const note = el("div", { className: "toast" }, said);
-  note.onclick = () => note.remove();
+  note.onclick = () => (note.remove(), act?.());
   area.append(note);
   setTimeout(() => note.remove(), 8000);
 }
