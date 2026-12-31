@@ -265,7 +265,7 @@ pub struct Shown {
     icon: Option<String>,
     colour: Option<[u8; 3]>,
     text: String,
-    /// What a line of yours is when it was not said in the scene: `did`, `happened` or `ooc`.
+    /// What a line of yours is when it was not said in the scene: `did`, `happened`, `ooc` or `vote`.
     deed: turns::Deed,
     /// The tag the reply ended on, and its colour.
     to: Option<(String, Option<[u8; 3]>)>,
@@ -417,6 +417,8 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Vote(by) => ("vote", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Tally => ("tally", String::new(), None),
             Speaker::Roll { by, .. } => ("roll", by.name().to_string(), Some(colour_of(by))),
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
@@ -439,9 +441,11 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
             Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => agent(by),
+            Speaker::Vote(by) => agent(by),
             Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
+            | Speaker::Tally
             | Speaker::Failed(_)
             | Speaker::Joined(_)
             | Speaker::Left(_)
@@ -463,6 +467,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             }
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
             Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => Some(by.name()),
+            Speaker::Vote(by) => Some(by.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));

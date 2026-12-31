@@ -1216,6 +1216,8 @@ button.danger:hover:not(:disabled) {
 .line.left,
 .line.tool,
 .line.roll,
+.line.vote,
+.line.tally,
 .line.board,
 .line.brief {
   align-self: center;
@@ -1228,9 +1230,22 @@ button.danger:hover:not(:disabled) {
 
 .line.tool,
 .line.roll,
+.line.vote,
+.line.tally,
 .line.board {
   max-width: 85%;
   text-align: center;
+}
+
+/* These are what was asked for, not something on the side. */
+.line.vote,
+.line.tally {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.line.tally {
+  font-weight: 600;
 }
 
 .line.tool.failed,

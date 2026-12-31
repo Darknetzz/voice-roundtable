@@ -261,12 +261,13 @@ Type `/` in an empty message box for the commands, which work in any conversatio
 | `/it the lights go out` | Something happens, by nobody |
 | `/ooc shorter, please` | Said outside the scene: the seats answer out of character, then go back in |
 | `/roll 2d6+1 for luck` | Rolls dice; `/roll` alone is one die. Everybody sees the result |
+| `/vote Where to eat? \| pizza \| sushi` | Everyone votes without seeing the others' votes; then all are shown at once, with the count. Without choices they come up with their own |
 | `/to Ada hello` | Writes to Ada alone, as the To menu does; a group's name writes to each of its seats |
 | `/next`, `/next Ada` | The seats, or Ada, go on without a message from you |
 
 The seats answer the first four as they do a message: name one and only it answers. Ctrl+Enter adds
 them without asking for an answer, so you can set a scene and then speak, and with a seat picked in
-the To menu only it sees them. A space in front of the `/` sends the text as you wrote it.
+the To menu only it sees them. A vote is not read aloud, and stopping it shows the votes that are in. A space in front of the `/` sends the text as you wrote it.
 
 A seat's page shows what it is told, part by part, each marked with the setting it is there for. The app's
 own words can be put differently, or left out, block by block: under Prompt in Settings for every

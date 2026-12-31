@@ -1,4 +1,4 @@
-//! Commands typed in the message box: `/me`, `/it`, `/ooc`, `/roll`, `/to` and `/next`. Pure:
+//! Commands typed in the message box: `/me`, `/it`, `/ooc`, `/roll`, `/vote`, `/to` and `/next`. Pure:
 //! it reads what was typed, and `Engine::command` carries it out. Speech is never read for one.
 
 use crate::turns::{Deed, Group, Who};
@@ -12,6 +12,8 @@ pub enum Command {
     Do(Deed, String),
     /// `/roll`: dice, and what they are for.
     Roll(Dice, String),
+    /// `/vote`: a question that all of them answer before they see each other's.
+    Vote(String),
     /// `/to`: a message to one seat alone, or to each of a group's.
     To(Vec<Who>, String),
     /// `/next`: the table goes on, or one seat does.
@@ -47,6 +49,10 @@ pub fn parse(typed: &str, seats: &[Who], groups: &[Group]) -> Result<Command, St
             let dice = if dice.is_empty() { Some(Dice { count: 1, sides: 6, plus: 0 }) } else { Dice::parse(dice) };
             let dice = dice.ok_or("Write the dice as 2d6, d20 or 3d8+2: up to 100 dice of 2 to 1000 sides")?;
             Ok(Command::Roll(dice, what.trim().to_string()))
+        }
+        "vote" => {
+            crate::votes::read(rest)?;
+            Ok(Command::Vote(rest.to_string()))
         }
         "to" => {
             let rest = needs("Write who it is for, then the message: /to name message")?;
@@ -144,6 +150,8 @@ mod tests {
         assert_eq!(read("/me takes a step back"), Ok(Command::Do(Deed::Did, "takes a step back".into())));
         assert_eq!(read("/IT the lights\ngo out "), Ok(Command::Do(Deed::Happened, "the lights\ngo out".into())));
         assert_eq!(read("/ooc a break?"), Ok(Command::Do(Deed::Ooc, "a break?".into())));
+        assert_eq!(read("/vote Go? | yes | no"), Ok(Command::Vote("Go? | yes | no".into())));
+        assert!(read("/vote").is_err() && read("/vote Go? | yes").is_err());
         assert!(read("/me").is_err() && read("/ooc").is_err() && read("/it  ").is_err());
     }
 

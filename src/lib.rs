@@ -50,5 +50,6 @@ pub mod tts;
 pub mod turns;
 pub mod update;
 pub mod view;
+pub mod votes;
 pub mod web;
 pub mod workspace;

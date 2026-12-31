@@ -1056,7 +1056,7 @@ impl Engine {
                     }
                 }
                 let said = self.here.turns.lines[start..].iter().any(|line| {
-                    matches!(line.speaker, Speaker::Model(_))
+                    matches!(line.speaker, Speaker::Model(_) | Speaker::Tally)
                         || matches!(line.speaker, Speaker::Aside { to, .. } if to == HUMAN)
                 });
                 if said && self.config.message_sound && !self.audible() && !self.muted() {
@@ -1334,6 +1334,12 @@ impl Engine {
                 let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
                 (Deed::Happened, dice.roll(self.here.turns.me(), &what, random))
             }
+            Command::Vote(text) => {
+                anyhow::ensure!(to.is_empty(), "A vote is for everyone: pick Everyone in the To menu");
+                let actions = self.here.turns.vote(&text).map_err(anyhow::Error::msg)?;
+                self.act(actions);
+                return Ok(());
+            }
             Command::To(them, text) => {
                 let names: Vec<String> = them.iter().map(|who| who.name().to_string()).collect();
                 self.tell(&names, Deed::Said, &text, answer);
@@ -1450,7 +1456,9 @@ impl Engine {
         let sent = self.here.turns.resendable(index, text).map_err(anyhow::Error::msg)?;
         let files = self.remove(index, true)?;
         let turns = &mut self.here.turns;
-        let actions = if sent.to.is_empty() {
+        let actions = if sent.deed == Deed::Vote {
+            turns.vote(&sent.text).map_err(anyhow::Error::msg)?
+        } else if sent.to.is_empty() {
             turns.typed_as(sent.deed, &sent.text, sent.files)
         } else {
             let tell = |who: &Who| turns.tell_as(*who, sent.deed, &sent.text, true, sent.files.clone());
@@ -3423,7 +3431,10 @@ impl Engine {
 
     pub fn status(&self) -> String {
         match self.here.turns.phase() {
-            Phase::Thinking(who) => format!("{} is thinking…", who.name()),
+            Phase::Thinking(who) => match self.here.turns.polled() {
+                Some((done, all)) => format!("{} is voting… {done} of {all} votes are in", who.name()),
+                None => format!("{} is thinking…", who.name()),
+            },
             Phase::Speaking(who) => format!("{} is speaking · Esc cuts them off", who.name()),
             Phase::Idle if self.here.turns.seats().is_empty() => "Nobody at the table · add someone above".into(),
             Phase::Idle if !self.voiced_on() => self.ended().unwrap_or_else(|| "Type below".into()),

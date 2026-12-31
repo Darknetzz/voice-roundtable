@@ -6,6 +6,7 @@
 
 use crate::board::{self, Board};
 use crate::summary::Summary;
+use crate::votes::{self, Ballot, Poll};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
@@ -193,6 +194,10 @@ pub enum Speaker {
         by: Who,
         private: bool,
     },
+    /// How a model voted (`/vote`): its choice, and on the next line why. Put down with the others' once all are
+    /// in, and then the count. Shown to the models, never spoken.
+    Vote(Who),
+    Tally,
     /// A change a model made to the board, by its number there (0 for one refused), and what became of it. The
     /// text says what was done, or why not: that is for the one who tried alone. Never spoken.
     Board {
@@ -209,6 +214,7 @@ impl Speaker {
             Speaker::Model(who)
             | Speaker::Aside { from: who, .. }
             | Speaker::Failed(who)
+            | Speaker::Vote(who)
             | Speaker::Task { by: who, .. }
             | Speaker::Remember { by: who, .. }
             | Speaker::Board { by: who, .. } => Some(who),
@@ -239,6 +245,8 @@ pub enum Deed {
     Happened,
     /// Something the user says outside the scene, not as their character (`/ooc`).
     Ooc,
+    /// A question put to a vote (`/vote`), with its choices as they were typed.
+    Vote,
 }
 
 impl Deed {
@@ -253,6 +261,7 @@ impl Deed {
             Deed::Did => format!("/me {text}"),
             Deed::Happened => format!("/it {text}"),
             Deed::Ooc => format!("/ooc {text}"),
+            Deed::Vote => format!("/vote {text}"),
         }
     }
 }
@@ -480,6 +489,8 @@ struct Current {
     begun: String,
     /// The voice has said what was begun, and the rest is still to come: nobody speaks meanwhile.
     paused: bool,
+    /// It is asked for its vote: what it writes is its ballot.
+    votes: bool,
     /// How many lines there were when it was asked: those after are not what it answers.
     from: usize,
 }
@@ -557,6 +568,8 @@ pub struct Turns {
     reporting: VecDeque<Who>,
     /// The models whose failed turn the user asked to try again, oldest first.
     retrying: VecDeque<Who>,
+    /// The vote going on.
+    poll: Option<Poll>,
     /// The user had the table go on without a message (`go_on`), and has sent none since.
     nudged: bool,
     /// What the models call the user.
@@ -722,6 +735,7 @@ impl Turns {
             held: Vec::new(),
             asked: VecDeque::new(),
             reporting: VecDeque::new(),
+            poll: None,
             retrying: VecDeque::new(),
             nudged: false,
             me: "Me".into(),
@@ -803,6 +817,9 @@ impl Turns {
         self.asked.iter_mut().for_each(swap);
         self.reporting.iter_mut().for_each(swap);
         self.retrying.iter_mut().for_each(swap);
+        if let Some(poll) = &mut self.poll {
+            poll.left.iter_mut().chain(poll.ballots.iter_mut().map(|ballot| &mut ballot.by)).for_each(swap);
+        }
         self.handed_back.iter_mut().for_each(swap);
         for line in &mut self.lines {
             if let Speaker::Joined(who) | Speaker::Left(who) = &mut line.speaker {
@@ -830,7 +847,7 @@ impl Turns {
                 || line.readers.contains(&who)
                 || line.reactions.iter().any(|reaction| reaction.by == who)
                 || match line.speaker {
-                    Speaker::Model(named) | Speaker::Failed(named) => named == who,
+                    Speaker::Model(named) | Speaker::Failed(named) | Speaker::Vote(named) => named == who,
                     Speaker::Aside { from, to } => from == who || to == who,
                     Speaker::Tool { by, .. }
                     | Speaker::Roll { by, .. }
@@ -838,7 +855,12 @@ impl Turns {
                     | Speaker::Worked(by)
                     | Speaker::Remember { by, .. }
                     | Speaker::Board { by, .. } => by == who,
-                    Speaker::Human | Speaker::Note | Speaker::Brief | Speaker::Joined(_) | Speaker::Left(_) => false,
+                    Speaker::Human
+                    | Speaker::Note
+                    | Speaker::Tally
+                    | Speaker::Brief
+                    | Speaker::Joined(_)
+                    | Speaker::Left(_) => false,
                 }
         })
     }
@@ -1052,6 +1074,90 @@ impl Turns {
         self.next()
     }
 
+    /// The user puts a question to a vote: each model is asked in turn, and shown nobody's answer before all are in.
+    pub fn vote(&mut self, text: &str) -> Result<Vec<Action>, &'static str> {
+        if self.current.is_some() {
+            return Err("Someone is already speaking");
+        }
+        if self.seats.is_empty() {
+            return Err("There is nobody here to vote");
+        }
+        let said = input(Deed::Vote, text, Vec::new()).ok_or("Write what to vote on")?;
+        let (question, options) = votes::read(&said.text)?;
+        self.lines.push(said.line());
+        self.queue.clear();
+        (self.left, self.capped, self.handed_back, self.nudged) = (self.cap, false, None, false);
+        self.poll = Some(Poll { question, options, left: self.seats.iter().copied().collect(), ballots: Vec::new() });
+        Ok(self.poll_next().unwrap_or_default())
+    }
+
+    /// Ask the next one for its vote. None if there is no vote, or all are in now: they are put down then.
+    fn poll_next(&mut self) -> Option<Vec<Action>> {
+        let poll = self.poll.as_mut()?;
+        poll.left.retain(|who| self.seats.contains(who));
+        let Some(who) = poll.left.pop_front() else {
+            self.close_poll(false);
+            return None;
+        };
+        let mut actions = self.ask(who, false);
+        if let Some(cur) = &mut self.current {
+            cur.votes = true;
+        }
+        for action in &mut actions {
+            if let Action::Ask { solo, .. } = action {
+                *solo = true;
+            }
+        }
+        Some(actions)
+    }
+
+    /// The vote is over: put down who chose what, and the count. One that was cut short may have none.
+    fn close_poll(&mut self, cut: bool) {
+        let Some(poll) = self.poll.take().filter(|poll| !poll.ballots.is_empty()) else { return };
+        let count = votes::count(&poll.options, &poll.ballots);
+        for ballot in poll.ballots {
+            self.note("");
+            let line = self.lines.last_mut().expect("just put down");
+            line.speaker = Speaker::Vote(ballot.by);
+            line.text = format!("{}\n{}", ballot.choice, ballot.why).trim().to_string();
+            (line.thought, line.usage, line.held) = (ballot.thought, ballot.took.usage, ballot.took.held);
+        }
+        self.note(&if cut { format!("{count}. The vote was stopped before all were in") } else { count });
+        self.lines.last_mut().expect("just put down").speaker = Speaker::Tally;
+    }
+
+    /// How many votes are in, and of how many, while there is a vote.
+    pub fn polled(&self) -> Option<(usize, usize)> {
+        let poll = self.poll.as_ref()?;
+        let asked = self.current.as_ref().is_some_and(|cur| cur.votes) as usize;
+        Some((poll.ballots.len(), poll.ballots.len() + poll.left.len() + asked))
+    }
+
+    /// Whether the reply with this id is a vote.
+    fn votes(&self, id: u64) -> bool {
+        self.current.as_ref().is_some_and(|cur| cur.id == id && cur.votes)
+    }
+
+    /// A model's vote arrived. All else it wrote with it is let go of: nobody is to see any of it yet.
+    fn voted(&mut self, id: u64, raw: &str, thought: &str, took: Took) -> Vec<Action> {
+        let Some(who) = self.current.as_ref().map(|cur| cur.who) else { return Vec::new() };
+        let (raw, _) = board::take(raw);
+        let (raw, _) = take_reacts(&raw);
+        let (raw, _) = take_remembers(&raw);
+        let (raw, _) = take_asides(&raw, who, &self.seats, &self.groups(), &self.me);
+        let (raw, _) = take_tasks(&raw);
+        let raw = own(&raw, who, &self.seats, &self.me);
+        let options = self.poll.as_ref().map(|poll| &poll.options[..]).unwrap_or_default();
+        let Some((choice, why)) = votes::ballot(raw, options) else { return self.failed(id, "empty reply") };
+        let tagged = |text: &str| text.trim_end_matches(&format!("@{}", tag(&self.me))).trim().to_string();
+        let ballot = Ballot { by: who, choice, why: tagged(&why), thought: thought.trim().to_string(), took };
+        if let Some(poll) = &mut self.poll {
+            poll.ballots.push(ballot);
+        }
+        self.current = None;
+        self.after()
+    }
+
     /// The model that spoke last.
     fn last_spoke(&self) -> Option<Who> {
         self.lines.iter().rev().find_map(|line| match line.speaker {
@@ -1131,6 +1237,9 @@ impl Turns {
     fn after(&mut self) -> Vec<Action> {
         if let Some(who) = self.asked.pop_front() {
             return self.ask(who, true);
+        }
+        if let Some(actions) = self.poll_next() {
+            return actions;
         }
         while let Some(who) = self.retrying.pop_front() {
             if self.seats.contains(&who) {
@@ -1252,7 +1361,7 @@ impl Turns {
     /// waits for the whole reply. Nothing of a private answer is ever spoken, nor an action.
     pub fn ready(&mut self, id: u64, so_far: &str) -> Option<(Who, String)> {
         let groups = self.groups();
-        let cur = self.current.as_mut().filter(|c| c.id == id && !c.speaking && !c.private)?;
+        let cur = self.current.as_mut().filter(|c| c.id == id && !c.speaking && !c.private && !c.votes)?;
         let acted = self.actions.then(|| crate::markdown::without_actions(so_far));
         let so_far = acted.as_deref().unwrap_or(so_far);
         let plain = &so_far[..so_far.find(['<', '@', '[', '`', '*', '_']).unwrap_or(so_far.len())];
@@ -1285,6 +1394,9 @@ impl Turns {
         thought: &str,
         took: Took,
     ) -> Vec<Action> {
+        if self.votes(id) {
+            return self.voted(id, raw, thought, took);
+        }
         let start = self.lines.len();
         let actions = self.replied_with(id, raw, files);
         let end = self.lines.len();
@@ -1304,6 +1416,9 @@ impl Turns {
 
     /// A model's reply arrived, with the names of the files it handed over (kept already).
     pub fn replied_with(&mut self, id: u64, raw: &str, files: Vec<String>) -> Vec<Action> {
+        if self.votes(id) {
+            return self.voted(id, raw, "", Took::default());
+        }
         let Some(cur) = self.current.as_mut().filter(|c| c.id == id && !c.speaking) else {
             return Vec::new();
         };
@@ -1815,6 +1930,7 @@ impl Turns {
         if let Some(cur) = self.current.take() {
             self.cut_off(&cur);
         }
+        self.close_poll(true);
         self.queue.clear();
         self.asked.clear();
         self.reporting.clear();
@@ -2001,6 +2117,9 @@ impl Turns {
             return Err(format!("{} is not here any more to get it", gone.name()));
         }
         sent.text = self.worded(sent.to.is_empty(), sent.deed, text, &sent.files)?;
+        if sent.deed == Deed::Vote {
+            votes::read(&sent.text)?;
+        }
         Ok(sent)
     }
 
@@ -2036,6 +2155,7 @@ impl Turns {
         if stops {
             // Not `cut_off`: what was heard of it is not kept.
             self.current = None;
+            self.poll = None;
             actions = self.cut_but(alone);
         } else if let Some(cur) = &mut self.current {
             cur.from -= lines.iter().filter(|at| **at < cur.from).count();
@@ -2260,11 +2380,14 @@ impl Turns {
                 Deed::Did => format!("({} {}{})", self.me, line.text, attached(line)),
                 Deed::Happened => format!("(What happens: {}{})", line.text, attached(line)),
                 Deed::Ooc => format!("({}, out of character: {}{})", self.me, line.text, attached(line)),
+                Deed::Vote => format!("({} puts to a vote: {})", self.me, line.text),
             },
             Speaker::Model(who) => format!("{}: {}{}", who.name(), line.text, attached(line)),
             Speaker::Joined(who) => format!("({} joined the call)", who.name()),
             Speaker::Left(who) => format!("({} left the call)", who.name()),
             Speaker::Failed(who) => format!("({} did not answer: {})", who.name(), line.text),
+            Speaker::Vote(who) => format!("({} voted {})", who.name(), line.text.replacen('\n', ": ", 1)),
+            Speaker::Tally => format!("(The votes: {})", line.text),
             Speaker::Brief if line.text.is_empty() => {
                 format!("({} took away the instructions for this call)", self.me)
             }
@@ -2500,6 +2623,23 @@ impl Turns {
             }
             return tail;
         }
+        if let Some(poll) =
+            self.poll.as_ref().filter(|_| self.current.as_ref().is_some_and(|c| c.who == who && c.votes))
+        {
+            let choose = if poll.options.is_empty() {
+                "your choice alone, in as few words as it takes".to_string()
+            } else {
+                format!("your choice alone, exactly one of these: {}", poll.options.join(" / "))
+            };
+            let told = format!(
+                "{} puts this to a vote: \"{}\". Everyone votes without seeing the others' votes, and all are shown at \
+                 once when they are in: decide for yourself. Write on the first line {choose}. On the second line say \
+                 why, in a sentence or two. Write nothing else, and tag nobody.",
+                self.me, poll.question
+            );
+            tail.push(("What to answer", told));
+            return tail;
+        }
         tail.extend(self.cue(who, first).map(|cue| ("What to answer", cue)));
         tail.extend(self.passed_over(who, first).map(|over| ("What to answer", over)));
         if !private.is_empty() {
@@ -2556,6 +2696,9 @@ impl Turns {
             }
             Deed::Ooc => format!("{me} said this out of character: \"{latest}\". {OUT_OF_CHARACTER}"),
             Deed::Happened => format!("The latest thing to happen: \"{latest}\". React to that{after}."),
+            Deed::Vote => {
+                format!("{me} had you all vote, and that is over: \"{latest}\". Say what you make of it{after}.")
+            }
         })
     }
 
@@ -2606,7 +2749,7 @@ impl Turns {
     pub fn private(&self, who: Who) -> Vec<String> {
         let entry = |line: &Line| match line.speaker {
             Speaker::Aside { from, to } if from == HUMAN && to == who => Some(match line.deed {
-                Deed::Said => format!("{} to you: {}{}", self.me, line.text, attached(line)),
+                Deed::Said | Deed::Vote => format!("{} to you: {}{}", self.me, line.text, attached(line)),
                 Deed::Did => format!("(Only you see this: {} {}{})", self.me, line.text, attached(line)),
                 Deed::Ooc => {
                     format!("({} to you, out of character: {}{})", self.me, line.text, attached(line))
@@ -2687,6 +2830,7 @@ impl Turns {
             private,
             begun: String::new(),
             paused: false,
+            votes: false,
             from: self.lines.len(),
         });
         vec![Action::Ask { id, who, solo: private || self.solo }]
@@ -3222,6 +3366,85 @@ mod tests {
         assert!(t.names(Claude));
         t.clear();
         assert!(t.board.is_empty());
+    }
+
+    /// Who is asked next, and by which number.
+    fn voter(actions: &[Action]) -> (u64, Who) {
+        let ask = actions.iter().find_map(|action| match action {
+            Action::Ask { id, who, .. } => Some((*id, *who)),
+            _ => None,
+        });
+        ask.expect("somebody is asked")
+    }
+
+    #[test]
+    fn a_vote_is_shown_once_all_are_in() {
+        let mut t = three(4);
+        assert!(t.vote("Where? | here").is_err() && t.lines.is_empty());
+        let (id, who) = voter(&t.vote("Where to eat? | pizza | sushi").unwrap());
+        let first = who;
+        assert_eq!((t.polled(), t.lines.len()), (Some((0, 3)), 1));
+        assert!(t.vote("And when?").is_err(), "one at a time");
+        let prompt = t.prompt(who);
+        assert!(
+            prompt.contains("exactly one of these: pizza / sushi") && prompt.contains("Where to eat?\"."),
+            "{prompt}"
+        );
+        assert_eq!(t.ready(id, "Pizza. It is quick and it is cheap. And "), None, "never read aloud");
+        // Notes and tags are no part of it, and none is seen yet.
+        let raw = "**Pizza**\nIt is quick. <note>secret</note> @Kim";
+        let took = Took { usage: Some(Usage::default()), held: None };
+        let (id, who) = voter(&t.replied_thinking(id, raw, Vec::new(), "hm", took));
+        assert_eq!((t.polled(), t.lines.len()), (Some((1, 3)), 1));
+        assert!(!t.prompt(who).to_lowercase().contains("quick"));
+        let (id, third) = voter(&t.failed(id, "down"));
+        assert_ne!(third, who);
+        t.typed("Thanks");
+        // Nobody is asked by the count, but what was typed meanwhile goes in after it.
+        let (_, _) = voter(&t.replied(id, "sushi"));
+        let kinds: Vec<Speaker> = t.lines.iter().map(|line| line.speaker).collect();
+        assert_eq!(
+            kinds,
+            [
+                Speaker::Human,
+                Speaker::Failed(who),
+                Speaker::Vote(first),
+                Speaker::Vote(third),
+                Speaker::Tally,
+                Speaker::Human
+            ]
+        );
+        assert!(t.lines[2].text.starts_with("pizza\nIt is quick.") && !t.lines[2].text.contains("secret"));
+        assert_eq!((t.lines[2].thought.as_str(), t.lines[2].usage), ("hm", Some(Usage::default())));
+        assert_eq!(t.lines[4].text, format!("pizza 1 ({}), sushi 1 ({})", first.name(), third.name()));
+        assert!(t.prompt(first).contains("(The votes: pizza 1") && t.polled().is_none());
+        assert!(t.names(first));
+    }
+
+    #[test]
+    fn a_vote_that_is_stopped_shows_what_is_in_and_one_taken_back_nothing() {
+        let mut t = three(4);
+        let (id, _) = voter(&t.vote("Go home?").unwrap());
+        t.replied(id, "Yes");
+        assert_eq!(t.cut(), vec![Action::Silence]);
+        assert!(t.lines.last().unwrap().text.starts_with("Yes 1 (") && t.phase() == Phase::Idle);
+        assert!(t.lines.last().unwrap().text.ends_with("stopped before all were in"));
+
+        let mut t = three(4);
+        let (id, _) = voter(&t.vote("Go home?").unwrap());
+        t.replied(id, "Yes");
+        assert!(t.fresh(0) && t.sent(0).unwrap().typed() == "/vote Go home?");
+        t.remove(0, false).unwrap();
+        assert!(t.lines.is_empty() && t.phase() == Phase::Idle && t.polled().is_none());
+
+        // One that leaves is not waited for.
+        let mut t = three(4);
+        let (id, who) = voter(&t.vote("Go home?").unwrap());
+        let rest: Vec<Who> = t.seats().iter().copied().filter(|seat| *seat != who).collect();
+        t.leave(rest[0]);
+        t.leave(rest[1]);
+        assert!(t.replied(id, "No").is_empty());
+        assert_eq!(t.lines.last().unwrap().text, format!("No 1 ({})", who.name()));
     }
 
     #[test]

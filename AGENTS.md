@@ -74,8 +74,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/turns.rs` | Who answers, in what order, the reply cap. Pure state machine. |
 | `src/summary.rs` | The summary of what seats are no longer shown (`Summary`, in `Turns`): how far it is written, what its writer is told, what drops it. Pure; `Engine::summarise` runs it. |
 | `src/board.rs` | The board of a conversation (`Board`, in `Turns`): its sections, what a seat's `<board>` tag does to one, undo, the user's own edit merged with what changed meanwhile. Pure. |
+| `src/votes.rs` | A vote (`/vote`): its question and choices read, a reply read as a ballot, the count. Pure; `Turns::poll` runs it. |
 | `src/news.rs` | What there is to tell of a conversation nobody is looking at (`Told::news`), for a notification. Pure. |
-| `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
+| `src/command.rs` | Commands typed in the message box (`/me`, `/it`, `/ooc`, `/roll`, `/vote`, `/to`, `/next`), read; `Engine::command` carries them out. Pure. |
 | `src/backend.rs` | Runs `claude` / `codex` / `grok`, one process per reply (`Backend` trait); `Source` picks CLI or API |
 | `src/prompt.rs` | A seat's system prompt, block by block (`TEXTS`), each with the setting it is there for, and the user's own wordings (`Config::prompt`, a conversation's `wordings`). Pure. |
 | `src/api.rs` | Gemini, DeepSeek and other servers: one request per reply, and its tool loop. Requests in chat completions' form |
@@ -443,6 +444,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   at `deed`. `/next` adds no line: `Turns::go_on` sets `nudged`, so `cue` does not have the last
   message answered again, until the next one. A new command goes in `command.rs` and in `COMMANDS` in
   `app.js`; only typed text is read for one, never speech.
+- A vote (`Turns::poll`) asks the seats one at a time and keeps the ballots out of `lines` until all are in, or it is cut: no line, prompt, file or
+  notification may hold one before that. So `Turns::voted` drops the notes, tasks and board changes in such a reply, and a vote lost with the app is gone.
 - With `Turns::fair` on, a seat's tag (and the pass of a reply without one) goes through
   `Turns::may_go`: since the seat that has waited longest last spoke, one other may have a second turn,
   no more. Only turns since the user's last message count, so those they asked for one by one refuse no tag. A refused tag stays in `Line::to`, so a line's `to` is who was spoken to, not always who went

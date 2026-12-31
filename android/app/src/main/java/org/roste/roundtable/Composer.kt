@@ -53,6 +53,7 @@ private val COMMANDS = listOf(
     Triple("it", "something happens", false),
     Triple("ooc", "out of character", false),
     Triple("roll", "roll dice", true),
+    Triple("vote", "all vote, then see", false),
     Triple("to", "to one alone", false),
     Triple("next", "let them go on", true),
 )

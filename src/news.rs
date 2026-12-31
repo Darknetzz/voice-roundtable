@@ -100,7 +100,7 @@ fn replied(lines: &[Line]) -> Option<What> {
     let (mut who, mut failed) = (Vec::new(), None);
     for line in lines {
         match line.speaker {
-            Speaker::Model(from) if !who.contains(&from) => who.push(from),
+            Speaker::Model(from) | Speaker::Vote(from) if !who.contains(&from) => who.push(from),
             Speaker::Aside { from, to } if from != HUMAN && to == HUMAN && !who.contains(&from) => who.push(from),
             Speaker::Failed(from) => failed = Some(from),
             _ => {}

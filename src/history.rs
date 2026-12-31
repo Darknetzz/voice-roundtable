@@ -201,6 +201,8 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Brief
         | Speaker::Tool { .. }
         | Speaker::Roll { .. }
+        | Speaker::Vote(_)
+        | Speaker::Tally
         | Speaker::Task { .. }
         | Speaker::Remember { .. }
         | Speaker::Board { .. }
@@ -781,12 +783,13 @@ fn entry(line: &Line, me: &str) -> Option<String> {
             Deed::Did => format!("*{me} {}*", line.text),
             Deed::Happened => format!("*{}*", line.text),
             Deed::Ooc => format!("**{me} (out of character):** {}", line.text),
+            Deed::Vote => format!("**{me} (to a vote):** {}", line.text),
         },
         Speaker::Model(who) => format!("**{}:** {}", who.name(), line.text),
         Speaker::Note => return None,
         Speaker::Aside { from, to } if from == HUMAN => {
             let text = match line.deed {
-                Deed::Said => line.text.clone(),
+                Deed::Said | Deed::Vote => line.text.clone(),
                 Deed::Did => format!("*{me} {}*", line.text),
                 Deed::Happened => format!("*{}*", line.text),
                 Deed::Ooc => format!("(out of character) {}", line.text),
@@ -804,6 +807,8 @@ fn entry(line: &Line, me: &str) -> Option<String> {
         Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
         Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
         Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
+        Speaker::Vote(who) => format!("*{} voted* {}", who.name(), line.text.replacen('\n', ": ", 1)),
+        Speaker::Tally => format!("**The votes:** {}", line.text),
         Speaker::Roll { by, .. } => format!("*{} {}.*", by.name(), line.text),
         Speaker::Task { by, job } => {
             let by = if by == HUMAN { me } else { by.name() };
@@ -842,6 +847,8 @@ pub(crate) fn shareable(line: &Line) -> bool {
         | Speaker::Left(_)
         | Speaker::Task { .. }
         | Speaker::Roll { private: false, .. }
+        | Speaker::Vote(_)
+        | Speaker::Tally
         | Speaker::Worked(_) => true,
         Speaker::Aside { .. }
         | Speaker::Tool { .. }

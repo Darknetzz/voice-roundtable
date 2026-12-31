@@ -177,6 +177,14 @@ fn shown(engine: &Engine, view: &View, id: u64) -> Value {
                 let text = format!("{} {}", line["name"].as_str().unwrap_or(""), line["text"].as_str().unwrap_or(""));
                 (line["kind"], line["text"]) = ("note".into(), text.into());
             }
+            if line["kind"] == "vote" || line["kind"] == "tally" {
+                let text = line["text"].as_str().unwrap_or("").replacen('\n', ": ", 1);
+                let text = match line["name"].as_str().filter(|name| !name.is_empty()) {
+                    Some(name) => format!("{name} voted {text}"),
+                    None => format!("The votes: {text}"),
+                };
+                (line["kind"], line["text"]) = ("note".into(), text.into());
+            }
             // The board itself is shown on the computer.
             if line["kind"] == "board" {
                 let word = |key: &str| line[key].as_str().unwrap_or_default().to_string();

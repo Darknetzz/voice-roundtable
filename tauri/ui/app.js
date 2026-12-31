@@ -171,6 +171,19 @@ function line(shown, tags, whole, picture) {
     el.append(who, ` used ${shown.text}`);
     return el;
   }
+  // How a seat voted: its choice, and on the next line why. A model's text, shown as text.
+  if (shown.kind === "vote") {
+    const [choice, why] = shown.text.split("\n");
+    const who = make("span", "", shown.name);
+    if (shown.colour) who.style.color = rgb(shown.colour);
+    if (shown.seat) opens(who, shown.seat);
+    el.append(who, " voted ", make("strong", "", choice), ...(why ? [`: ${why}`] : []));
+    return el;
+  }
+  if (shown.kind === "tally") {
+    el.append(symbol("lucide/vote"), ` ${shown.text}`);
+    return el;
+  }
   // Dice a seat had the app roll. What they were for is a model's text.
   if (shown.kind === "roll") {
     const who = make("span", "", shown.name);
@@ -324,6 +337,7 @@ function line(shown, tags, whole, picture) {
     name.append(pill);
   }
   if (shown.deed === "ooc") name.append(make("span", "private", "Out of character"));
+  if (shown.deed === "vote") name.append(make("span", "private", symbol("lucide/vote"), "To a vote"));
   // At the right edge: its reasoning, when it was said and the tokens it took. The buttons shown when
   // it is pointed at go before them, where the room kept for those is no hole at the edge.
   const meta = make("span", "meta");
@@ -2660,6 +2674,7 @@ const COMMANDS = [
   ["it", "something happens, by nobody"],
   ["ooc", "say something out of character"],
   ["roll", "roll dice: 2d6+1, or one die", "bare"],
+  ["vote", "everyone votes, then all votes are shown: Where? | here | there"],
   ["to", "write to one of them alone, or to each of a group"],
   ["next", "let them go on, or one of them by name", "bare"],
 ];
