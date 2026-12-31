@@ -2260,6 +2260,7 @@ impl Default for Config {
                 ("images".into(), false),
                 ("web".into(), false),
                 ("board".into(), false),
+                ("dice".into(), false),
             ]),
             hotkeys: Hotkeys::default(),
             git: Git::default(),

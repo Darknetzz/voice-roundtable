@@ -94,6 +94,8 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
 | `src/plugin/images.rs` | Images: the `<image>` blocks of a reply taken out (`take`) and drawn by ComfyUI or a server with OpenAI's `images/generations` (`Artist`) |
 | `src/plugin/board.rs` | Board: what it is called and whether it is on; no tools |
+| `src/plugin/dice.rs` | Dice & calculator: the tools `dice_roll` and `dice_calculate`, as seats are offered them |
+| `src/sums.rs` | The calculator: a sum read and worked out, as fractions while they fit. Pure. |
 | `src/plugin/web.rs` | Web: the tools seats are offered (`web_fetch`, `web_search`) and the page's Try the search |
 | `src/web.rs` | The way from a seat's tool to the app (`Asker`, `Desk`), the sites that wait for the user (`Ask`), and which are allowed (`listed`) |
 | `src/web/fetch.rs` | The requests themselves: addresses checked, redirects followed one at a time, a page made Markdown (`htmd`), a search |
@@ -329,6 +331,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 - The board is in the prompt after the transcript (`tail`), not in the system prompt: that is on a command line. `Board::edition` is what makes the
   file saved, and numbers the changes; `Turns::edition` stays. Deleting messages leaves the board as it is. A line knows its change by number: past
   `MAX_CHANGES` it can no longer be looked at or undone. No phone is sent the board, only the lines, as notes.
+- A seat's dice are rolled by the engine (`Engine::roll`), asked for by the way the web is (`web::Asker`, `Desk`), and put down at once
+  (`Turns::rolled`), before the seat knows: so no roll can be hidden or made up, and rolling again until it suits is seen. `Turns::used` leaves out the
+  tool's own line for one. A `Speaker::Roll` is `private` as the reply was.
 - A site waits for the user (`Conversation::asks`) only while its seat is the one thinking and no longer than `web::WAIT`; what is allowed with
   Allow is in memory alone, and No counts until the conversation is idle. A use of a web tool ends within `web::LIMIT`: the CLIs drop
   a tool after a minute. No phone is sent the asks.

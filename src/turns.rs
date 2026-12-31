@@ -187,6 +187,12 @@ pub enum Speaker {
         shared: bool,
         fate: Fate,
     },
+    /// Dice a model had the app roll, and what came of it. Shown to the models unless it was for a private answer,
+    /// never spoken.
+    Roll {
+        by: Who,
+        private: bool,
+    },
     /// A change a model made to the board, by its number there (0 for one refused), and what became of it. The
     /// text says what was done, or why not: that is for the one who tried alone. Never spoken.
     Board {
@@ -271,6 +277,9 @@ pub struct Used {
     pub tool: String,
     pub failed: Option<String>,
 }
+
+/// The most times one reply may have dice rolled.
+const MAX_ROLLS: usize = 10;
 
 /// Tokens a reply or a piece of work took, as its CLI or server counted them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -824,6 +833,7 @@ impl Turns {
                     Speaker::Model(named) | Speaker::Failed(named) => named == who,
                     Speaker::Aside { from, to } => from == who || to == who,
                     Speaker::Tool { by, .. }
+                    | Speaker::Roll { by, .. }
                     | Speaker::Task { by, .. }
                     | Speaker::Worked(by)
                     | Speaker::Remember { by, .. }
@@ -1190,7 +1200,9 @@ impl Turns {
             return;
         };
         let speaker = Speaker::Tool { by: cur.who, private: cur.private };
-        for one in used {
+        // A roll has its own line already.
+        let rolled = |one: &&Used| one.tool == crate::plugin::dice::ROLL && one.failed.is_none();
+        for one in used.iter().filter(|one| !rolled(one)) {
             let mut text = squash(&format!("{} {}", one.server, one.tool));
             if let Some(why) = &one.failed {
                 let why: String = squash(why).chars().take(MAX_FAILURE_CHARS).collect();
@@ -1213,6 +1225,20 @@ impl Turns {
                 readers: Vec::new(),
             });
         }
+    }
+
+    /// The seat whose reply is awaited had dice rolled: put it down now, before it has said anything of it, so that
+    /// everyone sees each roll. False if it has rolled enough for one reply, or is not the one awaited.
+    pub fn rolled(&mut self, who: Who, text: &str) -> bool {
+        let Some(cur) = self.current.as_ref().filter(|cur| cur.who == who && !cur.speaking) else { return false };
+        let speaker = Speaker::Roll { by: who, private: cur.private };
+        if self.lines[cur.from..].iter().filter(|line| line.speaker == speaker).count() >= MAX_ROLLS {
+            return false;
+        }
+        self.note("");
+        let line = self.lines.last_mut().expect("just put down");
+        (line.speaker, line.text) = (speaker, squash(text));
+        true
     }
 
     /// Who is asked for the reply with this id, while it is awaited.
@@ -1863,7 +1889,7 @@ impl Turns {
     fn in_progress(&self, index: usize) -> bool {
         self.current.as_ref().is_some_and(|cur| {
             let by = match self.lines[index].speaker {
-                Speaker::Tool { by, .. } => Some(by),
+                Speaker::Tool { by, .. } | Speaker::Roll { by, .. } => Some(by),
                 speaker => speaker.replied(),
             };
             index >= cur.from && by == Some(cur.who)
@@ -1875,8 +1901,10 @@ impl Turns {
     pub fn fresh(&self, index: usize) -> bool {
         let Some(copies) = self.copies(index) else { return false };
         (copies.end..self.lines.len()).all(|at| {
-            matches!(self.lines[at].speaker, Speaker::Note | Speaker::Failed(_) | Speaker::Tool { .. })
-                || self.in_progress(at)
+            matches!(
+                self.lines[at].speaker,
+                Speaker::Note | Speaker::Failed(_) | Speaker::Tool { .. } | Speaker::Roll { .. }
+            ) || self.in_progress(at)
         })
     }
 
@@ -1908,7 +1936,7 @@ impl Turns {
             let public = to.is_empty() && (self.current.is_none() || self.answers(index));
             let begun = after(copies.end).filter(|at| match self.lines[*at].speaker {
                 Speaker::Note => false,
-                Speaker::Tool { by, private: true } => to.contains(&by),
+                Speaker::Tool { by, private: true } | Speaker::Roll { by, private: true } => to.contains(&by),
                 _ => public,
             });
             return Some(own.chain(begun).collect());
@@ -1920,7 +1948,9 @@ impl Turns {
         // The tools it used for this, unless there is more of the same reply.
         let more = self.lines.get(index + 1).is_some_and(|next| next.speaker.replied() == Some(who));
         let tools = self.lines[..index].iter().rev();
-        let tools = tools.take_while(|l| matches!(l.speaker, Speaker::Tool { by, .. } if by == who)).count();
+        let its =
+            |line: &&Line| matches!(line.speaker, Speaker::Tool { by, .. } | Speaker::Roll { by, .. } if by == who);
+        let tools = tools.take_while(its).count();
         Some((index - if more { 0 } else { tools }..=index).collect())
     }
 
@@ -2240,6 +2270,7 @@ impl Turns {
             }
             Speaker::Brief => format!("({} changed the instructions for this call)", self.me),
             Speaker::Tool { by, private: false } => format!("({} used {})", by.name(), line.text),
+            Speaker::Roll { by, private: false } => format!("({} {})", by.name(), line.text),
             Speaker::Task { by, job } => {
                 let by = if by == HUMAN { self.me.as_str() } else { by.name() };
                 let project = line.project.as_deref().unwrap_or("");
@@ -2258,6 +2289,7 @@ impl Turns {
             Speaker::Note
             | Speaker::Aside { .. }
             | Speaker::Tool { private: true, .. }
+            | Speaker::Roll { private: true, .. }
             | Speaker::Remember { .. }
             | Speaker::Board { .. } => {
                 return None;

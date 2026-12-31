@@ -3912,6 +3912,7 @@ const SOURCES = {
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
   web: ["Web", "--syn-property", "plugin-web", "app:plugin-web"],
   board: ["Board", "--git-added", "plugin-board", "app:plugin-board"],
+  dice: ["Dice & calculator", "--syn-number", "plugin-dice", "app:plugin-dice"],
   reactions: ["Reactions", "--syn-keyword", "seat", "seat"],
   about: ["About you", "--good", "you", "app:you"],
   brief: ["This conversation's instructions", "--accent", "prompt", "brief"],

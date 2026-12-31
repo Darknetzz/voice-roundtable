@@ -43,6 +43,7 @@ pub mod remote;
 pub mod scenario;
 pub mod stt;
 pub mod summary;
+pub mod sums;
 #[cfg(feature = "desk")]
 pub mod terminal;
 pub mod tts;

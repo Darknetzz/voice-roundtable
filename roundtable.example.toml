@@ -295,6 +295,7 @@ todos = false                # TODO, FIXME, HACK and XXX comments listed in a pa
 memories = false             # short facts seats know in every conversation, each approved by you
 images = false               # seats describe pictures, and the server under [images] draws them
 board = false                # one document in each conversation that you and the seats write together
+dice = false                 # seats roll dice that everyone sees, and have sums worked out
 web = false                  # seats open web pages and search the web, as [web] says
 
 # The Git plugin.

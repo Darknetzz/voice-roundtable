@@ -417,6 +417,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
             Speaker::Left(who) => ("left", who.name().to_string(), Some(colour_of(who))),
             Speaker::Brief => ("brief", String::new(), None),
             Speaker::Tool { by, .. } => ("tool", by.name().to_string(), Some(colour_of(by))),
+            Speaker::Roll { by, .. } => ("roll", by.name().to_string(), Some(colour_of(by))),
             Speaker::Task { by, .. } if by == HUMAN => ("task", "You".to_string(), Some(config.colour)),
             Speaker::Task { by, .. } => ("task", by.name().to_string(), Some(colour_of(by))),
             Speaker::Remember { by, .. } => ("remember", by.name().to_string(), Some(colour_of(by))),
@@ -437,7 +438,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         let icon = match line.speaker {
             Speaker::Model(who) | Speaker::Aside { from: who, .. } | Speaker::Tool { by: who, .. } => agent(who),
             Speaker::Task { by, .. } if by != HUMAN => agent(by),
-            Speaker::Remember { by, .. } | Speaker::Board { by, .. } => agent(by),
+            Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => agent(by),
             Speaker::Task { .. } | Speaker::Worked(_) => None,
             Speaker::Human
             | Speaker::Note
@@ -461,7 +462,7 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
                 Some(who.name())
             }
             Speaker::Task { by: who, .. } if who != HUMAN => Some(who.name()),
-            Speaker::Remember { by, .. } | Speaker::Board { by, .. } => Some(by.name()),
+            Speaker::Remember { by, .. } | Speaker::Board { by, .. } | Speaker::Roll { by, .. } => Some(by.name()),
             _ => who.map(|who| who.name()),
         };
         let who = who.filter(|who| engine.here.turns.seats().contains(who)).map(|who| (who.name(), who.tag()));

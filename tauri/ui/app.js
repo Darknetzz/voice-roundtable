@@ -171,6 +171,14 @@ function line(shown, tags, whole, picture) {
     el.append(who, ` used ${shown.text}`);
     return el;
   }
+  // Dice a seat had the app roll. What they were for is a model's text.
+  if (shown.kind === "roll") {
+    const who = make("span", "", shown.name);
+    if (shown.colour) who.style.color = rgb(shown.colour);
+    if (shown.seat) opens(who, shown.seat);
+    el.append(symbol("lucide/dices"), who, ` ${shown.text}`);
+    return el;
+  }
   // Work handed to a project's code agent: who asked, the work, how far it got, and what you
   // may do about it. The work is a model's text: shown as text.
   if (shown.kind === "task") {

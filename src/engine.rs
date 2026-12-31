@@ -454,6 +454,8 @@ struct Open {
     memories: Option<(Known, bool)>,
     /// Whether it has the web, and if so whether it may search.
     web: Option<bool>,
+    /// Whether it may roll dice and have sums worked out.
+    dice: bool,
 }
 
 /// What the seats' backends are made from.
@@ -470,6 +472,8 @@ struct Tables<'a> {
     memories: Option<&'a std::path::Path>,
     /// The desk's folder, the conversation and whether there is a search, where the seats have the web.
     web: Option<(&'a std::path::Path, Key, bool)>,
+    /// The desk's folder and the conversation, where the seats have dice.
+    dice: Option<(&'a std::path::Path, Key)>,
 }
 
 impl Tables<'_> {
@@ -512,6 +516,12 @@ impl Tables<'_> {
         Some(web::Asker { folder: folder.into(), key, seat: seat.who().name().into(), search })
     }
 
+    /// A seat's way to the dice, likewise.
+    fn roller(&self, seat: &Seat) -> Option<web::Asker> {
+        let (folder, key) = self.dice.filter(|_| !self.toolless(seat))?;
+        Some(web::Asker { folder: folder.into(), key, seat: seat.who().name().into(), search: false })
+    }
+
     /// All of it, for what the seat is told.
     fn opened(&self, seat: &Seat) -> Open {
         Open {
@@ -520,6 +530,7 @@ impl Tables<'_> {
             past: self.looks_back(seat),
             memories: self.known(seat).map(|known| (known, !self.toolless(seat))),
             web: self.asker(seat).map(|asker| asker.search),
+            dice: self.roller(seat).is_some(),
         }
     }
 
@@ -538,7 +549,8 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
             let (projects, plugins) = (tables.projects.to_vec(), plugin::for_seats(config));
             let (past, memories, web) = (tables.past.clone(), tables.known(seat), tables.asker(seat));
-            let reach = Reach { projects, plugins, past, memories, web };
+            let dice = tables.roller(seat);
+            let reach = Reach { projects, plugins, past, memories, web, dice };
             let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
@@ -547,10 +559,14 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
     roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
 }
 
-/// The folder seats' tools ask for the web in, while the plugin is on. None too if there can be none: they
-/// are then not offered it.
+/// Whether seats' tools need the app to do something: open a page or roll dice.
+fn asks_the_app(config: &Config) -> bool {
+    plugin::is_on(config, plugin::web::ID) || plugin::is_on(config, plugin::dice::ID)
+}
+
+/// The folder they ask in. None too if there can be none: they are then not offered those tools.
 fn desk(config: &Config) -> Option<web::Desk> {
-    plugin::is_on(config, plugin::web::ID).then(web::Desk::open)?.ok()
+    asks_the_app(config).then(web::Desk::open)?.ok()
 }
 
 /// What the engine shares with the threads that listen and speak, and where events come in.
@@ -1854,7 +1870,9 @@ impl Engine {
         let (on, projects) = (&self.here.on[..], &self.here.projects[..]);
         let desk = self.desk.as_ref().filter(|_| self.surfs());
         let web = desk.map(|desk| (desk.folder.as_path(), self.here.key, self.config.web.searches()));
-        Tables { sources, connectors, providers, on, projects, past, memories, web }
+        let desk = self.desk.as_ref().filter(|_| plugin::is_on(&self.config, plugin::dice::ID));
+        let dice = desk.map(|desk| (desk.folder.as_path(), self.here.key));
+        Tables { sources, connectors, providers, on, projects, past, memories, web, dice }
     }
 
     /// Whether the seats in the conversation have the web, those of them that take tools.
@@ -1873,6 +1891,11 @@ impl Engine {
             self.looked = Instant::now();
         }
         for (asked, reply) in left {
+            if asked.tool == plugin::dice::ROLL {
+                let here = self.focus(asked.key);
+                reply.send(if here { self.roll(&asked) } else { Err(anyhow::anyhow!("the conversation is closed")) });
+                continue;
+            }
             if !self.focus(asked.key) || !self.surfs() || !self.thinks(&asked.seat) {
                 reply.send(Err(anyhow::anyhow!("the web is not open to you now")));
                 continue;
@@ -1902,6 +1925,23 @@ impl Engine {
             self.settle_sites();
         }
         self.focus(back);
+    }
+
+    /// Roll the dice a seat asked for, and put it down for everyone. What it is told is what they see.
+    fn roll(&mut self, asked: &web::Asked) -> anyhow::Result<String> {
+        const MAX_FOR: usize = 100;
+        let text = |key: &str| asked.arguments[key].as_str().unwrap_or("").trim().to_string();
+        let on = plugin::is_on(&self.config, plugin::dice::ID) && self.thinks(&asked.seat);
+        anyhow::ensure!(on, "you cannot roll now");
+        let dice = command::Dice::parse(&text("dice").replace(' ', ""));
+        let dice = dice.context("write the dice as 2d6, d20 or 3d8+2: up to 100 dice of 2 to 1000 sides")?;
+        let what: String = text("for").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_FOR).collect();
+        let what = what.strip_prefix("for ").unwrap_or(&what);
+        let what = if what.is_empty() { String::new() } else { format!("for {what}") };
+        let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
+        let said = dice.roll("", &what, random).trim_start().to_string();
+        anyhow::ensure!(self.here.turns.rolled(Who::new(&asked.seat), &said), "you have rolled enough for one reply");
+        Ok(format!("{} {said}", asked.seat))
     }
 
     /// Whether a seat of this name is working on a reply in the conversation being worked on.
@@ -2248,6 +2288,7 @@ impl Engine {
             past: open.past,
             memories: recalled.as_ref(),
             web: open.web,
+            dice: open.dice,
             board: turns.boarding,
             handoff: plugin::is_on(&self.config, "handoff"),
             brief: turns.brief(),
@@ -2924,7 +2965,7 @@ impl Engine {
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
         self.set_volumes(self.config.volume, self.config.sound_volume);
-        if self.desk.is_some() != plugin::is_on(&self.config, plugin::web::ID) {
+        if self.desk.is_some() != asks_the_app(&self.config) {
             self.desk = desk(&self.config);
         }
         // Before the voices are looked at again, which a call would keep as they are.
@@ -4322,6 +4363,42 @@ pub(crate) mod tests {
         rig.here.turns.typed("hello");
         assert_eq!(wants(&mut rig, "Claude", "c.no").recv(), Ok(true));
         assert!(wants(&mut rig, "Claude", "a.no").try_recv().is_err());
+    }
+
+    #[test]
+    fn a_seats_dice_are_rolled_by_the_app_and_seen_by_everyone() {
+        let mut rig = surfing(|config| {
+            config.plugins.insert(plugin::web::ID.into(), false);
+            config.plugins.insert(plugin::dice::ID.into(), true);
+        });
+        assert!(rig.here.seated.iter().all(|seat| seat.open.dice && seat.open.web.is_none()));
+        let ask = |rig: &mut Rig, place: usize, arguments: serde_json::Value| {
+            let roller = rig.tables().roller(&rig.here.cast[place]).unwrap();
+            let asking = std::thread::spawn(move || roller.call(plugin::dice::ROLL, &arguments));
+            while !asking.is_finished() {
+                rig.tick(&[]);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            asking.join().unwrap()
+        };
+        let said = ask(&mut rig, 0, serde_json::json!({ "dice": "2d6", "for": "the\nlock" })).unwrap();
+        let line = rig.here.turns.lines.last().unwrap();
+        assert_eq!(line.speaker, Speaker::Roll { by: Who::new("Claude"), private: false });
+        assert!(line.text.starts_with("rolls 2d6 for the lock: ") && said == format!("Claude {}", line.text), "{said}");
+        assert!(rig.here.turns.transcript().contains(&format!("({said})")));
+        assert!(ask(&mut rig, 0, serde_json::json!({ "dice": "a coin" })).unwrap_err().to_string().contains("2d6"));
+        assert!(ask(&mut rig, 1, serde_json::json!({ "dice": "d6" })).is_err(), "it is not its turn");
+        for _ in 0..9 {
+            ask(&mut rig, 0, serde_json::json!({ "dice": "d6" })).unwrap();
+        }
+        assert!(ask(&mut rig, 0, serde_json::json!({ "dice": "d6" })).is_err(), "enough for one reply");
+        // The web is not open for that.
+        let asker = rig.tables().roller(&rig.here.cast[0]).unwrap();
+        let asking = std::thread::spawn(move || asker.call("search", &serde_json::json!({ "query": "x" })));
+        while !asking.is_finished() {
+            rig.tick(&[]);
+        }
+        assert!(asking.join().unwrap().is_err());
     }
 
     #[test]

@@ -173,6 +173,10 @@ fn shown(engine: &Engine, view: &View, id: u64) -> Value {
                 let text = format!("{} proposes to remember: {} {said}", word("name"), word("text"));
                 (line["kind"], line["text"]) = ("note".into(), text.into());
             }
+            if line["kind"] == "roll" {
+                let text = format!("{} {}", line["name"].as_str().unwrap_or(""), line["text"].as_str().unwrap_or(""));
+                (line["kind"], line["text"]) = ("note".into(), text.into());
+            }
             // The board itself is shown on the computer.
             if line["kind"] == "board" {
                 let word = |key: &str| line[key].as_str().unwrap_or_default().to_string();

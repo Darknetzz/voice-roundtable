@@ -89,7 +89,7 @@ fn seat_at<'a>(text: &'a str, seats: &[Who]) -> Result<(Who, &'a str), String> {
 
 impl Dice {
     /// `2d6`, `d20`, `3d8+2`, `d6-1`.
-    fn parse(text: &str) -> Option<Dice> {
+    pub fn parse(text: &str) -> Option<Dice> {
         let text = text.to_lowercase();
         let (count, rest) = text.split_once('d')?;
         let at = rest.find(['+', '-']).unwrap_or(rest.len());

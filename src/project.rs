@@ -7,7 +7,7 @@
 
 use crate::history::Past;
 use crate::memories::Known;
-use crate::plugin::{memories as remembering, web as surfing};
+use crate::plugin::{dice, memories as remembering, web as surfing};
 use crate::web::Asker;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,7 @@ const PAST_FLAG: &str = "--conversations";
 const MEMORIES_FLAG: &str = "--memories";
 /// Before the folder the app is asked for the web in, the conversation, the seat, and `search` or `-` without.
 const WEB_FLAG: &str = "--web";
+const DICE_FLAG: &str = "--dice";
 
 const PROTOCOL: &str = "2025-06-18";
 /// The most a tool's answer holds, in characters.
@@ -87,12 +88,15 @@ pub struct Reach {
     pub memories: Option<Known>,
     /// The way to the web, where it is open to it.
     pub web: Option<Asker>,
+    /// The way to the app's dice, where it may roll them and have sums worked out.
+    pub dice: Option<Asker>,
 }
 
 impl Reach {
     /// Nothing to look at, so no tools: the plugins' look at projects.
     pub fn is_empty(&self) -> bool {
-        self.projects.is_empty() && self.past.is_none() && self.memories.is_none() && self.web.is_none()
+        let looks = self.past.is_some() || self.memories.is_some() || self.web.is_some();
+        self.projects.is_empty() && !looks && self.dice.is_none()
     }
 }
 
@@ -428,6 +432,9 @@ pub fn tools(reach: &Reach) -> Vec<(String, &'static str, Value)> {
         let tools = crate::plugin::tools(&[surfing::ID.to_string()]);
         all.extend(tools.into_iter().filter(|(name, ..)| web.search || name != surfing::SEARCH));
     }
+    if reach.dice.is_some() {
+        all.extend(crate::plugin::tools(&[dice::ID.to_string()]));
+    }
     all
 }
 
@@ -508,6 +515,14 @@ pub fn call(reach: &Reach, tool: &str, arguments: &Value) -> Result<String> {
         // The app does it, and asks the user first.
         return web.call(tool.split_once('_').map_or(tool, |(_, tool)| tool), arguments);
     }
+    if let Some(app) = &reach.dice {
+        match tool {
+            // The app rolls, and puts it down for everyone.
+            dice::ROLL => return app.call(tool, arguments),
+            dice::SUM => return crate::sums::work_out(&text("sum")).map_err(anyhow::Error::msg),
+            _ => {}
+        }
+    }
     let projects = &reach.projects;
     anyhow::ensure!(!projects.is_empty(), "there is no tool {tool}");
     if let Some(done) = crate::plugin::call(projects, &reach.plugins, tool, arguments) {
@@ -542,6 +557,10 @@ pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
         let folder = web.folder.to_string_lossy().into_owned();
         args.extend([WEB_FLAG.to_string(), folder, web.key.to_string(), web.seat.clone(), search.to_string()]);
     }
+    if let Some(app) = &reach.dice {
+        let folder = app.folder.to_string_lossy().into_owned();
+        args.extend([DICE_FLAG.to_string(), folder, app.key.to_string(), app.seat.clone()]);
+    }
     for project in &reach.projects {
         args.push(project.name.clone());
         args.push(project.path.to_string_lossy().into_owned());
@@ -550,7 +569,7 @@ pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
 }
 
 /// The reach a command line after `FLAG` gives: the plugins that are on, the conversations, the memories, the
-/// web, then each project's name and folder. None if it cannot be read.
+/// web, the dice, then each project's name and folder. None if it cannot be read.
 fn parsed(mut args: &[String]) -> Option<Reach> {
     let mut reach = Reach::default();
     while let [flag, plugin, more @ ..] = args
@@ -581,6 +600,13 @@ fn parsed(mut args: &[String]) -> Option<Reach> {
         let [folder, key, seat, search, more @ ..] = more else { return None };
         let (folder, key, search) = (folder.into(), key.parse().ok()?, search == "search");
         reach.web = Some(Asker { folder, key, seat: seat.clone(), search });
+        args = more;
+    }
+    if let [flag, more @ ..] = args
+        && flag == DICE_FLAG
+    {
+        let [folder, key, seat, more @ ..] = more else { return None };
+        reach.dice = Some(Asker { folder: folder.into(), key: key.parse().ok()?, seat: seat.clone(), search: false });
         args = more;
     }
     reach.projects = args.as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
@@ -710,6 +736,14 @@ mod tests {
                 assert_eq!((again.web, again.projects), (reach.web, reach.projects));
             }
         }
+        let rolls = Reach { dice: Some(asker(false)), web: Some(asker(true)), ..Reach::default() };
+        let again = parsed(&command(&rolls).unwrap().1[1..]).unwrap();
+        assert_eq!((again.web, again.dice), (rolls.web, rolls.dice));
+        let rolls = Reach { dice: Some(asker(false)), ..Reach::default() };
+        assert_eq!(tool_names(&rolls), [dice::ROLL, dice::SUM]);
+        assert_eq!(call(&rolls, dice::SUM, &json!({ "sum": "6 * 7" })).unwrap(), "42");
+        assert!(call(&rolls, dice::ROLL, &json!({ "dice": "d6" })).is_err(), "nobody at the desk");
+        assert!(!rolls.is_empty() && call(&Reach::default(), dice::SUM, &json!({ "sum": "1" })).is_err());
         let shut = Reach { web: Some(asker(false)), ..Reach::default() };
         for tool in [surfing::SEARCH, surfing::FETCH] {
             assert!(call(&shut, tool, &json!({})).is_err(), "no search, and nobody at the desk");
@@ -851,7 +885,7 @@ mod tests {
         assert!(call(&shut, "conversations_read", &json!({ "id": 1 })).is_err());
 
         // What goes on the command line comes back from it.
-        for reach in [alone, shut, Reach { projects, plugins, past, memories: None, web: None }] {
+        for reach in [alone, shut, Reach { projects, plugins, past, memories: None, web: None, dice: None }] {
             let again = parsed(&command(&reach).unwrap().1[1..]).unwrap();
             assert_eq!((again.projects, again.plugins), (reach.projects, reach.plugins));
             assert_eq!(again.past, reach.past);

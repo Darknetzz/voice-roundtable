@@ -1215,6 +1215,7 @@ button.danger:hover:not(:disabled) {
 .line.joined,
 .line.left,
 .line.tool,
+.line.roll,
 .line.board,
 .line.brief {
   align-self: center;
@@ -1226,6 +1227,7 @@ button.danger:hover:not(:disabled) {
 }
 
 .line.tool,
+.line.roll,
 .line.board {
   max-width: 85%;
   text-align: center;

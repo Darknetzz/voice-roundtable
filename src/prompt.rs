@@ -45,6 +45,8 @@ pub struct Told<'a> {
     pub memories: Option<&'a Recalled>,
     /// Whether it may open web pages, and if so whether it may search too.
     pub web: Option<bool>,
+    /// Whether it may roll dice and have sums worked out.
+    pub dice: bool,
     /// Whether it is shown the board and may change it.
     pub board: bool,
     /// Whether work on those projects can be handed to their code agent.
@@ -165,7 +167,7 @@ macro_rules! notes {
 /// Every block there is wording for, in the order they are told in. A block to a rule, each under
 /// its name, so one can be found again; what the user wrote comes after them. A link has no example
 /// to copy: a small model writes it out as it stands.
-pub const TEXTS: [Text; 40] = [
+pub const TEXTS: [Text; 41] = [
     text(
         ("who.alone", "Who it is", "Alone with you"),
         "app",
@@ -393,7 +395,7 @@ pub const TEXTS: [Text; 40] = [
         "Tools: Conversation only: never use tools.",
     ),
     text(
-        ("tools", "Tools", "With connectors, projects, previous conversations, memories or the web"),
+        ("tools", "Tools", "With connectors, projects, previous conversations, memories, the web or dice"),
         "tools",
         "Tools: You may use the {servers} tools when the conversation calls for it, and no others: use them without \
          announcing it, and write only what is to be said once they have answered. In a turn-based game against \
@@ -434,6 +436,13 @@ pub const TEXTS: [Text; 40] = [
         ("web.search", "Web search", "With the Web plugin on and a search server"),
         "web",
         "To find a page, search with the project tool {look} first: a few words, with nothing private in them.",
+    ),
+    joined(
+        ("dice", "Dice and sums", "With the Dice & calculator plugin on"),
+        "dice",
+        "When chance is to decide something, roll with the project tool {roll}: never make a roll up. Everyone sees it, so \
+         stand by what it gives and roll once. For arithmetic beyond the simplest use {sum} instead of working it out \
+         yourself.",
     ),
     joined(
         ("files", "Files", "For a seat that may hand you files"),
@@ -532,7 +541,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
     let actions = told.actions && character;
     let (alone, whispers) = (others.is_empty(), told.whispers && !others.is_empty());
     let searches = memories.is_some_and(|memories| memories.search);
-    let served = !projects.is_empty() || past || searches || web.is_some();
+    let served = !projects.is_empty() || past || searches || web.is_some() || told.dice;
     let tools = !connectors.is_empty() || served;
     let pinned = memories.map_or(&[][..], |memories| &memories.pinned);
     let pinned = pinned.iter().map(|memory| format!("- {memory}")).collect::<Vec<_>>().join("\n");
@@ -575,6 +584,8 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         ("recall", crate::plugin::memories::TOOL.to_string()),
         ("fetch", crate::plugin::web::FETCH.to_string()),
         ("look", crate::plugin::web::SEARCH.to_string()),
+        ("roll", crate::plugin::dice::ROLL.to_string()),
+        ("sum", crate::plugin::dice::SUM.to_string()),
         ("memories", pinned.clone()),
     ]);
 
@@ -607,6 +618,7 @@ pub fn blocks(who: Who, told: &Told) -> Vec<Block> {
         "past" => past,
         "web" => web.is_some(),
         "web.search" => web == Some(true),
+        "dice" => told.dice,
         "files" => told.files,
         "images" => told.images,
         "reactions" => told.reacts,
@@ -700,6 +712,7 @@ mod tests {
                     past: on(2),
                     memories: on(3).then_some(&recalled),
                     board: on(10),
+                    dice: on(9),
                     web: on(4).then_some(on(2)),
                     handoff: on(4),
                     character: on(5),

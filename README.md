@@ -736,6 +736,16 @@ Off by default. One document in each conversation that you and the seats write t
 - **Use the board**, under Instructions in a conversation's settings, turns it off there. Seats in other conversations
   cannot read it. On a phone you see the lines about changes, not the board.
 
+### Dice & calculator
+
+Off by default. For seats whose model takes tools, characters too.
+
+- **`dice_roll`** throws the dice you throw with `/roll`, such as `2d6+1`. The app rolls, and the result is a line in the
+  conversation at once, before the seat has written anything of it. One rolled for a private answer only you see. Ten in
+  one reply at most.
+- **`dice_calculate`** works out a sum: `+ - * / % ^`, brackets, `round`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `ln`,
+  `log`, `exp`, `sin`, `cos`, `tan`, `pi` and `e`. It is exact where it can be, and says "about" where it is rounded.
+
 ### Images
 
 Off by default. Seats send you pictures: a seat describes one in its reply, an image server of yours draws it, and it
@@ -819,6 +829,7 @@ On by default. It shows Markdown files in the editor as they read.
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/images.rs` | Images: what seats describe, drawn by ComfyUI or a server like OpenAI's | |
 | `src/plugin/board.rs`, `src/board.rs` | Board: one document in each conversation that you and the seats write together | |
+| `src/plugin/dice.rs`, `src/sums.rs` | Dice & calculator: dice the app rolls for seats, and sums | |
 | `src/plugin/web.rs`, `src/web.rs`, `src/web/fetch.rs` | Web: pages opened and searches made for seats, once you allow the site | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
 | `src/plugin/markdown.rs` | Markdown: the pictures of a project that a previewed file shows | |

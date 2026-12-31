@@ -200,6 +200,7 @@ fn last(lines: &[Line]) -> Option<&Line> {
         | Speaker::Left(_)
         | Speaker::Brief
         | Speaker::Tool { .. }
+        | Speaker::Roll { .. }
         | Speaker::Task { .. }
         | Speaker::Remember { .. }
         | Speaker::Board { .. }
@@ -803,6 +804,7 @@ fn entry(line: &Line, me: &str) -> Option<String> {
         Speaker::Brief if line.text.is_empty() => "*Instructions taken away.*".to_string(),
         Speaker::Brief => format!("*Instructions for everyone:* {}", line.text),
         Speaker::Tool { by, .. } => format!("*{} used {}.*", by.name(), line.text),
+        Speaker::Roll { by, .. } => format!("*{} {}.*", by.name(), line.text),
         Speaker::Task { by, job } => {
             let by = if by == HUMAN { me } else { by.name() };
             let project = line.project.as_deref().unwrap_or("");
@@ -839,9 +841,11 @@ pub(crate) fn shareable(line: &Line) -> bool {
         | Speaker::Joined(_)
         | Speaker::Left(_)
         | Speaker::Task { .. }
+        | Speaker::Roll { private: false, .. }
         | Speaker::Worked(_) => true,
         Speaker::Aside { .. }
         | Speaker::Tool { .. }
+        | Speaker::Roll { .. }
         | Speaker::Failed(_)
         | Speaker::Note
         | Speaker::Remember { .. }
