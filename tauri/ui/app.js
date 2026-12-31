@@ -772,6 +772,7 @@ function draw(next) {
   drawn.length = view.lines.length;
   // The menu of a message drawn again or gone knows it by a place that may be another's now.
   if (menuLine && !menuLine.isConnected) unmenu();
+  siteCards();
   queued();
   attachedChips();
   emptied();

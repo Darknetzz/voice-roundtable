@@ -118,6 +118,10 @@ pub struct View {
     /// Where they do: who is sent one for everyone, and each seat's name, whether it can have its
     /// own, and who is sent those.
     remembers: Option<Remembers>,
+    /// Its seats have the web where the plugin is on.
+    web: bool,
+    /// The sites its seats wait to open: a number for each, who, the site and the whole address.
+    asks: Vec<(u64, Cast, String, String)>,
     /// The summary of what its seats are no longer shown.
     summary: Summed,
     /// Its own wordings of what its seats are told, by block: null for the app's.
@@ -559,6 +563,16 @@ pub fn view(engine: &Engine, elsewhere: &[Key]) -> View {
         character: engine.here.character,
         past: engine.here.past,
         memories: engine.here.own.memories != Some(false),
+        web: engine.here.own.web != Some(false),
+        asks: engine
+            .here
+            .asks
+            .iter()
+            .map(|ask| {
+                let who = Who::new(&ask.seat);
+                (ask.id, (who.name(), colour_of(who), agent(who)), ask.site.clone(), ask.url.clone())
+            })
+            .collect(),
         remembers: engine.remembers().then(|| engine.reached()),
         summary: Summed::of(engine),
         wordings: engine.here.wordings.clone(),

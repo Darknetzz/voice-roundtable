@@ -1243,6 +1243,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ego-tree"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bd50d24b1b75aa817bb0339cb9f2e0e664bdfab1e160a69a0fda9145b77fab2"
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1934,6 +1940,16 @@ name = "hmac-sha256"
 version = "1.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31a17b77a21a02f480e364d98169d1ffff4d510db7fbd968bcc1f7a501decef9"
+
+[[package]]
+name = "htmd"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "501a40656eea1339ac031895b1a4b4d4bf89c9411228a3dafe01e3db68c0e593"
+dependencies = [
+ "ego-tree",
+ "html5ever",
+]
 
 [[package]]
 name = "html5ever"
@@ -3946,6 +3962,7 @@ dependencies = [
  "cpal",
  "futures-util",
  "getrandom 0.4.4",
+ "htmd",
  "if-addrs",
  "ignore",
  "jiff",
@@ -3966,6 +3983,7 @@ dependencies = [
  "toml_edit",
  "trash",
  "ureq",
+ "url",
  "whisper-rs",
  "winreg 0.56.0",
  "winresource",

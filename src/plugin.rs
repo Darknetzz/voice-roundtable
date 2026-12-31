@@ -16,6 +16,7 @@ pub mod markdown;
 pub mod memories;
 pub mod parts;
 pub mod todos;
+pub mod web;
 
 pub trait Plugin: Send + Sync {
     /// Its key in the settings, in commands from the page and in its tools' names.
@@ -62,7 +63,7 @@ pub trait Plugin: Send + Sync {
 }
 
 /// Every plugin there is.
-pub fn all() -> [&'static dyn Plugin; 12] {
+pub fn all() -> [&'static dyn Plugin; 13] {
     [
         &parts::Voice,
         &parts::Scenarios,
@@ -76,6 +77,7 @@ pub fn all() -> [&'static dyn Plugin; 12] {
         &todos::Todos,
         &memories::Memories,
         &images::Images,
+        &web::Web,
     ]
 }
 
@@ -90,6 +92,7 @@ fn is_built(id: &str) -> bool {
         ("workspace", cfg!(feature = "desk")),
         ("terminal", cfg!(feature = "desk")),
         ("phone", cfg!(feature = "phones")),
+        ("web", cfg!(feature = "desk")),
     ];
     !left_out.contains(&(id, false))
 }

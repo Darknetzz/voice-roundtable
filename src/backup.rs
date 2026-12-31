@@ -375,11 +375,15 @@ fn merged(current: &Config, text: &str, parts: Parts, taken: &mut Taken) -> Resu
             phone: current.phone.clone(),
             // Whether code agents run unasked is for this computer to say.
             handoff_auto: current.handoff_auto,
+            // And what seats may open on the web.
+            web: current.web.clone(),
             base: current.base.clone(),
             ..read.clone()
         };
-        // Whether phones may connect is for this computer to say.
-        new.plugins.insert("phone".into(), current.plugins.get("phone").copied().unwrap_or(false));
+        // Whether phones may connect, and seats have the web, is for this computer to say.
+        for id in ["phone", "web"] {
+            new.plugins.insert(id.into(), current.plugins.get(id).copied().unwrap_or(false));
+        }
         taken.settings = true;
     }
     if parts.presets && raw.contains_key("preset") {
@@ -608,6 +612,14 @@ mod tests {
                 assert_eq!(new.plugins["todos"], text.contains("todos"));
             }
         }
+    }
+
+    #[test]
+    fn a_backup_does_not_open_the_web() {
+        let parts = Parts { settings: true, ..Parts::default() };
+        let text = "handoff_timeout_mins = 45\n[plugins]\nweb = true\n[web]\nask = false\nsites = [\"*.no\"]";
+        let new = merged(&Config::default(), text, parts, &mut Taken::default()).unwrap();
+        assert_eq!((new.plugins["web"], new.web, new.handoff_timeout_mins), (false, config::Web::default(), 45));
     }
 
     #[test]

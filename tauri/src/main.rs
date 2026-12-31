@@ -525,6 +525,8 @@ fn main() -> anyhow::Result<()> {
             conversation::set_character,
             conversation::set_past,
             conversation::set_memories,
+            conversation::set_web,
+            conversation::answer_site,
             conversation::set_summary,
             conversation::edit_summary,
             conversation::write_summary,

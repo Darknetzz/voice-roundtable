@@ -7,7 +7,8 @@
 
 use crate::history::Past;
 use crate::memories::Known;
-use crate::plugin::memories as remembering;
+use crate::plugin::{memories as remembering, web as surfing};
+use crate::web::Asker;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ const PLUGIN_FLAG: &str = "--plugin";
 const PAST_FLAG: &str = "--conversations";
 /// Before the memories' file and the agent whose private ones it may know, `-` for none.
 const MEMORIES_FLAG: &str = "--memories";
+/// Before the folder the app is asked for the web in, the conversation, the seat, and `search` or `-` without.
+const WEB_FLAG: &str = "--web";
 
 const PROTOCOL: &str = "2025-06-18";
 /// The most a tool's answer holds, in characters.
@@ -82,12 +85,14 @@ pub struct Reach {
     pub past: Option<Past>,
     /// The memories, as its agent knows them, where they are used.
     pub memories: Option<Known>,
+    /// The way to the web, where it is open to it.
+    pub web: Option<Asker>,
 }
 
 impl Reach {
     /// Nothing to look at, so no tools: the plugins' look at projects.
     pub fn is_empty(&self) -> bool {
-        self.projects.is_empty() && self.past.is_none() && self.memories.is_none()
+        self.projects.is_empty() && self.past.is_none() && self.memories.is_none() && self.web.is_none()
     }
 }
 
@@ -419,6 +424,10 @@ pub fn tools(reach: &Reach) -> Vec<(String, &'static str, Value)> {
     if reach.memories.is_some() {
         all.extend(crate::plugin::tools(&[remembering::ID.to_string()]));
     }
+    if let Some(web) = &reach.web {
+        let tools = crate::plugin::tools(&[surfing::ID.to_string()]);
+        all.extend(tools.into_iter().filter(|(name, ..)| web.search || name != surfing::SEARCH));
+    }
     all
 }
 
@@ -493,6 +502,12 @@ pub fn call(reach: &Reach, tool: &str, arguments: &Value) -> Result<String> {
     {
         return Ok(cut(known.search(&text("query"))?));
     }
+    if let Some(web) = &reach.web
+        && (tool == surfing::FETCH || web.search && tool == surfing::SEARCH)
+    {
+        // The app does it, and asks the user first.
+        return web.call(tool.split_once('_').map_or(tool, |(_, tool)| tool), arguments);
+    }
     let projects = &reach.projects;
     anyhow::ensure!(!projects.is_empty(), "there is no tool {tool}");
     if let Some(done) = crate::plugin::call(projects, &reach.plugins, tool, arguments) {
@@ -522,6 +537,11 @@ pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
         let agent = known.agent.clone().unwrap_or_else(|| "-".into());
         args.extend([MEMORIES_FLAG.to_string(), known.file.to_string_lossy().into_owned(), agent]);
     }
+    if let Some(web) = &reach.web {
+        let search = if web.search { "search" } else { "-" };
+        let folder = web.folder.to_string_lossy().into_owned();
+        args.extend([WEB_FLAG.to_string(), folder, web.key.to_string(), web.seat.clone(), search.to_string()]);
+    }
     for project in &reach.projects {
         args.push(project.name.clone());
         args.push(project.path.to_string_lossy().into_owned());
@@ -529,8 +549,8 @@ pub fn command(reach: &Reach) -> Result<(PathBuf, Vec<String>)> {
     Ok((exe, args))
 }
 
-/// The reach a command line after `FLAG` gives: the plugins that are on, the conversations, the memories, then
-/// each project's name and folder. None if it cannot be read.
+/// The reach a command line after `FLAG` gives: the plugins that are on, the conversations, the memories, the
+/// web, then each project's name and folder. None if it cannot be read.
 fn parsed(mut args: &[String]) -> Option<Reach> {
     let mut reach = Reach::default();
     while let [flag, plugin, more @ ..] = args
@@ -553,6 +573,14 @@ fn parsed(mut args: &[String]) -> Option<Reach> {
     {
         let [file, agent, more @ ..] = more else { return None };
         reach.memories = Some(Known { file: file.into(), agent: Some(agent.clone()).filter(|id| id != "-") });
+        args = more;
+    }
+    if let [flag, more @ ..] = args
+        && flag == WEB_FLAG
+    {
+        let [folder, key, seat, search, more @ ..] = more else { return None };
+        let (folder, key, search) = (folder.into(), key.parse().ok()?, search == "search");
+        reach.web = Some(Asker { folder, key, seat: seat.clone(), search });
         args = more;
     }
     reach.projects = args.as_chunks::<2>().0.iter().map(|[name, path]| Project::new(name, Path::new(path))).collect();
@@ -667,6 +695,27 @@ mod tests {
     /// Why `resolve` refuses a path.
     fn refused(projects: &[Project], path: &str) -> String {
         resolve(projects, path).map(|(_, _, full)| full).expect_err(path).to_string()
+    }
+
+    #[test]
+    fn the_web_is_offered_with_or_without_a_project_and_says_who_asks() {
+        let (base, projects) = folder();
+        let asker = |search| Asker { folder: base.join("gone"), key: 5, seat: "Ada B".into(), search };
+        for (search, names) in [(true, &[surfing::SEARCH, surfing::FETCH][..]), (false, &[surfing::FETCH])] {
+            let alone = Reach { web: Some(asker(search)), ..Reach::default() };
+            assert!(!alone.is_empty());
+            assert_eq!(tool_names(&alone), names);
+            for reach in [alone, Reach { web: Some(asker(search)), projects: projects.clone(), ..Reach::default() }] {
+                let again = parsed(&command(&reach).unwrap().1[1..]).unwrap();
+                assert_eq!((again.web, again.projects), (reach.web, reach.projects));
+            }
+        }
+        let shut = Reach { web: Some(asker(false)), ..Reach::default() };
+        for tool in [surfing::SEARCH, surfing::FETCH] {
+            assert!(call(&shut, tool, &json!({})).is_err(), "no search, and nobody at the desk");
+        }
+        assert!(call(&Reach { projects, ..Reach::default() }, surfing::FETCH, &json!({})).is_err());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -802,7 +851,7 @@ mod tests {
         assert!(call(&shut, "conversations_read", &json!({ "id": 1 })).is_err());
 
         // What goes on the command line comes back from it.
-        for reach in [alone, shut, Reach { projects, plugins, past, memories: None }] {
+        for reach in [alone, shut, Reach { projects, plugins, past, memories: None, web: None }] {
             let again = parsed(&command(&reach).unwrap().1[1..]).unwrap();
             assert_eq!((again.projects, again.plugins), (reach.projects, reach.plugins));
             assert_eq!(again.past, reach.past);

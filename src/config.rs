@@ -124,6 +124,8 @@ pub struct Config {
     pub diagnostics: Diagnostics,
     /// The Images plugin's own settings.
     pub images: Images,
+    /// The Web plugin's own settings.
+    pub web: Web,
     /// Where phones connect.
     pub phone: Phone,
     /// Who sits at the table, in seating order. The same agent may sit more than once.
@@ -276,6 +278,32 @@ pub struct Git {
 impl Default for Git {
     fn default() -> Self {
         Git { diff: DiffStyle::Lines, fetch_mins: 0 }
+    }
+}
+
+/// What seats may open on the web, while the Web plugin is on (`web.rs`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Web {
+    /// The search server: a SearXNG's address, or any with `{query}` where the words go. Empty for none.
+    pub search: String,
+    /// Whether you are asked before the first page of a site is opened.
+    pub ask: bool,
+    /// The sites that are opened without asking: `example.com`, or `*.example.com` with all under it.
+    pub sites: Vec<String>,
+    /// Those of this computer and its network that may be opened at all.
+    pub local: Vec<String>,
+}
+
+impl Default for Web {
+    fn default() -> Web {
+        Web { search: String::new(), ask: true, sites: Vec::new(), local: Vec::new() }
+    }
+}
+
+impl Web {
+    pub fn searches(&self) -> bool {
+        !self.search.trim().is_empty()
     }
 }
 
@@ -2230,11 +2258,13 @@ impl Default for Config {
                 ("todos".into(), false),
                 ("memories".into(), false),
                 ("images".into(), false),
+                ("web".into(), false),
             ]),
             hotkeys: Hotkeys::default(),
             git: Git::default(),
             diagnostics: Diagnostics::default(),
             images: Images::default(),
+            web: Web::default(),
             phone: Phone::default(),
             seats: Agent::SEATED.map(Seat::of).to_vec(),
             presets: PRESETS
@@ -2491,6 +2521,14 @@ impl Config {
         self.volume = self.volume.min(100);
         self.sound_volume = self.sound_volume.min(100);
         self.appearance.tidy();
+        for sites in [&mut self.web.sites, &mut self.web.local] {
+            let typed = std::mem::take(sites);
+            for site in typed.iter().filter_map(|site| crate::web::site(site)) {
+                if !sites.contains(&site) {
+                    sites.push(site);
+                }
+            }
+        }
         self.images.steps = self.images.steps.clamp(1, 150);
         self.images.cfg = if self.images.cfg.is_finite() { self.images.cfg.clamp(0.0, 30.0) } else { 6.0 };
         self.git.fetch_mins = self.git.fetch_mins.min(MAX_FETCH_MINS);

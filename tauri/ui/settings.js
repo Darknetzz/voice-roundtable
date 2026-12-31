@@ -92,7 +92,7 @@ const PLUGIN_PAGES = {
   phone: () => pageLink("phone", "Pair a phone, and the port…"),
   handoff: () => handoffSettings(),
   git: () => gitSettings(), diagnostics: () => diagnosticsSettings(),
-  images: () => imagesSettings() };
+  images: () => imagesSettings(), web: () => webSettings() };
 /// The drawing on a plugin's page of what it adds to the window; one not here has none.
 const PLUGIN_ART = { git: () => gitArt(), diagnostics: () => diagnosticsArt(), markdown: () => markdownArt() };
 /// Whether a plugin is on in the settings being edited, and the one it is part of too.
@@ -1176,6 +1176,8 @@ const pages = {
     past.onchange = () => invoke("set_past", { on: past.checked });
     const memories = el("input", { type: "checkbox", checked: view?.memories !== false, disabled: !!view?.character });
     memories.onchange = () => invoke("set_memories", { on: memories.checked });
+    const web = el("input", { type: "checkbox", checked: view?.web !== false });
+    web.onchange = () => invoke("set_web", { on: web.checked });
     character.onchange = () => {
       memories.disabled = character.checked;
       actions.disabled = !character.checked;
@@ -1214,6 +1216,16 @@ const pages = {
               { className: "pick" },
               el("label", { className: "check" }, memories, "Use memories"),
               help("Use memories", "Seats know the memories you kept and may propose new ones. Off, they are neither told nor asked. Not in character mode. Counts from the next reply."),
+            ),
+          ]
+        : []),
+      ...(pluginOn("web")
+        ? [
+            el(
+              "div",
+              { className: "pick" },
+              el("label", { className: "check" }, web, "Use the web"),
+              help("Use the web", "Seats may open web pages, and search if a search server is set on the Web plugin's page. Off, they are not offered it. Counts from the next reply."),
             ),
           ]
         : []),
@@ -2402,6 +2414,46 @@ function diagnosticsSettings() {
     ["TypeScript", flag("tsc", "tsc --noEmit"), "Where the project has a tsconfig.json and tsc in node_modules."],
     ["JavaScript", flag("eslint", "eslint"), "Where the project has an eslint config and eslint in node_modules."],
     ["Python", flag("ruff", "ruff check"), "Where the project has ruff.toml or [tool.ruff] in pyproject.toml, and ruff is on PATH."],
+  );
+}
+
+/// The Web plugin's own settings, on its page.
+function webSettings() {
+  const it = draft.web;
+  // Kept as typed while the box is written in; the app tidies them as it saves.
+  const sites = (key, placeholder) => {
+    const box = area(() => it[key].join("\n"), (v) => (it[key] = v.split("\n").filter((site) => site.trim())), placeholder);
+    box.spellcheck = false;
+    return box;
+  };
+  const what = el("input", { type: "text", placeholder: "What to search for", ariaLabel: "What to search for" });
+  const go = el("button", {}, symbol("lucide/search"), "Search");
+  const out = el("pre", { className: "searched", role: "status" });
+  go.onclick = async () => {
+    go.disabled = true;
+    out.textContent = "Searching…";
+    out.classList.remove("bad");
+    try {
+      out.textContent = await invoke("plugin", { id: "web", name: "try", args: { web: it, query: what.value } });
+    } catch (error) {
+      out.textContent = `${error}`;
+      out.classList.add("bad");
+    }
+    go.disabled = false;
+  };
+  what.onkeydown = (e) => e.key === "Enter" && !go.disabled && go.click();
+  return el(
+    "div",
+    {},
+    grid(
+      ["Search server", text(...bind(it, "search"), "such as https://searx.example.org"), "A SearXNG server of yours, with json among its search formats. Or the address of another that answers with a list of results in JSON, with {query} where the words go. Seats are offered no search without one. What they search for is sent to it, and you are not asked first. Put no key in the address."],
+      ["Sites", check(...bind(it, "ask"), "Ask before a new site is opened"), "Off, seats open any public site unasked. A page can hold text meant to steer a seat, and an address it opens can carry something from the conversation, its projects or your memories to that site."],
+      ["Always allowed", sites("sites", "example.com\n*.wikipedia.org"), "Opened without asking, one to a line. *.example.com is that site and all under it. Always allow on a card puts one here."],
+      ["On your network", sites("local", "nas:8080"), "Sites on this computer or its network are refused, but for those named here, one to a line, with the port if the address has one. You are asked about these too, unless they are always allowed."],
+    ),
+    headed("h3", "Try the search", "Searches with the server above, as a seat would. The plugin has to be on."),
+    el("div", { className: "pick" }, what, go),
+    out,
   );
 }
 
@@ -3846,6 +3898,7 @@ const SOURCES = {
   files: ["Files", "--syn-string", "seat", "seat"],
   images: ["Images", "--syn-type", "plugin-images", "app:plugin-images"],
   memories: ["Memories", "--syn-function", "memories", "app:memories"],
+  web: ["Web", "--syn-property", "plugin-web", "app:plugin-web"],
   reactions: ["Reactions", "--syn-keyword", "seat", "seat"],
   about: ["About you", "--good", "you", "app:you"],
   brief: ["This conversation's instructions", "--accent", "prompt", "brief"],
@@ -3917,7 +3970,7 @@ function toldBlocks(blocks) {
 
 /// The words that are filled in in a wording, and with what.
 const FILLED =
-  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {readers} who sees a seat's notes, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} and {circles} the groups with and without @, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest.";
+  "Filled in as it is sent: {me} the seat, {human} you, {back} your tag, {readers} who sees a seat's notes, {others} the other seats, {count} how many there are, {one} assistant or character, {tags} and {names} the others' tags with and without @, {groups} and {circles} the groups with and without @, {language}, {servers} and {projects} what it may use, {search} and {read} the tools for previous conversations, {memories} the pinned memories, {recall} the tool that searches the rest, {fetch} and {look} the tools that open a web page and search the web.";
 
 /// The blocks the app words, each with the app's text and one's own. In the app's settings they are
 /// for every conversation; in a conversation's, for that one.

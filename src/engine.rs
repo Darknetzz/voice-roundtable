@@ -20,7 +20,7 @@ use crate::stt::{self, Heard};
 use crate::summary;
 use crate::turns::{self, Action, Deed, Flow, HUMAN, Phase, Speaker, Turns, Used, Who};
 use crate::workspace::{Actor, Op};
-use crate::{audio, tts};
+use crate::{audio, tts, web};
 use anyhow::Context;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -82,6 +82,14 @@ enum Event {
         key: Key,
         run: Arc<AtomicBool>,
         result: Result<String, String>,
+    },
+    /// A seat wants to open a page of a site: whether it may goes to `answer`.
+    Site {
+        key: Key,
+        seat: String,
+        site: String,
+        url: String,
+        answer: Sender<bool>,
     },
     /// Work handed to a code agent ended: what stops it, which `Conversation::running` knows it by.
     /// Its line may have moved meanwhile.
@@ -201,6 +209,11 @@ pub struct Conversation {
     running: Vec<(usize, Arc<AtomicBool>)>,
     /// The summary being written on.
     summing: Option<Summing>,
+    /// The sites its seats wait for you to allow.
+    pub asks: Vec<web::Ask>,
+    /// Those you allowed while it is open, and those you refused in the turns going on.
+    sites: Vec<String>,
+    refused: Vec<String>,
     /// Why the summary was not written, and the oldest line the seats were shown then.
     pub unsummed: Option<(String, usize)>,
     /// Set to abandon the request or speech in flight; replaced after every use.
@@ -243,6 +256,9 @@ impl Conversation {
             origin: None,
             running: Vec::new(),
             summing: None,
+            asks: Vec::new(),
+            sites: Vec::new(),
+            refused: Vec::new(),
             unsummed: None,
             cancel: Arc::new(AtomicBool::new(false)),
             feed: None,
@@ -350,6 +366,9 @@ pub struct Engine {
     /// How far each conversation open has been told of, and what was new in the last round (`tick`).
     told: Vec<(Key, news::Told)>,
     pub news: Vec<News>,
+    /// Where seats' tools leave what they want of the web, while the plugin is on; and when it was looked through.
+    desk: Option<web::Desk>,
+    looked: Instant,
 }
 
 /// The loudness of a voice at which the activity bars reach the edges.
@@ -433,6 +452,8 @@ struct Open {
     past: bool,
     /// The memories as it knows them, and whether it may search them.
     memories: Option<(Known, bool)>,
+    /// Whether it has the web, and if so whether it may search.
+    web: Option<bool>,
 }
 
 /// What the seats' backends are made from.
@@ -447,6 +468,8 @@ struct Tables<'a> {
     past: Option<Past>,
     /// The folder of the memories, where the conversation uses them.
     memories: Option<&'a std::path::Path>,
+    /// The desk's folder, the conversation and whether there is a search, where the seats have the web.
+    web: Option<(&'a std::path::Path, Key, bool)>,
 }
 
 impl Tables<'_> {
@@ -483,6 +506,12 @@ impl Tables<'_> {
         self.memories.map(|base| Known::of(base, &seat.id))
     }
 
+    /// A seat's way to the web: none at a server that takes no tools.
+    fn asker(&self, seat: &Seat) -> Option<web::Asker> {
+        let (folder, key, search) = self.web.filter(|_| !self.toolless(seat))?;
+        Some(web::Asker { folder: folder.into(), key, seat: seat.who().name().into(), search })
+    }
+
     /// All of it, for what the seat is told.
     fn opened(&self, seat: &Seat) -> Open {
         Open {
@@ -490,6 +519,7 @@ impl Tables<'_> {
             projects: self.readable(seat),
             past: self.looks_back(seat),
             memories: self.known(seat).map(|known| (known, !self.toolless(seat))),
+            web: self.asker(seat).map(|asker| asker.search),
         }
     }
 
@@ -507,13 +537,20 @@ fn seated(tables: Tables, config: &Config, cast: &[Seat], roster: &[Who]) -> Vec
         let mcp = tables.connectors.for_seat(seat, tables.on);
         let backend = tables.sources[seat.agent as usize].clone().and_then(|source| {
             let (projects, plugins) = (tables.projects.to_vec(), plugin::for_seats(config));
-            let reach = Reach { projects, plugins, past: tables.past.clone(), memories: tables.known(seat) };
+            let (past, memories, web) = (tables.past.clone(), tables.known(seat), tables.asker(seat));
+            let reach = Reach { projects, plugins, past, memories, web };
             let backend = source.for_seat(seat, config.request_timeout_secs, mcp, reach, tables.providers);
             backend.map_err(|e| format!("{e:#}"))
         });
         Seated { who: seat.who(), open: tables.opened(seat), backend }
     };
     roster.iter().filter_map(|who| cast.iter().find(|seat| seat.who() == *who)).map(seat).collect()
+}
+
+/// The folder seats' tools ask for the web in, while the plugin is on. None too if there can be none: they
+/// are then not offered it.
+fn desk(config: &Config) -> Option<web::Desk> {
+    plugin::is_on(config, plugin::web::ID).then(web::Desk::open)?.ok()
 }
 
 /// What the engine shares with the threads that listen and speak, and where events come in.
@@ -651,6 +688,8 @@ impl Engine {
             history: history::list(&folder),
             told: Vec::new(),
             news: Vec::new(),
+            desk: desk(&config),
+            looked: Instant::now(),
             here,
             parked: Vec::new(),
             next_key: 2,
@@ -971,6 +1010,7 @@ impl Engine {
             | Event::Spoken { key, .. }
             | Event::VoiceFailed { key, .. }
             | Event::Summed { key, .. }
+            | Event::Site { key, .. }
             | Event::Worked { key, .. } => Some(*key),
             // What is heard, and what goes wrong with the mic or the voices, is the call's.
             Event::Mic { .. } | Event::Voices(_) | Event::Soundless(_) => self.call_key(),
@@ -1067,6 +1107,7 @@ impl Engine {
                 }
             }
             Event::Summed { run, result, .. } => self.summed(&run, result),
+            Event::Site { seat, site, url, answer, .. } => self.wants_site(web::Ask::new(seat, site, url, answer)),
             Event::Worked { run, project, result, .. } => {
                 let Some(at) = self.here.running.iter().position(|(_, stop)| Arc::ptr_eq(stop, &run)) else { return };
                 let (index, _) = self.here.running.remove(at);
@@ -1242,6 +1283,7 @@ impl Engine {
     /// and `gate`.
     pub fn tick(&mut self, shown: &[Key]) -> Option<Duration> {
         self.drain();
+        self.surf();
         self.talk_over();
         let back = self.here.key;
         for key in self.keys() {
@@ -1808,7 +1850,118 @@ impl Engine {
         let past = || Past { folder: self.folder(), current: self.here.current, me: self.config.me() };
         let past = self.looks_back().then(past);
         let memories = self.remembers().then_some(self.config.base.as_path());
-        Tables { sources, connectors, providers, on: &self.here.on, projects: &self.here.projects, past, memories }
+        let (on, projects) = (&self.here.on[..], &self.here.projects[..]);
+        let desk = self.desk.as_ref().filter(|_| self.surfs());
+        let web = desk.map(|desk| (desk.folder.as_path(), self.here.key, self.config.web.searches()));
+        Tables { sources, connectors, providers, on, projects, past, memories, web }
+    }
+
+    /// Whether the seats in the conversation have the web, those of them that take tools.
+    fn surfs(&self) -> bool {
+        plugin::is_on(&self.config, plugin::web::ID) && self.here.own.web != Some(false)
+    }
+
+    /// Take up what seats' tools want of the web, each on a thread of its own, and say no to those who wait for
+    /// a site in vain: their turn was ended, or nobody answered.
+    fn surf(&mut self) {
+        const EVERY: Duration = Duration::from_millis(100);
+        let back = self.here.key;
+        let mut left = Vec::new();
+        if let Some(desk) = self.desk.as_ref().filter(|_| self.looked.elapsed() >= EVERY) {
+            left = desk.taken();
+            self.looked = Instant::now();
+        }
+        for (asked, reply) in left {
+            if !self.focus(asked.key) || !self.surfs() || !self.thinks(&asked.seat) {
+                reply.send(Err(anyhow::anyhow!("the web is not open to you now")));
+                continue;
+            }
+            let (settings, me) = (self.config.web.clone(), self.here.turns.me().to_string());
+            let (send, wake) = (self.send.clone(), self.wake.clone());
+            std::thread::spawn(move || {
+                let began = Instant::now();
+                let mut allow = |site: &str, url: &str| {
+                    let (answer, said) = mpsc::channel();
+                    let (key, seat) = (asked.key, asked.seat.clone());
+                    let _ = send.send(Event::Site { key, seat, site: site.into(), url: url.into(), answer });
+                    wake();
+                    // What is left has to do for the page too.
+                    let left = web::WAIT.saturating_sub(began.elapsed());
+                    match said.recv_timeout(left) {
+                        Ok(true) => Ok(()),
+                        Ok(false) => anyhow::bail!("{me} does not allow {site}: do not ask for it again now"),
+                        Err(_) => anyhow::bail!("{me} has not said whether {site} may be opened: go on without it"),
+                    }
+                };
+                reply.send(web::run(&settings, &asked.tool, &asked.arguments, &mut allow));
+            });
+        }
+        for key in self.keys() {
+            self.focus(key);
+            self.settle_sites();
+        }
+        self.focus(back);
+    }
+
+    /// Whether a seat of this name is working on a reply in the conversation being worked on.
+    fn thinks(&self, seat: &str) -> bool {
+        self.here.turns.phase() == Phase::Thinking(Who::new(seat))
+    }
+
+    /// Whether a site may be opened, where that is known. It is asked again at each site and each page, so what
+    /// is changed in the settings counts at once.
+    fn may_open(&self, site: &str) -> Option<bool> {
+        let web = &self.config.web;
+        match () {
+            () if !self.surfs() || self.here.refused.iter().any(|no| no == site) => Some(false),
+            () if !web.ask || web::listed(&web.sites, site) || web::listed(&self.here.sites, site) => Some(true),
+            () => None,
+        }
+    }
+
+    /// A seat wants to open a page: answer it, or ask you.
+    fn wants_site(&mut self, ask: web::Ask) {
+        self.here.asks.push(ask);
+        self.settle_sites();
+    }
+
+    /// Answer who can be answered, and let go of those whose turn or time is over.
+    fn settle_sites(&mut self) {
+        if self.here.turns.phase() == Phase::Idle {
+            self.here.refused.clear();
+        }
+        let asks = std::mem::take(&mut self.here.asks);
+        for ask in asks {
+            match self.may_open(&ask.site) {
+                _ if !self.thinks(&ask.seat) || ask.since.elapsed() > web::WAIT => {}
+                Some(may) => drop(ask.answer.send(may)),
+                None => self.here.asks.push(ask),
+            }
+        }
+    }
+
+    /// Say whether a site may be opened, by the number of what asks. Does nothing if that waits no more.
+    pub fn answer_site(&mut self, id: u64, choice: web::Choice) {
+        let Some(site) = self.here.asks.iter().find(|ask| ask.id == id).map(|ask| ask.site.clone()) else { return };
+        match choice {
+            web::Choice::No => self.here.refused.push(site),
+            web::Choice::Now => self.here.sites.push(site),
+            web::Choice::Always => {
+                self.config.web.sites.push(site);
+                if let Err(e) = self.config.save() {
+                    self.here.turns.note(&format!("The site is allowed but that was not saved: {e:#}"));
+                }
+            }
+        }
+        self.settle_sites();
+    }
+
+    /// Give the seats in the conversation on screen the web or not, from the next reply on; what one is at is
+    /// refused at once. It leaves no line.
+    pub fn set_web(&mut self, on: bool) {
+        self.here.own.web = (!on).then_some(false);
+        self.set_up();
+        self.settle_sites();
     }
 
     /// Whether the seats in the conversation know and propose memories. Characters do not: what is
@@ -1875,6 +2028,7 @@ impl Engine {
         self.here.wordings = wordings;
         self.here.origin = origin;
         self.here.own.memories = own.memories;
+        self.here.own.web = own.web;
         self.set_flow(own.flow);
         self.set_whispers(own.whispers);
         self.set_open_notes(own.open_notes);
@@ -2090,6 +2244,7 @@ impl Engine {
             projects: &open.projects,
             past: open.past,
             memories: recalled.as_ref(),
+            web: open.web,
             handoff: plugin::is_on(&self.config, "handoff"),
             brief: turns.brief(),
             general: &self.config.instructions,
@@ -2741,6 +2896,9 @@ impl Engine {
         (new.mic, new.sound) = (self.config.mic, self.config.sound);
         let old = std::mem::replace(&mut self.config, new);
         self.set_volumes(self.config.volume, self.config.sound_volume);
+        if self.desk.is_some() != plugin::is_on(&self.config, plugin::web::ID) {
+            self.desk = desk(&self.config);
+        }
         // Before the voices are looked at again, which a call would keep as they are.
         self.listen();
         self.each(|engine| {
@@ -4042,6 +4200,114 @@ pub(crate) mod tests {
         let told = told.into_iter().filter(|block| block.source == "memories").map(|block| block.text);
         let known = rig.tables().known(&rig.here.cast[place]);
         (told.collect::<Vec<_>>().join("\n"), known.map(|known| known.search("").unwrap()))
+    }
+
+    /// A rig with the web on, and two seats in the conversation, of which Claude is at a reply that takes a while.
+    fn surfing(change: impl Fn(&mut Config)) -> Rig {
+        let mut rig = rig();
+        let mut config = rig.config.clone();
+        config.plugins.insert(plugin::web::ID.into(), true);
+        change(&mut config);
+        rig.apply(config);
+        rig.new_listed();
+        rig.add("Claude");
+        rig.add("GPT");
+        rig.here.turns.typed("hello");
+        assert_eq!(rig.here.turns.phase(), Phase::Thinking(Who::new("Claude")));
+        rig
+    }
+
+    /// A seat asks to open a page of a site: what it is told.
+    fn wants(rig: &mut Rig, seat: &str, site: &str) -> Receiver<bool> {
+        let (answer, said) = mpsc::channel();
+        let (key, seat, url) = (rig.here.key, seat.to_string(), format!("https://{site}/"));
+        rig.handle(Event::Site { key, seat, site: site.into(), url, answer });
+        said
+    }
+
+    #[test]
+    fn a_site_is_opened_only_once_you_allow_it() {
+        let mut rig = surfing(|_| {});
+        let said = wants(&mut rig, "Claude", "a.no");
+        assert_eq!((said.try_recv().ok(), rig.here.asks.len()), (None, 1));
+        let id = rig.here.asks[0].id;
+        rig.answer_site(id + 1, web::Choice::Now);
+        assert!(said.try_recv().is_err(), "a click on another card does nothing");
+        // Two pages of the site are one question, answered together.
+        let again = wants(&mut rig, "Claude", "a.no");
+        rig.answer_site(id, web::Choice::Now);
+        assert_eq!((said.recv(), again.recv(), rig.here.asks.len()), (Ok(true), Ok(true), 0));
+        assert_eq!(wants(&mut rig, "Claude", "a.no").recv(), Ok(true), "it is not asked again");
+        assert!(rig.config.web.sites.is_empty());
+
+        let said = wants(&mut rig, "Claude", "b.no");
+        let id = rig.here.asks[0].id;
+        rig.answer_site(id, web::Choice::No);
+        assert_eq!(said.recv(), Ok(false));
+        assert_eq!(wants(&mut rig, "Claude", "b.no").recv(), Ok(false), "nor when you said no in this turn");
+
+        let said = wants(&mut rig, "Claude", "c.no");
+        let id = rig.here.asks[0].id;
+        rig.answer_site(id, web::Choice::Always);
+        assert_eq!((said.recv(), &rig.config.web.sites[..]), (Ok(true), &["c.no".to_string()][..]));
+        assert!(std::fs::read_to_string(rig.dir.join("roundtable.toml")).unwrap().contains("c.no"));
+
+        // What was allowed here is this conversation's alone; what always is, is not.
+        rig.new_listed();
+        rig.add("Claude");
+        rig.here.turns.typed("hello");
+        assert_eq!(wants(&mut rig, "Claude", "c.no").recv(), Ok(true));
+        assert!(wants(&mut rig, "Claude", "a.no").try_recv().is_err());
+    }
+
+    #[test]
+    fn a_seat_whose_turn_is_over_waits_for_no_site() {
+        let mut rig = surfing(|_| {});
+        assert!(wants(&mut rig, "GPT", "a.no").recv().is_err(), "it is not its turn");
+        let said = wants(&mut rig, "Claude", "a.no");
+        rig.cut();
+        rig.tick(&[]);
+        assert!(said.recv().is_err() && rig.here.asks.is_empty());
+    }
+
+    #[test]
+    fn with_asking_off_every_site_is_open_but_where_the_web_is_off() {
+        let mut rig = surfing(|config| config.web.ask = false);
+        assert_eq!(wants(&mut rig, "Claude", "a.no").recv(), Ok(true));
+        let told = |rig: &Rig| {
+            let told = rig.told(0, &rig.here.cast[0]).unwrap();
+            (rig.here.seated[0].open.web, told.iter().filter(|block| block.source == "web").count())
+        };
+        assert_eq!(told(&rig), (Some(false), 1));
+        rig.set_web(false);
+        assert_eq!(wants(&mut rig, "Claude", "a.no").recv(), Ok(false));
+        assert_eq!(told(&rig), (None, 0));
+        rig.set_web(true);
+        let mut config = rig.config.clone();
+        config.web.search = "http://127.0.0.1:9".into();
+        rig.apply(config.clone());
+        assert_eq!(told(&rig), (Some(true), 2));
+        config.plugins.insert(plugin::web::ID.into(), false);
+        rig.apply(config);
+        assert_eq!((told(&rig), rig.desk.is_none()), ((None, 0), true));
+    }
+
+    #[test]
+    fn what_a_seats_tool_leaves_is_done_by_the_app_and_answered() {
+        let mut rig = surfing(|config| config.web.ask = false);
+        let ask = |rig: &mut Rig, place: usize| {
+            let asker = rig.tables().asker(&rig.here.cast[place]).unwrap();
+            // Refused by the app itself: nothing is sent anywhere.
+            let arguments = serde_json::json!({ "url": "http://127.0.0.1:9/" });
+            let asked = std::thread::spawn(move || asker.call("fetch", &arguments));
+            while !asked.is_finished() {
+                rig.tick(&[]);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            asked.join().unwrap().unwrap_err().to_string()
+        };
+        assert!(ask(&mut rig, 0).contains("this computer"));
+        assert!(ask(&mut rig, 1).contains("not open to you"), "only the seat whose turn it is");
     }
 
     #[test]

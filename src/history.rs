@@ -39,6 +39,9 @@ pub struct Own {
     /// off there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memories: Option<bool>,
+    /// Whether its seats have the web: only ever `Some(false)`, as `memories`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<bool>,
     /// Whether work its seats hand off runs without you pressing Run, where the project does not
     /// say (`Project::auto`, `Config::handoff_auto`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1080,6 +1083,8 @@ impl Imported {
         conversation.past = false;
         // Nor to the memories here.
         conversation.own.memories = Some(false);
+        // Nor to the web.
+        conversation.own.web = Some(false);
         // Nor does work its seats hand off run by itself.
         conversation.own.auto_run = None;
         // Nor does it have an agent here write on.
@@ -1088,7 +1093,7 @@ impl Imported {
         conversation.tags = crate::config::tags(&conversation.tags);
         let same = |id| {
             let there = read(&file(dir, id)).ok()?;
-            let own = Own { memories: Some(false), auto_run: None, ..there.own };
+            let own = Own { memories: Some(false), web: Some(false), auto_run: None, ..there.own };
             let summary = Earlier { on: false, ..there.summary.clone() };
             Some(serde_json::to_value(Conversation { projects: Vec::new(), past: false, own, summary, ..there }).ok())
         };
@@ -1966,7 +1971,8 @@ mod tests {
         std::fs::create_dir_all(&into).unwrap();
         let mut imported = Imported::default();
         assert!(imported.take(&into, &text).is_some() && !load(&into, 1).unwrap().past);
-        assert_eq!(load(&into, 1).unwrap().own.memories, Some(false), "nor to the memories");
+        let own = load(&into, 1).unwrap().own;
+        assert_eq!((own.memories, own.web), (Some(false), Some(false)), "nor to the memories or the web");
         assert_eq!(load(&into, 1).unwrap().own.auto_run, None, "and no work runs by itself");
 
         assert!(imported.take(&into, &text).is_none());

@@ -8,7 +8,7 @@ use roundtable::project::{Coder, Session};
 use roundtable::prompt::Block;
 use roundtable::turns::{self, Note, Who};
 use roundtable::{attach, door, history};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
@@ -534,6 +534,21 @@ pub fn remember(
 #[tauri::command]
 pub fn set_memories(window: WebviewWindow, call: State<Call>, on: bool) {
     call.with(&window, |engine| engine.set_memories(on))
+}
+
+/// Give the seats in the conversation on screen the web, or not.
+#[tauri::command]
+pub fn set_web(window: WebviewWindow, call: State<Call>, on: bool) {
+    call.with(&window, |engine| engine.set_web(on))
+}
+
+/// Say whether the site a seat waits for may be opened. One for always is in the settings from then on.
+#[tauri::command]
+pub fn answer_site(window: WebviewWindow, call: State<Call>, id: u64, choice: roundtable::web::Choice) {
+    call.with(&window, |engine| engine.answer_site(id, choice));
+    if choice == roundtable::web::Choice::Always {
+        let _ = window.app_handle().emit("settings-changed", ());
+    }
 }
 
 /// Have a summary of what the seats are no longer shown written, or not, by an agent of the settings.

@@ -925,6 +925,26 @@ button.danger:hover:not(:disabled) {
   display: none;
 }
 
+/* A site a seat waits to open. */
+#asks:empty {
+  display: none;
+}
+
+.line.site {
+  border-color: var(--accent);
+}
+
+/* The whole address: what it carries is for you to see. */
+.line.site .address {
+  max-height: 8em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--weak);
+  font-family: var(--code-font);
+  font-size: 12px;
+  user-select: text;
+}
+
 .line.queued {
   border-style: dashed;
   border-radius: 14px;

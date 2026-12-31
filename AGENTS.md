@@ -25,6 +25,7 @@ cargo ndk -t arm64-v8a clippy -p roundtable-android   # the engine as the phone 
 node --test scripts/ui-tests/settings.test.js   # the settings window opened, left or closed before the app has answered
 node --test scripts/ui-tests/drafts.test.js     # what is typed stays with its conversation
 node --test scripts/ui-tests/memories.test.js   # the card of a memory a seat proposes
+node --test scripts/ui-tests/web.test.js        # the card of a site a seat waits to open
 node --test scripts/ui-tests/messages.test.js   # messages taken back, edited and deleted
 node --test scripts/ui-tests/reactions.test.js  # reactions on a message, and what a click sends
 node --test scripts/ui-tests/names.test.js      # names as links: the status, @tags, you
@@ -90,6 +91,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `src/plugin/memories.rs` | Memories: the search seats get, and the page's list, add, change and delete |
 | `src/memories.rs` | What seats remember across conversations (`memories.json`), each everyone's or one agent's; `Known`, what one seat may know of it |
 | `src/plugin/images.rs` | Images: the `<image>` blocks of a reply taken out (`take`) and drawn by ComfyUI or a server with OpenAI's `images/generations` (`Artist`) |
+| `src/plugin/web.rs` | Web: the tools seats are offered (`web_fetch`, `web_search`) and the page's Try the search |
+| `src/web.rs` | The way from a seat's tool to the app (`Asker`, `Desk`), the sites that wait for the user (`Ask`), and which are allowed (`listed`) |
+| `src/web/fetch.rs` | The requests themselves: addresses checked, redirects followed one at a time, a page made Markdown (`htmd`), a search |
 | `src/plugin/todos.rs` | TODOs: the `TODO`, `FIXME`, `HACK` and `XXX` comments in the projects, for the panel and for seats |
 | `src/plugin/markdown.rs` | Markdown: reads the projects' pictures a previewed file shows (`workspace::picture`); the page draws the file |
 | `src/stt.rs`, `src/stt/whisper.rs` | Mic, end-of-speech detection (`Transcriber` trait); whisper.cpp |
@@ -134,6 +138,7 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
 | `tauri/ui/undo.js` | Undo and redo in every text box, by its own history: Linux' web view has no keys for it, and the browser's forgets once the page sets a box's text. Before setting one that is being edited call `undo.keep(box)`; after putting something else in it, `undo.start(box)` |
 | `tauri/ui/drafts.js` | What is typed and not sent, with who it is for, kept for each conversation while the window is open. Pure. |
 | `tauri/ui/memories.js` | Memories: the card of one a seat proposes, the box one is written in, and the Memories page |
+| `tauri/ui/web.js` | The card of a site a seat waits to open |
 | `tauri/ui/messages.js` | Messages edited and deleted: the buttons, taking one just sent back into the box, and the questions asked |
 | `tauri/ui/reactions.js` | Reactions: the emoji under a message, and the menu one is picked or typed in |
 | `tauri/ui/names.js` | Names as links to their settings: a seat's (`opens`, `nameLink`), yours (`opensYou`), @tags, and the status |
@@ -216,6 +221,12 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   it, and only after the user presses Run (`Engine::run_task`) or where they let it run without (`Engine::runs_alone`,
   the one test of that: `Project::auto`, else `Own::auto_run`, else `Config::handoff_auto`, all off by default). Nothing else may start it.
   No import, backup or phone turns that on.
+- The web is open to seats through `web.rs` alone, while the Web plugin is on (off by default, and `Own::web` turns it off in a
+  conversation); the CLIs' own web tools stay off. The app makes every request, never the tools' process, and `fetch.rs` only GETs, without
+  cookies or keys. `Engine::may_open` is the one test of whether a site may be opened, asked at every redirect too and before the
+  name is looked up, since a lookup tells something already. `Outside` leaves out this computer and its network as the connection is
+  made, so a name that leads there is refused as well: never connect with another resolver but to a site in `[web] local`, and never through a proxy.
+  A seat is known by what the app put in its `Asker`, never by what the model says. No import, backup or phone turns it on or allows a site.
 - Secrets (connector headers) go in a file in the reply's temp folder or in environment
   variables, never on a command line. `connectors.toml` and `providers.toml` (API keys)
   are git-ignored; never commit them and never print their values, in an error message either.
@@ -307,6 +318,9 @@ The full suite is GitLab CI's job, not this PC's: several sessions work here at 
   only, checked as an upload) and kept through `attach::store` in `Engine::files_in`, then on the
   reply's line (`Turns::replied_with`). Their text goes back to the seat that wrote them and to
   seats with `files` on (`Turns::files_for`'s `reads`); the others see the name alone.
+- A site waits for the user (`Conversation::asks`) only while its seat is the one thinking and no longer than `web::WAIT`; what is allowed with
+  Allow is in memory alone, and No counts until the conversation is idle. A use of a web tool ends within `web::LIMIT`: the CLIs drop
+  a tool after a minute. No phone is sent the asks.
 - Pictures (`plugin/images.rs`): a seat only writes `<image name="...">` with a description, and no CLI's own image tool is turned on for it.
   `Engine::ask` has them drawn on the reply's thread, before `Event::Reply`, so a stop ends it (`cancel`) and ComfyUI's job with it, by its id
   alone; a request to a server like OpenAI's is only let go of. `Event::Drawing` lets go of the voice meanwhile (`Conversation::paused`, `Turns::pause`),

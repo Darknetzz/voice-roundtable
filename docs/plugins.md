@@ -4,11 +4,12 @@ A plugin is a part of the app that can be turned off: Settings → Plugins has a
 and a page of its own with what it does, its settings and its facts. Plugins are built into the exe. Nothing is loaded from
 outside it, so a new plugin is a change to this repository, compiled in like any other.
 
-Six are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
+Seven are whole plugins: Git (`src/plugin/git.rs`, `tauri/ui/plugins/git.js`), the example to copy,
 Diagnostics (`src/plugin/diagnostics.rs`, `tauri/ui/plugins/diagnostics.js`), TODOs
 (`src/plugin/todos.rs`, `tauri/ui/plugins/todos.js`), the smallest, Markdown (`src/plugin/markdown.rs`,
 `tauri/ui/plugins/markdown.js`), which draws previews in the editor, Memories (`src/plugin/memories.rs`,
-`tauri/ui/memories.js`), which is not about projects, and Images (`src/plugin/images.rs`), which draws what seats
+`tauri/ui/memories.js`), which is not about projects, Web (`src/plugin/web.rs`, `src/web.rs`, `tauri/ui/web.js`),
+whose tools the app runs itself once you allow the site, and Images (`src/plugin/images.rs`), which draws what seats
 describe in their replies: its page is all in `settings.js`.
 
 The others are parts of the app that can be turned off (`src/plugin/parts.rs`): only their names and
@@ -43,8 +44,8 @@ pub trait Plugin: Send + Sync {
     fn command(&self, config: &Config, projects: &[Project], name: &str, arguments: Value) -> Result<Value> { .. }
 }
 
-pub fn all() -> [&'static dyn Plugin; 12] {
-    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &markdown::Markdown, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories, &images::Images]
+pub fn all() -> [&'static dyn Plugin; 13] {
+    [&parts::Scenarios, /* the app's other parts, */ &git::Git, &markdown::Markdown, &diagnostics::Diagnostics, &todos::Todos, &memories::Memories, &images::Images, &web::Web]
 }
 ```
 
@@ -94,6 +95,10 @@ text is the tool's answer, for the model to read, so say what was wrong and what
 
 A plugin whose tools are not about projects says so with `with_projects()`: `for_seats` leaves it out, and what
 its tools need goes in a field of `project::Reach`, as Memories does with `Reach::memories`.
+
+A tool that has to ask the user, or needs the settings, cannot do it where it runs. Web's tools leave what they want in
+a folder (`web::Asker`), which `Engine::surf` looks through; the app does the work and writes the answer there. The whole
+of it has to be done within a minute (`web::LIMIT`), after which the CLIs give up on a tool.
 
 The tools are offered with the projects' own, only while the plugin is on and the conversation
 has projects, and never to a seat whose server has `tools = false`:

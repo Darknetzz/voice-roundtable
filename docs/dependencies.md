@@ -23,6 +23,7 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `cpal` | 0.18.2 | Apache-2.0 | Microphone and speaker |
 | `futures-util` | 0.3.34 | MIT or Apache-2.0 | Reading and writing a phone's connection at once |
 | `getrandom` | 0.4.4 | MIT or Apache-2.0 | Pairing codes and phones' tokens |
+| `htmd` | 0.8.1 | Apache-2.0 | Web pages as Markdown, for seats |
 | `if-addrs` | 0.16.0 | MIT or BSD-3-Clause | This computer's addresses, for a phone |
 | `ignore` | 0.4.35 | Unlicense or MIT | Walking projects by their `.gitignore` |
 | `jiff` | 1.1.1 | Unlicense or MIT | The date and time seats are told, in the computer's time zone |
@@ -43,7 +44,8 @@ Direct dependencies, at the version in `Cargo.lock`. The manifests name the same
 | `toml` | 1.2.3 | MIT or Apache-2.0 | Settings files |
 | `toml_edit` | 0.25.21 | MIT or Apache-2.0 | Rewriting `providers.toml` and `connectors.toml` with their comments kept |
 | `trash` | 5.4.2 | MIT | Deleting to the recycle bin or trash |
-| `ureq` | 3.6.0 | MIT or Apache-2.0 | HTTP: API seats and MCP |
+| `ureq` | 3.6.0 | MIT or Apache-2.0 | HTTP: API seats, MCP and web pages |
+| `url` | 2.5.9 | MIT or Apache-2.0 | The addresses of web pages |
 | `whisper-rs` | 0.16.0 | Unlicense | Speech to text, through whisper.cpp |
 | `winreg` | 0.56.0 | MIT | Reading the Windows registry, such as the installed fonts, and writing the app's name there for notifications |
 | `zip` | 9.9.0 | MIT | Backups and exports |

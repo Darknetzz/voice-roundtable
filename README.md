@@ -737,6 +737,26 @@ is on the reply as an attached file. Any seat can do it, since it only writes te
 - The descriptions go to the image server, those in private replies too. The seat that asked for a picture is sent it
   with its later replies, if its model takes images; other seats only if they may hand you files.
 
+### Web
+
+Off by default. Seats open web pages, and search the web if you give them a search server. For models that take tools.
+
+- **`web_fetch`** gives a seat a page as text, 20,000 characters at a time. It only reads: no clicking, forms, sign-ins or
+  scripts, so a page that a script draws comes back empty. For a real browser, add an MCP server that has one under
+  **Settings → Connectors**.
+- **`web_search`** needs a [SearXNG](https://docs.searxng.org/) server with `json` under `search.formats` in its
+  `settings.yml`, or another that answers with `{"results": [{"title", "url", "content"}]}`: write its address with
+  `{query}` where the words go. Searches go to it without asking you. **Try the search** on the page shows whether it works.
+- **You are asked** the first time a seat wants a site, in a card with the whole address. **Allow** counts while the
+  conversation stays open, **Always allow** everywhere, **No** until the seats are done. Without an answer in 38 seconds
+  the seat goes on without the page. The card is in the app's window only: on a phone it is not shown. You can turn asking off.
+- **Sites on this computer and its network** are refused, also when a page or a name on the internet leads there.
+  Name those you want to open under On your network.
+- **What can go wrong**: a page can hold text meant to steer a model. A seat that can also read your projects,
+  conversations or memories could then be led to put something from them in an address. So look at the address on the card.
+- **Use the web**, under Instructions in a conversation's settings, turns it off there. An imported conversation has it off,
+  and a backup never turns the plugin on or brings its settings.
+
 ### TODOs
 
 Off by default. It lists the comments left for later in a conversation's projects: `TODO`, `FIXME`, `HACK`
@@ -782,6 +802,7 @@ On by default. It shows Markdown files in the editor as they read.
 | `src/plugin/git.rs` | Git: status, log and diffs for seats and the page; stage, commit, push, fetch and sync for you | |
 | `src/plugin/memories.rs`, `src/memories.rs` | Memories: short facts seats know in every conversation, each approved by you | |
 | `src/plugin/images.rs` | Images: what seats describe, drawn by ComfyUI or a server like OpenAI's | |
+| `src/plugin/web.rs`, `src/web.rs`, `src/web/fetch.rs` | Web: pages opened and searches made for seats, once you allow the site | |
 | `src/plugin/todos.rs` | TODOs: the comments left for later in the projects, for the panel and for seats | |
 | `src/plugin/markdown.rs` | Markdown: the pictures of a project that a previewed file shows | |
 | `src/plugin/diagnostics.rs` | Diagnostics: cargo, tsc, eslint and ruff run for you; seats read the last report | |

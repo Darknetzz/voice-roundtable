@@ -294,6 +294,7 @@ diagnostics = false          # runs the projects' compiler and linters on save, 
 todos = false                # TODO, FIXME, HACK and XXX comments listed in a panel; seats may list them
 memories = false             # short facts seats know in every conversation, each approved by you
 images = false               # seats describe pictures, and the server under [images] draws them
+web = false                  # seats open web pages and search the web, as [web] says
 
 # The Git plugin.
 [git]
@@ -325,6 +326,14 @@ negative = ""                # ComfyUI: what is not to be on a picture
 workflow = ""                # ComfyUI: a workflow of your own, exported with Export (API), with {prompt}
                              # where the description goes; also {negative}, {model}, {width},
                              # {height} and {seed}
+
+# The Web plugin: what seats may open.
+[web]
+search = ""                  # a SearXNG server with json among its formats, such as "https://searx.example.org",
+                             # or an address of another with {query} where the words go. Put no key in it
+ask = true                   # ask before a site is opened the first time; false opens every public site
+sites = []                   # opened without asking: "example.com", or "*.example.com" with all under it
+local = []                   # sites on this computer or its network that may be opened, such as "nas:8080"
 
 # The Phone plugin: phones with the Android app, on this network or a VPN into it. They are paired on the Phone
 # page of the settings. phones.toml keeps which ones: never share it.

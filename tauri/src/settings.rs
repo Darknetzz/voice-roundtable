@@ -207,6 +207,7 @@ pub fn told(window: WebviewWindow, call: State<Call>, seat: usize, mut config: C
             whispers: config.whispers,
             open_notes: config.open_notes,
             memories: recalled.as_ref(),
+            web: (plugin::is_on(&config, plugin::web::ID) && engine.takes_tools(seat)).then(|| config.web.searches()),
             wordings: Some(&config.prompt),
             ..Told::default()
         },
